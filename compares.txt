@@ -1,0 +1,54 @@
+Speak
+    Writing, speaking
+    Leaderboard
+
+
+MochiKanji
+    furigana - kanji or romaji - kana
+    card, choose, write flow
+    Nice graphics
+        maybe overly cute
+    Achievements
+        word count
+        Garden
+            plant a seed, grow a plant by learning in streaks
+    Writing, speaking
+        cant speak option
+        choose keyboard or word box select/ordering
+    Podla genki
+    cons
+        timers/paywalls
+    dictionary
+        word/phrase search
+    notebook
+        collection toho čo už človek videl
+    slow speak mode
+    conversations
+
+Memrise
+    videos
+    hear phrase, choose phrase flow
+    basic stats - words per time
+    can create word list -> thru web
+
+falou
+    ads..
+    voice recon not good
+    no "cant speak" or it just skips
+    "certificates"
+    simple stats
+    pictures
+
+Bunpo
+    karticky s explanations
+    navod na jpn keyboard
+    accepts romaji too
+    locked progress (paywall)
+    review errors
+    explanations
+    goals/challenges
+    league
+        weekly
+        more tiers
+        xp for learned words / correct answers / completed lessons
+
