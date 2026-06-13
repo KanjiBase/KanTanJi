@@ -52,3 +52,59 @@ Bunpo
         more tiers
         xp for learned words / correct answers / completed lessons
 
+Best - bunpo + MochiKanji
+What we want
+    Visually pleasing
+    Streak system
+    Leaderboard
+    Experience
+        +low - new "unlocked" kanji
+        +high - proportionate to correct answers
+        Could get a streak-tied multiplier
+    Dictionary / Search
+
+
+Brainstorming
+    Card boosters
+        Open packs and collect cards
+        Buy packs to get all
+        Money = xp
+    Pets
+        Buy pets
+        Customize with accessories
+        Room with gadgets
+        Mochi like garden
+            Get plant, grow with xp
+            
+
+
+FastAPI
+    openapi documentation
+    empaia gitlaba workbench service -> app.py
+    v3/routes/cases -> autorrizace/autentizace
+
+steven-kraft.com
+zahradaka
+plan curriculum
+    kedy co sa ucit
+    cim sa to ucit
+
+teacher can set reqs
+    how to grade/co vsetko treba
+
+    test generation
+
+> Obcas byva problem nejak zkoordinovat vyuku pisma/gramatiky/cteni... Kdyby
+se dal udelat tool, kde se nastavi ktere sady pisma jsou probrane a umelo by to
+projet vlozeny text a oznacit znama slovicka/znaky, bylo by to fajn, ze by se
+pak u nich treba dala pridavat/mazat furigana presne podle aktualnich znalosti
+studentu. Pro neco takoveho bych mel vyuziti
+
+
+Zajímavý by mohlo být, že by to dokázalo třeba vynechat furiganu u slov který
+člověk zná, a mohl tam vkládat svoje texty, třeba v nějaké future verzi i věci
+jako PDFka a podobně, detekce textu, doplnění furigany... Jen feed for thought.
+Třeba by to mohl být nápad na minigame, rozhodně bych to do budoucnosti viděl
+jako fakt super přidanou hodnotu takové platformy, i kdyby to tam pak přidával
+někdo jinej :)
+    
