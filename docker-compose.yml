@@ -1,0 +1,34 @@
+services:
+  backend:
+    build:
+      # Root context so the shared data/ directory ends up in the image.
+      context: .
+      dockerfile: backend/Dockerfile
+    image: kantanji-backend
+    environment:
+      KANTANJI_DATA_DIR: /app/data
+      # Requests reach the API through the nginx proxy on the same origin, so
+      # CORS is only needed if you point a dev client at this container.
+      KANTANJI_CORS_ORIGINS: '["*"]'
+      # Change this before exposing the app outside localhost.
+      KANTANJI_SECRET_KEY: dev-only-secret-change-me
+    volumes:
+      # Keeps registered users across container restarts.
+      - kantanji-data:/app/data
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: kantanji-frontend
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
+    restart: unless-stopped
+
+volumes:
+  kantanji-data:

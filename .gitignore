@@ -1,6 +1,23 @@
+# python
 *pycache*
-*.env*
+*.py[cod]
+.venv/
+venv/
 
+# node / expo
+node_modules/
+dist/
+.expo/
+*.log
+
+# runtime state of the JSON mock database
+data/users.json
+
+# secrets
+*.env*
+!*.env.example
+
+# agent tooling
 *.claude*
 *CLAUDE.md
 *AGENTS.md

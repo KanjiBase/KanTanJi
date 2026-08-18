@@ -1,0 +1,26 @@
+"""Registry of available exercise types."""
+
+from __future__ import annotations
+
+from app.services.generators.base import QuestionGenerator
+from app.services.generators.tango_to_imi import TangoToImiGenerator
+
+_GENERATORS: dict[str, QuestionGenerator] = {}
+
+
+def register(generator: QuestionGenerator) -> QuestionGenerator:
+    _GENERATORS[generator.key] = generator
+    return generator
+
+
+register(TangoToImiGenerator())
+
+DEFAULT_MODE = TangoToImiGenerator.key
+
+
+def get_generator(key: str) -> QuestionGenerator | None:
+    return _GENERATORS.get(key)
+
+
+def available_generators() -> list[QuestionGenerator]:
+    return list(_GENERATORS.values())

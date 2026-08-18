@@ -1,20 +1,41 @@
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
-export default function App() {
+import AppHeader from './src/components/AppHeader';
+import { AuthProvider } from './src/context/AuthContext';
+import { NavigationProvider } from './src/navigation/NavigationContext';
+import Navigator from './src/navigation/Navigator';
+import { useTheme } from './src/theme';
+
+function AppShell() {
+  const { palette, isDark } = useTheme();
+
   return (
-    <View style={styles.container}>
-      <Text>Open up App.tsx to start working on your app!</Text>
-      <StatusBar style="auto" />
+    <View style={[styles.root, { backgroundColor: palette.background }]}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <AppHeader />
+      <View style={styles.content}>
+        <Navigator />
+      </View>
     </View>
   );
 }
 
+export default function App() {
+  return (
+    <AuthProvider>
+      <NavigationProvider>
+        <AppShell />
+      </NavigationProvider>
+    </AuthProvider>
+  );
+}
+
 const styles = StyleSheet.create({
-  container: {
+  root: {
     flex: 1,
-    backgroundColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
+  },
+  content: {
+    flex: 1,
   },
 });

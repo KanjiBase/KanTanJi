@@ -1,0 +1,62 @@
+import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+
+import { useTheme } from '../theme';
+import type { RubySegment } from '../types';
+
+type Props = {
+  segments: RubySegment[];
+  /** Font size of the word itself; furigana scales with it. */
+  size?: number;
+  showRuby?: boolean;
+};
+
+/**
+ * Renders a Japanese word with its furigana above the kanji, the way a textbook
+ * prints it. Falls back to plain text when readings are hidden.
+ */
+export default function Ruby({ segments, size = 44, showRuby = true }: Props) {
+  const { palette } = useTheme();
+  const rubySize = Math.max(11, Math.round(size * 0.34));
+
+  return (
+    <View style={styles.row}>
+      {segments.map((segment, index) => (
+        <View key={`${segment.text}-${index}`} style={styles.segment}>
+          {showRuby ? (
+            <Text
+              style={[styles.ruby, { fontSize: rubySize, lineHeight: rubySize + 4, color: palette.textMuted }]}
+              numberOfLines={1}
+            >
+              {segment.ruby ?? ' '}
+            </Text>
+          ) : null}
+          <Text
+            style={[styles.base, { fontSize: size, lineHeight: size * 1.2, color: palette.text }]}
+            selectable
+          >
+            {segment.text}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
+  segment: {
+    alignItems: 'center',
+  },
+  ruby: {
+    fontWeight: '500',
+  },
+  base: {
+    fontWeight: '600',
+  },
+});

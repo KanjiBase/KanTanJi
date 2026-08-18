@@ -1,0 +1,64 @@
+import React, { useState } from 'react';
+import { StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+
+import { radius, spacing, useTheme } from '../theme';
+
+type Props = TextInputProps & {
+  label: string;
+  errorText?: string | null;
+};
+
+export default function TextField({ label, errorText, style, ...inputProps }: Props) {
+  const { palette } = useTheme();
+  const [focused, setFocused] = useState(false);
+
+  const borderColor = errorText ? palette.danger : focused ? palette.primary : palette.border;
+
+  return (
+    <View style={styles.wrapper}>
+      <Text style={[styles.label, { color: palette.textMuted }]}>{label}</Text>
+      <TextInput
+        {...inputProps}
+        onFocus={(event) => {
+          setFocused(true);
+          inputProps.onFocus?.(event);
+        }}
+        onBlur={(event) => {
+          setFocused(false);
+          inputProps.onBlur?.(event);
+        }}
+        placeholderTextColor={palette.textMuted}
+        style={[
+          styles.input,
+          { backgroundColor: palette.surfaceAlt, borderColor, color: palette.text },
+          style,
+        ]}
+      />
+      {errorText ? <Text style={[styles.error, { color: palette.danger }]}>{errorText}</Text> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrapper: {
+    gap: spacing.xs,
+  },
+  label: {
+    fontSize: 13,
+    fontWeight: '600',
+    letterSpacing: 0.3,
+    textTransform: 'uppercase',
+  },
+  input: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
+    fontSize: 16,
+    // `outlineStyle` is a react-native-web extension; harmless on native.
+    ...({ outlineStyle: 'none' } as object),
+  },
+  error: {
+    fontSize: 13,
+  },
+});
