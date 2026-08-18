@@ -24,13 +24,17 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "Kantanji API"
-    version: str = "0.1.0"
+    version: str = "0.2.0"
     api_v1_prefix: str = "/api/v1"
 
     # --- mock "database" -------------------------------------------------
-    # Swapping this for a real database means replacing the repository
+    # `data_dir` holds content that ships with the app and is only ever read
+    # (decks, the plant catalogue). `state_dir` holds everything the running
+    # app writes, which is what a Docker volume needs to be mounted on.
+    # Swapping either for a real database means replacing the repository
     # implementations in app/repositories, nothing else.
     data_dir: Path = PROJECT_ROOT / "data"
+    state_dir: Path = PROJECT_ROOT / "state"
 
     # --- auth ------------------------------------------------------------
     secret_key: str = "dev-only-secret-change-me"
@@ -44,6 +48,14 @@ class Settings(BaseSettings):
     default_choice_count: int = 4
     max_question_count: int = 50
 
+    # --- garden ----------------------------------------------------------
+    garden_size: int = 8
+    garden_starting_bamboo: int = 60
+    #: Fraction of the price returned when a plant is dug up.
+    garden_refund_ratio: float = 0.5
+    #: Bamboo awarded per point scored in a practice exercise.
+    bamboo_per_point: int = 10
+
     # --- http ------------------------------------------------------------
     cors_origins: list[str] = ["*"]
 
@@ -52,8 +64,16 @@ class Settings(BaseSettings):
         return self.data_dir / "decks"
 
     @property
+    def plants_path(self) -> Path:
+        return self.data_dir / "plants.json"
+
+    @property
     def users_path(self) -> Path:
-        return self.data_dir / "users.json"
+        return self.state_dir / "users.json"
+
+    @property
+    def gardens_path(self) -> Path:
+        return self.state_dir / "gardens.json"
 
 
 @lru_cache

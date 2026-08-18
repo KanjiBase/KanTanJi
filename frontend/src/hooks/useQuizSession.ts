@@ -1,27 +1,32 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { ApiError } from '../api/client';
 import { listDecks } from '../api/decks';
-import { createSession, submitAnswer } from '../api/quiz';
+import { createSession, submitAnswer, type AnswerInput } from '../api/quiz';
+import { useGarden } from '../context/GardenContext';
 import type { AnswerResult, QuizQuestion, QuizSession } from '../types';
 
 export type QuizStatus = 'loading' | 'ready' | 'error';
 
 export type UseQuizSessionOptions = {
   deckId?: string;
+  mode?: string;
   questionCount?: number;
   choiceCount?: number;
 };
 
 /**
  * Owns the whole quiz lifecycle so the screen stays presentational: resolve the
- * deck, create a session, submit answers one at a time and track progress.
+ * deck, create a session, submit answers one at a time and track the score.
  */
 export function useQuizSession({
   deckId,
+  mode = 'tango_to_imi',
   questionCount = 10,
   choiceCount = 4,
 }: UseQuizSessionOptions) {
+  const { syncBalance } = useGarden();
+
   const [status, setStatus] = useState<QuizStatus>('loading');
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<QuizSession | null>(null);
@@ -30,12 +35,8 @@ export function useQuizSession({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
-  const activeRequest = useRef<AbortController | null>(null);
-
   useEffect(() => {
     const controller = new AbortController();
-    activeRequest.current?.abort();
-    activeRequest.current = controller;
 
     setStatus('loading');
     setError(null);
@@ -53,7 +54,7 @@ export function useQuizSession({
         }
 
         const created = await createSession(
-          { deckId: targetDeck, questionCount, choiceCount },
+          { deckId: targetDeck, mode, questionCount, choiceCount },
           controller.signal,
         );
         if (controller.signal.aborted) return;
@@ -67,30 +68,39 @@ export function useQuizSession({
     })();
 
     return () => controller.abort();
-  }, [deckId, questionCount, choiceCount, attempt]);
+  }, [deckId, mode, questionCount, choiceCount, attempt]);
 
   const questions: QuizQuestion[] = session?.questions ?? [];
   const question: QuizQuestion | null = questions[index] ?? null;
   const result = question ? (results[question.id] ?? null) : null;
-  const correctCount = Object.values(results).filter((item) => item.is_correct).length;
-  const isFinished = questions.length > 0 && Object.keys(results).length === questions.length;
+
+  const answered = Object.values(results);
+  const score = answered.reduce((total, item) => total + item.score, 0);
+  const bambooEarned = answered.reduce((total, item) => total + item.bamboo_awarded, 0);
+  const isFinished = questions.length > 0 && answered.length === questions.length;
   const isLastQuestion = index === questions.length - 1;
 
   const answer = useCallback(
-    async (optionId: string) => {
+    async (input: AnswerInput) => {
       if (!session || !question || results[question.id] || isSubmitting) return;
       setIsSubmitting(true);
+      setError(null);
       try {
-        const response = await submitAnswer(session.id, question.id, optionId);
+        const response = await submitAnswer(session.id, question.id, input);
         setResults((current) => ({ ...current, [question.id]: response }));
+        // Keep the bamboo shown in the header honest as rewards come in.
+        if (response.bamboo_balance !== null) syncBalance(response.bamboo_balance);
       } catch (err) {
         setError(err instanceof ApiError ? err.message : 'Could not submit your answer.');
       } finally {
         setIsSubmitting(false);
       }
     },
-    [session, question, results, isSubmitting],
+    [session, question, results, isSubmitting, syncBalance],
   );
+
+  const answerChoice = useCallback((optionId: string) => answer({ optionId }), [answer]);
+  const answerText = useCallback((text: string) => answer({ text }), [answer]);
 
   const next = useCallback(() => {
     setIndex((current) => Math.min(current + 1, questions.length - 1));
@@ -106,11 +116,13 @@ export function useQuizSession({
     questionNumber: index + 1,
     total: questions.length,
     result,
-    correctCount,
+    score,
+    bambooEarned,
     isFinished,
     isLastQuestion,
     isSubmitting,
-    answer,
+    answerChoice,
+    answerText,
     next,
     restart,
   };

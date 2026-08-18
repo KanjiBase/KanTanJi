@@ -1,4 +1,5 @@
 from app.models.deck import Deck, DeckMeta, KanjiEntry, RubySegment, VocabItem
+from app.models.garden import Garden, GardenTile, Plant
 from app.models.user import User, UserRecord
 
 __all__ = [
@@ -7,6 +8,9 @@ __all__ = [
     "KanjiEntry",
     "RubySegment",
     "VocabItem",
+    "Garden",
+    "GardenTile",
+    "Plant",
     "User",
     "UserRecord",
 ]

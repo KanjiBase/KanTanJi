@@ -1,4 +1,7 @@
 from app.services.generators.base import (
+    FULL_CREDIT,
+    PARTIAL_CREDIT,
+    AnswerType,
     GeneratedQuestion,
     GeneratorContext,
     QuestionGenerator,
@@ -12,6 +15,9 @@ from app.services.generators.registry import (
 )
 
 __all__ = [
+    "FULL_CREDIT",
+    "PARTIAL_CREDIT",
+    "AnswerType",
     "GeneratedQuestion",
     "GeneratorContext",
     "QuestionGenerator",

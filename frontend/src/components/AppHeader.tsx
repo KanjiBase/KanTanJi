@@ -2,10 +2,12 @@ import React from 'react';
 import { Platform, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '../context/AuthContext';
+import { useGarden } from '../context/GardenContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useNavigation } from '../navigation/NavigationContext';
 import { MENU_ROUTES, ROUTES, type RouteName } from '../navigation/routes';
 import { CONTENT_MAX_WIDTH, radius, spacing, useTheme } from '../theme';
+import BambooBadge from './Bamboo';
 
 const androidStatusBarHeight = Platform.OS === 'android' ? StatusBar.currentHeight ?? 0 : 0;
 
@@ -14,6 +16,7 @@ export default function AppHeader() {
   const { isCompact } = useResponsive();
   const { route, navigate } = useNavigation();
   const { user, isAuthenticated, isGuest, logout } = useAuth();
+  const { garden, bamboo } = useGarden();
 
   const handleNavigate = (name: RouteName) => navigate(name);
 
@@ -67,6 +70,13 @@ export default function AppHeader() {
             );
           })}
 
+          {/* The wallet is only meaningful once the garden has loaded. */}
+          {isAuthenticated && garden ? (
+            <Pressable onPress={() => handleNavigate('garden')} accessibilityRole="link">
+              <BambooBadge amount={bamboo} />
+            </Pressable>
+          ) : null}
+
           {isAuthenticated ? (
             <Pressable accessibilityRole="button" onPress={logout} style={styles.navItem}>
               <Text style={[styles.navLabel, { color: palette.textMuted }]}>
@@ -80,7 +90,7 @@ export default function AppHeader() {
               style={[styles.navItem, styles.signIn, { backgroundColor: palette.primary }]}
             >
               <Text style={[styles.navLabel, { color: palette.primaryText }]}>
-                {isGuest ? 'Sign in to save progress' : 'Sign in'}
+                {isGuest && !isCompact ? 'Sign in to save progress' : 'Sign in'}
               </Text>
             </Pressable>
           )}
@@ -124,6 +134,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.xs,
     flexShrink: 1,
+    flexWrap: 'wrap',
   },
   navItem: {
     paddingVertical: spacing.sm,

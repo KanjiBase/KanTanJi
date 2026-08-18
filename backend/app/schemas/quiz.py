@@ -1,15 +1,16 @@
 """Wire format for the quiz endpoints.
 
-The correct answer is never part of a question payload -- it is only revealed in
-the response to an answer submission.
+The answer key is never part of a question payload -- it is only revealed in the
+response to an answer submission.
 """
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.models.deck import RubySegment
-from app.services.generators import DEFAULT_MODE, GeneratedQuestion
+from app.services.generators import DEFAULT_MODE, AnswerType, GeneratedQuestion
+from app.services.kana import DiffCell, DiffStatus
 from app.services.quiz_service import QuizSession
 
 
@@ -17,6 +18,7 @@ class QuizModeInfo(BaseModel):
     key: str
     label: str
     description: str
+    answer_type: AnswerType
 
 
 class QuizModesResponse(BaseModel):
@@ -49,21 +51,27 @@ class OptionPublic(BaseModel):
 class QuestionPublic(BaseModel):
     id: str
     index: int
+    answer_type: AnswerType
     prompt: QuestionPrompt
     options: list[OptionPublic]
 
     @classmethod
     def from_question(cls, question: GeneratedQuestion, index: int) -> "QuestionPublic":
         item = question.prompt
+        # A reading exercise must not leak the reading it is asking for.
+        hide_reading = question.answer_type == "text"
         return cls(
             id=question.id,
             index=index,
+            answer_type=question.answer_type,
             prompt=QuestionPrompt(
                 vocab_id=item.id,
                 kanji=item.kanji,
                 surface=item.surface,
-                reading=item.reading,
-                segments=item.segments,
+                reading="" if hide_reading else item.reading,
+                segments=(
+                    [RubySegment(text=item.surface)] if hide_reading else item.segments
+                ),
             ),
             options=[OptionPublic(id=o.id, text=o.text) for o in question.options],
         )
@@ -71,9 +79,22 @@ class QuestionPublic(BaseModel):
 
 class SessionProgress(BaseModel):
     answered: int
+    #: Questions answered with full credit.
     correct: int
+    #: Sum of all question scores; half points make this a float.
+    score: float
     total: int
     finished: bool
+
+    @classmethod
+    def from_session(cls, session: QuizSession) -> "SessionProgress":
+        return cls(
+            answered=session.answered_count,
+            correct=session.correct_count,
+            score=session.score,
+            total=len(session.questions),
+            finished=session.is_finished,
+        )
 
 
 class QuizSessionPublic(BaseModel):
@@ -81,6 +102,7 @@ class QuizSessionPublic(BaseModel):
     deck_id: str
     deck_title: str
     mode: str
+    answer_type: AnswerType
     questions: list[QuestionPublic]
     progress: SessionProgress
 
@@ -91,26 +113,57 @@ class QuizSessionPublic(BaseModel):
             deck_id=session.deck_id,
             deck_title=session.deck_title,
             mode=session.mode,
+            answer_type=session.questions[0].answer_type if session.questions else "choice",
             questions=[
                 QuestionPublic.from_question(q, index) for index, q in enumerate(session.questions)
             ],
-            progress=SessionProgress(
-                answered=session.answered_count,
-                correct=session.correct_count,
-                total=len(session.questions),
-                finished=session.is_finished,
-            ),
+            progress=SessionProgress.from_session(session),
         )
 
 
 class AnswerRequest(BaseModel):
     question_id: str
-    option_id: str
+    #: For choice questions.
+    option_id: str | None = None
+    #: For text questions -- the reading the learner typed.
+    text: str | None = None
+
+    @model_validator(mode="after")
+    def require_an_answer(self) -> "AnswerRequest":
+        if not self.option_id and not (self.text or "").strip():
+            raise ValueError("Provide either option_id or text.")
+        return self
+
+
+class DiffCellPublic(BaseModel):
+    """One aligned character, so the client can highlight the mistakes."""
+
+    status: DiffStatus
+    expected: str | None
+    actual: str | None
+
+    @classmethod
+    def from_cell(cls, cell: DiffCell) -> "DiffCellPublic":
+        return cls(status=cell.status, expected=cell.expected, actual=cell.actual)
 
 
 class AnswerResponse(BaseModel):
     question_id: str
-    selected_option_id: str
-    correct_option_id: str
+    answer_type: AnswerType
+    #: 1.0 for a correct answer, 0.5 when a typed reading is one character off.
+    score: float
     is_correct: bool
+
+    # choice questions
+    selected_option_id: str | None = None
+    correct_option_id: str | None = None
+
+    # text questions
+    submitted_text: str | None = None
+    expected_text: str | None = None
+    diff: list[DiffCellPublic] = []
+
     progress: SessionProgress
+    #: Bamboo credited for this answer (0 for guests, who have no wallet).
+    bamboo_awarded: int = 0
+    bamboo_balance: int | None = None

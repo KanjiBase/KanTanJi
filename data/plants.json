@@ -1,0 +1,119 @@
+[
+  {
+    "id": "bamboo_shoot",
+    "name": "Bamboo shoot",
+    "name_ja": "竹の子",
+    "emoji": "🎋",
+    "cost": 10,
+    "category": "plants",
+    "description": "Where every garden starts."
+  },
+  {
+    "id": "moss",
+    "name": "Moss patch",
+    "name_ja": "苔",
+    "emoji": "🌿",
+    "cost": 15,
+    "category": "plants",
+    "description": "Soft green ground cover."
+  },
+  {
+    "id": "iris",
+    "name": "Iris",
+    "name_ja": "菖蒲",
+    "emoji": "🌷",
+    "cost": 30,
+    "category": "plants",
+    "description": "Blooms at the start of summer."
+  },
+  {
+    "id": "pine",
+    "name": "Pine",
+    "name_ja": "松",
+    "emoji": "🌲",
+    "cost": 45,
+    "category": "plants",
+    "description": "Evergreen and formal."
+  },
+  {
+    "id": "maple",
+    "name": "Maple",
+    "name_ja": "紅葉",
+    "emoji": "🍁",
+    "cost": 55,
+    "category": "plants",
+    "description": "Autumn colour in one tile."
+  },
+  {
+    "id": "sakura",
+    "name": "Cherry tree",
+    "name_ja": "桜",
+    "emoji": "🌸",
+    "cost": 80,
+    "category": "plants",
+    "description": "Blossoms worth a hanami party."
+  },
+  {
+    "id": "pond",
+    "name": "Pond",
+    "name_ja": "池",
+    "emoji": "🌊",
+    "cost": 35,
+    "category": "water",
+    "description": "A patch of still water."
+  },
+  {
+    "id": "lotus",
+    "name": "Lotus",
+    "name_ja": "蓮",
+    "emoji": "🪷",
+    "cost": 40,
+    "category": "water",
+    "description": "Best placed beside a pond."
+  },
+  {
+    "id": "koi",
+    "name": "Koi",
+    "name_ja": "鯉",
+    "emoji": "🐟",
+    "cost": 70,
+    "category": "water",
+    "description": "Carp for your pond."
+  },
+  {
+    "id": "stone",
+    "name": "Stone",
+    "name_ja": "石",
+    "emoji": "🪨",
+    "cost": 12,
+    "category": "decor",
+    "description": "The essential rock garden element."
+  },
+  {
+    "id": "lantern",
+    "name": "Stone lantern",
+    "name_ja": "灯籠",
+    "emoji": "🏮",
+    "cost": 50,
+    "category": "decor",
+    "description": "Lights the path at dusk."
+  },
+  {
+    "id": "kadomatsu",
+    "name": "Kadomatsu",
+    "name_ja": "門松",
+    "emoji": "🎍",
+    "cost": 90,
+    "category": "decor",
+    "description": "New Year decoration of pine and bamboo."
+  },
+  {
+    "id": "torii",
+    "name": "Torii gate",
+    "name_ja": "鳥居",
+    "emoji": "⛩️",
+    "cost": 140,
+    "category": "decor",
+    "description": "Marks the entrance to sacred ground."
+  }
+]

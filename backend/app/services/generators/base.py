@@ -1,8 +1,16 @@
 """Question generation contract.
 
-A generator turns a deck into a list of multiple-choice questions. Adding a new
-exercise type (imi -> tango, kanji -> reading, ...) means writing one class here
-and registering it in ``registry.py``; nothing else in the app changes.
+A generator turns a deck into a list of questions. Adding a new exercise type
+means writing one class here and registering it in ``registry.py``; nothing else
+in the app changes.
+
+Two answer types are supported:
+
+``choice``
+    The learner picks one of several options (see ``TangoToImiGenerator``).
+``text``
+    The learner types the answer, which is graded against ``expected_text``
+    (see ``TangoToReadingGenerator``).
 """
 
 from __future__ import annotations
@@ -10,9 +18,16 @@ from __future__ import annotations
 import random
 import uuid
 from dataclasses import dataclass, field
-from typing import ClassVar, Protocol, runtime_checkable
+from typing import ClassVar, Literal, Protocol, runtime_checkable
 
 from app.models.deck import Deck, VocabItem
+from app.services.kana import DiffCell
+
+AnswerType = Literal["choice", "text"]
+
+#: Full credit, and the partial credit given when the answer is one character off.
+FULL_CREDIT = 1.0
+PARTIAL_CREDIT = 0.5
 
 
 @dataclass
@@ -23,21 +38,37 @@ class QuestionOption:
 
 @dataclass
 class GeneratedQuestion:
-    """A question plus the answer key, which stays server-side."""
+    """A question, its answer key (which stays server-side) and its answer state."""
 
     id: str
     prompt: VocabItem
-    options: list[QuestionOption]
-    correct_option_id: str
+    answer_type: AnswerType = "choice"
+
+    # choice questions
+    options: list[QuestionOption] = field(default_factory=list)
+    correct_option_id: str | None = None
+
+    # text questions
+    expected_text: str | None = None
+
+    # answer state
+    answered: bool = False
     answered_option_id: str | None = None
+    answered_text: str | None = None
+    score: float = 0.0
+    diff: list[DiffCell] = field(default_factory=list)
 
     @property
     def is_answered(self) -> bool:
-        return self.answered_option_id is not None
+        return self.answered
 
     @property
     def is_correct(self) -> bool:
-        return self.answered_option_id == self.correct_option_id
+        return self.score >= FULL_CREDIT
+
+    @property
+    def is_partially_correct(self) -> bool:
+        return 0 < self.score < FULL_CREDIT
 
 
 @dataclass
@@ -54,9 +85,14 @@ class QuestionGenerator(Protocol):
     key: ClassVar[str]
     label: ClassVar[str]
     description: ClassVar[str]
+    answer_type: ClassVar[AnswerType]
 
     def generate(self, deck: Deck, context: GeneratorContext) -> list[GeneratedQuestion]: ...
 
 
 def new_question_id() -> str:
     return uuid.uuid4().hex[:12]
+
+
+def usable_vocab(deck: Deck) -> list[VocabItem]:
+    return [item for item in deck.vocab if item.imi and item.surface]

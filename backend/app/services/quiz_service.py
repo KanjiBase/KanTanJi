@@ -12,19 +12,35 @@ import threading
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from typing import Protocol
 
 from app.core.config import Settings
 from app.repositories.json_deck_repository import JsonDeckRepository
 from app.services.generators import (
     DEFAULT_MODE,
+    FULL_CREDIT,
+    PARTIAL_CREDIT,
     GeneratedQuestion,
     GeneratorContext,
     get_generator,
 )
+from app.services.kana import diff_readings, normalise_reading
 
 
 class QuizError(Exception):
     """Raised when a quiz cannot be created or answered."""
+
+
+class RewardSink(Protocol):
+    """Anything that can turn a score into a currency reward.
+
+    Implemented by ``GardenService``; kept as a protocol so the quiz side does
+    not depend on the minigame.
+    """
+
+    def award_bamboo(self, user_id: str, score: float) -> int: ...
+
+    def balance(self, user_id: str) -> int: ...
 
 
 @dataclass
@@ -35,6 +51,7 @@ class QuizSession:
     mode: str
     owner_id: str | None
     questions: list[GeneratedQuestion]
+    bamboo_awarded: int = 0
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
     @property
@@ -43,7 +60,11 @@ class QuizSession:
 
     @property
     def correct_count(self) -> int:
-        return sum(1 for question in self.questions if question.is_answered and question.is_correct)
+        return sum(1 for question in self.questions if question.is_correct)
+
+    @property
+    def score(self) -> float:
+        return sum(question.score for question in self.questions)
 
     @property
     def is_finished(self) -> bool:
@@ -75,10 +96,12 @@ class QuizService:
         self,
         decks: JsonDeckRepository,
         settings: Settings,
+        rewards: RewardSink | None = None,
         store: InMemorySessionStore | None = None,
     ) -> None:
         self._decks = decks
         self._settings = settings
+        self._rewards = rewards
         self._store = store or InMemorySessionStore()
 
     def create_session(
@@ -128,15 +151,65 @@ class QuizService:
             raise QuizError("Quiz session was not found or has expired.")
         return session
 
-    def answer(self, session_id: str, question_id: str, option_id: str) -> GeneratedQuestion:
+    def answer(
+        self,
+        session_id: str,
+        question_id: str,
+        *,
+        option_id: str | None = None,
+        text: str | None = None,
+    ) -> tuple[GeneratedQuestion, int, int | None]:
+        """Grade one answer.
+
+        Returns the graded question, the bamboo awarded for it and the learner's
+        new balance (``None`` for guests, who have no wallet).
+        """
         session = self.get_session(session_id)
         question = session.question(question_id)
         if question is None:
             raise QuizError("Question does not belong to this quiz session.")
         if question.is_answered:
             raise QuizError("This question has already been answered.")
+
+        if question.answer_type == "choice":
+            self._grade_choice(question, option_id)
+        else:
+            self._grade_text(question, text)
+        question.answered = True
+
+        awarded, balance = self._reward(session, question.score)
+        return question, awarded, balance
+
+    # -- grading ---------------------------------------------------------
+    @staticmethod
+    def _grade_choice(question: GeneratedQuestion, option_id: str | None) -> None:
+        if not option_id:
+            raise QuizError("This question needs one of the options to be selected.")
         if all(option.id != option_id for option in question.options):
             raise QuizError("Selected option does not belong to this question.")
-
         question.answered_option_id = option_id
-        return question
+        question.score = FULL_CREDIT if option_id == question.correct_option_id else 0.0
+
+    @staticmethod
+    def _grade_text(question: GeneratedQuestion, text: str | None) -> None:
+        expected = question.expected_text or ""
+        answer = normalise_reading(text or "")
+        if not answer:
+            raise QuizError("Type the reading before submitting.")
+
+        distance, cells = diff_readings(answer, expected)
+        question.answered_text = answer
+        question.diff = cells
+        # Exactly one character off -- a substitution, a missing kana or one too
+        # many -- still earns half a point.
+        question.score = (
+            FULL_CREDIT if distance == 0 else PARTIAL_CREDIT if distance == 1 else 0.0
+        )
+
+    # -- rewards ---------------------------------------------------------
+    def _reward(self, session: QuizSession, score: float) -> tuple[int, int | None]:
+        if self._rewards is None or session.owner_id is None:
+            return 0, None
+        awarded = self._rewards.award_bamboo(session.owner_id, score)
+        session.bamboo_awarded += awarded
+        return awarded, self._rewards.balance(session.owner_id)

@@ -7,14 +7,17 @@ services:
     image: kantanji-backend
     environment:
       KANTANJI_DATA_DIR: /app/data
+      KANTANJI_STATE_DIR: /app/state
       # Requests reach the API through the nginx proxy on the same origin, so
       # CORS is only needed if you point a dev client at this container.
       KANTANJI_CORS_ORIGINS: '["*"]'
       # Change this before exposing the app outside localhost.
       KANTANJI_SECRET_KEY: dev-only-secret-change-me
     volumes:
-      # Keeps registered users across container restarts.
-      - kantanji-data:/app/data
+      # Keeps registered users and their gardens across container restarts.
+      # Only the writable state lives here -- decks and the plant catalogue stay
+      # in the image, so updating them is just a rebuild.
+      - kantanji-state:/app/state
     ports:
       - "8000:8000"
     restart: unless-stopped
@@ -31,4 +34,4 @@ services:
     restart: unless-stopped
 
 volumes:
-  kantanji-data:
+  kantanji-state:

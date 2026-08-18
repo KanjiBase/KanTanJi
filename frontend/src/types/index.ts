@@ -26,16 +26,21 @@ export type TokenResponse = {
   user: User;
 };
 
+/** `choice` = pick an option, `text` = type the answer. */
+export type AnswerType = 'choice' | 'text';
+
 export type QuizMode = {
   key: string;
   label: string;
   description: string;
+  answer_type: AnswerType;
 };
 
 export type QuestionPrompt = {
   vocab_id: string;
   kanji: string;
   surface: string;
+  /** Empty for reading exercises — the client must not know the answer. */
   reading: string;
   segments: RubySegment[];
 };
@@ -48,13 +53,17 @@ export type QuizOption = {
 export type QuizQuestion = {
   id: string;
   index: number;
+  answer_type: AnswerType;
   prompt: QuestionPrompt;
   options: QuizOption[];
 };
 
 export type SessionProgress = {
   answered: number;
+  /** Questions answered with full credit. */
   correct: number;
+  /** Sum of all scores; half points make this fractional. */
+  score: number;
   total: number;
   finished: boolean;
 };
@@ -64,14 +73,58 @@ export type QuizSession = {
   deck_id: string;
   deck_title: string;
   mode: string;
+  answer_type: AnswerType;
   questions: QuizQuestion[];
   progress: SessionProgress;
 };
 
+/** One aligned character between what was typed and what was expected. */
+export type DiffCell = {
+  status: 'match' | 'substitution' | 'missing' | 'extra';
+  expected: string | null;
+  actual: string | null;
+};
+
 export type AnswerResult = {
   question_id: string;
-  selected_option_id: string;
-  correct_option_id: string;
+  answer_type: AnswerType;
+  /** 1 for correct, 0.5 when a typed reading is one character off, else 0. */
+  score: number;
   is_correct: boolean;
+
+  selected_option_id: string | null;
+  correct_option_id: string | null;
+
+  submitted_text: string | null;
+  expected_text: string | null;
+  diff: DiffCell[];
+
   progress: SessionProgress;
+  bamboo_awarded: number;
+  bamboo_balance: number | null;
+};
+
+// --- garden ----------------------------------------------------------------
+
+export type Plant = {
+  id: string;
+  name: string;
+  name_ja: string;
+  emoji: string;
+  cost: number;
+  category: string;
+  description: string;
+};
+
+export type GardenTile = {
+  x: number;
+  y: number;
+  plant_id: string;
+  planted_at: string;
+};
+
+export type GardenState = {
+  size: number;
+  bamboo: number;
+  tiles: GardenTile[];
 };

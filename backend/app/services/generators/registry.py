@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from app.services.generators.base import QuestionGenerator
 from app.services.generators.tango_to_imi import TangoToImiGenerator
+from app.services.generators.tango_to_reading import TangoToReadingGenerator
 
 _GENERATORS: dict[str, QuestionGenerator] = {}
 
@@ -14,6 +15,7 @@ def register(generator: QuestionGenerator) -> QuestionGenerator:
 
 
 register(TangoToImiGenerator())
+register(TangoToReadingGenerator())
 
 DEFAULT_MODE = TangoToImiGenerator.key
 

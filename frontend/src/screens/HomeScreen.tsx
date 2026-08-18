@@ -1,49 +1,48 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
-import { listDecks } from '../api/decks';
 import { ApiError } from '../api/client';
+import { listDecks } from '../api/decks';
+import { listModes } from '../api/quiz';
+import BambooBadge from '../components/Bamboo';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
 import Screen from '../components/Screen';
 import { useAuth } from '../context/AuthContext';
+import { useGarden } from '../context/GardenContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
-import type { DeckMeta } from '../types';
+import type { DeckMeta, QuizMode } from '../types';
 
-const FEATURES = [
-  {
-    title: 'Word → meaning',
-    body: 'Read the Japanese word with its furigana and pick the right translation out of four.',
-  },
-  {
-    title: 'Furigana on demand',
-    body: 'Readings are parsed from the deck data, so you can hide them and test yourself harder.',
-  },
-  {
-    title: 'Works everywhere',
-    body: 'The same React Native code runs in your browser and on your phone.',
-  },
-];
+/** Illustrates each exercise on the mode cards. */
+const MODE_HINTS: Record<string, string> = {
+  tango_to_imi: '一年生 → “student prvního ročníku”',
+  tango_to_reading: '一年生 → いちねんせい',
+};
 
 export default function HomeScreen() {
   const { palette } = useTheme();
   const { isWide } = useResponsive();
   const { navigate } = useNavigation();
   const { user, isAuthenticated, isGuest } = useAuth();
+  const { garden, bamboo } = useGarden();
 
   const [decks, setDecks] = useState<DeckMeta[] | null>(null);
+  const [modes, setModes] = useState<QuizMode[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    listDecks(controller.signal)
-      .then(setDecks)
+    Promise.all([listDecks(controller.signal), listModes(controller.signal)])
+      .then(([deckList, modeList]) => {
+        setDecks(deckList);
+        setModes(modeList);
+      })
       .catch((err) => {
         if (err?.name === 'AbortError') return;
-        setError(err instanceof ApiError ? err.message : 'Could not load the deck list.');
+        setError(err instanceof ApiError ? err.message : 'Could not reach the backend.');
       });
     return () => controller.abort();
   }, []);
@@ -51,12 +50,12 @@ export default function HomeScreen() {
   const deck = decks?.[0] ?? null;
   const canStart = isAuthenticated || isGuest;
 
-  const startPractice = () => {
+  const startPractice = (mode?: string) => {
     if (!canStart) {
       navigate('login', { redirectTo: 'quiz' });
       return;
     }
-    navigate('quiz', { deckId: deck?.id });
+    navigate('quiz', { deckId: deck?.id, mode });
   };
 
   return (
@@ -70,17 +69,24 @@ export default function HomeScreen() {
             Learn the words behind the kanji
           </Text>
           <Text style={[styles.subtitle, { color: palette.textMuted }]}>
-            Kantanji drills the vocabulary from your kanji deck: it shows a word (tango) and you
-            choose its meaning (imi). Short rounds, immediate feedback.
+            Practise the vocabulary from your kanji deck, then spend the bamboo you earn on a
+            garden of your own.
           </Text>
 
           <View style={[styles.actions, !isWide && styles.actionsStacked]}>
             <Button
               label={canStart ? 'Start a test' : 'Sign in to start'}
-              onPress={startPractice}
+              onPress={() => startPractice()}
               fullWidth={!isWide}
             />
-            {!isAuthenticated ? (
+            {isAuthenticated && garden ? (
+              <Button
+                label="Open garden"
+                variant="secondary"
+                onPress={() => navigate('garden')}
+                fullWidth={!isWide}
+              />
+            ) : !isAuthenticated ? (
               <Button
                 label="Sign in"
                 variant="secondary"
@@ -89,19 +95,57 @@ export default function HomeScreen() {
               />
             ) : null}
           </View>
+
+          {isAuthenticated && garden ? (
+            <View style={styles.walletRow}>
+              <Text style={[styles.walletLabel, { color: palette.textMuted }]}>
+                Your bamboo balance
+              </Text>
+              <BambooBadge amount={bamboo} />
+            </View>
+          ) : null}
         </View>
       </Card>
 
       {error ? <Banner tone="error">{error}</Banner> : null}
 
       <View style={styles.section}>
+        <Text style={[styles.sectionTitle, { color: palette.text }]}>Practice modes</Text>
+        <View style={[styles.list, isWide && styles.rowWrap]}>
+          {modes.map((mode) => (
+            <Card key={mode.key} style={isWide ? styles.halfCard : undefined}>
+              <View style={styles.modeBody}>
+                <Text style={[styles.modeTitle, { color: palette.text }]}>{mode.label}</Text>
+                <Text style={[styles.modeDescription, { color: palette.textMuted }]}>
+                  {mode.description}
+                </Text>
+                {MODE_HINTS[mode.key] ? (
+                  <View style={[styles.example, { backgroundColor: palette.surfaceAlt }]}>
+                    <Text style={[styles.exampleText, { color: palette.textMuted }]}>
+                      {MODE_HINTS[mode.key]}
+                    </Text>
+                  </View>
+                ) : null}
+                <Button
+                  label={mode.answer_type === 'text' ? 'Type the readings' : 'Pick the meanings'}
+                  variant="secondary"
+                  onPress={() => startPractice(mode.key)}
+                />
+              </View>
+            </Card>
+          ))}
+          {modes.length === 0 && !error ? <ActivityIndicator color={palette.primary} /> : null}
+        </View>
+      </View>
+
+      <View style={styles.section}>
         <Text style={[styles.sectionTitle, { color: palette.text }]}>Your decks</Text>
         {decks === null && !error ? (
           <ActivityIndicator color={palette.primary} />
         ) : (
-          <View style={[styles.deckList, isWide && styles.rowWrap]}>
+          <View style={[styles.list, isWide && styles.rowWrap]}>
             {decks?.map((item) => (
-              <Card key={item.id} style={isWide ? styles.deckCardWide : undefined}>
+              <Card key={item.id} style={isWide ? styles.halfCard : undefined}>
                 <Text style={[styles.deckTitle, { color: palette.text }]}>{item.title}</Text>
                 <View style={styles.statRow}>
                   <Stat label="kanji" value={item.kanji_count} />
@@ -126,20 +170,21 @@ export default function HomeScreen() {
         )}
       </View>
 
-      <View style={styles.section}>
-        <Text style={[styles.sectionTitle, { color: palette.text }]}>How it works</Text>
-        <View style={[styles.deckList, isWide && styles.rowWrap]}>
-          {FEATURES.map((feature) => (
-            <Card
-              key={feature.title}
-              style={[styles.featureCard, isWide ? styles.featureCardWide : {}]}
-            >
-              <Text style={[styles.featureTitle, { color: palette.text }]}>{feature.title}</Text>
-              <Text style={[styles.featureBody, { color: palette.textMuted }]}>{feature.body}</Text>
-            </Card>
-          ))}
+      <Card>
+        <View style={styles.modeBody}>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>Bamboo and the garden</Text>
+          <Text style={[styles.modeDescription, { color: palette.textMuted }]}>
+            Every point you score pays 10 bamboo. A reading that is only one character off still
+            earns half a point — and half the bamboo. Spend it on plants, water features and
+            decorations for your 8×8 garden.
+          </Text>
+          {isAuthenticated ? (
+            <Button label="Open your garden" onPress={() => navigate('garden')} />
+          ) : (
+            <Banner>Sign in to start a garden — guests can practise, but earn no bamboo.</Banner>
+          )}
         </View>
-      </View>
+      </Card>
     </Screen>
   );
 }
@@ -181,6 +226,16 @@ const styles = StyleSheet.create({
   actionsStacked: {
     flexDirection: 'column',
   },
+  walletRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    marginTop: spacing.sm,
+    flexWrap: 'wrap',
+  },
+  walletLabel: {
+    fontSize: 14,
+  },
   section: {
     gap: spacing.lg,
   },
@@ -188,16 +243,35 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '700',
   },
-  deckList: {
+  list: {
     gap: spacing.lg,
   },
   rowWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
   },
-  deckCardWide: {
+  halfCard: {
     flexGrow: 1,
     flexBasis: 320,
+  },
+  modeBody: {
+    gap: spacing.md,
+  },
+  modeTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  modeDescription: {
+    fontSize: 14,
+    lineHeight: 21,
+  },
+  example: {
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
+  },
+  exampleText: {
+    fontSize: 15,
   },
   deckTitle: {
     fontSize: 20,
@@ -225,20 +299,5 @@ const styles = StyleSheet.create({
   },
   deckButton: {
     marginTop: spacing.lg,
-  },
-  featureCard: {
-    gap: spacing.sm,
-  },
-  featureCardWide: {
-    flexGrow: 1,
-    flexBasis: 240,
-  },
-  featureTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  featureBody: {
-    fontSize: 14,
-    lineHeight: 21,
   },
 });

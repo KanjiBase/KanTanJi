@@ -24,14 +24,21 @@ export function createSession(
   });
 }
 
+/** Either `optionId` (choice questions) or `text` (typed readings). */
+export type AnswerInput = { optionId: string } | { text: string };
+
 export function submitAnswer(
   sessionId: string,
   questionId: string,
-  optionId: string,
+  answer: AnswerInput,
 ): Promise<AnswerResult> {
   return apiRequest<AnswerResult>(`/quiz/sessions/${sessionId}/answers`, {
     method: 'POST',
-    body: { question_id: questionId, option_id: optionId },
+    body: {
+      question_id: questionId,
+      option_id: 'optionId' in answer ? answer.optionId : null,
+      text: 'text' in answer ? answer.text : null,
+    },
   });
 }
 

@@ -6,10 +6,12 @@ from typing import ClassVar
 
 from app.models.deck import Deck, VocabItem
 from app.services.generators.base import (
+    AnswerType,
     GeneratedQuestion,
     GeneratorContext,
     QuestionOption,
     new_question_id,
+    usable_vocab,
 )
 
 
@@ -22,10 +24,11 @@ class TangoToImiGenerator:
     key: ClassVar[str] = "tango_to_imi"
     label: ClassVar[str] = "Word → meaning"
     description: ClassVar[str] = "Read the Japanese word and choose the correct meaning."
+    answer_type: ClassVar[AnswerType] = "choice"
 
     def generate(self, deck: Deck, context: GeneratorContext) -> list[GeneratedQuestion]:
         rng = context.rng
-        pool = [item for item in deck.vocab if item.imi]
+        pool = usable_vocab(deck)
         if len(pool) < 2:
             return []
 
@@ -38,10 +41,7 @@ class TangoToImiGenerator:
         choice_count = max(2, min(context.choice_count, len(by_meaning)))
         prompts = rng.sample(pool, k=min(context.question_count, len(pool)))
 
-        questions: list[GeneratedQuestion] = []
-        for prompt in prompts:
-            questions.append(self._build_question(prompt, by_meaning, choice_count, rng))
-        return questions
+        return [self._build_question(prompt, by_meaning, choice_count, rng) for prompt in prompts]
 
     def _build_question(
         self,
@@ -63,6 +63,7 @@ class TangoToImiGenerator:
         return GeneratedQuestion(
             id=new_question_id(),
             prompt=prompt,
+            answer_type="choice",
             options=options,
             correct_option_id=correct_option_id,
         )

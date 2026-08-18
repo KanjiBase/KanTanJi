@@ -14,8 +14,10 @@ from fastapi import Depends, Header, HTTPException, status
 from app.core.config import Settings, get_settings
 from app.models.user import User
 from app.repositories.json_deck_repository import JsonDeckRepository
+from app.repositories.json_garden_repository import JsonGardenRepository
 from app.repositories.json_user_repository import JsonUserRepository
 from app.services.auth_service import AuthService
+from app.services.garden_service import GardenService
 from app.services.quiz_service import QuizService
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
@@ -32,13 +34,24 @@ def _user_repository() -> JsonUserRepository:
 
 
 @lru_cache
+def _garden_repository() -> JsonGardenRepository:
+    return JsonGardenRepository(get_settings().gardens_path)
+
+
+@lru_cache
 def _auth_service() -> AuthService:
     return AuthService(_user_repository(), get_settings())
 
 
 @lru_cache
+def _garden_service() -> GardenService:
+    return GardenService(_garden_repository(), get_settings())
+
+
+@lru_cache
 def _quiz_service() -> QuizService:
-    return QuizService(_deck_repository(), get_settings())
+    # The garden is the reward sink: scoring points pays out bamboo.
+    return QuizService(_deck_repository(), get_settings(), rewards=_garden_service())
 
 
 def get_deck_repository() -> JsonDeckRepository:
@@ -53,9 +66,14 @@ def get_quiz_service() -> QuizService:
     return _quiz_service()
 
 
+def get_garden_service() -> GardenService:
+    return _garden_service()
+
+
 DeckRepositoryDep = Annotated[JsonDeckRepository, Depends(get_deck_repository)]
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 QuizServiceDep = Annotated[QuizService, Depends(get_quiz_service)]
+GardenServiceDep = Annotated[GardenService, Depends(get_garden_service)]
 
 
 def get_optional_user(

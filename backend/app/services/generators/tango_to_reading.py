@@ -1,0 +1,45 @@
+"""Show a word written with kanji, type its pronunciation in hiragana."""
+
+from __future__ import annotations
+
+from typing import ClassVar
+
+from app.models.deck import Deck
+from app.services.generators.base import (
+    AnswerType,
+    GeneratedQuestion,
+    GeneratorContext,
+    new_question_id,
+    usable_vocab,
+)
+from app.services.kana import contains_kanji, is_typable_reading
+
+
+class TangoToReadingGenerator:
+    key: ClassVar[str] = "tango_to_reading"
+    label: ClassVar[str] = "Word → reading"
+    description: ClassVar[str] = "Write the pronunciation of the word in hiragana."
+    answer_type: ClassVar[AnswerType] = "text"
+
+    def generate(self, deck: Deck, context: GeneratorContext) -> list[GeneratedQuestion]:
+        # Only words that actually have kanji to decode, and whose reading is
+        # pure kana -- some entries mix in katakana loanwords or punctuation,
+        # which would be unfair to type.
+        pool = [
+            item
+            for item in usable_vocab(deck)
+            if contains_kanji(item.surface) and is_typable_reading(item.reading)
+        ]
+        if not pool:
+            return []
+
+        prompts = context.rng.sample(pool, k=min(context.question_count, len(pool)))
+        return [
+            GeneratedQuestion(
+                id=new_question_id(),
+                prompt=prompt,
+                answer_type="text",
+                expected_text=prompt.reading,
+            )
+            for prompt in prompts
+        ]

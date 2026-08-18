@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import AppHeader from './src/components/AppHeader';
 import { AuthProvider } from './src/context/AuthContext';
+import { GardenProvider } from './src/context/GardenContext';
 import { NavigationProvider } from './src/navigation/NavigationContext';
 import Navigator from './src/navigation/Navigator';
 import { useTheme } from './src/theme';
@@ -24,9 +25,11 @@ function AppShell() {
 export default function App() {
   return (
     <AuthProvider>
-      <NavigationProvider>
-        <AppShell />
-      </NavigationProvider>
+      <GardenProvider>
+        <NavigationProvider>
+          <AppShell />
+        </NavigationProvider>
+      </GardenProvider>
     </AuthProvider>
   );
 }
