@@ -204,6 +204,119 @@ assert cleared["bamboo"] == replaced["bamboo"] + second_cheapest["cost"] // 2
 assert cleared["tiles"] == []
 assert client.delete("/api/v1/garden/tiles/2/3", headers=auth).status_code == 400
 
+# -- custom decks -----------------------------------------------------------
+print("\n--- custom decks ---")
+full = client.get(f"/api/v1/decks/{deck_id}").json()
+first_entry = full["entries"][0]
+second_entry = full["entries"][1]
+picked_words = [item["id"] for item in second_entry["vocab"][:2]]
+
+status = client.post(
+    "/api/v1/decks/custom",
+    json={
+        "title": "  Numbers drill  ",
+        "source_deck_id": deck_id,
+        "kanji": [first_entry["kanji"]],
+        "vocab_ids": picked_words,
+    },
+)
+assert status.status_code == 401, "creating a deck must require auth"
+
+created = client.post(
+    "/api/v1/decks/custom",
+    json={
+        "title": "  Numbers drill  ",
+        "source_deck_id": deck_id,
+        "kanji": [first_entry["kanji"]],
+        "vocab_ids": picked_words,
+    },
+    headers=auth,
+)
+assert created.status_code == 201, created.text
+custom = created.json()["deck"]
+custom_id = custom["id"]
+expected_words = len(first_entry["vocab"]) + len(picked_words)
+print(
+    f"created {custom_id}: {custom['title']!r}, {custom['kanji_count']} kanji, "
+    f"{custom['vocab_count']} words (whole 「{first_entry['kanji']}」 + {len(picked_words)} picked)"
+)
+assert custom["title"] == "Numbers drill", "title should be trimmed"
+assert custom["is_custom"] and custom["source_deck_id"] == deck_id
+assert custom["vocab_count"] == expected_words, (custom["vocab_count"], expected_words)
+assert custom["kanji_count"] == 2
+
+# It shows up in the listing, but only for its owner.
+mine = {d["id"] for d in client.get("/api/v1/decks", headers=auth).json()["decks"]}
+anonymous = {d["id"] for d in client.get("/api/v1/decks").json()["decks"]}
+assert custom_id in mine and custom_id not in anonymous
+print(f"listing: {len(mine)} deck(s) signed in, {len(anonymous)} anonymous")
+
+# The deck resolves to exactly the selected words.
+detail = client.get(f"/api/v1/decks/{custom_id}", headers=auth).json()
+surfaces = [item["surface"] for entry in detail["entries"] for item in entry["vocab"]]
+print("contents:", surfaces)
+assert len(surfaces) == expected_words
+assert client.get(f"/api/v1/decks/{custom_id}").status_code == 404, "not visible to guests"
+
+# Practising it works and pays bamboo like any other deck.
+custom_session = client.post(
+    "/api/v1/quiz/sessions",
+    json={"deck_id": custom_id, "mode": "tango_to_imi", "question_count": 3},
+    headers=auth,
+)
+assert custom_session.status_code == 201, custom_session.text
+session_words = {q["prompt"]["surface"] for q in custom_session.json()["questions"]}
+print("quiz drew from:", session_words)
+assert session_words <= set(surfaces), "quiz must only use the selected words"
+
+guest_attempt = client.post(
+    "/api/v1/quiz/sessions", json={"deck_id": custom_id, "mode": "tango_to_imi"}
+)
+assert guest_attempt.status_code == 400, "guests cannot practise someone's custom deck"
+
+# Editing.
+edited = client.patch(
+    f"/api/v1/decks/custom/{custom_id}",
+    json={"title": "Renamed", "kanji": [first_entry["kanji"]], "vocab_ids": []},
+    headers=auth,
+).json()
+print(f"edited: {edited['deck']['title']!r}, now {edited['deck']['vocab_count']} words")
+assert edited["deck"]["title"] == "Renamed"
+assert edited["deck"]["vocab_count"] == len(first_entry["vocab"])
+
+reopened = client.get(f"/api/v1/decks/custom/{custom_id}", headers=auth).json()
+assert reopened["kanji"] == [first_entry["kanji"]] and reopened["vocab_ids"] == []
+
+# Validation.
+empty = client.post(
+    "/api/v1/decks/custom",
+    json={"title": "Nothing", "source_deck_id": deck_id, "kanji": [], "vocab_ids": []},
+    headers=auth,
+)
+assert empty.status_code == 400, empty.text
+print("empty selection ->", empty.json()["detail"])
+
+bad_kanji = client.post(
+    "/api/v1/decks/custom",
+    json={"title": "Bad", "source_deck_id": deck_id, "kanji": ["Ω"], "vocab_ids": []},
+    headers=auth,
+)
+assert bad_kanji.status_code == 400, bad_kanji.text
+print("unknown kanji ->", bad_kanji.json()["detail"])
+
+bad_source = client.post(
+    "/api/v1/decks/custom",
+    json={"title": "Bad", "source_deck_id": "nope", "kanji": ["一"], "vocab_ids": []},
+    headers=auth,
+)
+assert bad_source.status_code == 400, bad_source.text
+
+# Deleting.
+assert client.delete(f"/api/v1/decks/custom/{custom_id}", headers=auth).status_code == 204
+assert client.get(f"/api/v1/decks/{custom_id}", headers=auth).status_code == 404
+assert client.delete(f"/api/v1/decks/custom/{custom_id}", headers=auth).status_code == 404
+print("deleted, and gone from the catalog")
+
 # -- guests earn nothing ----------------------------------------------------
 guest_session = client.post(
     "/api/v1/quiz/sessions",

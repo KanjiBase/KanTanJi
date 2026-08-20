@@ -42,12 +42,18 @@ class DeckMeta(BaseModel):
     title: str
     kanji_count: int
     vocab_count: int
+    #: True for decks a learner assembled themselves.
+    is_custom: bool = False
+    #: For custom decks, the deck their selections point into.
+    source_deck_id: str | None = None
 
 
 class Deck(BaseModel):
     id: str
     title: str
     entries: list[KanjiEntry]
+    is_custom: bool = False
+    source_deck_id: str | None = None
 
     @property
     def vocab(self) -> list[VocabItem]:
@@ -60,4 +66,6 @@ class Deck(BaseModel):
             title=self.title,
             kanji_count=len(self.entries),
             vocab_count=len(self.vocab),
+            is_custom=self.is_custom,
+            source_deck_id=self.source_deck_id,
         )

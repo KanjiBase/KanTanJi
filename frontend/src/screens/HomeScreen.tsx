@@ -139,28 +139,43 @@ export default function HomeScreen() {
       </View>
 
       <View style={styles.section}>
-        <Text style={[styles.sectionTitle, { color: palette.text }]}>Your decks</Text>
+        <Text style={[styles.sectionTitle, { color: palette.text }]}>Decks</Text>
         {decks === null && !error ? (
           <ActivityIndicator color={palette.primary} />
         ) : (
           <View style={[styles.list, isWide && styles.rowWrap]}>
             {decks?.map((item) => (
               <Card key={item.id} style={isWide ? styles.halfCard : undefined}>
-                <Text style={[styles.deckTitle, { color: palette.text }]}>{item.title}</Text>
+                <View style={styles.deckHead}>
+                  <Text style={[styles.deckTitle, { color: palette.text }]}>{item.title}</Text>
+                  {item.is_custom ? (
+                    <View style={[styles.tag, { backgroundColor: palette.primarySoft }]}>
+                      <Text style={[styles.tagText, { color: palette.primary }]}>yours</Text>
+                    </View>
+                  ) : null}
+                </View>
                 <View style={styles.statRow}>
                   <Stat label="kanji" value={item.kanji_count} />
                   <Stat label="words" value={item.vocab_count} />
                 </View>
-                <Button
-                  label="Practise this deck"
-                  variant="secondary"
-                  onPress={() =>
-                    canStart
-                      ? navigate('quiz', { deckId: item.id })
-                      : navigate('login', { redirectTo: 'quiz' })
-                  }
-                  style={styles.deckButton}
-                />
+                <View style={styles.deckActions}>
+                  <Button
+                    label="Practise this deck"
+                    variant="secondary"
+                    onPress={() =>
+                      canStart
+                        ? navigate('quiz', { deckId: item.id })
+                        : navigate('login', { redirectTo: 'quiz' })
+                    }
+                  />
+                  {item.is_custom ? (
+                    <Button
+                      label="Edit"
+                      variant="ghost"
+                      onPress={() => navigate('decks', { editDeckId: item.id })}
+                    />
+                  ) : null}
+                </View>
               </Card>
             ))}
             {decks?.length === 0 ? (
@@ -169,6 +184,21 @@ export default function HomeScreen() {
           </View>
         )}
       </View>
+
+      <Card>
+        <View style={styles.modeBody}>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>Build your own deck</Text>
+          <Text style={[styles.modeDescription, { color: palette.textMuted }]}>
+            Struggling with a handful of kanji? Pick exactly the ones you want — whole kanji,
+            individual words, or a mix — and practise only those.
+          </Text>
+          {isAuthenticated ? (
+            <Button label="Open the deck builder" onPress={() => navigate('decks')} />
+          ) : (
+            <Banner>Sign in to build and save your own decks.</Banner>
+          )}
+        </View>
+      </Card>
 
       <Card>
         <View style={styles.modeBody}>
@@ -273,10 +303,33 @@ const styles = StyleSheet.create({
   exampleText: {
     fontSize: 15,
   },
+  deckHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginBottom: spacing.lg,
+  },
   deckTitle: {
     fontSize: 20,
     fontWeight: '700',
-    marginBottom: spacing.lg,
+    flexShrink: 1,
+  },
+  tag: {
+    borderRadius: radius.pill,
+    paddingVertical: 2,
+    paddingHorizontal: spacing.sm,
+  },
+  tagText: {
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  deckActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginTop: spacing.lg,
   },
   statRow: {
     flexDirection: 'row',
@@ -296,8 +349,5 @@ const styles = StyleSheet.create({
     fontSize: 12,
     textTransform: 'uppercase',
     letterSpacing: 0.6,
-  },
-  deckButton: {
-    marginTop: spacing.lg,
   },
 });

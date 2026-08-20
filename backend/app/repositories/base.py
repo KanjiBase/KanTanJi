@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from app.models.custom_deck import CustomDeck
 from app.models.deck import Deck, DeckMeta
 from app.models.garden import Garden
 from app.models.user import UserRecord
@@ -17,6 +18,16 @@ class DeckRepository(Protocol):
     def list_decks(self) -> list[DeckMeta]: ...
 
     def get_deck(self, deck_id: str) -> Deck | None: ...
+
+
+class CustomDeckRepository(Protocol):
+    def get(self, deck_id: str) -> CustomDeck | None: ...
+
+    def list_for_owner(self, owner_id: str) -> list[CustomDeck]: ...
+
+    def save(self, deck: CustomDeck) -> CustomDeck: ...
+
+    def delete(self, deck_id: str) -> bool: ...
 
 
 class UserRepository(Protocol):

@@ -10,6 +10,39 @@ export type DeckMeta = {
   title: string;
   kanji_count: number;
   vocab_count: number;
+  /** True for decks the learner assembled themselves. */
+  is_custom: boolean;
+  /** For custom decks, the deck their selections point into. */
+  source_deck_id: string | null;
+};
+
+export type VocabItem = {
+  id: string;
+  deck_id: string;
+  kanji: string;
+  tango_raw: string;
+  surface: string;
+  reading: string;
+  segments: RubySegment[];
+  imi: string;
+};
+
+export type KanjiEntry = {
+  kanji: string;
+  kunyomi: string[];
+  onyomi: string[];
+  vocab: VocabItem[];
+};
+
+export type DeckDetail = DeckMeta & {
+  entries: KanjiEntry[];
+};
+
+/** A saved custom deck, together with the selections that produced it. */
+export type CustomDeck = {
+  deck: DeckMeta;
+  kanji: string[];
+  vocab_ids: string[];
 };
 
 export type User = {

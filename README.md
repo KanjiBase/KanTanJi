@@ -18,6 +18,16 @@ Typed answers are aligned against the correct reading, so the exact characters y
 highlighted — and so are the ones you left out. You can type romaji (`ichinensei`) and it is
 transliterated to kana as you go, so no Japanese IME is needed.
 
+### Custom decks
+
+Practising all 486 words is rarely what you want. The deck builder lets you assemble a deck out of
+an existing one by picking **whole kanji** (everything they teach), **individual words**, or any mix
+of the two — then practise only that. Saved decks appear next to the built-in ones everywhere, and
+can be renamed, re-edited or deleted.
+
+Selections are stored as references, not copies, so a deck stays a few kilobytes no matter how much
+it contains. Decks belong to the account that made them.
+
 ### The garden
 
 Every point pays **10 bamboo** (so a half point pays 5). Spend it in the plant shop on an 8×8
@@ -107,7 +117,8 @@ kantanji/
 │   │   └── Elementary_1-80.json      # drop more decks here
 │   ├── plants.json                   # the shop catalogue
 │   └── bamboo.png
-├── state/                            # written at runtime (users.json, gardens.json), gitignored
+├── state/                            # written at runtime, gitignored
+│                                     # users.json, gardens.json, custom_decks.json
 ├── backend/
 │   ├── app/
 │   │   ├── main.py                   # app factory, CORS, router mounting
@@ -119,6 +130,7 @@ kantanji/
 │   │   │   ├── furigana.py           # parses the tango markup
 │   │   │   ├── kana.py               # normalisation + the answer diff
 │   │   │   ├── auth_service.py
+│   │   │   ├── deck_catalog.py       # built-in + user-built decks
 │   │   │   ├── quiz_service.py       # session lifecycle, scoring, rewards
 │   │   │   ├── garden_service.py     # shop, grid and the bamboo wallet
 │   │   │   └── generators/           # pluggable exercise types
@@ -136,7 +148,7 @@ kantanji/
 │       ├── hooks/                    # useResponsive, useQuizSession
 │       ├── lib/romaji.ts             # romaji → hiragana transliteration
 │       ├── navigation/               # tiny dependency-free router
-│       ├── screens/                  # Home, Login, Quiz, Garden
+│       ├── screens/                  # Home, Login, Quiz, DeckBuilder, Garden
 │       ├── theme/                    # light + dark palettes, spacing, radii
 │       └── types/                    # mirrors the backend schemas
 └── docker-compose.yml
@@ -196,8 +208,12 @@ All endpoints live under `/api/v1`.
 | POST   | `/auth/register`                |      | Create an account, returns a bearer token |
 | POST   | `/auth/login`                   |      | Sign in, returns a bearer token           |
 | GET    | `/auth/me`                      | ✔    | Current user                              |
-| GET    | `/decks`                        |      | Deck list with counts                     |
-| GET    | `/decks/{deck_id}`              |      | Full deck, parsed                         |
+| GET    | `/decks`                        | opt. | Built-in decks, plus your own when signed in |
+| GET    | `/decks/{deck_id}`              | opt. | Full deck, parsed                         |
+| POST   | `/decks/custom`                 | ✔    | Build a deck from selected kanji / words  |
+| GET    | `/decks/custom/{deck_id}`       | ✔    | The stored selections, for re-editing     |
+| PATCH  | `/decks/custom/{deck_id}`       | ✔    | Rename or change the selection            |
+| DELETE | `/decks/custom/{deck_id}`       | ✔    | Delete a deck                             |
 | GET    | `/quiz/modes`                   |      | Exercise types and their answer format    |
 | POST   | `/quiz/sessions`                | opt. | Start a quiz (signed in ⇒ earns bamboo)   |
 | GET    | `/quiz/sessions/{id}`           |      | Current state of a quiz                   |

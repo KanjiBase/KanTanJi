@@ -31,9 +31,10 @@ def call(method: str, path: str, body: dict | None = None, token: str | None = N
     )
     try:
         with urllib.request.urlopen(request) as response:
-            return response.status, json.loads(response.read().decode("utf-8"))
+            # 204 No Content has an empty body.
+            return response.status, json.loads(response.read().decode("utf-8") or "null")
     except urllib.error.HTTPError as exc:
-        return exc.code, json.loads(exc.read().decode("utf-8") or "{}")
+        return exc.code, json.loads(exc.read().decode("utf-8") or "null")
 
 
 def mutate(reading: str) -> str:
@@ -130,24 +131,83 @@ cheapest = min(shop["plants"], key=lambda p: p["cost"])
 print(f"\nshop: {len(shop['plants'])} plants, cheapest {cheapest['name']} @ {cheapest['cost']}")
 
 _, before = call("GET", "/garden", token=token)
-status, planted = call("POST", "/garden/tiles", {"x": 3, "y": 4, "plant_id": cheapest["id"]}, token)
+# The garden may already have things in it (you have been playing), so find a
+# free tile rather than assuming an empty board.
+taken = {(tile["x"], tile["y"]) for tile in before["tiles"]}
+spot = next(
+    (x, y) for y in range(before["size"]) for x in range(before["size"]) if (x, y) not in taken
+)
+status, planted = call(
+    "POST", "/garden/tiles", {"x": spot[0], "y": spot[1], "plant_id": cheapest["id"]}, token
+)
 assert status == 200, planted
-print(f"planted at (3,4): {before['bamboo']} -> {planted['bamboo']}")
+print(f"planted at {spot}: {before['bamboo']} -> {planted['bamboo']}")
 assert planted["bamboo"] == before["bamboo"] - cheapest["cost"]
-assert planted["tiles"][0]["x"] == 3 and planted["tiles"][0]["y"] == 4
+assert any(t["x"] == spot[0] and t["y"] == spot[1] for t in planted["tiles"])
 
-status, oob = call("POST", "/garden/tiles", {"x": 8, "y": 0, "plant_id": cheapest["id"]}, token)
+status, oob = call("POST", "/garden/tiles", {"x": before["size"], "y": 0, "plant_id": cheapest["id"]}, token)
 print(f"out-of-bounds tile -> {status}: {oob.get('detail')}")
 assert status == 400
 
-status, cleared = call("DELETE", "/garden/tiles/3/4", token=token)
+status, cleared = call("DELETE", f"/garden/tiles/{spot[0]}/{spot[1]}", token=token)
 assert status == 200, cleared
 print(f"dug up: {planted['bamboo']} -> {cleared['bamboo']} (half of {cheapest['cost']} refunded)")
 assert cleared["bamboo"] == planted["bamboo"] + cheapest["cost"] // 2
-assert cleared["tiles"] == []
+assert len(cleared["tiles"]) == len(before["tiles"])
 
 status, _ = call("GET", "/garden")
 print(f"unauthenticated /garden -> {status}")
 assert status == 401
+
+# ----------------------------------------------------------- custom decks ---
+first = deck["entries"][0]
+picked = [item["id"] for item in deck["entries"][1]["vocab"][:2]]
+status, made = call(
+    "POST",
+    "/decks/custom",
+    {
+        "title": "live check deck",
+        "source_deck_id": DECK,
+        "kanji": [first["kanji"]],
+        "vocab_ids": picked,
+    },
+    token,
+)
+assert status == 201, made
+custom = made["deck"]
+want_words = len(first["vocab"]) + len(picked)
+print(
+    f"\nbuilt {custom['id']}: whole 「{first['kanji']}」 + {len(picked)} picked "
+    f"= {custom['vocab_count']} words across {custom['kanji_count']} kanji"
+)
+assert custom["is_custom"] and custom["vocab_count"] == want_words
+
+status, listing = call("GET", "/decks", token=token)
+assert custom["id"] in {d["id"] for d in listing["decks"]}
+status, public = call("GET", "/decks")
+assert custom["id"] not in {d["id"] for d in public["decks"]}, "custom decks must stay private"
+
+status, custom_detail = call("GET", f"/decks/{custom['id']}", token=token)
+allowed = {i["surface"] for e in custom_detail["entries"] for i in e["vocab"]}
+status, custom_quiz = call(
+    "POST",
+    "/quiz/sessions",
+    {"deck_id": custom["id"], "mode": "tango_to_imi", "question_count": 4},
+    token,
+)
+assert status == 201, custom_quiz
+drawn = {q["prompt"]["surface"] for q in custom_quiz["questions"]}
+print(f"quiz on the custom deck drew {drawn} (all within the {len(allowed)} selected)")
+assert drawn <= allowed
+
+status, _ = call("POST", "/quiz/sessions", {"deck_id": custom["id"], "mode": "tango_to_imi"})
+print(f"guest practising someone's custom deck -> {status}")
+assert status == 400
+
+status, _ = call("DELETE", f"/decks/custom/{custom['id']}", token=token)
+assert status == 204
+status, _ = call("GET", f"/decks/{custom['id']}", token=token)
+assert status == 404
+print("deleted cleanly")
 
 print("\nOK")

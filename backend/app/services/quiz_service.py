@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from typing import Protocol
 
 from app.core.config import Settings
-from app.repositories.json_deck_repository import JsonDeckRepository
+from app.services.deck_catalog import DeckCatalog
 from app.services.generators import (
     DEFAULT_MODE,
     FULL_CREDIT,
@@ -94,7 +94,7 @@ class InMemorySessionStore:
 class QuizService:
     def __init__(
         self,
-        decks: JsonDeckRepository,
+        decks: DeckCatalog,
         settings: Settings,
         rewards: RewardSink | None = None,
         store: InMemorySessionStore | None = None,
@@ -114,7 +114,8 @@ class QuizService:
         owner_id: str | None = None,
         seed: int | None = None,
     ) -> QuizSession:
-        deck = self._decks.get_deck(deck_id)
+        # Custom decks belong to their owner, so resolution needs the user.
+        deck = self._decks.resolve(deck_id, owner_id)
         if deck is None:
             raise QuizError(f"Deck '{deck_id}' was not found.")
 

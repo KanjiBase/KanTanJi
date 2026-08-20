@@ -13,10 +13,12 @@ from fastapi import Depends, Header, HTTPException, status
 
 from app.core.config import Settings, get_settings
 from app.models.user import User
+from app.repositories.json_custom_deck_repository import JsonCustomDeckRepository
 from app.repositories.json_deck_repository import JsonDeckRepository
 from app.repositories.json_garden_repository import JsonGardenRepository
 from app.repositories.json_user_repository import JsonUserRepository
 from app.services.auth_service import AuthService
+from app.services.deck_catalog import DeckCatalog
 from app.services.garden_service import GardenService
 from app.services.quiz_service import QuizService
 
@@ -29,6 +31,11 @@ def _deck_repository() -> JsonDeckRepository:
 
 
 @lru_cache
+def _custom_deck_repository() -> JsonCustomDeckRepository:
+    return JsonCustomDeckRepository(get_settings().custom_decks_path)
+
+
+@lru_cache
 def _user_repository() -> JsonUserRepository:
     return JsonUserRepository(get_settings().users_path)
 
@@ -36,6 +43,11 @@ def _user_repository() -> JsonUserRepository:
 @lru_cache
 def _garden_repository() -> JsonGardenRepository:
     return JsonGardenRepository(get_settings().gardens_path)
+
+
+@lru_cache
+def _deck_catalog() -> DeckCatalog:
+    return DeckCatalog(_deck_repository(), _custom_deck_repository())
 
 
 @lru_cache
@@ -51,11 +63,11 @@ def _garden_service() -> GardenService:
 @lru_cache
 def _quiz_service() -> QuizService:
     # The garden is the reward sink: scoring points pays out bamboo.
-    return QuizService(_deck_repository(), get_settings(), rewards=_garden_service())
+    return QuizService(_deck_catalog(), get_settings(), rewards=_garden_service())
 
 
-def get_deck_repository() -> JsonDeckRepository:
-    return _deck_repository()
+def get_deck_catalog() -> DeckCatalog:
+    return _deck_catalog()
 
 
 def get_auth_service() -> AuthService:
@@ -70,7 +82,7 @@ def get_garden_service() -> GardenService:
     return _garden_service()
 
 
-DeckRepositoryDep = Annotated[JsonDeckRepository, Depends(get_deck_repository)]
+DeckCatalogDep = Annotated[DeckCatalog, Depends(get_deck_catalog)]
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 QuizServiceDep = Annotated[QuizService, Depends(get_quiz_service)]
 GardenServiceDep = Annotated[GardenService, Depends(get_garden_service)]

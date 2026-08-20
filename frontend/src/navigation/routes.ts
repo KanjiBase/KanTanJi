@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 
+import DeckBuilderScreen from '../screens/DeckBuilderScreen';
 import GardenScreen from '../screens/GardenScreen';
 import HomeScreen from '../screens/HomeScreen';
 import LoginScreen from '../screens/LoginScreen';
@@ -13,6 +14,7 @@ export type RouteParamList = {
   home: undefined;
   login: { redirectTo?: RouteName } | undefined;
   quiz: { deckId?: string; mode?: string } | undefined;
+  decks: { editDeckId?: string } | undefined;
   garden: undefined;
 };
 
@@ -29,6 +31,7 @@ export type RouteDefinition = {
 export const ROUTES: Record<RouteName, RouteDefinition> = {
   home: { component: HomeScreen, title: 'Home' },
   quiz: { component: QuizScreen, title: 'Practice' },
+  decks: { component: DeckBuilderScreen, title: 'Decks', requiresAuth: true },
   garden: { component: GardenScreen, title: 'Garden', requiresAuth: true },
   login: { component: LoginScreen },
 };

@@ -75,6 +75,10 @@ class Settings(BaseSettings):
     def gardens_path(self) -> Path:
         return self.state_dir / "gardens.json"
 
+    @property
+    def custom_decks_path(self) -> Path:
+        return self.state_dir / "custom_decks.json"
+
 
 @lru_cache
 def get_settings() -> Settings:
