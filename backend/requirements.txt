@@ -2,3 +2,11 @@ fastapi==0.121.2
 uvicorn[standard]==0.40.0
 pydantic==2.13.1
 pydantic-settings==2.13.0
+
+# database
+SQLAlchemy[asyncio]==2.0.52
+asyncpg==0.31.0
+alembic==1.19.2
+
+# auth
+PyJWT==2.13.0

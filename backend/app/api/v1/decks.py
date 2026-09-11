@@ -1,16 +1,20 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Response, status
 
-from app.api.deps import CurrentUserDep, DeckCatalogDep, OptionalUserDep
+from app.api.deps import CurrentUserDep, DeckCatalogDep, OptionalUserDep, SessionDep
 from app.schemas.deck import (
     CreateCustomDeckRequest,
     CustomDeckResponse,
     DeckDetailResponse,
     DeckListResponse,
+    DeckSummary,
+    ImportDeckRequest,
+    ImportDeckResponse,
     UpdateCustomDeckRequest,
 )
-from app.services.deck_catalog import DeckCatalogError
+from app.services.deck_catalog import DeckCatalog, DeckCatalogError
+from app.services.deck_io import deck_to_document
 
 router = APIRouter(prefix="/decks", tags=["decks"])
 
@@ -21,18 +25,72 @@ def _not_found(deck_id: str) -> HTTPException:
     )
 
 
+async def _custom_response(catalog: DeckCatalog, deck_id: str, user_id: str) -> CustomDeckResponse:
+    deck = await catalog.resolve(deck_id, user_id)
+    selection = await catalog.get_selection(deck_id, user_id)
+    if deck is None or selection is None:
+        raise _not_found(deck_id)
+    kanji, vocab_ids = selection
+    return CustomDeckResponse(
+        deck=DeckSummary.from_meta(deck.meta), kanji=kanji, vocab_ids=vocab_ids
+    )
+
+
 @router.get("", response_model=DeckListResponse)
-def list_decks(catalog: DeckCatalogDep, user: OptionalUserDep) -> DeckListResponse:
+async def list_decks(catalog: DeckCatalogDep, user: OptionalUserDep) -> DeckListResponse:
     """Built-in decks, plus the signed-in user's own decks."""
-    return DeckListResponse(decks=catalog.list_for(user.id if user else None))
+    metas = await catalog.list_for(user.id if user else None)
+    return DeckListResponse(decks=[DeckSummary.from_meta(meta) for meta in metas])
 
 
+# -- import / export --------------------------------------------------------
+@router.post("/import", response_model=ImportDeckResponse, status_code=status.HTTP_201_CREATED)
+async def import_deck(
+    payload: ImportDeckRequest,
+    catalog: DeckCatalogDep,
+    session: SessionDep,
+    user: CurrentUserDep,
+) -> ImportDeckResponse:
+    """Load a deck document into the database as a deck of your own.
+
+    Imports through the API are always personal, so they can never overwrite the
+    shared library — that is the CLI's job (``python -m app.cli import``).
+    """
+    try:
+        deck = await catalog.import_document(
+            payload.entries, slug=payload.slug, title=payload.title, owner_id=user.id
+        )
+    except DeckCatalogError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    await session.commit()
+
+    meta = deck.meta
+    return ImportDeckResponse(
+        deck=DeckSummary.from_meta(meta),
+        imported_kanji=meta.kanji_count,
+        imported_vocab=meta.vocab_count,
+    )
+
+
+@router.get("/{deck_id}/export")
+async def export_deck(deck_id: str, catalog: DeckCatalogDep, user: OptionalUserDep) -> list[dict]:
+    """The deck in the same JSON format the deck files use, ready to re-import."""
+    deck = await catalog.resolve(deck_id, user.id if user else None)
+    if deck is None:
+        raise _not_found(deck_id)
+    return deck_to_document(deck)
+
+
+# -- custom decks -----------------------------------------------------------
 @router.post("/custom", response_model=CustomDeckResponse, status_code=status.HTTP_201_CREATED)
-def create_custom_deck(
-    payload: CreateCustomDeckRequest, catalog: DeckCatalogDep, user: CurrentUserDep
+async def create_custom_deck(
+    payload: CreateCustomDeckRequest,
+    catalog: DeckCatalogDep,
+    session: SessionDep,
+    user: CurrentUserDep,
 ) -> CustomDeckResponse:
     try:
-        deck = catalog.create_custom(
+        deck = await catalog.create_custom(
             user.id,
             title=payload.title,
             source_deck_id=payload.source_deck_id,
@@ -41,24 +99,20 @@ def create_custom_deck(
         )
     except DeckCatalogError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-
-    saved = catalog.get_custom(deck.id, user.id)
-    return CustomDeckResponse(
-        deck=deck.meta,
-        kanji=saved.kanji if saved else [],
-        vocab_ids=saved.vocab_ids if saved else [],
-    )
+    await session.commit()
+    return await _custom_response(catalog, deck.id, user.id)
 
 
 @router.patch("/custom/{deck_id}", response_model=CustomDeckResponse)
-def update_custom_deck(
+async def update_custom_deck(
     deck_id: str,
     payload: UpdateCustomDeckRequest,
     catalog: DeckCatalogDep,
+    session: SessionDep,
     user: CurrentUserDep,
 ) -> CustomDeckResponse:
     try:
-        deck = catalog.update_custom(
+        deck = await catalog.update_custom(
             deck_id,
             user.id,
             title=payload.title,
@@ -67,39 +121,37 @@ def update_custom_deck(
         )
     except DeckCatalogError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-
-    saved = catalog.get_custom(deck.id, user.id)
-    return CustomDeckResponse(
-        deck=deck.meta,
-        kanji=saved.kanji if saved else [],
-        vocab_ids=saved.vocab_ids if saved else [],
-    )
-
-
-@router.delete("/custom/{deck_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_custom_deck(deck_id: str, catalog: DeckCatalogDep, user: CurrentUserDep) -> None:
-    try:
-        catalog.delete_custom(deck_id, user.id)
-    except DeckCatalogError as exc:
-        raise _not_found(deck_id) from exc
+    await session.commit()
+    return await _custom_response(catalog, deck.id, user.id)
 
 
 @router.get("/custom/{deck_id}", response_model=CustomDeckResponse)
-def get_custom_deck(
+async def get_custom_deck(
     deck_id: str, catalog: DeckCatalogDep, user: CurrentUserDep
 ) -> CustomDeckResponse:
     """The stored selections, so the builder can reopen a deck for editing."""
-    saved = catalog.get_custom(deck_id, user.id)
-    deck = catalog.resolve(deck_id, user.id)
-    if saved is None or deck is None:
-        raise _not_found(deck_id)
-    return CustomDeckResponse(deck=deck.meta, kanji=saved.kanji, vocab_ids=saved.vocab_ids)
+    return await _custom_response(catalog, deck_id, user.id)
 
 
-# Declared last so "/custom/..." is never swallowed by the {deck_id} placeholder.
+# Declared last so "/custom/..." and "/import" are never swallowed by {deck_id}.
 @router.get("/{deck_id}", response_model=DeckDetailResponse)
-def get_deck(deck_id: str, catalog: DeckCatalogDep, user: OptionalUserDep) -> DeckDetailResponse:
-    deck = catalog.resolve(deck_id, user.id if user else None)
+async def get_deck(
+    deck_id: str, catalog: DeckCatalogDep, user: OptionalUserDep
+) -> DeckDetailResponse:
+    deck = await catalog.resolve(deck_id, user.id if user else None)
     if deck is None:
         raise _not_found(deck_id)
     return DeckDetailResponse.from_deck(deck)
+
+
+@router.delete("/{deck_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_deck(
+    deck_id: str, catalog: DeckCatalogDep, session: SessionDep, user: CurrentUserDep
+) -> Response:
+    """Delete one of your own decks — imported or custom. The library stays put."""
+    try:
+        await catalog.delete_deck(deck_id, user.id)
+    except DeckCatalogError as exc:
+        raise _not_found(deck_id) from exc
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

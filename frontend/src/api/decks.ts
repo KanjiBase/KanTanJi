@@ -45,6 +45,11 @@ export function fetchCustomDeck(deckId: string, signal?: AbortSignal): Promise<C
   return apiRequest<CustomDeck>(`/decks/custom/${encodeURIComponent(deckId)}`, { signal });
 }
 
-export function deleteCustomDeck(deckId: string): Promise<void> {
-  return apiRequest<void>(`/decks/custom/${encodeURIComponent(deckId)}`, { method: 'DELETE' });
+/** Deletes any deck you own — imported or custom. */
+export function deleteDeck(deckId: string): Promise<void> {
+  return apiRequest<void>(`/decks/${encodeURIComponent(deckId)}`, { method: 'DELETE' });
+}
+
+export function exportDeck(deckId: string, signal?: AbortSignal): Promise<unknown[]> {
+  return apiRequest<unknown[]>(`/decks/${encodeURIComponent(deckId)}/export`, { signal });
 }

@@ -4,7 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { ApiError } from '../api/client';
 import {
   createCustomDeck,
-  deleteCustomDeck,
+  deleteDeck,
   fetchCustomDeck,
   fetchDeck,
   listDecks,
@@ -177,7 +177,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
   const remove = async (deck: DeckMeta) => {
     setError(null);
     try {
-      await deleteCustomDeck(deck.id);
+      await deleteDeck(deck.id);
       if (editingId === deck.id) startNew();
       await refreshDeckList();
       setNotice(`Deleted “${deck.title}”.`);

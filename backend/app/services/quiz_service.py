@@ -1,8 +1,8 @@
 """Quiz session lifecycle: create -> answer question by question -> summary.
 
-Sessions live in memory, which matches the "JSON files as a mock database"
-stage of the project. Replacing ``InMemorySessionStore`` with a persistent store
-is the only change needed to survive restarts.
+Sessions live in memory in a process-wide store; only the results that matter
+(bamboo) are written to the database. Replacing ``InMemorySessionStore`` with a
+persistent one is the only change needed to survive a restart.
 """
 
 from __future__ import annotations
@@ -38,9 +38,9 @@ class RewardSink(Protocol):
     not depend on the minigame.
     """
 
-    def award_bamboo(self, user_id: str, score: float) -> int: ...
+    async def award_bamboo(self, user_id: str, score: float) -> int: ...
 
-    def balance(self, user_id: str) -> int: ...
+    async def balance(self, user_id: str) -> int: ...
 
 
 @dataclass
@@ -91,6 +91,10 @@ class InMemorySessionStore:
         return self._sessions.get(session_id)
 
 
+#: Shared across requests: the store outlives any one database session.
+SESSION_STORE = InMemorySessionStore()
+
+
 class QuizService:
     def __init__(
         self,
@@ -102,9 +106,9 @@ class QuizService:
         self._decks = decks
         self._settings = settings
         self._rewards = rewards
-        self._store = store or InMemorySessionStore()
+        self._store = store or SESSION_STORE
 
-    def create_session(
+    async def create_session(
         self,
         deck_id: str,
         *,
@@ -115,7 +119,7 @@ class QuizService:
         seed: int | None = None,
     ) -> QuizSession:
         # Custom decks belong to their owner, so resolution needs the user.
-        deck = self._decks.resolve(deck_id, owner_id)
+        deck = await self._decks.resolve(deck_id, owner_id)
         if deck is None:
             raise QuizError(f"Deck '{deck_id}' was not found.")
 
@@ -152,7 +156,7 @@ class QuizService:
             raise QuizError("Quiz session was not found or has expired.")
         return session
 
-    def answer(
+    async def answer(
         self,
         session_id: str,
         question_id: str,
@@ -178,7 +182,7 @@ class QuizService:
             self._grade_text(question, text)
         question.answered = True
 
-        awarded, balance = self._reward(session, question.score)
+        awarded, balance = await self._reward(session, question.score)
         return question, awarded, balance
 
     # -- grading ---------------------------------------------------------
@@ -208,9 +212,9 @@ class QuizService:
         )
 
     # -- rewards ---------------------------------------------------------
-    def _reward(self, session: QuizSession, score: float) -> tuple[int, int | None]:
+    async def _reward(self, session: QuizSession, score: float) -> tuple[int, int | None]:
         if self._rewards is None or session.owner_id is None:
             return 0, None
-        awarded = self._rewards.award_bamboo(session.owner_id, score)
+        awarded = await self._rewards.award_bamboo(session.owner_id, score)
         session.bamboo_awarded += awarded
-        return awarded, self._rewards.balance(session.owner_id)
+        return awarded, await self._rewards.balance(session.owner_id)

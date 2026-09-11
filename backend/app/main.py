@@ -3,20 +3,45 @@
 Run locally with::
 
     cd backend
+    alembic upgrade head
     uvicorn app.main:app --reload --port 8000
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 
 from app.api.v1 import api_router
 from app.core.config import Settings, get_settings
+from app.db.seed import seed_all
+from app.db.session import dispose_engine, get_engine, session_scope
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings: Settings = app.state.settings
+
+    async with get_engine().connect() as connection:
+        await connection.execute(text("SELECT 1"))
+    logger.info("Connected to the database")
+
+    if settings.seed_on_startup:
+        # Idempotent: existing decks are left alone, plants are upserted.
+        async with session_scope() as session:
+            result = await seed_all(session, settings)
+        logger.info("Seeding complete: %s", result)
+
+    yield
+    await dispose_engine()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -26,7 +51,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title=settings.app_name,
         version=settings.version,
         description="Backend for the Kantanji Japanese vocabulary learning app.",
+        lifespan=lifespan,
     )
+    app.state.settings = settings
 
     app.add_middleware(
         CORSMiddleware,
@@ -43,8 +70,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"status": "ok", "service": settings.app_name, "version": settings.version}
 
     @app.get(f"{settings.api_v1_prefix}/health", tags=["health"])
-    def health() -> dict[str, str]:
-        return {"status": "ok"}
+    async def health() -> dict[str, str]:
+        async with get_engine().connect() as connection:
+            await connection.execute(text("SELECT 1"))
+        return {"status": "ok", "database": "ok"}
 
     return app
 

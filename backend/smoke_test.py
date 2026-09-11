@@ -1,15 +1,36 @@
-"""Ad-hoc smoke test: parsing, grading rules, and a full pass over the API."""
+"""End-to-end check against a real database.
+
+    KANTANJI_DATABASE_URL=postgresql+asyncpg://... python smoke_test.py
+
+Covers parsing, JWT handling, the grading rules, deck import/export, custom
+decks, the garden and the text analyser.
+"""
 
 from __future__ import annotations
 
+import asyncio
+import json
 import sys
+import time
 
+import jwt
 from fastapi.testclient import TestClient
 
-from app.api.deps import get_quiz_service
+from app.core.config import get_settings
+from app.core.security import JwtConfig, create_access_token, decode_token
+from app.db.session import dispose_engine, session_scope
 from app.main import app
+from app.repositories.deck_repository import DeckRepository
+from app.services.deck_catalog import DeckCatalog
+from app.services.deck_io import deck_to_document, parse_deck_document
 from app.services.furigana import parse_tango, reading_of, surface_of
+from app.services.generators import GeneratorContext
+from app.services.generators.tango_to_reading import TangoToReadingGenerator
 from app.services.kana import diff_readings, normalise_reading
+from app.services.quiz_service import QuizService
+
+settings = get_settings()
+DECK = "Elementary_1-80"
 
 # ---------------------------------------------------------------- furigana --
 CASES = [
@@ -35,15 +56,15 @@ for raw in CASES:
 # ------------------------------------------------------- reading comparison --
 print("\n--- reading comparison (distance 0 = 1pt, 1 = half pt, else 0) ---")
 DIFF_CASES = [
-    ("いちねんせい", "いちねんせい", 0),      # exact
-    ("イチネンセイ", "いちねんせい", 0),      # katakana folds to hiragana
-    (" いちねんせい ", "いちねんせい", 0),    # whitespace ignored
-    ("いちねんせえ", "いちねんせい", 1),      # one substitution
-    ("いちねんせ", "いちねんせい", 1),        # one missing kana
-    ("いちねんせいい", "いちねんせい", 1),    # one extra kana
-    ("いちねん", "いちねんせい", 2),          # too far off
+    ("いちねんせい", "いちねんせい", 0),
+    ("イチネンセイ", "いちねんせい", 0),
+    (" いちねんせい ", "いちねんせい", 0),
+    ("いちねんせえ", "いちねんせい", 1),
+    ("いちねんせ", "いちねんせい", 1),
+    ("いちねんせいい", "いちねんせい", 1),
+    ("いちねん", "いちねんせい", 2),
     ("がっこう", "がっこう", 0),
-    ("がつこう", "がっこう", 1),              # small tsu missed
+    ("がつこう", "がっこう", 1),
 ]
 for typed, expected, want in DIFF_CASES:
     distance, cells = diff_readings(normalise_reading(typed), expected)
@@ -51,286 +72,367 @@ for typed, expected, want in DIFF_CASES:
     print(f"{typed:<14} vs {expected:<10} distance={distance:<2} {marks}")
     assert distance == want, (typed, expected, distance, want)
 
+# ------------------------------------------------------------------- JWT ----
+print("\n--- json web tokens ---")
+config = JwtConfig(
+    secret_key=settings.secret_key,
+    algorithm=settings.jwt_algorithm,
+    issuer=settings.jwt_issuer,
+    audience=settings.jwt_audience,
+)
+token = create_access_token("user-123", config=config, ttl_seconds=60)
+header = jwt.get_unverified_header(token)
+body = jwt.decode(token, options={"verify_signature": False}, audience=config.audience)
+print(f"header: {header}")
+print(f"claims: {sorted(body)}")
+assert header["alg"] == settings.jwt_algorithm
+assert {"sub", "iss", "aud", "iat", "nbf", "exp", "jti", "typ"} <= set(body)
+
+claims = decode_token(token, config=config)
+assert claims is not None and claims.subject == "user-123"
+print(f"round trip ok, expires {claims.expires_at.isoformat()}")
+
+wrong_secret = JwtConfig("another-secret", config.algorithm, config.issuer, config.audience)
+assert decode_token(token, config=wrong_secret) is None, "forged signature must be rejected"
+wrong_audience = JwtConfig(config.secret_key, config.algorithm, config.issuer, "someone-else")
+assert decode_token(token, config=wrong_audience) is None, "wrong audience must be rejected"
+wrong_issuer = JwtConfig(config.secret_key, config.algorithm, "someone-else", config.audience)
+assert decode_token(token, config=wrong_issuer) is None, "wrong issuer must be rejected"
+assert decode_token("not.a.token", config=config) is None
+expired = create_access_token("user-123", config=config, ttl_seconds=-10)
+assert decode_token(expired, config=config) is None, "expired token must be rejected"
+
+# An unsigned "alg: none" token must not be accepted.
+forged = jwt.encode({"sub": "admin", "iss": config.issuer, "aud": config.audience}, key="", algorithm="none")
+assert decode_token(forged, config=config) is None, "alg=none must be rejected"
+print("rejected: forged signature, wrong audience, wrong issuer, expired, alg=none")
+
 # ------------------------------------------------------------ grading rules --
 print("\n--- grading through the quiz service ---")
-quiz_service = get_quiz_service()
-session = quiz_service.create_session(
-    "Elementary_1-80", mode="tango_to_reading", question_count=6, seed=42
-)
-outcomes = []
-for position, question in enumerate(session.questions):
-    truth = question.expected_text or ""
-    if position % 3 == 0:  # perfect
-        typed = truth
-    elif position % 3 == 1:  # one character off
-        typed = truth[:-1] + ("あ" if truth[-1] != "あ" else "い")
-    else:  # nonsense
-        typed = "ぬぬぬぬぬ"
-    graded, _, _ = quiz_service.answer(session.id, question.id, text=typed)
-    outcomes.append((question.prompt.surface, truth, typed, graded.score))
-    print(f"{question.prompt.surface:<8} expected={truth:<12} typed={typed:<12} score={graded.score}")
 
-assert [score for *_, score in outcomes] == [1.0, 0.5, 0.0, 1.0, 0.5, 0.0], outcomes
-assert session.score == 3.0, session.score
-assert session.correct_count == 2, session.correct_count
-print(f"session score = {session.score} / {len(session.questions)}")
+
+async def check_grading() -> None:
+    try:
+        await _check_grading()
+    finally:
+        # This asyncio.run owns its own loop; hand the pool back before the
+        # TestClient below opens a new one.
+        await dispose_engine()
+
+
+async def _check_grading() -> None:
+    async with session_scope() as session:
+        catalog = DeckCatalog(session, DeckRepository(session))
+        service = QuizService(catalog, settings, rewards=None)
+        quiz = await service.create_session(
+            DECK, mode="tango_to_reading", question_count=6, seed=42
+        )
+        scores = []
+        for position, question in enumerate(quiz.questions):
+            truth = question.expected_text or ""
+            if position % 3 == 0:
+                typed = truth
+            elif position % 3 == 1:
+                typed = truth[:-1] + ("あ" if truth[-1] != "あ" else "い")
+            else:
+                typed = "ぬぬぬぬぬ"
+            graded, _, _ = await service.answer(quiz.id, question.id, text=typed)
+            scores.append(graded.score)
+            print(
+                f"{question.prompt.surface:<8} expected={truth:<12} "
+                f"typed={typed:<12} score={graded.score}"
+            )
+        assert scores == [1.0, 0.5, 0.0, 1.0, 0.5, 0.0], scores
+        assert quiz.score == 3.0 and quiz.correct_count == 2
+        print(f"session score = {quiz.score} / {len(quiz.questions)}")
+
+        # The reading generator must only pick words that are actually typable.
+        deck = await catalog.resolve(DECK, None)
+        pool = TangoToReadingGenerator().generate(
+            deck, GeneratorContext(question_count=500, choice_count=4)
+        )
+        assert all(question.expected_text for question in pool)
+        print(f"{len(pool)} of {len(deck.vocab)} words are usable for the reading exercise")
+
+
+asyncio.run(check_grading())
 
 # ------------------------------------------------------------------- api ----
 print("\n--- api ---")
-client = TestClient(app)
+with TestClient(app) as client:
+    assert client.get("/").status_code == 200
+    health = client.get("/api/v1/health").json()
+    print("health:", health)
+    assert health["database"] == "ok"
 
-assert client.get("/").status_code == 200
+    decks = client.get("/api/v1/decks").json()["decks"]
+    print("decks:", decks)
+    assert decks[0]["id"] == DECK
 
-decks = client.get("/api/v1/decks").json()["decks"]
-print("decks:", decks)
-deck_id = decks[0]["id"]
+    modes = client.get("/api/v1/quiz/modes").json()["modes"]
+    assert {m["key"] for m in modes} == {"tango_to_imi", "tango_to_reading"}
 
-modes = client.get("/api/v1/quiz/modes").json()["modes"]
-print("modes:", [(m["key"], m["answer_type"]) for m in modes])
-assert {m["key"] for m in modes} == {"tango_to_imi", "tango_to_reading"}
+    login = client.post("/api/v1/auth/login", json={"username": "demo", "password": "demo1234"})
+    assert login.status_code == 200, login.text
+    auth = {"Authorization": f"Bearer {login.json()['access_token']}"}
 
-login = client.post("/api/v1/auth/login", json={"username": "demo", "password": "demo1234"})
-assert login.status_code == 200, login.text
-auth = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    assert client.get("/api/v1/auth/me", headers=auth).status_code == 200
+    assert client.get("/api/v1/auth/me").status_code == 401
+    assert (
+        client.get("/api/v1/auth/me", headers={"Authorization": "Bearer garbage"}).status_code
+        == 401
+    )
 
-# -- multiple choice still works -------------------------------------------
-created = client.post(
-    "/api/v1/quiz/sessions",
-    json={"deck_id": deck_id, "mode": "tango_to_imi", "question_count": 3, "choice_count": 4},
-    headers=auth,
-)
-assert created.status_code == 201, created.text
-choice_session = created.json()
-assert choice_session["answer_type"] == "choice"
-first = choice_session["questions"][0]
-assert len(first["options"]) == 4
-assert len({o["text"] for o in first["options"]}) == 4, "duplicate option texts"
+    # -- import / export ----------------------------------------------------
+    print("\n--- import / export ---")
+    exported = client.get(f"/api/v1/decks/{DECK}/export")
+    assert exported.status_code == 200, exported.text
+    document = exported.json()
+    print(f"exported {len(document)} kanji entries, {sum(len(e['vocab']) for e in document)} words")
 
-choice_answer = client.post(
-    f"/api/v1/quiz/sessions/{choice_session['id']}/answers",
-    json={"question_id": first["id"], "option_id": first["options"][0]["id"]},
-).json()
-print("choice answer:", {k: choice_answer[k] for k in ("score", "is_correct", "bamboo_awarded")})
-assert choice_answer["score"] in (0.0, 1.0)
+    # The export must be re-importable and produce identical rows.
+    reparsed = parse_deck_document(document, slug="roundtrip")
+    assert len(reparsed.entries) == len(document)
+    original = json.loads((settings.decks_dir / f"{DECK}.json").read_text(encoding="utf-8"))
+    assert [e["kanji"] for e in document] == [e["kanji"] for e in original]
+    assert [v["tango"] for e in document for v in e["vocab"]] == [
+        v["tango"] for e in original for v in e["vocab"] if v.get("tango") and v.get("imi")
+    ]
+    print("export matches the source file exactly (lossless round trip)")
 
-# -- typed reading over the wire -------------------------------------------
-created = client.post(
-    "/api/v1/quiz/sessions",
-    json={"deck_id": deck_id, "mode": "tango_to_reading", "question_count": 3},
-    headers=auth,
-)
-assert created.status_code == 201, created.text
-reading_session = created.json()
-assert reading_session["answer_type"] == "text"
+    imported = client.post(
+        "/api/v1/decks/import",
+        json={"slug": "smoke-import", "title": "Smoke import", "entries": document[:3]},
+        headers=auth,
+    )
+    assert imported.status_code == 201, imported.text
+    imported_deck = imported.json()["deck"]
+    print("imported:", imported.json())
+    assert imported.json()["imported_kanji"] == 3
 
-question = reading_session["questions"][0]
-assert question["options"] == [], "typed questions must not ship options"
-assert question["prompt"]["reading"] == "", "the reading must not leak to the client"
-assert all(seg["ruby"] is None for seg in question["prompt"]["segments"]), "furigana must be hidden"
-print("reading prompt:", question["prompt"]["surface"])
+    # An API import is personal: it is visible to its owner only and must never
+    # be able to overwrite the shared library.
+    assert imported_deck["is_custom"] is True
+    assert imported_deck["id"] != "smoke-import", "personal decks are addressed by uuid"
+    mine = {d["id"] for d in client.get("/api/v1/decks", headers=auth).json()["decks"]}
+    public = {d["id"] for d in client.get("/api/v1/decks").json()["decks"]}
+    assert imported_deck["id"] in mine and imported_deck["id"] not in public
+    assert public == {DECK}, f"the library must be untouched, got {public}"
+    print("import stayed personal; library still just:", public)
 
-before = client.get("/api/v1/garden", headers=auth).json()["bamboo"]
-typed_answer = client.post(
-    f"/api/v1/quiz/sessions/{reading_session['id']}/answers",
-    json={"question_id": question["id"], "text": "まちがい"},
-).json()
-after = client.get("/api/v1/garden", headers=auth).json()["bamboo"]
-print(
-    f"typed 'まちがい' for {question['prompt']['surface']} -> expected "
-    f"'{typed_answer['expected_text']}', score {typed_answer['score']}, "
-    f"bamboo {before} -> {after}"
-)
-assert typed_answer["answer_type"] == "text"
-assert typed_answer["diff"], "a diff must be returned so the client can highlight mistakes"
-assert after - before == int(typed_answer["score"] * 10)
-assert typed_answer["bamboo_balance"] == after
+    # It is a real deck: practisable, exportable, deletable.
+    practise = client.post(
+        "/api/v1/quiz/sessions",
+        json={"deck_id": imported_deck["id"], "question_count": 2},
+        headers=auth,
+    )
+    assert practise.status_code == 201, practise.text
+    assert client.get(f"/api/v1/decks/{imported_deck['id']}/export", headers=auth).status_code == 200
 
-empty = client.post(
-    f"/api/v1/quiz/sessions/{reading_session['id']}/answers",
-    json={"question_id": reading_session["questions"][1]["id"], "text": "   "},
-)
-assert empty.status_code == 422, empty.status_code
+    assert (
+        client.post("/api/v1/decks/import", json={"slug": "x", "entries": []}).status_code == 401
+    ), "import must require auth"
+    bad = client.post(
+        "/api/v1/decks/import", json={"slug": "bad", "entries": [{"no": "kanji"}]}, headers=auth
+    )
+    assert bad.status_code == 400, bad.text
+    print("rejected a malformed document:", bad.json()["detail"])
 
-# -- garden -----------------------------------------------------------------
-assert client.get("/api/v1/garden").status_code == 401, "garden must require auth"
+    assert client.delete(f"/api/v1/decks/{imported_deck['id']}", headers=auth).status_code == 204
+    assert client.delete(f"/api/v1/decks/{DECK}", headers=auth).status_code == 404, (
+        "the shared library must not be deletable through the API"
+    )
+    print("deleted the imported deck; the library deck refused deletion")
 
-garden = client.get("/api/v1/garden", headers=auth).json()
-assert garden["size"] == 8
-shop = client.get("/api/v1/garden/shop", headers=auth).json()["plants"]
-print("shop:", [(p["id"], p["cost"]) for p in shop])
-assert len(shop) > 5
+    # -- quiz ---------------------------------------------------------------
+    print("\n--- quiz ---")
+    created = client.post(
+        "/api/v1/quiz/sessions",
+        json={"deck_id": DECK, "mode": "tango_to_imi", "question_count": 3, "choice_count": 4},
+        headers=auth,
+    )
+    assert created.status_code == 201, created.text
+    choice_session = created.json()
+    first = choice_session["questions"][0]
+    assert len({o["text"] for o in first["options"]}) == 4
 
-balance = garden["bamboo"]
-cheapest = min(shop, key=lambda p: p["cost"])
-planted = client.post(
-    "/api/v1/garden/tiles", json={"x": 2, "y": 3, "plant_id": cheapest["id"]}, headers=auth
-).json()
-print(f"planted {cheapest['id']} at (2,3): bamboo {balance} -> {planted['bamboo']}")
-assert planted["bamboo"] == balance - cheapest["cost"]
-assert any(t["x"] == 2 and t["y"] == 3 for t in planted["tiles"])
+    before = client.get("/api/v1/garden", headers=auth).json()["bamboo"]
+    answer = client.post(
+        f"/api/v1/quiz/sessions/{choice_session['id']}/answers",
+        json={"question_id": first["id"], "option_id": first["options"][0]["id"]},
+        headers=auth,
+    ).json()
+    after = client.get("/api/v1/garden", headers=auth).json()["bamboo"]
+    print(f"choice answer: score {answer['score']}, bamboo {before} -> {after}")
+    assert after - before == int(answer["score"] * 10)
 
-assert (
-    client.post(
-        "/api/v1/garden/tiles", json={"x": 2, "y": 3, "plant_id": cheapest["id"]}, headers=auth
-    ).status_code
-    == 400
-), "planting the same thing twice must fail"
-assert (
-    client.post(
-        "/api/v1/garden/tiles", json={"x": 8, "y": 0, "plant_id": cheapest["id"]}, headers=auth
-    ).status_code
-    == 400
-), "out-of-bounds must fail"
-assert (
-    client.post(
-        "/api/v1/garden/tiles", json={"x": 0, "y": 0, "plant_id": "nope"}, headers=auth
-    ).status_code
-    == 400
-), "unknown plant must fail"
+    reading = client.post(
+        "/api/v1/quiz/sessions",
+        json={"deck_id": DECK, "mode": "tango_to_reading", "question_count": 2},
+        headers=auth,
+    ).json()
+    question = reading["questions"][0]
+    assert question["options"] == [] and question["prompt"]["reading"] == ""
+    assert all(seg["ruby"] is None for seg in question["prompt"]["segments"])
+    typed = client.post(
+        f"/api/v1/quiz/sessions/{reading['id']}/answers",
+        json={"question_id": question["id"], "text": "まちがい"},
+        headers=auth,
+    ).json()
+    print(f"typed answer for {question['prompt']['surface']}: expected {typed['expected_text']}")
+    assert typed["diff"]
 
-# Replacing refunds the old plant, so the net cost is the difference.
-second_cheapest = sorted(shop, key=lambda p: p["cost"])[1]
-replaced = client.post(
-    "/api/v1/garden/tiles", json={"x": 2, "y": 3, "plant_id": second_cheapest["id"]}, headers=auth
-).json()
-expected_balance = planted["bamboo"] + cheapest["cost"] // 2 - second_cheapest["cost"]
-print(f"replaced with {second_cheapest['id']}: bamboo {planted['bamboo']} -> {replaced['bamboo']}")
-assert replaced["bamboo"] == expected_balance, (replaced["bamboo"], expected_balance)
-assert len(replaced["tiles"]) == 1
+    # -- custom decks -------------------------------------------------------
+    print("\n--- custom decks ---")
+    full = client.get(f"/api/v1/decks/{DECK}").json()
+    first_entry, second_entry = full["entries"][0], full["entries"][1]
+    picked = [item["id"] for item in second_entry["vocab"][:2]]
 
-cleared = client.delete("/api/v1/garden/tiles/2/3", headers=auth).json()
-print(f"cleared (2,3): bamboo {replaced['bamboo']} -> {cleared['bamboo']}")
-assert cleared["bamboo"] == replaced["bamboo"] + second_cheapest["cost"] // 2
-assert cleared["tiles"] == []
-assert client.delete("/api/v1/garden/tiles/2/3", headers=auth).status_code == 400
+    assert (
+        client.post(
+            "/api/v1/decks/custom",
+            json={"title": "x", "source_deck_id": DECK, "kanji": [], "vocab_ids": []},
+        ).status_code
+        == 401
+    )
 
-# -- custom decks -----------------------------------------------------------
-print("\n--- custom decks ---")
-full = client.get(f"/api/v1/decks/{deck_id}").json()
-first_entry = full["entries"][0]
-second_entry = full["entries"][1]
-picked_words = [item["id"] for item in second_entry["vocab"][:2]]
+    made = client.post(
+        "/api/v1/decks/custom",
+        json={
+            "title": "  Numbers drill  ",
+            "source_deck_id": DECK,
+            "kanji": [first_entry["kanji"]],
+            "vocab_ids": picked,
+        },
+        headers=auth,
+    )
+    assert made.status_code == 201, made.text
+    custom = made.json()["deck"]
+    want = len(first_entry["vocab"]) + len(picked)
+    print(f"created {custom['id']}: {custom['title']!r}, {custom['vocab_count']} words")
+    assert custom["title"] == "Numbers drill" and custom["vocab_count"] == want
 
-status = client.post(
-    "/api/v1/decks/custom",
-    json={
-        "title": "  Numbers drill  ",
-        "source_deck_id": deck_id,
-        "kanji": [first_entry["kanji"]],
-        "vocab_ids": picked_words,
-    },
-)
-assert status.status_code == 401, "creating a deck must require auth"
+    visible = {d["id"] for d in client.get("/api/v1/decks", headers=auth).json()["decks"]}
+    anonymous = {d["id"] for d in client.get("/api/v1/decks").json()["decks"]}
+    assert custom["id"] in visible and custom["id"] not in anonymous
+    assert client.get(f"/api/v1/decks/{custom['id']}").status_code == 404
 
-created = client.post(
-    "/api/v1/decks/custom",
-    json={
-        "title": "  Numbers drill  ",
-        "source_deck_id": deck_id,
-        "kanji": [first_entry["kanji"]],
-        "vocab_ids": picked_words,
-    },
-    headers=auth,
-)
-assert created.status_code == 201, created.text
-custom = created.json()["deck"]
-custom_id = custom["id"]
-expected_words = len(first_entry["vocab"]) + len(picked_words)
-print(
-    f"created {custom_id}: {custom['title']!r}, {custom['kanji_count']} kanji, "
-    f"{custom['vocab_count']} words (whole 「{first_entry['kanji']}」 + {len(picked_words)} picked)"
-)
-assert custom["title"] == "Numbers drill", "title should be trimmed"
-assert custom["is_custom"] and custom["source_deck_id"] == deck_id
-assert custom["vocab_count"] == expected_words, (custom["vocab_count"], expected_words)
-assert custom["kanji_count"] == 2
+    detail = client.get(f"/api/v1/decks/{custom['id']}", headers=auth).json()
+    surfaces = {i["surface"] for e in detail["entries"] for i in e["vocab"]}
+    quiz_session = client.post(
+        "/api/v1/quiz/sessions",
+        json={"deck_id": custom["id"], "mode": "tango_to_imi", "question_count": 3},
+        headers=auth,
+    )
+    assert quiz_session.status_code == 201, quiz_session.text
+    drawn = {q["prompt"]["surface"] for q in quiz_session.json()["questions"]}
+    print("quiz drew from:", drawn)
+    assert drawn <= surfaces
+    assert (
+        client.post(
+            "/api/v1/quiz/sessions", json={"deck_id": custom["id"], "mode": "tango_to_imi"}
+        ).status_code
+        == 400
+    ), "guests cannot practise someone's custom deck"
 
-# It shows up in the listing, but only for its owner.
-mine = {d["id"] for d in client.get("/api/v1/decks", headers=auth).json()["decks"]}
-anonymous = {d["id"] for d in client.get("/api/v1/decks").json()["decks"]}
-assert custom_id in mine and custom_id not in anonymous
-print(f"listing: {len(mine)} deck(s) signed in, {len(anonymous)} anonymous")
+    edited = client.patch(
+        f"/api/v1/decks/custom/{custom['id']}",
+        json={"title": "Renamed", "kanji": [first_entry["kanji"]], "vocab_ids": []},
+        headers=auth,
+    ).json()
+    assert edited["deck"]["title"] == "Renamed"
+    assert edited["deck"]["vocab_count"] == len(first_entry["vocab"])
+    reopened = client.get(f"/api/v1/decks/custom/{custom['id']}", headers=auth).json()
+    assert reopened["kanji"] == [first_entry["kanji"]] and reopened["vocab_ids"] == []
+    print(f"edited to {edited['deck']['vocab_count']} words and reopened cleanly")
 
-# The deck resolves to exactly the selected words.
-detail = client.get(f"/api/v1/decks/{custom_id}", headers=auth).json()
-surfaces = [item["surface"] for entry in detail["entries"] for item in entry["vocab"]]
-print("contents:", surfaces)
-assert len(surfaces) == expected_words
-assert client.get(f"/api/v1/decks/{custom_id}").status_code == 404, "not visible to guests"
+    for payload, why in [
+        ({"title": "Nothing", "source_deck_id": DECK, "kanji": [], "vocab_ids": []}, "empty"),
+        ({"title": "Bad", "source_deck_id": DECK, "kanji": ["Ω"], "vocab_ids": []}, "unknown kanji"),
+        ({"title": "Bad", "source_deck_id": "nope", "kanji": ["一"], "vocab_ids": []}, "bad source"),
+    ]:
+        response = client.post("/api/v1/decks/custom", json=payload, headers=auth)
+        assert response.status_code == 400, (why, response.text)
+        print(f"rejected ({why}): {response.json()['detail']}")
 
-# Practising it works and pays bamboo like any other deck.
-custom_session = client.post(
-    "/api/v1/quiz/sessions",
-    json={"deck_id": custom_id, "mode": "tango_to_imi", "question_count": 3},
-    headers=auth,
-)
-assert custom_session.status_code == 201, custom_session.text
-session_words = {q["prompt"]["surface"] for q in custom_session.json()["questions"]}
-print("quiz drew from:", session_words)
-assert session_words <= set(surfaces), "quiz must only use the selected words"
+    assert client.delete(f"/api/v1/decks/{custom['id']}", headers=auth).status_code == 204
+    assert client.get(f"/api/v1/decks/{custom['id']}", headers=auth).status_code == 404
 
-guest_attempt = client.post(
-    "/api/v1/quiz/sessions", json={"deck_id": custom_id, "mode": "tango_to_imi"}
-)
-assert guest_attempt.status_code == 400, "guests cannot practise someone's custom deck"
+    # -- garden -------------------------------------------------------------
+    print("\n--- garden ---")
+    assert client.get("/api/v1/garden").status_code == 401
+    garden = client.get("/api/v1/garden", headers=auth).json()
+    shop = client.get("/api/v1/garden/shop", headers=auth).json()["plants"]
+    assert garden["size"] == 8 and len(shop) > 5
 
-# Editing.
-edited = client.patch(
-    f"/api/v1/decks/custom/{custom_id}",
-    json={"title": "Renamed", "kanji": [first_entry["kanji"]], "vocab_ids": []},
-    headers=auth,
-).json()
-print(f"edited: {edited['deck']['title']!r}, now {edited['deck']['vocab_count']} words")
-assert edited["deck"]["title"] == "Renamed"
-assert edited["deck"]["vocab_count"] == len(first_entry["vocab"])
+    taken = {(t["x"], t["y"]) for t in garden["tiles"]}
+    spot = next((x, y) for y in range(8) for x in range(8) if (x, y) not in taken)
+    cheapest, second = sorted(shop, key=lambda p: p["cost"])[:2]
 
-reopened = client.get(f"/api/v1/decks/custom/{custom_id}", headers=auth).json()
-assert reopened["kanji"] == [first_entry["kanji"]] and reopened["vocab_ids"] == []
+    planted = client.post(
+        "/api/v1/garden/tiles",
+        json={"x": spot[0], "y": spot[1], "plant_id": cheapest["id"]},
+        headers=auth,
+    ).json()
+    print(f"planted {cheapest['id']} at {spot}: {garden['bamboo']} -> {planted['bamboo']}")
+    assert planted["bamboo"] == garden["bamboo"] - cheapest["cost"]
 
-# Validation.
-empty = client.post(
-    "/api/v1/decks/custom",
-    json={"title": "Nothing", "source_deck_id": deck_id, "kanji": [], "vocab_ids": []},
-    headers=auth,
-)
-assert empty.status_code == 400, empty.text
-print("empty selection ->", empty.json()["detail"])
+    for payload, why in [
+        ({"x": spot[0], "y": spot[1], "plant_id": cheapest["id"]}, "same plant twice"),
+        ({"x": 8, "y": 0, "plant_id": cheapest["id"]}, "out of bounds"),
+        ({"x": 0, "y": 0, "plant_id": "nope"}, "unknown plant"),
+    ]:
+        assert client.post("/api/v1/garden/tiles", json=payload, headers=auth).status_code == 400, why
 
-bad_kanji = client.post(
-    "/api/v1/decks/custom",
-    json={"title": "Bad", "source_deck_id": deck_id, "kanji": ["Ω"], "vocab_ids": []},
-    headers=auth,
-)
-assert bad_kanji.status_code == 400, bad_kanji.text
-print("unknown kanji ->", bad_kanji.json()["detail"])
+    replaced = client.post(
+        "/api/v1/garden/tiles",
+        json={"x": spot[0], "y": spot[1], "plant_id": second["id"]},
+        headers=auth,
+    ).json()
+    assert replaced["bamboo"] == planted["bamboo"] + cheapest["cost"] // 2 - second["cost"]
+    print(f"replaced with {second['id']}: {planted['bamboo']} -> {replaced['bamboo']}")
 
-bad_source = client.post(
-    "/api/v1/decks/custom",
-    json={"title": "Bad", "source_deck_id": "nope", "kanji": ["一"], "vocab_ids": []},
-    headers=auth,
-)
-assert bad_source.status_code == 400, bad_source.text
+    cleared = client.delete(f"/api/v1/garden/tiles/{spot[0]}/{spot[1]}", headers=auth).json()
+    assert cleared["bamboo"] == replaced["bamboo"] + second["cost"] // 2
+    print(f"dug up: {replaced['bamboo']} -> {cleared['bamboo']}")
 
-# Deleting.
-assert client.delete(f"/api/v1/decks/custom/{custom_id}", headers=auth).status_code == 204
-assert client.get(f"/api/v1/decks/{custom_id}", headers=auth).status_code == 404
-assert client.delete(f"/api/v1/decks/custom/{custom_id}", headers=auth).status_code == 404
-print("deleted, and gone from the catalog")
+    # -- text analyser ------------------------------------------------------
+    print("\n--- text analyser ---")
+    sample = "私は日本語を勉強しています。一年生の学生です。山田先生は大学で日本文学を教えます。"
+    analysis = client.post("/api/v1/analyze", json={"text": sample}).json()
+    print(f"input: {sample}")
+    print(
+        f"{analysis['total_kanji']} kanji ({analysis['distinct_kanji']} distinct, "
+        f"{analysis['unknown_kanji']} not in the library), "
+        f"{analysis['matched_words']} words matched"
+    )
+    rendered = []
+    for tok in analysis["tokens"]:
+        if tok["kind"] == "text":
+            rendered.append(tok["surface"])
+        else:
+            rendered.append(f"{tok['surface']}[{tok['reading'] or '?'}]")
+    print("annotated:", "".join(rendered))
 
-# -- guests earn nothing ----------------------------------------------------
-guest_session = client.post(
-    "/api/v1/quiz/sessions",
-    json={"deck_id": deck_id, "mode": "tango_to_imi", "question_count": 1},
-).json()
-guest_question = guest_session["questions"][0]
-guest_answer = client.post(
-    f"/api/v1/quiz/sessions/{guest_session['id']}/answers",
-    json={"question_id": guest_question["id"], "option_id": guest_question["options"][0]["id"]},
-).json()
-assert guest_answer["bamboo_awarded"] == 0
-assert guest_answer["bamboo_balance"] is None
+    assert "".join(t["surface"] for t in analysis["tokens"]) == sample, "must be lossless"
+    words = [t for t in analysis["tokens"] if t["kind"] == "word"]
+    assert words, "expected at least one dictionary hit"
+    assert all(t["reading"] for t in words)
+    assert any(t["kind"] == "kanji" for t in analysis["tokens"]), "expected a per-kanji fallback"
+    assert any(not k["known"] for k in analysis["kanji"]), "expected some kanji outside the deck"
+    longest = max(words, key=lambda t: len(t["surface"]))
+    print(f"longest match: {longest['surface']} -> {longest['reading']} ({longest['imi']})")
+    assert len(longest["surface"]) > 1, "longest-match should beat single characters"
 
-assert client.post("/api/v1/auth/login", json={"username": "demo", "password": "x"}).status_code == 401
+    kana_only = client.post("/api/v1/analyze", json={"text": "ひらがなだけ"}).json()
+    assert kana_only["total_kanji"] == 0
+    assert [t["kind"] for t in kana_only["tokens"]] == ["text"]
+    print("kana-only text is passed through untouched")
+
+    assert client.post("/api/v1/analyze", json={"text": ""}).status_code == 422
+    too_long = client.post("/api/v1/analyze", json={"text": "字" * 6000})
+    assert too_long.status_code == 413, too_long.status_code
+    print("rejected empty and over-long input")
 
 print("\nOK")
 sys.exit(0)

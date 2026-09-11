@@ -1,0 +1,128 @@
+"""Command line tools for the database.
+
+    python -m app.cli seed [--force]         import data/ into the database
+    python -m app.cli import <file> [--slug] import one deck JSON file
+    python -m app.cli export <deck> [-o f]   write a deck back out as JSON
+    python -m app.cli decks                  list what is in the database
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import sys
+from pathlib import Path
+
+from app.core.config import get_settings
+from app.db.seed import seed_all
+from app.db.session import dispose_engine, session_scope
+from app.repositories.deck_repository import DeckRepository
+from app.services.deck_catalog import DeckCatalog, DeckCatalogError
+from app.services.deck_io import DeckDocumentError, deck_to_json, parse_deck_file
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+
+
+async def _seed(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    async with session_scope() as session:
+        result = await seed_all(session, settings, force=args.force)
+    print(
+        f"decks imported: {result['decks']}, plants: {result['plants']}, "
+        f"demo user created: {result['demo_user']}"
+    )
+    return 0
+
+
+async def _import(args: argparse.Namespace) -> int:
+    path = Path(args.path)
+    if not path.is_file():
+        print(f"No such file: {path}", file=sys.stderr)
+        return 1
+    try:
+        parsed = parse_deck_file(path)
+    except DeckDocumentError as exc:
+        print(f"Cannot import {path.name}: {exc}", file=sys.stderr)
+        return 1
+    if args.slug:
+        parsed.slug = args.slug
+
+    async with session_scope() as session:
+        catalog = DeckCatalog(session, DeckRepository(session))
+        deck = await catalog.import_parsed(parsed)
+    print(f"imported '{deck.id}': {len(deck.entries)} kanji, {len(deck.vocab)} words")
+    return 0
+
+
+async def _export(args: argparse.Namespace) -> int:
+    async with session_scope() as session:
+        catalog = DeckCatalog(session, DeckRepository(session))
+        deck = await catalog.resolve(args.deck, None)
+    if deck is None:
+        print(f"Deck '{args.deck}' was not found.", file=sys.stderr)
+        return 1
+
+    payload = deck_to_json(deck)
+    if args.output:
+        Path(args.output).write_text(payload, encoding="utf-8")
+        print(f"wrote {args.output} ({len(deck.vocab)} words)")
+    else:
+        print(payload)
+    return 0
+
+
+async def _list_decks(args: argparse.Namespace) -> int:
+    async with session_scope() as session:
+        metas = await DeckRepository(session).metas(None)
+    if args.json:
+        print(json.dumps([m.model_dump(mode="json", exclude={"db_id"}) for m in metas], indent=2))
+    else:
+        for meta in metas:
+            print(f"{meta.id:<24} {meta.kanji_count:>4} kanji {meta.vocab_count:>5} words  {meta.title}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="app.cli", description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    seed = sub.add_parser("seed", help="import data/ into the database")
+    seed.add_argument("--force", action="store_true", help="re-import decks that already exist")
+    seed.set_defaults(handler=_seed)
+
+    importer = sub.add_parser("import", help="import one deck JSON file")
+    importer.add_argument("path")
+    importer.add_argument("--slug", help="deck id to import as (defaults to the file name)")
+    importer.set_defaults(handler=_import)
+
+    exporter = sub.add_parser("export", help="write a deck out as JSON")
+    exporter.add_argument("deck", help="deck id or slug")
+    exporter.add_argument("-o", "--output", help="file to write (default: stdout)")
+    exporter.set_defaults(handler=_export)
+
+    listing = sub.add_parser("decks", help="list decks in the database")
+    listing.add_argument("--json", action="store_true")
+    listing.set_defaults(handler=_list_decks)
+
+    return parser
+
+
+async def _run(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return await args.handler(args)
+    except DeckCatalogError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    finally:
+        await dispose_engine()
+
+
+def main(argv: list[str] | None = None) -> int:
+    return asyncio.run(_run(argv))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,13 +1,14 @@
 """Application configuration.
 
 Every value can be overridden with an environment variable prefixed with
-``KANTANJI_`` (for example ``KANTANJI_DATA_DIR=/app/data``), which is how the
-Docker image points the app at its bundled data directory.
+``KANTANJI_`` (for example ``KANTANJI_DATABASE_URL=...``), which is how the
+Docker image is pointed at its Postgres service.
 """
 
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field, PostgresDsn, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # .../backend/app/core/config.py -> parents[2] == .../backend
@@ -24,21 +25,30 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "Kantanji API"
-    version: str = "0.2.0"
+    version: str = "0.3.0"
     api_v1_prefix: str = "/api/v1"
 
-    # --- mock "database" -------------------------------------------------
-    # `data_dir` holds content that ships with the app and is only ever read
-    # (decks, the plant catalogue). `state_dir` holds everything the running
-    # app writes, which is what a Docker volume needs to be mounted on.
-    # Swapping either for a real database means replacing the repository
-    # implementations in app/repositories, nothing else.
+    # --- database --------------------------------------------------------
+    database_url: PostgresDsn = Field(
+        default="postgresql+asyncpg://kantanji:kantanji@localhost:5432/kantanji",
+        description="SQLAlchemy async URL. Must use the asyncpg driver.",
+    )
+    db_echo: bool = False
+    db_pool_size: int = 5
+    db_max_overflow: int = 10
+
+    # --- seed data -------------------------------------------------------
+    #: JSON that ships with the app. Imported into an empty database on start-up
+    #: and usable at any time through the import/export endpoints and CLI.
     data_dir: Path = PROJECT_ROOT / "data"
-    state_dir: Path = PROJECT_ROOT / "state"
+    seed_on_startup: bool = True
 
     # --- auth ------------------------------------------------------------
     secret_key: str = "dev-only-secret-change-me"
-    token_ttl_seconds: int = 7 * 24 * 60 * 60
+    jwt_algorithm: str = "HS256"
+    jwt_issuer: str = "kantanji"
+    jwt_audience: str = "kantanji-app"
+    access_token_ttl_seconds: int = 7 * 24 * 60 * 60
     seed_demo_user: bool = True
     demo_username: str = "demo"
     demo_password: str = "demo1234"
@@ -56,8 +66,21 @@ class Settings(BaseSettings):
     #: Bamboo awarded per point scored in a practice exercise.
     bamboo_per_point: int = 10
 
+    # --- text analyser ---------------------------------------------------
+    max_analyze_length: int = 5000
+
     # --- http ------------------------------------------------------------
     cors_origins: list[str] = ["*"]
+
+    @field_validator("database_url")
+    @classmethod
+    def require_async_driver(cls, value: PostgresDsn) -> PostgresDsn:
+        if value.scheme != "postgresql+asyncpg":
+            raise ValueError(
+                "database_url must use the postgresql+asyncpg driver, "
+                f"got {value.scheme!r}"
+            )
+        return value
 
     @property
     def decks_dir(self) -> Path:
@@ -68,16 +91,9 @@ class Settings(BaseSettings):
         return self.data_dir / "plants.json"
 
     @property
-    def users_path(self) -> Path:
-        return self.state_dir / "users.json"
-
-    @property
-    def gardens_path(self) -> Path:
-        return self.state_dir / "gardens.json"
-
-    @property
-    def custom_decks_path(self) -> Path:
-        return self.state_dir / "custom_decks.json"
+    def sync_database_url(self) -> str:
+        """Alembic runs migrations synchronously."""
+        return str(self.database_url).replace("+asyncpg", "")
 
 
 @lru_cache

@@ -1,0 +1,45 @@
+"""User persistence."""
+
+from __future__ import annotations
+
+import uuid
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db import models
+from app.models.user import User
+
+
+class UserRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    @staticmethod
+    def to_domain(record: models.User) -> User:
+        return User(
+            id=str(record.id),
+            username=record.username,
+            display_name=record.display_name,
+            created_at=record.created_at,
+        )
+
+    async def get_by_id(self, user_id: str) -> models.User | None:
+        try:
+            parsed = uuid.UUID(user_id)
+        except (ValueError, AttributeError, TypeError):
+            return None
+        return await self._session.get(models.User, parsed)
+
+    async def get_by_username(self, username: str) -> models.User | None:
+        # Usernames are case-insensitive; a functional unique index backs this up.
+        stmt = select(models.User).where(func.lower(models.User.username) == username.strip().lower())
+        return await self._session.scalar(stmt)
+
+    async def create(self, *, username: str, display_name: str, password_hash: str) -> models.User:
+        record = models.User(
+            username=username, display_name=display_name, password_hash=password_hash
+        )
+        self._session.add(record)
+        await self._session.flush()
+        return record

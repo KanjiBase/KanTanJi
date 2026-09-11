@@ -1,23 +1,39 @@
 services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: kantanji
+      POSTGRES_PASSWORD: kantanji
+      POSTGRES_DB: kantanji
+    volumes:
+      - kantanji-pgdata:/var/lib/postgresql/data
+    ports:
+      # Exposed so you can point psql or a local backend at it.
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kantanji -d kantanji"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   backend:
     build:
       # Root context so the shared data/ directory ends up in the image.
       context: .
       dockerfile: backend/Dockerfile
     image: kantanji-backend
+    depends_on:
+      db:
+        condition: service_healthy
     environment:
+      KANTANJI_DATABASE_URL: postgresql+asyncpg://kantanji:kantanji@db:5432/kantanji
       KANTANJI_DATA_DIR: /app/data
-      KANTANJI_STATE_DIR: /app/state
       # Requests reach the API through the nginx proxy on the same origin, so
       # CORS is only needed if you point a dev client at this container.
       KANTANJI_CORS_ORIGINS: '["*"]'
-      # Change this before exposing the app outside localhost.
+      # Signs the JWTs. Change this before exposing the app outside localhost.
       KANTANJI_SECRET_KEY: dev-only-secret-change-me
-    volumes:
-      # Keeps registered users and their gardens across container restarts.
-      # Only the writable state lives here -- decks and the plant catalogue stay
-      # in the image, so updating them is just a rebuild.
-      - kantanji-state:/app/state
     ports:
       - "8000:8000"
     restart: unless-stopped
@@ -34,4 +50,4 @@ services:
     restart: unless-stopped
 
 volumes:
-  kantanji-state:
+  kantanji-pgdata:

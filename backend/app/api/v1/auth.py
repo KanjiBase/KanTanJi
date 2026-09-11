@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, status
 
-from app.api.deps import AuthServiceDep, CurrentUserDep
+from app.api.deps import AuthServiceDep, CurrentUserDep, SessionDep
 from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse, UserPublic
 from app.services.auth_service import AuthError
 
@@ -10,19 +10,23 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def register(payload: RegisterRequest, auth: AuthServiceDep) -> TokenResponse:
+async def register(
+    payload: RegisterRequest, auth: AuthServiceDep, session: SessionDep
+) -> TokenResponse:
     try:
-        user = auth.register(payload.username, payload.password, payload.display_name)
+        user = await auth.register(payload.username, payload.password, payload.display_name)
     except AuthError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    await session.commit()
+
     token, ttl = auth.issue_token(user)
     return TokenResponse(access_token=token, expires_in=ttl, user=UserPublic.from_user(user))
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(payload: LoginRequest, auth: AuthServiceDep) -> TokenResponse:
+async def login(payload: LoginRequest, auth: AuthServiceDep) -> TokenResponse:
     try:
-        user = auth.authenticate(payload.username, payload.password)
+        user = await auth.authenticate(payload.username, payload.password)
     except AuthError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -34,5 +38,5 @@ def login(payload: LoginRequest, auth: AuthServiceDep) -> TokenResponse:
 
 
 @router.get("/me", response_model=UserPublic)
-def me(user: CurrentUserDep) -> UserPublic:
+async def me(user: CurrentUserDep) -> UserPublic:
     return UserPublic.from_user(user)

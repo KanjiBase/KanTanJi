@@ -1,11 +1,13 @@
 """Domain models for study decks.
 
-A deck file on disk is a list of kanji entries, each holding a list of
-vocabulary items (``tango`` = the word, ``imi`` = its meaning). The models below
-are the normalised, parsed representation the rest of the app works with.
+These are the shapes the services and API work with. The repository layer maps
+SQLAlchemy rows onto them, so nothing above the repositories deals with ORM
+objects, lazy loading or database identifiers.
 """
 
 from __future__ import annotations
+
+import uuid
 
 from pydantic import BaseModel, Field
 
@@ -18,8 +20,8 @@ class RubySegment(BaseModel):
 
 
 class VocabItem(BaseModel):
-    id: str
-    deck_id: str
+    id: str = Field(description="Public id of the vocabulary row (a UUID).")
+    deck_id: str = Field(description="Public id of the deck this word is stored in.")
     kanji: str = Field(description="The kanji this vocabulary item belongs to.")
     tango_raw: str = Field(description="Original markup, e.g. '一<いち>年<ねん>生<せい>'.")
     surface: str = Field(description="The word without furigana markup, e.g. '一年生'.")
@@ -38,18 +40,22 @@ class KanjiEntry(BaseModel):
 class DeckMeta(BaseModel):
     """Lightweight deck description, used for deck listings."""
 
+    #: Public identifier: the slug for built-in decks, the UUID for custom ones.
     id: str
+    #: Database primary key. Never leaves the service layer.
+    db_id: uuid.UUID
     title: str
     kanji_count: int
     vocab_count: int
     #: True for decks a learner assembled themselves.
     is_custom: bool = False
-    #: For custom decks, the deck their selections point into.
+    #: For custom decks, the public id of the deck their selections point into.
     source_deck_id: str | None = None
 
 
 class Deck(BaseModel):
     id: str
+    db_id: uuid.UUID
     title: str
     entries: list[KanjiEntry]
     is_custom: bool = False
@@ -63,6 +69,7 @@ class Deck(BaseModel):
     def meta(self) -> DeckMeta:
         return DeckMeta(
             id=self.id,
+            db_id=self.db_id,
             title=self.title,
             kanji_count=len(self.entries),
             vocab_count=len(self.vocab),

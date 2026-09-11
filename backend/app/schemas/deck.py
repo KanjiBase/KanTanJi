@@ -1,35 +1,37 @@
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 from app.models.deck import Deck, DeckMeta, KanjiEntry
 
 
-class DeckListResponse(BaseModel):
-    decks: list[DeckMeta]
+class DeckSummary(BaseModel):
+    """Deck description as sent to clients (no database ids)."""
 
-
-class DeckDetailResponse(BaseModel):
     id: str
     title: str
     kanji_count: int
     vocab_count: int
     is_custom: bool
     source_deck_id: str | None
+
+    @classmethod
+    def from_meta(cls, meta: DeckMeta) -> "DeckSummary":
+        return cls(**meta.model_dump(exclude={"db_id"}))
+
+
+class DeckListResponse(BaseModel):
+    decks: list[DeckSummary]
+
+
+class DeckDetailResponse(DeckSummary):
     entries: list[KanjiEntry]
 
     @classmethod
     def from_deck(cls, deck: Deck) -> "DeckDetailResponse":
-        meta = deck.meta
-        return cls(
-            id=deck.id,
-            title=deck.title,
-            kanji_count=meta.kanji_count,
-            vocab_count=meta.vocab_count,
-            is_custom=deck.is_custom,
-            source_deck_id=deck.source_deck_id,
-            entries=deck.entries,
-        )
+        return cls(**deck.meta.model_dump(exclude={"db_id"}), entries=deck.entries)
 
 
 class CreateCustomDeckRequest(BaseModel):
@@ -52,6 +54,26 @@ class UpdateCustomDeckRequest(BaseModel):
 class CustomDeckResponse(BaseModel):
     """The saved deck, plus the selections that produced it."""
 
-    deck: DeckMeta
+    deck: DeckSummary
     kanji: list[str]
     vocab_ids: list[str]
+
+
+class ImportDeckRequest(BaseModel):
+    """Import a deck in the project's JSON format.
+
+    An existing deck with the same slug is replaced, which makes importing an
+    edited export the natural way to update a deck.
+    """
+
+    slug: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._-]+$")
+    title: str | None = Field(default=None, max_length=128)
+    entries: list[dict[str, Any]] = Field(
+        description="The deck document: a list of {kanji, kunyomi, onyomi, vocab}."
+    )
+
+
+class ImportDeckResponse(BaseModel):
+    deck: DeckSummary
+    imported_kanji: int
+    imported_vocab: int

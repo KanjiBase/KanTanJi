@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, status
 
-from app.api.deps import OptionalUserDep, QuizServiceDep
+from app.api.deps import OptionalUserDep, QuizServiceDep, SessionDep
 from app.schemas.quiz import (
     AnswerRequest,
     AnswerResponse,
@@ -20,7 +20,7 @@ router = APIRouter(prefix="/quiz", tags=["quiz"])
 
 
 @router.get("/modes", response_model=QuizModesResponse)
-def list_modes() -> QuizModesResponse:
+async def list_modes() -> QuizModesResponse:
     return QuizModesResponse(
         modes=[
             QuizModeInfo(
@@ -32,11 +32,11 @@ def list_modes() -> QuizModesResponse:
 
 
 @router.post("/sessions", response_model=QuizSessionPublic, status_code=status.HTTP_201_CREATED)
-def create_session(
+async def create_session(
     payload: CreateSessionRequest, quiz: QuizServiceDep, user: OptionalUserDep
 ) -> QuizSessionPublic:
     try:
-        session = quiz.create_session(
+        session = await quiz.create_session(
             payload.deck_id,
             mode=payload.mode,
             question_count=payload.question_count,
@@ -49,7 +49,7 @@ def create_session(
 
 
 @router.get("/sessions/{session_id}", response_model=QuizSessionPublic)
-def get_session(session_id: str, quiz: QuizServiceDep) -> QuizSessionPublic:
+async def get_session(session_id: str, quiz: QuizServiceDep) -> QuizSessionPublic:
     try:
         session = quiz.get_session(session_id)
     except QuizError as exc:
@@ -58,9 +58,11 @@ def get_session(session_id: str, quiz: QuizServiceDep) -> QuizSessionPublic:
 
 
 @router.post("/sessions/{session_id}/answers", response_model=AnswerResponse)
-def answer_question(session_id: str, payload: AnswerRequest, quiz: QuizServiceDep) -> AnswerResponse:
+async def answer_question(
+    session_id: str, payload: AnswerRequest, quiz: QuizServiceDep, db: SessionDep
+) -> AnswerResponse:
     try:
-        question, awarded, balance = quiz.answer(
+        question, awarded, balance = await quiz.answer(
             session_id,
             payload.question_id,
             option_id=payload.option_id,
@@ -69,6 +71,8 @@ def answer_question(session_id: str, payload: AnswerRequest, quiz: QuizServiceDe
         session = quiz.get_session(session_id)
     except QuizError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    # The bamboo award is the only thing that touches the database here.
+    await db.commit()
 
     return AnswerResponse(
         question_id=question.id,

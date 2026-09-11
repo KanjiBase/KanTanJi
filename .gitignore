@@ -10,9 +10,6 @@ dist/
 .expo/
 *.log
 
-# runtime state of the JSON mock database (users, gardens)
-state/
-
 # secrets
 *.env*
 !*.env.example

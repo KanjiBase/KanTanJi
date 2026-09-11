@@ -1,0 +1,356 @@
+import React, { useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { analyzeText } from '../api/analyze';
+import { ApiError } from '../api/client';
+import Banner from '../components/Banner';
+import Button from '../components/Button';
+import Card from '../components/Card';
+import FuriganaToken from '../components/FuriganaToken';
+import Screen from '../components/Screen';
+import { useResponsive } from '../hooks/useResponsive';
+import { radius, spacing, useTheme } from '../theme';
+import type { AnalyzeResult, AnalyzedToken } from '../types';
+
+const SAMPLE = '山田先生は大学で日本文学を教えます。一年生の学生は先月から花見に行きました。';
+
+export default function ReaderScreen() {
+  const { palette } = useTheme();
+  const { isWide } = useResponsive();
+
+  const [text, setText] = useState('');
+  const [result, setResult] = useState<AnalyzeResult | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  //-- Which tokens have had their furigana revealed, by position in the list.
+  const [revealed, setRevealed] = useState<Set<number>>(new Set());
+  const [selected, setSelected] = useState<AnalyzedToken | null>(null);
+
+  const annotatable = useMemo(
+    () => (result?.tokens ?? []).filter((token) => token.kind !== 'text' && token.known).length,
+    [result],
+  );
+  const allRevealed = result !== null && revealed.size >= annotatable && annotatable > 0;
+
+  const analyze = async (input?: string) => {
+    const source = (input ?? text).trim();
+    if (!source) {
+      setError('Paste or type some Japanese text first.');
+      return;
+    }
+    setError(null);
+    setAnalyzing(true);
+    try {
+      const analysis = await analyzeText(source);
+      setResult(analysis);
+      setRevealed(new Set());
+      setSelected(null);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not analyse that text.');
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const toggleToken = (index: number, token: AnalyzedToken) => {
+    setSelected(token);
+    setRevealed((current) => {
+      const next = new Set(current);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
+  };
+
+  const revealAll = () => {
+    if (!result) return;
+    setRevealed(
+      allRevealed
+        ? new Set()
+        : new Set(
+            result.tokens
+              .map((token, index) => (token.kind !== 'text' && token.known ? index : -1))
+              .filter((index) => index >= 0),
+          ),
+    );
+  };
+
+  return (
+    <Screen>
+      <View style={styles.titleBlock}>
+        <Text style={[styles.pageTitle, { color: palette.text }]}>Reader</Text>
+        <Text style={[styles.muted, { color: palette.textMuted }]}>
+          Paste Japanese text and every kanji you know gets a reading — hidden until you tap it, so
+          you can test yourself first.
+        </Text>
+      </View>
+
+      <Card>
+        <View style={styles.form}>
+          <TextInput
+            value={text}
+            onChangeText={setText}
+            multiline
+            numberOfLines={5}
+            placeholder="日本語のテキストをここに貼り付けてください。"
+            placeholderTextColor={palette.textMuted}
+            accessibilityLabel="Japanese text to analyse"
+            style={[
+              styles.input,
+              {
+                backgroundColor: palette.surfaceAlt,
+                borderColor: palette.border,
+                color: palette.text,
+              },
+            ]}
+          />
+          <View style={styles.formActions}>
+            <Button
+              label="Show the readings"
+              onPress={() => analyze()}
+              loading={analyzing}
+              fullWidth={!isWide}
+            />
+            <Button
+              label="Try an example"
+              variant="secondary"
+              onPress={() => {
+                setText(SAMPLE);
+                void analyze(SAMPLE);
+              }}
+              fullWidth={!isWide}
+            />
+          </View>
+        </View>
+      </Card>
+
+      {error ? <Banner tone="error">{error}</Banner> : null}
+
+      {result ? (
+        <>
+          <View style={styles.statsRow}>
+            <Stat label="kanji" value={result.total_kanji} />
+            <Stat label="distinct" value={result.distinct_kanji} />
+            <Stat label="words found" value={result.matched_words} />
+            <Stat label="not in library" value={result.unknown_kanji} />
+          </View>
+
+          <Card>
+            <View style={styles.readerHead}>
+              <Text style={[styles.sectionTitle, { color: palette.text }]}>Your text</Text>
+              <Button
+                label={allRevealed ? 'Hide all' : 'Reveal all'}
+                variant="ghost"
+                onPress={revealAll}
+              />
+            </View>
+
+            <View style={styles.passage}>
+              {result.tokens.map((token, index) =>
+                token.kind === 'text' ? (
+                  <Text
+                    key={index}
+                    style={[styles.plain, { fontSize: isWide ? 24 : 20, color: palette.text }]}
+                  >
+                    {token.surface}
+                  </Text>
+                ) : (
+                  <FuriganaToken
+                    key={index}
+                    token={token}
+                    revealed={revealed.has(index)}
+                    onPress={() => toggleToken(index, token)}
+                    fontSize={isWide ? 24 : 20}
+                  />
+                ),
+              )}
+            </View>
+
+            <Text style={[styles.hint, { color: palette.textMuted }]}>
+              Tap any underlined word to show its furigana. Greyed-out characters are not in your
+              library yet.
+            </Text>
+          </Card>
+
+          {selected ? (
+            <Card>
+              <View style={styles.detail}>
+                <Text style={[styles.detailWord, { color: palette.text }]}>{selected.surface}</Text>
+                <Text style={[styles.detailReading, { color: palette.primary }]}>
+                  {selected.reading ?? 'no reading available'}
+                </Text>
+                {selected.imi ? (
+                  <Text style={[styles.muted, { color: palette.textMuted }]}>{selected.imi}</Text>
+                ) : null}
+                {selected.candidates.length > 1 ? (
+                  <View style={styles.candidates}>
+                    <Text style={[styles.candidateLabel, { color: palette.textMuted }]}>
+                      {selected.kind === 'word' ? 'Also read' : 'Readings'}
+                    </Text>
+                    <View style={styles.chips}>
+                      {selected.candidates.map((candidate, index) => (
+                        <View
+                          key={`${candidate.reading}-${index}`}
+                          style={[styles.chip, { backgroundColor: palette.surfaceAlt }]}
+                        >
+                          <Text style={[styles.chipText, { color: palette.text }]}>
+                            {candidate.reading}
+                          </Text>
+                          {candidate.imi ? (
+                            <Text style={[styles.chipMuted, { color: palette.textMuted }]}>
+                              {candidate.imi}
+                            </Text>
+                          ) : null}
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+              </View>
+            </Card>
+          ) : null}
+
+          {result.kanji.length > 0 ? (
+            <View style={styles.section}>
+              <Text style={[styles.sectionTitle, { color: palette.text }]}>
+                Kanji in this text
+              </Text>
+              <View style={styles.kanjiGrid}>
+                {result.kanji.map((entry) => (
+                  <View
+                    key={entry.character}
+                    style={[
+                      styles.kanjiCard,
+                      {
+                        backgroundColor: palette.surface,
+                        borderColor: entry.known ? palette.border : palette.dangerSoft,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.kanjiGlyph,
+                        { color: entry.known ? palette.text : palette.textMuted },
+                      ]}
+                    >
+                      {entry.character}
+                    </Text>
+                    <View style={styles.kanjiText}>
+                      {entry.known ? (
+                        <>
+                          <Text style={[styles.kanjiReading, { color: palette.text }]}>
+                            {entry.onyomi.join(' · ') || '—'}
+                          </Text>
+                          <Text style={[styles.kanjiReading, { color: palette.textMuted }]}>
+                            {entry.kunyomi.join(' · ') || '—'}
+                          </Text>
+                        </>
+                      ) : (
+                        <Text style={[styles.kanjiReading, { color: palette.textMuted }]}>
+                          not in your decks
+                        </Text>
+                      )}
+                      <Text style={[styles.kanjiCount, { color: palette.textMuted }]}>
+                        ×{entry.occurrences}
+                      </Text>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            </View>
+          ) : null}
+        </>
+      ) : null}
+    </Screen>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  const { palette } = useTheme();
+  return (
+    <View style={[styles.stat, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+      <Text style={[styles.statValue, { color: palette.text }]}>{value}</Text>
+      <Text style={[styles.statLabel, { color: palette.textMuted }]}>{label}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  titleBlock: { gap: spacing.xs },
+  pageTitle: { fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
+  muted: { fontSize: 15, lineHeight: 22 },
+  form: { gap: spacing.lg },
+  input: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing.lg,
+    fontSize: 17,
+    minHeight: 130,
+    textAlignVertical: 'top',
+    ...({ outlineStyle: 'none' } as object),
+  },
+  formActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  stat: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
+    flexGrow: 1,
+    flexBasis: 110,
+  },
+  statValue: { fontSize: 22, fontWeight: '700' },
+  statLabel: { fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.6 },
+  readerHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    marginBottom: spacing.lg,
+  },
+  sectionTitle: { fontSize: 20, fontWeight: '700' },
+  section: { gap: spacing.md },
+  passage: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'flex-end',
+    rowGap: spacing.sm,
+  },
+  plain: { lineHeight: 34, alignSelf: 'flex-end', paddingBottom: 3 },
+  hint: { fontSize: 13, lineHeight: 19, marginTop: spacing.lg },
+  detail: { gap: spacing.sm },
+  detailWord: { fontSize: 30, fontWeight: '700' },
+  detailReading: { fontSize: 20, fontWeight: '600' },
+  candidates: { gap: spacing.sm, marginTop: spacing.sm },
+  candidateLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  chip: {
+    borderRadius: radius.md,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    maxWidth: 320,
+  },
+  chipText: { fontSize: 16, fontWeight: '600' },
+  chipMuted: { fontSize: 13 },
+  kanjiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  kanjiCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
+    flexGrow: 1,
+    flexBasis: 200,
+  },
+  kanjiGlyph: { fontSize: 30, fontWeight: '700', minWidth: 36, textAlign: 'center' },
+  kanjiText: { flexShrink: 1, flexGrow: 1 },
+  kanjiReading: { fontSize: 13 },
+  kanjiCount: { fontSize: 12 },
+});

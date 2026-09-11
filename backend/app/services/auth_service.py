@@ -4,77 +4,78 @@ from __future__ import annotations
 
 import logging
 
+from sqlalchemy.exc import IntegrityError
+
 from app.core.config import Settings
-from app.core.security import create_token, decode_token, hash_password, verify_password
+from app.core.security import JwtConfig, create_access_token, decode_token, hash_password, verify_password
 from app.models.user import User
-from app.repositories.json_user_repository import JsonUserRepository
+from app.repositories.user_repository import UserRepository
 
 logger = logging.getLogger(__name__)
 
 MIN_PASSWORD_LENGTH = 8
 MIN_USERNAME_LENGTH = 3
 
+#: Compared against when the username does not exist, so a missing account and a
+#: wrong password take a comparable amount of time.
+_DUMMY_HASH = hash_password("not-a-real-password")
+
 
 class AuthError(Exception):
     """Raised for any recoverable authentication problem."""
 
 
+def jwt_config(settings: Settings) -> JwtConfig:
+    return JwtConfig(
+        secret_key=settings.secret_key,
+        algorithm=settings.jwt_algorithm,
+        issuer=settings.jwt_issuer,
+        audience=settings.jwt_audience,
+    )
+
+
 class AuthService:
-    def __init__(self, users: JsonUserRepository, settings: Settings) -> None:
+    def __init__(self, users: UserRepository, settings: Settings) -> None:
         self._users = users
         self._settings = settings
-        if settings.seed_demo_user:
-            self._seed_demo_user()
 
-    def _seed_demo_user(self) -> None:
-        if self._users.get_by_username(self._settings.demo_username) is not None:
-            return
-        try:
-            self.register(
-                self._settings.demo_username,
-                self._settings.demo_password,
-                display_name="Demo student",
-            )
-            logger.info("Seeded demo user '%s'", self._settings.demo_username)
-        except AuthError as exc:  # pragma: no cover - defensive
-            logger.error("Could not seed demo user: %s", exc)
-
-    # -- public API ------------------------------------------------------
-    def register(self, username: str, password: str, display_name: str | None = None) -> User:
+    async def register(
+        self, username: str, password: str, display_name: str | None = None
+    ) -> User:
         username = username.strip()
         if len(username) < MIN_USERNAME_LENGTH:
             raise AuthError(f"Username must be at least {MIN_USERNAME_LENGTH} characters long.")
         if len(password) < MIN_PASSWORD_LENGTH:
             raise AuthError(f"Password must be at least {MIN_PASSWORD_LENGTH} characters long.")
+        if await self._users.get_by_username(username) is not None:
+            raise AuthError(f"Username '{username}' is already taken.")
 
-        record = JsonUserRepository.new_record(
-            username=username,
-            display_name=(display_name or username).strip(),
-            password_hash=hash_password(password),
-        )
         try:
-            self._users.create(record)
-        except ValueError as exc:
-            raise AuthError(str(exc)) from exc
-        return record.to_user()
+            record = await self._users.create(
+                username=username,
+                display_name=(display_name or username).strip(),
+                password_hash=hash_password(password),
+            )
+        except IntegrityError as exc:
+            # Two registrations racing for the same name; the unique index wins.
+            raise AuthError(f"Username '{username}' is already taken.") from exc
+        return UserRepository.to_domain(record)
 
-    def authenticate(self, username: str, password: str) -> User:
-        record = self._users.get_by_username(username.strip())
-        # Always run the hash comparison so a missing user and a wrong password
-        # take a comparable amount of time.
-        reference = record.password_hash if record else hash_password("placeholder")
+    async def authenticate(self, username: str, password: str) -> User:
+        record = await self._users.get_by_username(username)
+        reference = record.password_hash if record else _DUMMY_HASH
         if not verify_password(password, reference) or record is None:
             raise AuthError("Incorrect username or password.")
-        return record.to_user()
+        return UserRepository.to_domain(record)
 
     def issue_token(self, user: User) -> tuple[str, int]:
-        ttl = self._settings.token_ttl_seconds
-        token = create_token(user.id, secret_key=self._settings.secret_key, ttl_seconds=ttl)
+        ttl = self._settings.access_token_ttl_seconds
+        token = create_access_token(user.id, config=jwt_config(self._settings), ttl_seconds=ttl)
         return token, ttl
 
-    def user_from_token(self, token: str) -> User | None:
-        user_id = decode_token(token, secret_key=self._settings.secret_key)
-        if user_id is None:
+    async def user_from_token(self, token: str) -> User | None:
+        claims = decode_token(token, config=jwt_config(self._settings))
+        if claims is None:
             return None
-        record = self._users.get_by_id(user_id)
-        return record.to_user() if record else None
+        record = await self._users.get_by_id(claims.subject)
+        return UserRepository.to_domain(record) if record else None

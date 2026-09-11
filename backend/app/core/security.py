@@ -1,30 +1,31 @@
-"""Password hashing and signed bearer tokens.
+"""Password hashing and JSON Web Tokens.
 
-Deliberately dependency-free (stdlib only) so the template stays easy to run.
-For production, swap `hash_password`/`verify_password` for argon2/bcrypt and the
-token helpers for a JWT library -- the rest of the app only talks to this module.
+Tokens are signed JWTs (RFC 7519) issued by PyJWT. Everything token-shaped in
+the app goes through :func:`create_access_token` / :func:`decode_token`, so
+switching to asymmetric signing (RS256 with a key pair) later means changing
+this module and nothing else.
 """
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
-import json
+import logging
 import secrets
-import time
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+import jwt
+
+logger = logging.getLogger(__name__)
 
 _PBKDF2_ROUNDS = 200_000
 _ALGORITHM = "pbkdf2_sha256"
 
-
-def _b64encode(raw: bytes) -> str:
-    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-
-
-def _b64decode(value: str) -> bytes:
-    padding = "=" * (-len(value) % 4)
-    return base64.urlsafe_b64decode(value + padding)
+#: Distinguishes access tokens from any other token type added later
+#: (refresh, password reset, ...), so one can never be replayed as another.
+ACCESS_TOKEN_TYPE = "access"
 
 
 # --------------------------------------------------------------------------
@@ -55,29 +56,65 @@ def verify_password(password: str, encoded: str) -> bool:
 # --------------------------------------------------------------------------
 # Tokens
 # --------------------------------------------------------------------------
-def create_token(subject: str, *, secret_key: str, ttl_seconds: int) -> str:
-    payload = {"sub": subject, "exp": int(time.time()) + ttl_seconds}
-    body = _b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
-    signature = hmac.new(secret_key.encode("utf-8"), body.encode("ascii"), hashlib.sha256).digest()
-    return f"{body}.{_b64encode(signature)}"
+@dataclass(frozen=True)
+class TokenClaims:
+    subject: str
+    issued_at: datetime
+    expires_at: datetime
+    token_id: str
 
 
-def decode_token(token: str, *, secret_key: str) -> str | None:
-    """Return the token subject, or ``None`` when invalid/expired."""
+@dataclass(frozen=True)
+class JwtConfig:
+    secret_key: str
+    algorithm: str
+    issuer: str
+    audience: str
+
+
+def create_access_token(subject: str, *, config: JwtConfig, ttl_seconds: int) -> str:
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": subject,
+        "iss": config.issuer,
+        "aud": config.audience,
+        "iat": now,
+        "nbf": now,
+        "exp": now + timedelta(seconds=ttl_seconds),
+        "jti": uuid.uuid4().hex,
+        "typ": ACCESS_TOKEN_TYPE,
+    }
+    return jwt.encode(payload, config.secret_key, algorithm=config.algorithm)
+
+
+def decode_token(token: str, *, config: JwtConfig) -> TokenClaims | None:
+    """Validate a token and return its claims, or ``None`` when it is not usable."""
     try:
-        body, signature = token.split(".")
-    except ValueError:
+        payload = jwt.decode(
+            token,
+            config.secret_key,
+            algorithms=[config.algorithm],
+            issuer=config.issuer,
+            audience=config.audience,
+            options={"require": ["sub", "exp", "iat", "iss", "aud"]},
+        )
+    except jwt.InvalidTokenError as exc:
+        # Expired, wrong signature, wrong audience, malformed -- all the same
+        # to a caller, and none of them worth leaking back to the client.
+        logger.debug("Rejected token: %s", exc)
         return None
 
-    expected = hmac.new(secret_key.encode("utf-8"), body.encode("ascii"), hashlib.sha256).digest()
-    if not hmac.compare_digest(_b64encode(expected), signature):
+    if payload.get("typ") != ACCESS_TOKEN_TYPE:
+        logger.debug("Rejected token with type %r", payload.get("typ"))
         return None
 
-    try:
-        payload = json.loads(_b64decode(body))
-    except (ValueError, json.JSONDecodeError):
+    subject = payload.get("sub")
+    if not isinstance(subject, str) or not subject:
         return None
 
-    if int(payload.get("exp", 0)) < time.time():
-        return None
-    return payload.get("sub")
+    return TokenClaims(
+        subject=subject,
+        issued_at=datetime.fromtimestamp(payload["iat"], tz=timezone.utc),
+        expires_at=datetime.fromtimestamp(payload["exp"], tz=timezone.utc),
+        token_id=str(payload.get("jti", "")),
+    )

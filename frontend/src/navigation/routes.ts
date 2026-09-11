@@ -5,6 +5,7 @@ import GardenScreen from '../screens/GardenScreen';
 import HomeScreen from '../screens/HomeScreen';
 import LoginScreen from '../screens/LoginScreen';
 import QuizScreen from '../screens/QuizScreen';
+import ReaderScreen from '../screens/ReaderScreen';
 
 /**
  * Route table. Adding a screen = adding one entry here plus the component;
@@ -14,6 +15,7 @@ export type RouteParamList = {
   home: undefined;
   login: { redirectTo?: RouteName } | undefined;
   quiz: { deckId?: string; mode?: string } | undefined;
+  reader: undefined;
   decks: { editDeckId?: string } | undefined;
   garden: undefined;
 };
@@ -31,6 +33,7 @@ export type RouteDefinition = {
 export const ROUTES: Record<RouteName, RouteDefinition> = {
   home: { component: HomeScreen, title: 'Home' },
   quiz: { component: QuizScreen, title: 'Practice' },
+  reader: { component: ReaderScreen, title: 'Reader' },
   decks: { component: DeckBuilderScreen, title: 'Decks', requiresAuth: true },
   garden: { component: GardenScreen, title: 'Garden', requiresAuth: true },
   login: { component: LoginScreen },

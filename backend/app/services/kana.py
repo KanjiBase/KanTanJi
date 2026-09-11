@@ -45,6 +45,10 @@ def contains_kanji(text: str) -> bool:
     return _KANJI_RE.search(text) is not None
 
 
+def is_kanji(char: str) -> bool:
+    return bool(char) and _KANJI_RE.match(char) is not None
+
+
 DiffStatus = Literal["match", "substitution", "missing", "extra"]
 
 

@@ -187,6 +187,17 @@ export default function HomeScreen() {
 
       <Card>
         <View style={styles.modeBody}>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>Read anything</Text>
+          <Text style={[styles.modeDescription, { color: palette.textMuted }]}>
+            Paste any Japanese text into the reader. Every word it recognises gets furigana —
+            hidden until you tap it, so you can check yourself before you look.
+          </Text>
+          <Button label="Open the reader" variant="secondary" onPress={() => navigate('reader')} />
+        </View>
+      </Card>
+
+      <Card>
+        <View style={styles.modeBody}>
           <Text style={[styles.sectionTitle, { color: palette.text }]}>Build your own deck</Text>
           <Text style={[styles.modeDescription, { color: palette.textMuted }]}>
             Struggling with a handful of kanji? Pick exactly the ones you want — whole kanji,

@@ -1,21 +1,5 @@
-from app.repositories.base import (
-    CustomDeckRepository,
-    DeckRepository,
-    GardenRepository,
-    UserRepository,
-)
-from app.repositories.json_custom_deck_repository import JsonCustomDeckRepository
-from app.repositories.json_deck_repository import JsonDeckRepository
-from app.repositories.json_garden_repository import JsonGardenRepository
-from app.repositories.json_user_repository import JsonUserRepository
+from app.repositories.deck_repository import DeckRepository
+from app.repositories.garden_repository import GardenRepository
+from app.repositories.user_repository import UserRepository
 
-__all__ = [
-    "CustomDeckRepository",
-    "DeckRepository",
-    "GardenRepository",
-    "UserRepository",
-    "JsonCustomDeckRepository",
-    "JsonDeckRepository",
-    "JsonGardenRepository",
-    "JsonUserRepository",
-]
+__all__ = ["DeckRepository", "GardenRepository", "UserRepository"]

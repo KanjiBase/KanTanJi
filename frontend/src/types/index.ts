@@ -137,6 +137,48 @@ export type AnswerResult = {
   bamboo_balance: number | null;
 };
 
+// --- text analyser ---------------------------------------------------------
+
+/**
+ * `word` = matched a word in the library, `kanji` = single-character fallback,
+ * `text` = kana or punctuation passed through untouched.
+ */
+export type TokenKind = 'word' | 'kanji' | 'text';
+
+export type ReadingCandidate = {
+  reading: string;
+  imi: string | null;
+  vocab_id: string | null;
+  deck_id: string | null;
+};
+
+export type AnalyzedToken = {
+  kind: TokenKind;
+  surface: string;
+  reading: string | null;
+  segments: RubySegment[];
+  candidates: ReadingCandidate[];
+  imi: string | null;
+  known: boolean;
+};
+
+export type KanjiSummary = {
+  character: string;
+  kunyomi: string[];
+  onyomi: string[];
+  known: boolean;
+  occurrences: number;
+};
+
+export type AnalyzeResult = {
+  tokens: AnalyzedToken[];
+  kanji: KanjiSummary[];
+  total_kanji: number;
+  distinct_kanji: number;
+  unknown_kanji: number;
+  matched_words: number;
+};
+
 // --- garden ----------------------------------------------------------------
 
 export type Plant = {
