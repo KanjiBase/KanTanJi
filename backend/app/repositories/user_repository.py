@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
-from app.models.user import User
+from app.models.user import User, UserRole
 
 
 class UserRepository:
@@ -21,6 +21,7 @@ class UserRepository:
             id=str(record.id),
             username=record.username,
             display_name=record.display_name,
+            role=UserRole(record.role.value),
             created_at=record.created_at,
         )
 
@@ -36,9 +37,19 @@ class UserRepository:
         stmt = select(models.User).where(func.lower(models.User.username) == username.strip().lower())
         return await self._session.scalar(stmt)
 
-    async def create(self, *, username: str, display_name: str, password_hash: str) -> models.User:
+    async def create(
+        self,
+        *,
+        username: str,
+        display_name: str,
+        password_hash: str,
+        role: UserRole = UserRole.student,
+    ) -> models.User:
         record = models.User(
-            username=username, display_name=display_name, password_hash=password_hash
+            username=username,
+            display_name=display_name,
+            password_hash=password_hash,
+            role=models.UserRole(role.value),
         )
         self._session.add(record)
         await self._session.flush()

@@ -9,6 +9,7 @@ import Card from '../components/Card';
 import FuriganaToken from '../components/FuriganaToken';
 import Screen from '../components/Screen';
 import { useResponsive } from '../hooks/useResponsive';
+import { useI18n } from '../i18n';
 import { radius, spacing, useTheme } from '../theme';
 import type { AnalyzeResult, AnalyzedToken } from '../types';
 
@@ -16,6 +17,7 @@ const SAMPLE = '山田先生は大学で日本文学を教えます。一年生�
 
 export default function ReaderScreen() {
   const { palette } = useTheme();
+  const { t } = useI18n();
   const { isWide } = useResponsive();
 
   const [text, setText] = useState('');
@@ -35,7 +37,7 @@ export default function ReaderScreen() {
   const analyze = async (input?: string) => {
     const source = (input ?? text).trim();
     if (!source) {
-      setError('Paste or type some Japanese text first.');
+      setError(t('reader.needText'));
       return;
     }
     setError(null);
@@ -46,7 +48,7 @@ export default function ReaderScreen() {
       setRevealed(new Set());
       setSelected(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not analyse that text.');
+      setError(err instanceof ApiError ? err.message : t('reader.failed'));
     } finally {
       setAnalyzing(false);
     }
@@ -78,10 +80,9 @@ export default function ReaderScreen() {
   return (
     <Screen>
       <View style={styles.titleBlock}>
-        <Text style={[styles.pageTitle, { color: palette.text }]}>Reader</Text>
+        <Text style={[styles.pageTitle, { color: palette.text }]}>{t('reader.title')}</Text>
         <Text style={[styles.muted, { color: palette.textMuted }]}>
-          Paste Japanese text and every kanji you know gets a reading — hidden until you tap it, so
-          you can test yourself first.
+          {t('reader.subtitle')}
         </Text>
       </View>
 
@@ -92,7 +93,7 @@ export default function ReaderScreen() {
             onChangeText={setText}
             multiline
             numberOfLines={5}
-            placeholder="日本語のテキストをここに貼り付けてください。"
+            placeholder={t('reader.placeholder')}
             placeholderTextColor={palette.textMuted}
             accessibilityLabel="Japanese text to analyse"
             style={[
@@ -106,13 +107,13 @@ export default function ReaderScreen() {
           />
           <View style={styles.formActions}>
             <Button
-              label="Show the readings"
+              label={t('reader.analyse')}
               onPress={() => analyze()}
               loading={analyzing}
               fullWidth={!isWide}
             />
             <Button
-              label="Try an example"
+              label={t('reader.example')}
               variant="secondary"
               onPress={() => {
                 setText(SAMPLE);
@@ -129,17 +130,17 @@ export default function ReaderScreen() {
       {result ? (
         <>
           <View style={styles.statsRow}>
-            <Stat label="kanji" value={result.total_kanji} />
-            <Stat label="distinct" value={result.distinct_kanji} />
-            <Stat label="words found" value={result.matched_words} />
-            <Stat label="not in library" value={result.unknown_kanji} />
+            <Stat label={t('reader.statKanji')} value={result.total_kanji} />
+            <Stat label={t('reader.statDistinct')} value={result.distinct_kanji} />
+            <Stat label={t('reader.statWords')} value={result.matched_words} />
+            <Stat label={t('reader.statUnknown')} value={result.unknown_kanji} />
           </View>
 
           <Card>
             <View style={styles.readerHead}>
-              <Text style={[styles.sectionTitle, { color: palette.text }]}>Your text</Text>
+              <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('reader.yourText')}</Text>
               <Button
-                label={allRevealed ? 'Hide all' : 'Reveal all'}
+                label={allRevealed ? t('reader.hideAll') : t('reader.revealAll')}
                 variant="ghost"
                 onPress={revealAll}
               />
@@ -167,8 +168,7 @@ export default function ReaderScreen() {
             </View>
 
             <Text style={[styles.hint, { color: palette.textMuted }]}>
-              Tap any underlined word to show its furigana. Greyed-out characters are not in your
-              library yet.
+              {t('reader.tapHint')}
             </Text>
           </Card>
 
@@ -177,7 +177,7 @@ export default function ReaderScreen() {
               <View style={styles.detail}>
                 <Text style={[styles.detailWord, { color: palette.text }]}>{selected.surface}</Text>
                 <Text style={[styles.detailReading, { color: palette.primary }]}>
-                  {selected.reading ?? 'no reading available'}
+                  {selected.reading ?? t('reader.noReading')}
                 </Text>
                 {selected.imi ? (
                   <Text style={[styles.muted, { color: palette.textMuted }]}>{selected.imi}</Text>
@@ -185,7 +185,7 @@ export default function ReaderScreen() {
                 {selected.candidates.length > 1 ? (
                   <View style={styles.candidates}>
                     <Text style={[styles.candidateLabel, { color: palette.textMuted }]}>
-                      {selected.kind === 'word' ? 'Also read' : 'Readings'}
+                      {selected.kind === 'word' ? t('reader.alsoRead') : t('reader.readings')}
                     </Text>
                     <View style={styles.chips}>
                       {selected.candidates.map((candidate, index) => (
@@ -213,7 +213,7 @@ export default function ReaderScreen() {
           {result.kanji.length > 0 ? (
             <View style={styles.section}>
               <Text style={[styles.sectionTitle, { color: palette.text }]}>
-                Kanji in this text
+                {t('reader.kanjiInText')}
               </Text>
               <View style={styles.kanjiGrid}>
                 {result.kanji.map((entry) => (
@@ -247,7 +247,7 @@ export default function ReaderScreen() {
                         </>
                       ) : (
                         <Text style={[styles.kanjiReading, { color: palette.textMuted }]}>
-                          not in your decks
+                          {t('reader.notInDecks')}
                         </Text>
                       )}
                       <Text style={[styles.kanjiCount, { color: palette.textMuted }]}>

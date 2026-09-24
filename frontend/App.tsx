@@ -4,9 +4,10 @@ import { StyleSheet, View } from 'react-native';
 import AppHeader from './src/components/AppHeader';
 import { AuthProvider } from './src/context/AuthContext';
 import { GardenProvider } from './src/context/GardenContext';
+import { I18nProvider } from './src/i18n';
 import { NavigationProvider } from './src/navigation/NavigationContext';
 import Navigator from './src/navigation/Navigator';
-import { useTheme } from './src/theme';
+import { AppThemeProvider, useTheme } from './src/theme';
 
 function AppShell() {
   const { palette, isDark } = useTheme();
@@ -24,13 +25,19 @@ function AppShell() {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <GardenProvider>
-        <NavigationProvider>
-          <AppShell />
-        </NavigationProvider>
-      </GardenProvider>
-    </AuthProvider>
+    // Appearance and language wrap everything, so even the login screen and
+    // error states are themed and translated.
+    <AppThemeProvider>
+      <I18nProvider>
+        <AuthProvider>
+          <GardenProvider>
+            <NavigationProvider>
+              <AppShell />
+            </NavigationProvider>
+          </GardenProvider>
+        </AuthProvider>
+      </I18nProvider>
+    </AppThemeProvider>
   );
 }
 

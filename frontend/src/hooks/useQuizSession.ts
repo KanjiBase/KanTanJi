@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { ApiError } from '../api/client';
 import { listDecks } from '../api/decks';
-import { createSession, submitAnswer, type AnswerInput } from '../api/quiz';
+import { createSession, fetchSession, submitAnswer, type AnswerInput } from '../api/quiz';
 import { useGarden } from '../context/GardenContext';
 import type { AnswerResult, QuizQuestion, QuizSession } from '../types';
 
@@ -13,6 +13,11 @@ export type UseQuizSessionOptions = {
   mode?: string;
   questionCount?: number;
   choiceCount?: number;
+  /**
+   * Resume a session that already exists — how a homework attempt arrives,
+   * since the server created it when the student pressed Start.
+   */
+  sessionId?: string;
 };
 
 /**
@@ -24,6 +29,7 @@ export function useQuizSession({
   mode = 'tango_to_imi',
   questionCount = 10,
   choiceCount = 4,
+  sessionId,
 }: UseQuizSessionOptions) {
   const { syncBalance } = useGarden();
 
@@ -46,6 +52,15 @@ export function useQuizSession({
 
     (async () => {
       try {
+        // A homework attempt is created by the server; everything else starts here.
+        if (sessionId) {
+          const existing = await fetchSession(sessionId, controller.signal);
+          if (controller.signal.aborted) return;
+          setSession(existing);
+          setStatus('ready');
+          return;
+        }
+
         let targetDeck = deckId;
         if (!targetDeck) {
           const decks = await listDecks(controller.signal);
@@ -68,7 +83,7 @@ export function useQuizSession({
     })();
 
     return () => controller.abort();
-  }, [deckId, mode, questionCount, choiceCount, attempt]);
+  }, [deckId, mode, questionCount, choiceCount, sessionId, attempt]);
 
   const questions: QuizQuestion[] = session?.questions ?? [];
   const question: QuizQuestion | null = questions[index] ?? null;
@@ -79,6 +94,10 @@ export function useQuizSession({
   const bambooEarned = answered.reduce((total, item) => total + item.bamboo_awarded, 0);
   const isFinished = questions.length > 0 && answered.length === questions.length;
   const isLastQuestion = index === questions.length - 1;
+  //-- Points available. Equals the question count unless a teacher weighted them.
+  const maxScore = questions.reduce((total, item) => total + (item.points ?? 1), 0);
+  //-- Filed with the teacher on the last answer of a homework attempt.
+  const submission = answered.find((item) => item.submission !== null)?.submission ?? null;
 
   const answer = useCallback(
     async (input: AnswerInput) => {
@@ -117,6 +136,8 @@ export function useQuizSession({
     total: questions.length,
     result,
     score,
+    maxScore,
+    submission,
     bambooEarned,
     isFinished,
     isLastQuestion,

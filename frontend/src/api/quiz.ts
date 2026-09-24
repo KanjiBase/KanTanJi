@@ -24,6 +24,10 @@ export function createSession(
   });
 }
 
+export function fetchSession(sessionId: string, signal?: AbortSignal): Promise<QuizSession> {
+  return apiRequest<QuizSession>(`/quiz/sessions/${encodeURIComponent(sessionId)}`, { signal });
+}
+
 /** Either `optionId` (choice questions) or `text` (typed readings). */
 export type AnswerInput = { optionId: string } | { text: string };
 

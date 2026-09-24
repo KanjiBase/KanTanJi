@@ -21,7 +21,12 @@ type AuthValue = {
   /** Set when the user chose "continue as guest" instead of signing in. */
   isGuest: boolean;
   login: (username: string, password: string) => Promise<void>;
-  register: (username: string, password: string, displayName?: string) => Promise<void>;
+  register: (
+    username: string,
+    password: string,
+    displayName?: string,
+    role?: 'student' | 'teacher',
+  ) => Promise<void>;
   continueAsGuest: () => void;
   logout: () => Promise<void>;
 };
@@ -94,8 +99,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const register = useCallback(
-    async (username: string, password: string, displayName?: string) => {
-      const response = await authApi.register(username, password, displayName);
+    async (
+      username: string,
+      password: string,
+      displayName?: string,
+      role: 'student' | 'teacher' = 'student',
+    ) => {
+      const response = await authApi.register(username, password, displayName, role);
       setIsGuest(false);
       await persist({ token: response.access_token, user: response.user });
     },

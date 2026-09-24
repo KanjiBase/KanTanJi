@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.models.garden import Plant
+from app.models.user import UserRole
 from app.repositories.deck_repository import DeckRepository
 from app.repositories.garden_repository import GardenRepository
 from app.repositories.user_repository import UserRepository
@@ -75,20 +76,30 @@ async def seed_plants(session: AsyncSession, settings: Settings) -> int:
 
 
 async def seed_demo_user(session: AsyncSession, settings: Settings) -> bool:
+    """Create the demo student and a demo teacher, so both roles are reachable."""
     if not settings.seed_demo_user:
         return False
+
     users = UserRepository(session)
-    if await users.get_by_username(settings.demo_username) is not None:
-        return False
-    try:
-        await AuthService(users, settings).register(
-            settings.demo_username, settings.demo_password, display_name="Demo student"
-        )
-    except AuthError as exc:  # pragma: no cover - defensive
-        logger.error("Could not seed demo user: %s", exc)
-        return False
-    logger.info("Seeded demo user '%s'", settings.demo_username)
-    return True
+    auth = AuthService(users, settings)
+    created = False
+
+    accounts = (
+        (settings.demo_username, settings.demo_password, "Demo student", UserRole.student),
+        (settings.demo_teacher_username, settings.demo_teacher_password, "Demo teacher", UserRole.teacher),
+    )
+    for username, password, display_name, role in accounts:
+        if await users.get_by_username(username) is not None:
+            continue
+        try:
+            await auth.register(username, password, display_name, role)
+        except AuthError as exc:  # pragma: no cover - defensive
+            logger.error("Could not seed %s: %s", username, exc)
+            continue
+        logger.info("Seeded %s user '%s'", role.value, username)
+        created = True
+
+    return created
 
 
 async def seed_all(session: AsyncSession, settings: Settings, *, force: bool = False) -> dict:

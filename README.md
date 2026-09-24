@@ -5,7 +5,8 @@ A Japanese vocabulary trainer with a reader, a deck builder and a garden to grow
 - **Backend** — Python + FastAPI, PostgreSQL via SQLAlchemy 2 (async) and Alembic
 - **Frontend** — React Native (Expo SDK 57) running as a web app *and* on iOS/Android from the
   same source
-- **Auth** — JSON Web Tokens (HS256)
+- **Auth** — JSON Web Tokens (HS256), with student / teacher / admin roles
+- **Languages** — English and Czech; four colour themes, light and dark
 - **Deployment** — Docker Compose, ready for localhost
 
 ---
@@ -33,6 +34,46 @@ word is reserved either way, so revealing a reading never reflows the paragraph.
 Words the library does not know fall back to per-character readings from the kanji table; kanji it
 has never seen are greyed out. A summary lists every kanji in the text with its on/kun readings and
 how often it occurs.
+
+### Classes and homework
+
+Accounts have one of three roles.
+
+| Role | Can |
+| ---- | --- |
+| `student` | Join classes with a code, practise, hand in homework |
+| `teacher` | All of the above, plus run classes, share decks, write tests, set homework |
+| `admin` | All of the above, plus publish decks to the shared library |
+
+Students and teachers sign themselves up; **admin is granted out of band** with
+`python -m app.cli set-role <username> admin` — the register endpoint rejects it.
+
+A **teacher** creates a class and hands out its six-character join code (no O/0 or I/1, because it
+gets read off a whiteboard). They can share their own decks with the class, write **tests** by hand
+— multiple-choice or typed answers, each worth as many points as they like — and set **homework**
+with a deadline and a pass mark.
+
+Homework is either "practise this deck with this exercise" or "sit this test". Every attempt is
+stored and a student's standing is their **best** one, so retaking can only help. Lateness is
+stamped at submission time rather than derived later, so moving a deadline afterwards does not
+retroactively change who was late.
+
+The answer key never reaches a student: they get the questions with `expected_text` and
+`is_correct` stripped out.
+
+### Languages and themes
+
+The whole interface is available in **English and Czech**, picked up from the device on first run
+and switchable in Settings. `src/i18n/en.ts` is the source of truth for the key set and `cs.ts` is
+typed against it, so a missing Czech translation is a compile error rather than an English string
+leaking into the UI.
+
+Appearance has two independent axes, both saved on the device:
+
+- **Light / dark / follow the system** — there is also a quick toggle in the header.
+- **Four colour themes** — Indigo (the original), Blue, Green and Sand. Each ships its own light
+  and dark palette, with the greys tinted towards the accent rather than shared, so switching
+  changes the whole feel of the page rather than just recolouring the buttons.
 
 ### Custom decks
 
@@ -66,7 +107,8 @@ imports `data/` into the empty database, and starts serving.
 nginx proxies `/api/` to the backend container, so the browser talks to a single origin and no CORS
 configuration is needed.
 
-Sign in with the seeded demo account — **`demo` / `demo1234`** — or use *Continue as guest*.
+Two demo accounts are seeded: **`demo` / `demo1234`** (student) and
+**`teacher` / `teacher1234`** (teacher). *Continue as guest* also works, with no saved progress.
 
 Stop with `Ctrl+C`, or `docker compose down`. Data survives restarts in the `kantanji-pgdata`
 volume; use `docker compose down -v` to start from scratch.
@@ -143,6 +185,12 @@ decks ──< deck_selected_kanji >── kanji          custom-deck selections
 decks ──< deck_selected_vocab >── vocab_items
 
 users ──1 gardens ──< garden_tiles >── plants
+
+users ──< classrooms ──< classroom_members >── users
+              │  ▲
+              │  └──────── decks.classroom_id          (shared with the class)
+              └──< assignments ──< assignment_submissions >── users
+                        └── tests ──< test_questions ──< test_options
 ```
 
 `kanji` is global — one row per character with its readings. Vocabulary hangs off the
@@ -188,6 +236,8 @@ python -m app.cli seed [--force]          # import everything in data/
 python -m app.cli import <file.json>      # import one deck, replacing it if the slug exists
 python -m app.cli export <deck> -o out.json
 python -m app.cli decks [--json]          # list what is in the database
+python -m app.cli users                   # list accounts and roles
+python -m app.cli set-role <user> admin   # the only way to make an administrator
 ```
 
 ### API (manages your own decks)
@@ -248,6 +298,22 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | POST | `/garden/tiles` | ✔ | Plant (or replace) at `{x, y}` |
 | DELETE | `/garden/tiles/{x}/{y}` | ✔ | Dig up, refunding half the price |
 | POST | `/analyze` | | Furigana for arbitrary text |
+| GET | `/classrooms` | ✔ | Classes you teach, or have joined |
+| POST | `/classrooms` | teacher | Create a class |
+| POST | `/classrooms/join` | ✔ | Join with a code |
+| GET | `/classrooms/{id}` | ✔ | Members, shared decks, join code (teacher only) |
+| PATCH | `/classrooms/{id}` | teacher | Rename, archive, or reissue the join code |
+| DELETE | `/classrooms/{id}` | teacher | Delete the class, its homework and results |
+| DELETE | `/classrooms/{id}/leave` | ✔ | Leave a class |
+| DELETE | `/classrooms/{id}/members/{uid}` | teacher | Remove a student |
+| PUT/DELETE | `/classrooms/{id}/decks/{deck}` | teacher | Share / unshare one of your decks |
+| GET/POST | `/tests` | teacher | List or write tests |
+| GET | `/tests/{id}` | ✔ | The paper (answer key withheld from students) |
+| PATCH/DELETE | `/tests/{id}` | teacher | Edit or delete |
+| GET | `/assignments` | ✔ | Your homework, or your classes' progress |
+| POST | `/classrooms/{id}/assignments` | teacher | Set homework |
+| PATCH/DELETE | `/assignments/{id}` | teacher | Edit or withdraw |
+| POST | `/assignments/{id}/attempts` | ✔ | Start an attempt |
 
 The answer key never ships with a question: choice questions hide which option is right, and reading
 questions send neither the reading nor the furigana. Both are revealed only in the response to an
@@ -286,6 +352,8 @@ kantanji/
 │   │   │   ├── kana.py               # normalisation + the answer diff
 │   │   │   ├── deck_io.py            # JSON import/export
 │   │   │   ├── deck_catalog.py       # library / personal / custom decks
+│   │   │   ├── classroom_service.py  # classes, membership, deck sharing
+│   │   │   ├── assessment_service.py # tests, homework, submissions
 │   │   │   ├── quiz_service.py       # session lifecycle, scoring, rewards
 │   │   │   ├── garden_service.py     # shop, grid and the bamboo wallet
 │   │   │   ├── text_analyzer.py      # the reader's furigana engine
@@ -303,8 +371,11 @@ kantanji/
 │       ├── hooks/                    # useResponsive, useQuizSession, useDeckSelection
 │       ├── lib/romaji.ts             # romaji → hiragana transliteration
 │       ├── navigation/               # tiny dependency-free router
-│       ├── screens/                  # Home, Login, Quiz, Reader, DeckBuilder, Garden
-│       └── theme/                    # light + dark palettes
+│       ├── i18n/                     # en.ts (source of truth), cs.ts, provider
+│       ├── screens/                  # Home, Login, Quiz, Reader, DeckBuilder,
+│       │                             # Garden, Classes, Classroom, TestBuilder,
+│       │                             # Homework, Settings
+│       └── theme/                    # four themes × light/dark, provider
 └── docker-compose.yml
 ```
 
@@ -339,8 +410,13 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
   `QuestionGenerator` protocol (`answer_type` `"choice"` or `"text"`) and register it in
   `registry.py`. It appears in `/quiz/modes`, on the home page and in the reward flow automatically.
 - **New screen** — add a component in `frontend/src/screens/` and one entry in
-  `frontend/src/navigation/routes.ts`; a `title` puts it in the header menu and `requiresAuth: true`
-  gates it behind sign-in.
+  `frontend/src/navigation/routes.ts`; a `titleKey` puts it in the header menu, `requiresAuth: true`
+  gates it behind sign-in, and `roles: ['teacher', 'admin']` restricts both the route and its menu
+  entry.
+- **New language** — add a dictionary next to `frontend/src/i18n/en.ts` typed as `Dictionary`, and
+  register it in `LANGUAGES`. TypeScript then lists any key you missed.
+- **New colour theme** — add a `ThemeDefinition` (light and dark palettes) to
+  `frontend/src/theme/palettes.ts`; it appears in Settings automatically.
 - **Schema change** — edit `app/db/models.py`, run `alembic revision --autogenerate`, review the
   generated migration, then `alembic upgrade head`.
 
@@ -380,7 +456,19 @@ KANTANJI_DATABASE_URL=postgresql+asyncpg://kantanji:kantanji@localhost:5432/kant
 python live_check.py http://localhost:3000
 ```
 
+```bash
+# Roles, classrooms, tests and homework.
+python teaching_test.py
+python live_teaching_check.py http://localhost:3000
+```
+
 `smoke_test.py` covers the furigana parser, the ½-point grading rules, JWT signing and every way a
 token can be rejected, deck import/export round-tripping, custom decks and their privacy, the
-garden economy, and the reader. `live_check.py` re-checks the same flows over HTTP against the
-deployed containers.
+garden economy, and the reader.
+
+`teaching_test.py` covers role enforcement (including that admin cannot be self-granted), join
+codes and their secrecy, cross-teacher isolation, deck sharing being read-only for students, test
+validation, the answer key being withheld, deadlines and pass marks, attempts being filed with the
+best one standing, and cascading deletes.
+
+The two `live_*` scripts re-check the same flows over HTTP against the deployed containers.

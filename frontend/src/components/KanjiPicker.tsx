@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useI18n } from '../i18n';
 import { radius, spacing, useTheme } from '../theme';
 import type { KanjiEntry, VocabItem } from '../types';
 import Checkbox, { type CheckState } from './Checkbox';
@@ -28,6 +29,7 @@ export default function KanjiPicker({
   onToggleVocab,
 }: Props) {
   const { palette } = useTheme();
+  const { t } = useI18n();
 
   const state: CheckState = wholeSelected
     ? 'checked'
@@ -73,8 +75,8 @@ export default function KanjiPicker({
             </Text>
             <Text style={[styles.count, { color: palette.textMuted }]}>
               {selectedCount > 0
-                ? `${selectedCount} of ${entry.vocab.length} words`
-                : `${entry.vocab.length} words`}
+                ? t('decks.wordCount', { count: selectedCount, total: entry.vocab.length })
+                : t('decks.wordTotal', { count: entry.vocab.length })}
             </Text>
           </View>
           <Text style={[styles.chevron, { color: palette.textMuted }]}>

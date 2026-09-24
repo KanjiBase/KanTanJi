@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { useI18n } from '../i18n';
 import { radius, spacing, useTheme } from '../theme';
 import type { DiffCell } from '../types';
 
@@ -15,13 +16,14 @@ type Props = {
  */
 export default function KanaDiff({ diff, expectedText }: Props) {
   const { palette } = useTheme();
+  const { t } = useI18n();
 
   const typedCells = diff.filter((cell) => cell.actual !== null);
   const expectedCells = diff.filter((cell) => cell.expected !== null);
 
   return (
     <View style={styles.wrapper}>
-      <Row label="You typed">
+      <Row label={t('quiz.youTyped')}>
         {typedCells.map((cell, index) => {
           const wrong = cell.status !== 'match';
           return (
@@ -43,7 +45,7 @@ export default function KanaDiff({ diff, expectedText }: Props) {
         })}
       </Row>
 
-      <Row label="Correct">
+      <Row label={t('quiz.correctAnswer')}>
         {expectedCells.map((cell, index) => {
           const missed = cell.status !== 'match';
           return (

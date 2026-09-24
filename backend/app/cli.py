@@ -15,10 +15,14 @@ import logging
 import sys
 from pathlib import Path
 
+from sqlalchemy import select
+
 from app.core.config import get_settings
+from app.db import models
 from app.db.seed import seed_all
 from app.db.session import dispose_engine, session_scope
 from app.repositories.deck_repository import DeckRepository
+from app.repositories.user_repository import UserRepository
 from app.services.deck_catalog import DeckCatalog, DeckCatalogError
 from app.services.deck_io import DeckDocumentError, deck_to_json, parse_deck_file
 
@@ -84,6 +88,27 @@ async def _list_decks(args: argparse.Namespace) -> int:
     return 0
 
 
+async def _set_role(args: argparse.Namespace) -> int:
+    async with session_scope() as session:
+        users = UserRepository(session)
+        record = await users.get_by_username(args.username)
+        if record is None:
+            print(f"No user named '{args.username}'.", file=sys.stderr)
+            return 1
+        previous = record.role.value
+        record.role = models.UserRole(args.role)
+    print(f"{args.username}: {previous} -> {args.role}")
+    return 0
+
+
+async def _list_users(args: argparse.Namespace) -> int:
+    async with session_scope() as session:
+        rows = await session.scalars(select(models.User).order_by(models.User.created_at))
+        for row in rows:
+            print(f"{row.username:<24} {row.role.value:<8} {row.display_name}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="app.cli", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -105,6 +130,14 @@ def build_parser() -> argparse.ArgumentParser:
     listing = sub.add_parser("decks", help="list decks in the database")
     listing.add_argument("--json", action="store_true")
     listing.set_defaults(handler=_list_decks)
+
+    users = sub.add_parser("users", help="list accounts and their roles")
+    users.set_defaults(handler=_list_users)
+
+    role = sub.add_parser("set-role", help="grant a role (the only way to make an admin)")
+    role.add_argument("username")
+    role.add_argument("role", choices=[item.value for item in models.UserRole])
+    role.set_defaults(handler=_set_role)
 
     return parser
 

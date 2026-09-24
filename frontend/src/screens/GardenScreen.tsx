@@ -9,6 +9,7 @@ import GardenGrid from '../components/GardenGrid';
 import Screen from '../components/Screen';
 import { useGarden } from '../context/GardenContext';
 import { useResponsive } from '../hooks/useResponsive';
+import { useI18n } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
 import { CONTENT_MAX_WIDTH, radius, spacing, useTheme } from '../theme';
 import type { GardenTile, Plant } from '../types';
@@ -16,14 +17,16 @@ import type { GardenTile, Plant } from '../types';
 /** What a tap on the board does. */
 type Tool = { kind: 'plant'; plantId: string } | { kind: 'dig' } | null;
 
-const CATEGORY_LABELS: Record<string, string> = {
-  plants: 'Plants',
-  water: 'Water',
-  decor: 'Decoration',
-};
+/** i18n keys for the shop's category headings. */
+const CATEGORY_KEYS = {
+  plants: 'garden.categoryPlants',
+  water: 'garden.categoryWater',
+  decor: 'garden.categoryDecor',
+} as const;
 
 export default function GardenScreen() {
   const { palette } = useTheme();
+  const { t } = useI18n();
   const { width, isWide } = useResponsive();
   const { navigate } = useNavigation();
   const { garden, shop, isLoading, error, bamboo, plantById, plant, clear, dismissError } =
@@ -47,7 +50,7 @@ export default function GardenScreen() {
       <Screen centerContent>
         <View style={styles.centered}>
           <ActivityIndicator size="large" color={palette.primary} />
-          <Text style={[styles.muted, { color: palette.textMuted }]}>Opening your garden…</Text>
+          <Text style={[styles.muted, { color: palette.textMuted }]}>{t('garden.opening')}</Text>
         </View>
       </Screen>
     );
@@ -58,9 +61,9 @@ export default function GardenScreen() {
       <Screen centerContent>
         <Card>
           <View style={styles.gap}>
-            <Text style={[styles.heading, { color: palette.text }]}>Your garden is closed</Text>
-            <Banner tone="error">{error ?? 'Could not load your garden.'}</Banner>
-            <Button label="Back home" variant="secondary" onPress={() => navigate('home')} />
+            <Text style={[styles.heading, { color: palette.text }]}>{t('garden.closed')}</Text>
+            <Banner tone="error">{error ?? t('garden.loadFailed')}</Banner>
+            <Button label={t('common.backHome')} variant="secondary" onPress={() => navigate('home')} />
           </View>
         </Card>
       </Screen>
@@ -73,7 +76,7 @@ export default function GardenScreen() {
 
     if (tool?.kind === 'dig') {
       if (!tile) {
-        setNote('That tile is already empty.');
+        setNote(t('garden.tileEmpty'));
         return;
       }
       await clear(x, y);
@@ -89,11 +92,11 @@ export default function GardenScreen() {
       const existing = plantById(tile.plant_id);
       setNote(
         existing
-          ? `${existing.emoji} ${existing.name} (${existing.name_ja}) — pick the spade to dig it up.`
-          : 'Something unknown is growing here.',
+          ? t('garden.tileInfo', { emoji: existing.emoji, name: existing.name, nameJa: existing.name_ja })
+          : t('garden.tileUnknown'),
       );
     } else {
-      setNote('Pick a plant from the shop, then tap a tile to place it.');
+      setNote(t('garden.pickPlant'));
     }
   };
 
@@ -103,9 +106,9 @@ export default function GardenScreen() {
     <Screen>
       <View style={[styles.header, isWide && styles.headerWide]}>
         <View style={styles.titleBlock}>
-          <Text style={[styles.title, { color: palette.text }]}>Your garden</Text>
+          <Text style={[styles.title, { color: palette.text }]}>{t('garden.title')}</Text>
           <Text style={[styles.muted, { color: palette.textMuted }]}>
-            庭 — earn bamboo in the practice exercises, then spend it here.
+            {t('garden.subtitle')}
           </Text>
         </View>
         <BambooBadge amount={bamboo} size="large" />
@@ -126,16 +129,16 @@ export default function GardenScreen() {
           />
           <Text style={[styles.mutedCenter, { color: palette.textMuted }]}>
             {tool?.kind === 'plant'
-              ? `Tap a tile to plant ${plantById(tool.plantId)?.name ?? 'it'}.`
+              ? t('garden.tapToPlant', { name: plantById(tool.plantId)?.name ?? '' })
               : tool?.kind === 'dig'
-                ? 'Tap a plant to dig it up and get half the bamboo back.'
-                : `${garden.tiles.length} of ${garden.size * garden.size} tiles planted.`}
+                ? t('garden.tapToDig')
+                : t('garden.tilesPlanted', { planted: garden.tiles.length, total: garden.size * garden.size })}
           </Text>
         </View>
       </Card>
 
       <View style={styles.shopHeader}>
-        <Text style={[styles.sectionTitle, { color: palette.text }]}>Plant shop</Text>
+        <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('garden.shop')}</Text>
         <Pressable
           accessibilityRole="button"
           onPress={() => setTool((current) => (current?.kind === 'dig' ? null : { kind: 'dig' }))}
@@ -154,7 +157,7 @@ export default function GardenScreen() {
               { color: tool?.kind === 'dig' ? palette.primary : palette.textMuted },
             ]}
           >
-            Dig up
+            {t('garden.digUp')}
           </Text>
         </Pressable>
       </View>
@@ -162,7 +165,7 @@ export default function GardenScreen() {
       {grouped.map(([category, plants]) => (
         <View key={category} style={styles.categoryBlock}>
           <Text style={[styles.categoryTitle, { color: palette.textMuted }]}>
-            {CATEGORY_LABELS[category] ?? category}
+            {category in CATEGORY_KEYS ? t(CATEGORY_KEYS[category as keyof typeof CATEGORY_KEYS]) : category}
           </Text>
           <View style={styles.shopGrid}>
             {plants.map((item) => {
@@ -219,12 +222,11 @@ export default function GardenScreen() {
 
       <Card>
         <View style={styles.gap}>
-          <Text style={[styles.sectionTitle, { color: palette.text }]}>Need more bamboo?</Text>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('garden.needMore')}</Text>
           <Text style={[styles.muted, { color: palette.textMuted }]}>
-            Every point you score in a practice exercise pays 10 bamboo — and a reading that is
-            only one character off still earns you half of that.
+            {t('garden.needMoreBody')}
           </Text>
-          <Button label="Practise now" onPress={() => navigate('quiz')} />
+          <Button label={t('garden.practiseNow')} onPress={() => navigate('quiz')} />
         </View>
       </Card>
     </Screen>

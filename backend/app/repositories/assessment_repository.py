@@ -1,0 +1,308 @@
+"""Persistence for teacher-written tests, homework and submissions."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.db import models
+from app.models.classroom import (
+    Assignment,
+    AssignmentKind,
+    AnswerType,
+    SubmissionSummary,
+    Test,
+    TestOption,
+    TestQuestion,
+)
+from app.repositories.classroom_repository import as_uuid
+
+
+class AssessmentRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    # ------------------------------------------------------------------
+    # Tests
+    # ------------------------------------------------------------------
+    async def get_test(self, test_id: str) -> models.Test | None:
+        parsed = as_uuid(test_id)
+        if parsed is None:
+            return None
+        stmt = (
+            select(models.Test)
+            .where(models.Test.id == parsed)
+            .options(
+                selectinload(models.Test.questions).selectinload(models.TestQuestion.options)
+            )
+        )
+        return await self._session.scalar(stmt)
+
+    async def tests_for_teacher(self, teacher_id: uuid.UUID) -> list[models.Test]:
+        stmt = (
+            select(models.Test)
+            .where(models.Test.teacher_id == teacher_id)
+            .options(
+                selectinload(models.Test.questions).selectinload(models.TestQuestion.options)
+            )
+            .order_by(models.Test.created_at.desc())
+        )
+        return list(await self._session.scalars(stmt))
+
+    async def create_test(
+        self, *, teacher_id: uuid.UUID, title: str, description: str, classroom_id: uuid.UUID | None
+    ) -> models.Test:
+        test = models.Test(
+            teacher_id=teacher_id,
+            title=title,
+            description=description,
+            classroom_id=classroom_id,
+            questions=[],
+        )
+        self._session.add(test)
+        await self._session.flush()
+        return test
+
+    async def replace_questions(self, test: models.Test, questions: list[dict]) -> models.Test:
+        """Swap the whole question set. Editing a test always rewrites it.
+
+        Returns the test re-fetched with questions *and* their options eagerly
+        loaded — a plain refresh would only load one level, leaving the options
+        to lazy-load later where the async session forbids it.
+        """
+        await self._session.execute(
+            delete(models.TestQuestion).where(models.TestQuestion.test_id == test.id)
+        )
+        await self._session.flush()
+
+        for position, item in enumerate(questions):
+            question = models.TestQuestion(
+                test_id=test.id,
+                position=position,
+                answer_type=models.AnswerType(item["answer_type"]),
+                prompt=item["prompt"],
+                prompt_note=item.get("prompt_note", ""),
+                expected_text=item.get("expected_text"),
+                points=float(item.get("points", 1.0)),
+            )
+            self._session.add(question)
+            await self._session.flush()
+            for option_position, option in enumerate(item.get("options", [])):
+                self._session.add(
+                    models.TestOption(
+                        question_id=question.id,
+                        position=option_position,
+                        text=option["text"],
+                        is_correct=bool(option.get("is_correct", False)),
+                    )
+                )
+        await self._session.flush()
+        self._session.expire(test, ["questions"])
+        reloaded = await self.get_test(str(test.id))
+        assert reloaded is not None  # it was just written in this transaction
+        return reloaded
+
+    async def delete_test(self, test: models.Test) -> None:
+        await self._session.delete(test)
+        await self._session.flush()
+
+    @staticmethod
+    def test_to_domain(test: models.Test, *, include_answers: bool) -> Test:
+        questions = [
+            TestQuestion(
+                id=str(question.id),
+                position=question.position,
+                answer_type=AnswerType(question.answer_type.value),
+                prompt=question.prompt,
+                prompt_note=question.prompt_note,
+                points=question.points,
+                expected_text=question.expected_text if include_answers else None,
+                options=[
+                    TestOption(
+                        id=str(option.id),
+                        text=option.text,
+                        is_correct=option.is_correct if include_answers else None,
+                    )
+                    for option in question.options
+                ],
+            )
+            for question in test.questions
+        ]
+        return Test(
+            id=str(test.id),
+            title=test.title,
+            description=test.description,
+            teacher_id=str(test.teacher_id),
+            classroom_id=str(test.classroom_id) if test.classroom_id else None,
+            question_count=len(questions),
+            total_points=sum(question.points for question in questions),
+            questions=questions,
+            created_at=test.created_at,
+        )
+
+    # ------------------------------------------------------------------
+    # Assignments
+    # ------------------------------------------------------------------
+    async def get_assignment(self, assignment_id: str) -> models.Assignment | None:
+        parsed = as_uuid(assignment_id)
+        if parsed is None:
+            return None
+        stmt = (
+            select(models.Assignment)
+            .where(models.Assignment.id == parsed)
+            .options(
+                selectinload(models.Assignment.classroom),
+                selectinload(models.Assignment.test),
+            )
+        )
+        return await self._session.scalar(stmt)
+
+    async def for_classrooms(self, classroom_ids: list[uuid.UUID]) -> list[models.Assignment]:
+        if not classroom_ids:
+            return []
+        stmt = (
+            select(models.Assignment)
+            .where(models.Assignment.classroom_id.in_(classroom_ids))
+            .options(
+                selectinload(models.Assignment.classroom),
+                selectinload(models.Assignment.test),
+            )
+            .order_by(models.Assignment.due_at.nulls_last(), models.Assignment.created_at)
+        )
+        return list(await self._session.scalars(stmt))
+
+    async def create_assignment(self, **fields) -> models.Assignment:
+        assignment = models.Assignment(**fields, submissions=[])
+        self._session.add(assignment)
+        await self._session.flush()
+        return assignment
+
+    async def delete_assignment(self, assignment: models.Assignment) -> None:
+        await self._session.delete(assignment)
+        await self._session.flush()
+
+    # ------------------------------------------------------------------
+    # Submissions
+    # ------------------------------------------------------------------
+    async def record_submission(
+        self,
+        *,
+        assignment_id: uuid.UUID,
+        student_id: uuid.UUID,
+        score: float,
+        max_score: float,
+        min_pass_rate: float,
+        due_at: datetime | None,
+        submitted_at: datetime,
+    ) -> models.AssignmentSubmission:
+        pass_rate = (score / max_score) if max_score > 0 else 0.0
+        submission = models.AssignmentSubmission(
+            assignment_id=assignment_id,
+            student_id=student_id,
+            score=score,
+            max_score=max_score,
+            pass_rate=pass_rate,
+            passed=pass_rate >= min_pass_rate,
+            # Stamped now, because the deadline may be moved afterwards.
+            late=due_at is not None and submitted_at > due_at,
+            submitted_at=submitted_at,
+        )
+        self._session.add(submission)
+        await self._session.flush()
+        return submission
+
+    async def summaries(
+        self, assignment_ids: list[uuid.UUID], *, student_id: uuid.UUID | None = None
+    ) -> dict[uuid.UUID, list[SubmissionSummary]]:
+        """Best attempt per student, per assignment.
+
+        Every attempt is stored; a student's standing is their best one, so
+        re-taking an assignment can only help.
+        """
+        if not assignment_ids:
+            return {}
+
+        stmt = (
+            select(models.AssignmentSubmission)
+            .where(models.AssignmentSubmission.assignment_id.in_(assignment_ids))
+            .options(selectinload(models.AssignmentSubmission.student))
+        )
+        if student_id is not None:
+            stmt = stmt.where(models.AssignmentSubmission.student_id == student_id)
+
+        grouped: dict[uuid.UUID, dict[uuid.UUID, SubmissionSummary]] = {}
+        for row in await self._session.scalars(stmt):
+            per_assignment = grouped.setdefault(row.assignment_id, {})
+            current = per_assignment.get(row.student_id)
+            if current is None:
+                current = SubmissionSummary(
+                    student_id=str(row.student_id),
+                    display_name=row.student.display_name,
+                    max_score=row.max_score,
+                )
+                per_assignment[row.student_id] = current
+
+            current.attempts += 1
+            if row.pass_rate > current.best_pass_rate or current.attempts == 1:
+                current.best_score = row.score
+                current.max_score = row.max_score
+                current.best_pass_rate = row.pass_rate
+                current.passed = current.passed or row.passed
+            current.passed = current.passed or row.passed
+            if current.last_submitted_at is None or row.submitted_at > current.last_submitted_at:
+                current.last_submitted_at = row.submitted_at
+                current.late = row.late
+
+        return {
+            assignment_id: sorted(students.values(), key=lambda s: s.display_name.lower())
+            for assignment_id, students in grouped.items()
+        }
+
+    async def attempt_count(self, assignment_id: uuid.UUID, student_id: uuid.UUID) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(models.AssignmentSubmission)
+            .where(
+                models.AssignmentSubmission.assignment_id == assignment_id,
+                models.AssignmentSubmission.student_id == student_id,
+            )
+        )
+        return int(await self._session.scalar(stmt) or 0)
+
+    # ------------------------------------------------------------------
+    @staticmethod
+    def assignment_to_domain(
+        assignment: models.Assignment,
+        *,
+        deck_title: str | None = None,
+        my_submission: SubmissionSummary | None = None,
+        submissions: list[SubmissionSummary] | None = None,
+        class_size: int | None = None,
+    ) -> Assignment:
+        return Assignment(
+            id=str(assignment.id),
+            classroom_id=str(assignment.classroom_id),
+            classroom_name=assignment.classroom.name if assignment.classroom else "",
+            title=assignment.title,
+            instructions=assignment.instructions,
+            kind=AssignmentKind(assignment.kind.value),
+            deck_id=str(assignment.deck_id) if assignment.deck_id else None,
+            deck_title=deck_title,
+            mode=assignment.mode,
+            question_count=assignment.question_count,
+            test_id=str(assignment.test_id) if assignment.test_id else None,
+            test_title=assignment.test.title if assignment.test else None,
+            due_at=assignment.due_at,
+            min_pass_rate=assignment.min_pass_rate,
+            created_at=assignment.created_at,
+            my_submission=my_submission,
+            submissions=submissions,
+            class_size=class_size,
+            passed_count=(
+                sum(1 for item in submissions if item.passed) if submissions is not None else None
+            ),
+        )

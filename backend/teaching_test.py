@@ -1,0 +1,353 @@
+"""End-to-end check of roles, classrooms, tests and homework.
+
+    KANTANJI_DATABASE_URL=postgresql+asyncpg://... python teaching_test.py
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+DECK = "Elementary_1-80"
+
+
+def suffix() -> str:
+    return uuid.uuid4().hex[:8]
+
+
+with TestClient(app) as client:
+
+    def register(role: str) -> dict:
+        name = f"{role}_{suffix()}"
+        response = client.post(
+            "/api/v1/auth/register",
+            json={"username": name, "password": "password123", "role": role},
+        )
+        assert response.status_code == 201, response.text
+        body = response.json()
+        return {
+            "name": name,
+            "role": body["user"]["role"],
+            "id": body["user"]["id"],
+            "auth": {"Authorization": f"Bearer {body['access_token']}"},
+        }
+
+    # ------------------------------------------------------------- roles --
+    print("--- roles ---")
+    teacher = register("teacher")
+    student = register("student")
+    other_teacher = register("teacher")
+    print(f"registered {teacher['name']} ({teacher['role']}) and {student['name']} ({student['role']})")
+    assert teacher["role"] == "teacher" and student["role"] == "student"
+
+    assert client.get("/api/v1/auth/me", headers=student["auth"]).json()["role"] == "student"
+
+    # A student cannot run a class.
+    denied = client.post("/api/v1/classrooms", json={"name": "Nope"}, headers=student["auth"])
+    print(f"student creating a class -> {denied.status_code}: {denied.json()['detail']}")
+    assert denied.status_code == 403
+
+    # Admin is never self-service: it is granted out of band with the CLI.
+    sneaky = client.post(
+        "/api/v1/auth/register",
+        json={"username": f"sneak_{suffix()}", "password": "password123", "role": "admin"},
+    )
+    print(f"self-registering as admin -> {sneaky.status_code}")
+    assert sneaky.status_code == 422, sneaky.text
+
+    # -------------------------------------------------------- classrooms --
+    print("\n--- classrooms ---")
+    created = client.post(
+        "/api/v1/classrooms",
+        json={"name": "  Japanese 101  ", "description": "First year"},
+        headers=teacher["auth"],
+    )
+    assert created.status_code == 201, created.text
+    classroom = created.json()
+    code = classroom["join_code"]
+    print(f"created {classroom['name']!r} with join code {code}")
+    assert classroom["name"] == "Japanese 101" and code
+
+    # The join code is a secret: only the teacher ever sees it.
+    joined = client.post(
+        "/api/v1/classrooms/join", json={"join_code": code.lower()}, headers=student["auth"]
+    )
+    assert joined.status_code == 200, joined.text
+    assert joined.json()["join_code"] is None, "students must not see the join code"
+    print("student joined (code matched case-insensitively), and cannot see the code")
+
+    again = client.post(
+        "/api/v1/classrooms/join", json={"join_code": code}, headers=student["auth"]
+    )
+    assert again.status_code == 400, again.text
+    assert client.post(
+        "/api/v1/classrooms/join", json={"join_code": "ZZZZZZ"}, headers=student["auth"]
+    ).status_code == 400
+
+    detail = client.get(f"/api/v1/classrooms/{classroom['id']}", headers=teacher["auth"]).json()
+    print(f"members: {[m['username'] for m in detail['members']]}")
+    assert len(detail["members"]) == 1
+
+    # Another teacher cannot see or touch it.
+    assert client.get(
+        f"/api/v1/classrooms/{classroom['id']}", headers=other_teacher["auth"]
+    ).status_code == 404
+    assert client.patch(
+        f"/api/v1/classrooms/{classroom['id']}", json={"name": "Hijacked"},
+        headers=other_teacher["auth"],
+    ).status_code == 404
+    print("another teacher gets 404 for both reading and editing")
+
+    # ------------------------------------------------------ deck sharing --
+    print("\n--- deck sharing ---")
+    full_deck = client.get(f"/api/v1/decks/{DECK}").json()
+    kanji_pick = [full_deck["entries"][0]["kanji"], full_deck["entries"][1]["kanji"]]
+    teacher_deck = client.post(
+        "/api/v1/decks/custom",
+        json={"title": "Week 1 words", "source_deck_id": DECK, "kanji": kanji_pick, "vocab_ids": []},
+        headers=teacher["auth"],
+    )
+    assert teacher_deck.status_code == 201, teacher_deck.text
+    deck_id = teacher_deck.json()["deck"]["id"]
+
+    # Before sharing the student cannot see it.
+    assert client.get(f"/api/v1/decks/{deck_id}", headers=student["auth"]).status_code == 404
+    shared = client.put(
+        f"/api/v1/classrooms/{classroom['id']}/decks/{deck_id}", headers=teacher["auth"]
+    )
+    assert shared.status_code == 204, shared.text
+    assert client.get(f"/api/v1/decks/{deck_id}", headers=student["auth"]).status_code == 200
+    student_decks = {d["id"] for d in client.get("/api/v1/decks", headers=student["auth"]).json()["decks"]}
+    assert deck_id in student_decks
+    print("after sharing, the deck appears in the student's deck list")
+
+    # ...but they still cannot edit or delete it.
+    assert client.patch(
+        f"/api/v1/decks/custom/{deck_id}", json={"title": "Mine now"}, headers=student["auth"]
+    ).status_code == 400
+    assert client.delete(f"/api/v1/decks/{deck_id}", headers=student["auth"]).status_code == 404
+    print("a shared deck is read-only for students")
+
+    # They can practise it.
+    practice = client.post(
+        "/api/v1/quiz/sessions",
+        json={"deck_id": deck_id, "question_count": 3},
+        headers=student["auth"],
+    )
+    assert practice.status_code == 201, practice.text
+    print(f"student practised the shared deck: {len(practice.json()['questions'])} questions")
+
+    # ------------------------------------------------------------- tests --
+    print("\n--- custom tests ---")
+    test_payload = {
+        "title": "Week 1 check",
+        "description": "Numbers and days",
+        "classroom_id": classroom["id"],
+        "questions": [
+            {
+                "answer_type": "choice",
+                "prompt": "一年生",
+                "points": 2,
+                "options": [
+                    {"text": "first-year student", "is_correct": True},
+                    {"text": "one day"},
+                    {"text": "January"},
+                ],
+            },
+            {
+                "answer_type": "text",
+                "prompt": "学生",
+                "prompt_note": "Write the reading in hiragana",
+                "expected_text": "がくせい",
+                "points": 1,
+            },
+        ],
+    }
+    made = client.post("/api/v1/tests", json=test_payload, headers=teacher["auth"])
+    assert made.status_code == 201, made.text
+    test = made.json()
+    print(f"created test {test['title']!r}: {test['question_count']} questions, {test['total_points']} points")
+    assert test["total_points"] == 3.0
+
+    # A student may see the paper but never the answer key.
+    as_student = client.get(f"/api/v1/tests/{test['id']}", headers=student["auth"])
+    assert as_student.status_code == 200, as_student.text
+    student_view = as_student.json()
+    assert all(q["expected_text"] is None for q in student_view["questions"])
+    assert all(o["is_correct"] is None for q in student_view["questions"] for o in q["options"])
+    print("students see the questions with the answer key stripped")
+    assert client.get(f"/api/v1/tests/{test['id']}", headers=other_teacher["auth"]).status_code == 404
+
+    for bad, why in [
+        ({**test_payload, "questions": []}, "no questions"),
+        (
+            {**test_payload, "questions": [{"answer_type": "text", "prompt": "x"}]},
+            "text question with no expected answer",
+        ),
+        (
+            {
+                **test_payload,
+                "questions": [
+                    {"answer_type": "choice", "prompt": "x", "options": [{"text": "only one"}]}
+                ],
+            },
+            "choice question with one option",
+        ),
+        (
+            {
+                **test_payload,
+                "questions": [
+                    {
+                        "answer_type": "choice",
+                        "prompt": "x",
+                        "options": [{"text": "a"}, {"text": "b"}],
+                    }
+                ],
+            },
+            "no correct option marked",
+        ),
+    ]:
+        response = client.post("/api/v1/tests", json=bad, headers=teacher["auth"])
+        assert response.status_code in (400, 422), (why, response.status_code)
+        print(f"rejected ({why})")
+
+    # ---------------------------------------------------------- homework --
+    print("\n--- homework ---")
+    due = datetime.now(timezone.utc) + timedelta(days=7)
+    homework = client.post(
+        f"/api/v1/classrooms/{classroom['id']}/assignments",
+        json={
+            "title": "Week 1 test",
+            "instructions": "You may retake this.",
+            "kind": "test",
+            "test_id": test["id"],
+            "due_at": due.isoformat(),
+            "min_pass_rate": 0.6,
+        },
+        headers=teacher["auth"],
+    )
+    assert homework.status_code == 201, homework.text
+    assignment = homework.json()
+    print(f"set {assignment['title']!r}, due {assignment['due_at']}, pass mark {assignment['min_pass_rate']:.0%}")
+    assert assignment["class_size"] == 1 and assignment["passed_count"] == 0
+
+    practice_hw = client.post(
+        f"/api/v1/classrooms/{classroom['id']}/assignments",
+        json={
+            "title": "Daily drill",
+            "kind": "deck_practice",
+            "deck_id": deck_id,
+            "mode": "tango_to_reading",
+            "question_count": 4,
+            "min_pass_rate": 0.5,
+        },
+        headers=teacher["auth"],
+    )
+    assert practice_hw.status_code == 201, practice_hw.text
+    print(f"set a deck-practice assignment too: {practice_hw.json()['title']!r}")
+
+    for bad, why in [
+        ({"title": "x", "kind": "test", "test_id": str(uuid.uuid4())}, "someone else's test"),
+        ({"title": "x", "kind": "deck_practice", "deck_id": deck_id, "mode": "nope"}, "bad mode"),
+        (
+            {"title": "x", "kind": "test", "test_id": test["id"],
+             "due_at": (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()},
+            "deadline in the past",
+        ),
+    ]:
+        response = client.post(
+            f"/api/v1/classrooms/{classroom['id']}/assignments", json=bad, headers=teacher["auth"]
+        )
+        assert response.status_code in (400, 404, 422), (why, response.status_code)
+        print(f"rejected ({why})")
+
+    # A student sees their homework; a stranger sees none of it.
+    mine = client.get("/api/v1/assignments", headers=student["auth"]).json()["assignments"]
+    print(f"student sees {len(mine)} piece(s) of homework")
+    assert len(mine) == 2
+    assert all(item["submissions"] is None for item in mine), "students must not see the class list"
+    assert client.get("/api/v1/assignments", headers=other_teacher["auth"]).json()["assignments"] == []
+
+    # ------------------------------------------------------- an attempt --
+    print("\n--- sitting the test ---")
+    attempt = client.post(
+        f"/api/v1/assignments/{assignment['id']}/attempts", headers=student["auth"]
+    )
+    assert attempt.status_code == 201, attempt.text
+    paper = attempt.json()
+    print(f"attempt {paper['id']}: {len(paper['questions'])} questions worth {paper['progress']['max_score']}")
+    assert paper["assignment_id"] == assignment["id"]
+    assert paper["progress"]["max_score"] == 3.0
+    assert all(q["options"] == [] or len(q["options"]) >= 2 for q in paper["questions"])
+
+    # Answer everything correctly: pick the right option, type the right reading.
+    result = None
+    for question in paper["questions"]:
+        if question["answer_type"] == "choice":
+            # The student view hides which is correct, so use the teacher's key.
+            key = next(q for q in test["questions"] if q["id"] == question["id"])
+            correct = next(o["id"] for o in key["options"] if o["is_correct"])
+            body = {"question_id": question["id"], "option_id": correct}
+        else:
+            body = {"question_id": question["id"], "text": "がくせい"}
+        response = client.post(
+            f"/api/v1/quiz/sessions/{paper['id']}/answers", json=body, headers=student["auth"]
+        )
+        assert response.status_code == 200, response.text
+        result = response.json()
+
+    print(f"final progress: {result['progress']}")
+    assert result["progress"]["score"] == 3.0
+    submission = result["submission"]
+    print(f"filed: {submission['best_score']}/{submission['max_score']}, passed={submission['passed']}, late={submission['late']}")
+    assert submission is not None and submission["passed"] is True and submission["late"] is False
+
+    # The teacher now sees the class result.
+    teacher_view = client.get(
+        f"/api/v1/assignments/{assignment['id']}", headers=teacher["auth"]
+    ).json()
+    print(f"teacher sees {teacher_view['passed_count']}/{teacher_view['class_size']} passed")
+    assert teacher_view["passed_count"] == 1
+    assert teacher_view["submissions"][0]["display_name"] == student["name"]
+
+    # A second, worse attempt must not lower the standing.
+    retry = client.post(
+        f"/api/v1/assignments/{assignment['id']}/attempts", headers=student["auth"]
+    ).json()
+    for question in retry["questions"]:
+        body = (
+            {"question_id": question["id"], "option_id": question["options"][0]["id"]}
+            if question["answer_type"] == "choice"
+            else {"question_id": question["id"], "text": "まちがい"}
+        )
+        last = client.post(
+            f"/api/v1/quiz/sessions/{retry['id']}/answers", json=body, headers=student["auth"]
+        ).json()
+    after = client.get(f"/api/v1/assignments/{assignment['id']}", headers=teacher["auth"]).json()
+    standing = after["submissions"][0]
+    print(f"after a worse retry: {standing['attempts']} attempts, best {standing['best_score']}, passed={standing['passed']}")
+    assert standing["attempts"] == 2 and standing["best_score"] == 3.0 and standing["passed"] is True
+
+    # An outsider cannot sit it.
+    assert client.post(
+        f"/api/v1/assignments/{assignment['id']}/attempts", headers=other_teacher["auth"]
+    ).status_code == 404
+
+    # ---------------------------------------------------------- clean up --
+    print("\n--- removal ---")
+    removed = client.delete(
+        f"/api/v1/classrooms/{classroom['id']}/members/{student['id']}", headers=teacher["auth"]
+    )
+    assert removed.status_code == 204, removed.text
+    assert client.get("/api/v1/assignments", headers=student["auth"]).json()["assignments"] == []
+    print("removing a student takes their homework away with them")
+
+    assert client.delete(f"/api/v1/classrooms/{classroom['id']}", headers=teacher["auth"]).status_code == 204
+    assert client.get(f"/api/v1/classrooms/{classroom['id']}", headers=teacher["auth"]).status_code == 404
+    print("deleting the class removed it and its homework")
+
+print("\nOK")

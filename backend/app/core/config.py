@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     seed_demo_user: bool = True
     demo_username: str = "demo"
     demo_password: str = "demo1234"
+    demo_teacher_username: str = "teacher"
+    demo_teacher_password: str = "teacher1234"
 
     # --- quiz defaults ---------------------------------------------------
     default_question_count: int = 10

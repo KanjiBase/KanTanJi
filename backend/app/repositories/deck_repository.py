@@ -51,12 +51,39 @@ class DeckRepository:
         return await self._session.scalar(select(models.Deck).where(models.Deck.slug == slug))
 
     async def visible_decks(self, owner_id: uuid.UUID | None) -> list[models.Deck]:
-        """The shared library, plus the given user's own decks."""
+        """The shared library, the user's own decks, and their classes' decks."""
         condition = models.Deck.kind == DeckKind.library
         if owner_id is not None:
-            condition = or_(condition, models.Deck.owner_id == owner_id)
+            # Classes you are enrolled in, plus classes you teach.
+            enrolled = select(models.ClassroomMember.classroom_id).where(
+                models.ClassroomMember.student_id == owner_id
+            )
+            taught = select(models.Classroom.id).where(models.Classroom.teacher_id == owner_id)
+            condition = or_(
+                condition,
+                models.Deck.owner_id == owner_id,
+                models.Deck.classroom_id.in_(enrolled),
+                models.Deck.classroom_id.in_(taught),
+            )
         stmt = select(models.Deck).where(condition).order_by(models.Deck.created_at)
         return list(await self._session.scalars(stmt))
+
+    async def is_shared_with(self, deck: models.Deck, user_id: uuid.UUID) -> bool:
+        """True when a class the user belongs to (or teaches) has this deck."""
+        if deck.classroom_id is None:
+            return False
+        stmt = select(models.Classroom.id).where(
+            models.Classroom.id == deck.classroom_id,
+            or_(
+                models.Classroom.teacher_id == user_id,
+                models.Classroom.id.in_(
+                    select(models.ClassroomMember.classroom_id).where(
+                        models.ClassroomMember.student_id == user_id
+                    )
+                ),
+            ),
+        )
+        return await self._session.scalar(stmt) is not None
 
     # -- materialising ---------------------------------------------------
     async def load(self, deck: models.Deck) -> Deck:

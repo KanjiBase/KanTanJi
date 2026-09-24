@@ -1,0 +1,162 @@
+import type {
+  Assignment,
+  AssignmentKind,
+  Classroom,
+  ClassroomDetail,
+  QuizSession,
+  Test,
+} from '../types';
+import { apiRequest } from './client';
+
+// --- classrooms ------------------------------------------------------------
+export async function listClassrooms(signal?: AbortSignal): Promise<Classroom[]> {
+  const response = await apiRequest<{ classrooms: Classroom[] }>('/classrooms', { signal });
+  return response.classrooms;
+}
+
+export function fetchClassroom(id: string, signal?: AbortSignal): Promise<ClassroomDetail> {
+  return apiRequest<ClassroomDetail>(`/classrooms/${encodeURIComponent(id)}`, { signal });
+}
+
+export function createClassroom(name: string, description = ''): Promise<Classroom> {
+  return apiRequest<Classroom>('/classrooms', { method: 'POST', body: { name, description } });
+}
+
+export function joinClassroom(joinCode: string): Promise<Classroom> {
+  return apiRequest<Classroom>('/classrooms/join', {
+    method: 'POST',
+    body: { join_code: joinCode },
+  });
+}
+
+export type ClassroomPatch = {
+  name?: string;
+  description?: string;
+  archived?: boolean;
+  regenerate_code?: boolean;
+};
+
+export function updateClassroom(id: string, patch: ClassroomPatch): Promise<Classroom> {
+  return apiRequest<Classroom>(`/classrooms/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: patch,
+  });
+}
+
+export function deleteClassroom(id: string): Promise<void> {
+  return apiRequest<void>(`/classrooms/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function leaveClassroom(id: string): Promise<void> {
+  return apiRequest<void>(`/classrooms/${encodeURIComponent(id)}/leave`, { method: 'DELETE' });
+}
+
+export function removeMember(classroomId: string, studentId: string): Promise<void> {
+  return apiRequest<void>(
+    `/classrooms/${encodeURIComponent(classroomId)}/members/${encodeURIComponent(studentId)}`,
+    { method: 'DELETE' },
+  );
+}
+
+export function shareDeck(classroomId: string, deckId: string): Promise<void> {
+  return apiRequest<void>(
+    `/classrooms/${encodeURIComponent(classroomId)}/decks/${encodeURIComponent(deckId)}`,
+    { method: 'PUT' },
+  );
+}
+
+export function unshareDeck(classroomId: string, deckId: string): Promise<void> {
+  return apiRequest<void>(
+    `/classrooms/${encodeURIComponent(classroomId)}/decks/${encodeURIComponent(deckId)}`,
+    { method: 'DELETE' },
+  );
+}
+
+// --- tests -----------------------------------------------------------------
+export type QuestionDraft = {
+  answer_type: 'choice' | 'text';
+  prompt: string;
+  prompt_note: string;
+  expected_text: string | null;
+  points: number;
+  options: { text: string; is_correct: boolean }[];
+};
+
+export function listTests(signal?: AbortSignal): Promise<Test[]> {
+  return apiRequest<Test[]>('/tests', { signal });
+}
+
+export function fetchTest(id: string, signal?: AbortSignal): Promise<Test> {
+  return apiRequest<Test>(`/tests/${encodeURIComponent(id)}`, { signal });
+}
+
+export function createTest(input: {
+  title: string;
+  description: string;
+  classroom_id: string | null;
+  questions: QuestionDraft[];
+}): Promise<Test> {
+  return apiRequest<Test>('/tests', { method: 'POST', body: input });
+}
+
+export function updateTest(
+  id: string,
+  input: Partial<{
+    title: string;
+    description: string;
+    classroom_id: string | null;
+    questions: QuestionDraft[];
+  }>,
+): Promise<Test> {
+  return apiRequest<Test>(`/tests/${encodeURIComponent(id)}`, { method: 'PATCH', body: input });
+}
+
+export function deleteTest(id: string): Promise<void> {
+  return apiRequest<void>(`/tests/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+// --- homework --------------------------------------------------------------
+export async function listAssignments(
+  classroomId?: string,
+  signal?: AbortSignal,
+): Promise<Assignment[]> {
+  const query = classroomId ? `?classroom_id=${encodeURIComponent(classroomId)}` : '';
+  const response = await apiRequest<{ assignments: Assignment[] }>(`/assignments${query}`, {
+    signal,
+  });
+  return response.assignments;
+}
+
+export type AssignmentDraft = {
+  title: string;
+  instructions: string;
+  kind: AssignmentKind;
+  deck_id?: string | null;
+  mode?: string | null;
+  question_count?: number | null;
+  test_id?: string | null;
+  due_at?: string | null;
+  min_pass_rate: number;
+};
+
+export function createAssignment(
+  classroomId: string,
+  input: AssignmentDraft,
+): Promise<Assignment> {
+  return apiRequest<Assignment>(
+    `/classrooms/${encodeURIComponent(classroomId)}/assignments`,
+    { method: 'POST', body: input },
+  );
+}
+
+export function deleteAssignment(id: string): Promise<void> {
+  return apiRequest<void>(`/assignments/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+/** Starts an attempt and returns the quiz session to sit. */
+export function startAttempt(assignmentId: string): Promise<QuizSession> {
+  return apiRequest<QuizSession>(
+    `/assignments/${encodeURIComponent(assignmentId)}/attempts`,
+    { method: 'POST' },
+  );
+}

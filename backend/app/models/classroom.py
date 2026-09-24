@@ -1,0 +1,121 @@
+"""Domain models for classrooms, teacher-written tests and homework."""
+
+from __future__ import annotations
+
+import enum
+from datetime import datetime
+
+from pydantic import BaseModel, Field
+
+
+class AnswerType(str, enum.Enum):
+    choice = "choice"
+    text = "text"
+
+
+class AssignmentKind(str, enum.Enum):
+    deck_practice = "deck_practice"
+    test = "test"
+
+
+class ClassroomMember(BaseModel):
+    student_id: str
+    username: str
+    display_name: str
+    joined_at: datetime
+
+
+class Classroom(BaseModel):
+    id: str
+    name: str
+    description: str = ""
+    teacher_id: str
+    teacher_name: str
+    #: Only ever sent to the teacher who owns the class.
+    join_code: str | None = None
+    archived: bool = False
+    member_count: int = 0
+    assignment_count: int = 0
+    created_at: datetime
+
+
+class ClassroomDetail(Classroom):
+    members: list[ClassroomMember] = []
+    #: Public ids of the decks shared with this class.
+    deck_ids: list[str] = []
+
+
+# --------------------------------------------------------------------------
+# Tests
+# --------------------------------------------------------------------------
+class TestOption(BaseModel):
+    id: str
+    text: str
+    #: Withheld from students until they have answered.
+    is_correct: bool | None = None
+
+
+class TestQuestion(BaseModel):
+    id: str
+    position: int
+    answer_type: AnswerType
+    prompt: str
+    prompt_note: str = ""
+    points: float = 1.0
+    options: list[TestOption] = []
+    #: Withheld from students.
+    expected_text: str | None = None
+
+
+class Test(BaseModel):
+    id: str
+    title: str
+    description: str = ""
+    teacher_id: str
+    classroom_id: str | None = None
+    question_count: int = 0
+    total_points: float = 0.0
+    questions: list[TestQuestion] = []
+    created_at: datetime
+
+
+# --------------------------------------------------------------------------
+# Homework
+# --------------------------------------------------------------------------
+class SubmissionSummary(BaseModel):
+    """One student's standing on one assignment."""
+
+    student_id: str
+    display_name: str
+    attempts: int = 0
+    best_score: float = 0.0
+    max_score: float = 0.0
+    best_pass_rate: float = 0.0
+    passed: bool = False
+    last_submitted_at: datetime | None = None
+    late: bool = False
+
+
+class Assignment(BaseModel):
+    id: str
+    classroom_id: str
+    classroom_name: str
+    title: str
+    instructions: str = ""
+    kind: AssignmentKind
+    deck_id: str | None = None
+    deck_title: str | None = None
+    mode: str | None = None
+    question_count: int | None = None
+    test_id: str | None = None
+    test_title: str | None = None
+    due_at: datetime | None = None
+    min_pass_rate: float = Field(default=0.6, ge=0.0, le=1.0)
+    created_at: datetime
+
+    #: Filled in for a student looking at their own homework.
+    my_submission: SubmissionSummary | None = None
+    #: Filled in for the teacher: how the class is doing.
+    submissions: list[SubmissionSummary] | None = None
+    class_size: int | None = None
+    passed_count: int | None = None

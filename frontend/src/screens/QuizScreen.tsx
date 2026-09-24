@@ -14,6 +14,7 @@ import Screen from '../components/Screen';
 import { useAuth } from '../context/AuthContext';
 import { useQuizSession } from '../hooks/useQuizSession';
 import { useResponsive } from '../hooks/useResponsive';
+import { useI18n } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
 import { spacing, useTheme } from '../theme';
 
@@ -27,23 +28,33 @@ function formatScore(score: number): string {
 type Props = {
   deckId?: string;
   mode?: string;
+  /** Set when the session already exists — a homework attempt. */
+  sessionId?: string;
+  assignmentId?: string;
 };
 
-export default function QuizScreen({ deckId, mode = 'tango_to_imi' }: Props) {
+export default function QuizScreen({
+  deckId,
+  mode = 'tango_to_imi',
+  sessionId,
+  assignmentId,
+}: Props) {
   const { palette } = useTheme();
+  const { t } = useI18n();
   const { navigate } = useNavigation();
   const { isWide, optionColumns } = useResponsive();
   const { isAuthenticated } = useAuth();
   const [showRuby, setShowRuby] = useState(true);
 
-  const quiz = useQuizSession({ deckId, mode });
+  const quiz = useQuizSession({ deckId, mode, sessionId });
+  const isHomework = Boolean(assignmentId ?? quiz.session?.assignment_id);
 
   if (quiz.status === 'loading') {
     return (
       <Screen centerContent>
         <View style={styles.centered}>
           <ActivityIndicator size="large" color={palette.primary} />
-          <Text style={[styles.muted, { color: palette.textMuted }]}>Preparing your test…</Text>
+          <Text style={[styles.muted, { color: palette.textMuted }]}>{t('quiz.preparing')}</Text>
         </View>
       </Screen>
     );
@@ -54,14 +65,20 @@ export default function QuizScreen({ deckId, mode = 'tango_to_imi' }: Props) {
       <Screen centerContent>
         <Card>
           <View style={styles.errorBody}>
-            <Text style={[styles.heading, { color: palette.text }]}>The test could not start</Text>
-            <Banner tone="error">{quiz.error ?? 'Unknown error.'}</Banner>
+            <Text style={[styles.heading, { color: palette.text }]}>
+              {t('quiz.couldNotStart')}
+            </Text>
+            <Banner tone="error">{quiz.error ?? t('common.unknownError')}</Banner>
             <Text style={[styles.muted, { color: palette.textMuted }]}>
-              Make sure the backend is running and reachable, then try again.
+              {t('quiz.checkBackend')}
             </Text>
             <View style={styles.rowActions}>
-              <Button label="Try again" onPress={quiz.restart} />
-              <Button label="Back home" variant="secondary" onPress={() => navigate('home')} />
+              <Button label={t('common.retry')} onPress={quiz.restart} />
+              <Button
+                label={t('common.backHome')}
+                variant="secondary"
+                onPress={() => navigate('home')}
+              />
             </View>
           </View>
         </Card>
@@ -70,40 +87,67 @@ export default function QuizScreen({ deckId, mode = 'tango_to_imi' }: Props) {
   }
 
   if (quiz.isFinished) {
-    const percentage = Math.round((quiz.score / quiz.total) * 100);
+    const max = quiz.maxScore || quiz.total;
+    const percentage = Math.round((quiz.score / max) * 100);
+    const submission = quiz.submission;
     return (
       <Screen centerContent>
         <Card>
           <View style={styles.resultBody}>
-            <Text style={[styles.eyebrow, { color: palette.primary }]}>Test finished</Text>
+            <Text style={[styles.eyebrow, { color: palette.primary }]}>{t('quiz.finished')}</Text>
             <Text style={[styles.score, { color: palette.text }]}>
-              {formatScore(quiz.score)} / {quiz.total}
+              {formatScore(quiz.score)} / {formatScore(max)}
             </Text>
             <Text style={[styles.muted, { color: palette.textMuted }]}>
-              {percentage}% correct
+              {t('quiz.percentCorrect', { percent: percentage })}
               {percentage >= 80
-                ? ' — よくできました！'
+                ? t('quiz.praiseHigh')
                 : percentage >= 50
-                  ? ' — keep going, you are getting there.'
-                  : ' — worth another round.'}
+                  ? t('quiz.praiseMid')
+                  : t('quiz.praiseLow')}
             </Text>
-            <ProgressBar value={quiz.score} total={quiz.total} />
+            <ProgressBar value={quiz.score} total={max} />
+
+            {/* Homework results are filed with the teacher as the last answer lands. */}
+            {submission ? (
+              <Banner tone={submission.passed ? 'success' : 'error'}>
+                {t('quiz.handedIn', {
+                  score: formatScore(submission.best_score),
+                  max: formatScore(submission.max_score),
+                  status: submission.passed ? t('quiz.passed') : t('quiz.notPassed'),
+                })}
+              </Banner>
+            ) : null}
 
             {isAuthenticated ? (
               <View style={styles.reward}>
-                <Text style={[styles.muted, { color: palette.textMuted }]}>Bamboo earned</Text>
+                <Text style={[styles.muted, { color: palette.textMuted }]}>
+                  {t('quiz.bambooEarned')}
+                </Text>
                 <BambooBadge amount={quiz.bambooEarned} size="large" prefix="+" />
               </View>
             ) : (
-              <Banner>Sign in to earn bamboo for your garden while you practise.</Banner>
+              <Banner>{t('quiz.signInForBamboo')}</Banner>
             )}
 
             <View style={styles.rowActions}>
-              <Button label="Practise again" onPress={quiz.restart} />
+              {isHomework ? (
+                <Button label={t('nav.homework')} onPress={() => navigate('homework')} />
+              ) : (
+                <Button label={t('quiz.practiseAgain')} onPress={quiz.restart} />
+              )}
               {isAuthenticated ? (
-                <Button label="Go to garden" variant="secondary" onPress={() => navigate('garden')} />
+                <Button
+                  label={t('quiz.goToGarden')}
+                  variant="secondary"
+                  onPress={() => navigate('garden')}
+                />
               ) : null}
-              <Button label="Back home" variant="secondary" onPress={() => navigate('home')} />
+              <Button
+                label={t('common.backHome')}
+                variant="secondary"
+                onPress={() => navigate('home')}
+              />
             </View>
           </View>
         </Card>
@@ -135,10 +179,10 @@ export default function QuizScreen({ deckId, mode = 'tango_to_imi' }: Props) {
       <View style={styles.progressBlock}>
         <View style={styles.progressHeader}>
           <Text style={[styles.muted, { color: palette.textMuted }]}>
-            Question {quiz.questionNumber} of {quiz.total}
+            {t('quiz.questionOf', { current: quiz.questionNumber, total: quiz.total })}
           </Text>
           <Text style={[styles.muted, { color: palette.textMuted }]}>
-            {formatScore(quiz.score)} points
+            {t('quiz.pointsScored', { score: formatScore(quiz.score) })}
           </Text>
         </View>
         <ProgressBar value={quiz.questionNumber - 1} total={quiz.total} />
@@ -147,7 +191,7 @@ export default function QuizScreen({ deckId, mode = 'tango_to_imi' }: Props) {
       <Card>
         <View style={styles.promptBlock}>
           <Text style={[styles.eyebrow, { color: palette.primary }]}>
-            {isTyped ? 'Write the reading in hiragana' : 'What does this word mean?'}
+            {isTyped ? t('quiz.writeReading') : t('quiz.whatMeaning')}
           </Text>
 
           <View style={styles.word}>
@@ -162,7 +206,7 @@ export default function QuizScreen({ deckId, mode = 'tango_to_imi' }: Props) {
           {isTyped ? null : (
             <Pressable onPress={() => setShowRuby((current) => !current)} accessibilityRole="button">
               <Text style={[styles.toggle, { color: palette.primary }]}>
-                {showRuby ? 'Hide furigana' : 'Show furigana'}
+                {showRuby ? t('quiz.hideFurigana') : t('quiz.showFurigana')}
               </Text>
             </Pressable>
           )}
@@ -199,11 +243,11 @@ export default function QuizScreen({ deckId, mode = 'tango_to_imi' }: Props) {
               <View style={styles.typedFeedback}>
                 <View style={styles.verdictRow}>
                   <Text style={[styles.verdict, { color: palette.text }]}>
-                    {result.score >= 1
-                      ? 'Correct'
+                    {result.score >= result.points
+                      ? t('quiz.correct')
                       : result.score > 0
-                        ? 'One character off — half a point'
-                        : 'Not quite'}
+                        ? t('quiz.halfPoint')
+                        : t('quiz.notQuite')}
                   </Text>
                   <Text style={[styles.points, { color: palette.primary }]}>
                     +{formatScore(result.score)}
@@ -218,10 +262,17 @@ export default function QuizScreen({ deckId, mode = 'tango_to_imi' }: Props) {
           ) : (
             <Banner tone={feedbackTone}>
               {result.is_correct
-                ? `Correct — ${question.prompt.surface} (${question.prompt.reading})`
-                : `Not quite. ${question.prompt.surface} (${question.prompt.reading}) means “${
-                    question.options.find((option) => option.id === result.correct_option_id)?.text
-                  }”.`}
+                ? t('quiz.correctFeedback', {
+                    word: question.prompt.surface,
+                    reading: question.prompt.reading,
+                  })
+                : t('quiz.wrongFeedback', {
+                    word: question.prompt.surface,
+                    reading: question.prompt.reading,
+                    meaning:
+                      question.options.find((option) => option.id === result.correct_option_id)
+                        ?.text ?? '',
+                  })}
             </Banner>
           )}
 
@@ -232,7 +283,7 @@ export default function QuizScreen({ deckId, mode = 'tango_to_imi' }: Props) {
           ) : null}
 
           <Button
-            label={quiz.isLastQuestion ? 'See results' : 'Next question'}
+            label={quiz.isLastQuestion ? t('quiz.seeResults') : t('quiz.nextQuestion')}
             onPress={quiz.next}
             fullWidth={!isWide}
           />

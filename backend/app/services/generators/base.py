@@ -51,12 +51,22 @@ class GeneratedQuestion:
     # text questions
     expected_text: str | None = None
 
+    #: What the question is worth. Generated exercises use 1; a teacher can
+    #: weight the questions in a hand-written test.
+    points: float = 1.0
+
     # answer state
     answered: bool = False
     answered_option_id: str | None = None
     answered_text: str | None = None
-    score: float = 0.0
+    #: How well it was answered, independent of weighting: 1, 0.5 or 0.
+    credit: float = 0.0
     diff: list[DiffCell] = field(default_factory=list)
+
+    @property
+    def score(self) -> float:
+        """Credit scaled by what the question is worth."""
+        return self.credit * self.points
 
     @property
     def is_answered(self) -> bool:
@@ -64,11 +74,11 @@ class GeneratedQuestion:
 
     @property
     def is_correct(self) -> bool:
-        return self.score >= FULL_CREDIT
+        return self.credit >= FULL_CREDIT
 
     @property
     def is_partially_correct(self) -> bool:
-        return 0 < self.score < FULL_CREDIT
+        return 0 < self.credit < FULL_CREDIT
 
 
 @dataclass

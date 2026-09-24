@@ -12,9 +12,10 @@ import Screen from '../components/Screen';
 import { useAuth } from '../context/AuthContext';
 import { useGarden } from '../context/GardenContext';
 import { useResponsive } from '../hooks/useResponsive';
+import { useI18n } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
-import type { DeckMeta, QuizMode } from '../types';
+import { canTeach, type DeckMeta, type QuizMode } from '../types';
 
 /** Illustrates each exercise on the mode cards. */
 const MODE_HINTS: Record<string, string> = {
@@ -24,10 +25,12 @@ const MODE_HINTS: Record<string, string> = {
 
 export default function HomeScreen() {
   const { palette } = useTheme();
+  const { t } = useI18n();
   const { isWide } = useResponsive();
   const { navigate } = useNavigation();
   const { user, isAuthenticated, isGuest } = useAuth();
   const { garden, bamboo } = useGarden();
+  const teacher = canTeach(user);
 
   const [decks, setDecks] = useState<DeckMeta[] | null>(null);
   const [modes, setModes] = useState<QuizMode[]>([]);
@@ -43,6 +46,7 @@ export default function HomeScreen() {
       .catch((err) => {
         if (err?.name === 'AbortError') return;
         setError(err instanceof ApiError ? err.message : 'Could not reach the backend.');
+        // (network-level message; the backend already localises its own errors)
       });
     return () => controller.abort();
   }, []);
@@ -63,32 +67,31 @@ export default function HomeScreen() {
       <Card>
         <View style={styles.hero}>
           <Text style={[styles.eyebrow, { color: palette.primary }]}>
-            {isAuthenticated ? `Welcome back, ${user?.display_name}` : 'Japanese vocabulary trainer'}
+            {isAuthenticated ? t('home.welcomeBack', { name: user?.display_name ?? '' }) : t('home.eyebrow')}
           </Text>
           <Text style={[styles.title, { color: palette.text, fontSize: isWide ? 40 : 30 }]}>
-            Learn the words behind the kanji
+            {t('home.title')}
           </Text>
           <Text style={[styles.subtitle, { color: palette.textMuted }]}>
-            Practise the vocabulary from your kanji deck, then spend the bamboo you earn on a
-            garden of your own.
+            {t('home.subtitle')}
           </Text>
 
           <View style={[styles.actions, !isWide && styles.actionsStacked]}>
             <Button
-              label={canStart ? 'Start a test' : 'Sign in to start'}
+              label={canStart ? t('home.startTest') : t('home.signInToStart')}
               onPress={() => startPractice()}
               fullWidth={!isWide}
             />
             {isAuthenticated && garden ? (
               <Button
-                label="Open garden"
+                label={t('home.openGarden')}
                 variant="secondary"
                 onPress={() => navigate('garden')}
                 fullWidth={!isWide}
               />
             ) : !isAuthenticated ? (
               <Button
-                label="Sign in"
+                label={t('nav.signIn')}
                 variant="secondary"
                 onPress={() => navigate('login')}
                 fullWidth={!isWide}
@@ -99,7 +102,7 @@ export default function HomeScreen() {
           {isAuthenticated && garden ? (
             <View style={styles.walletRow}>
               <Text style={[styles.walletLabel, { color: palette.textMuted }]}>
-                Your bamboo balance
+                {t('home.bambooBalance')}
               </Text>
               <BambooBadge amount={bamboo} />
             </View>
@@ -110,7 +113,7 @@ export default function HomeScreen() {
       {error ? <Banner tone="error">{error}</Banner> : null}
 
       <View style={styles.section}>
-        <Text style={[styles.sectionTitle, { color: palette.text }]}>Practice modes</Text>
+        <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('home.practiceModes')}</Text>
         <View style={[styles.list, isWide && styles.rowWrap]}>
           {modes.map((mode) => (
             <Card key={mode.key} style={isWide ? styles.halfCard : undefined}>
@@ -127,7 +130,7 @@ export default function HomeScreen() {
                   </View>
                 ) : null}
                 <Button
-                  label={mode.answer_type === 'text' ? 'Type the readings' : 'Pick the meanings'}
+                  label={mode.answer_type === 'text' ? t('home.typeReadings') : t('home.pickMeanings')}
                   variant="secondary"
                   onPress={() => startPractice(mode.key)}
                 />
@@ -139,7 +142,7 @@ export default function HomeScreen() {
       </View>
 
       <View style={styles.section}>
-        <Text style={[styles.sectionTitle, { color: palette.text }]}>Decks</Text>
+        <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('home.decks')}</Text>
         {decks === null && !error ? (
           <ActivityIndicator color={palette.primary} />
         ) : (
@@ -150,17 +153,17 @@ export default function HomeScreen() {
                   <Text style={[styles.deckTitle, { color: palette.text }]}>{item.title}</Text>
                   {item.is_custom ? (
                     <View style={[styles.tag, { backgroundColor: palette.primarySoft }]}>
-                      <Text style={[styles.tagText, { color: palette.primary }]}>yours</Text>
+                      <Text style={[styles.tagText, { color: palette.primary }]}>{t('home.yours')}</Text>
                     </View>
                   ) : null}
                 </View>
                 <View style={styles.statRow}>
-                  <Stat label="kanji" value={item.kanji_count} />
-                  <Stat label="words" value={item.vocab_count} />
+                  <Stat label={t('common.kanji')} value={item.kanji_count} />
+                  <Stat label={t('common.words')} value={item.vocab_count} />
                 </View>
                 <View style={styles.deckActions}>
                   <Button
-                    label="Practise this deck"
+                    label={t('home.practiseDeck')}
                     variant="secondary"
                     onPress={() =>
                       canStart
@@ -170,7 +173,7 @@ export default function HomeScreen() {
                   />
                   {item.is_custom ? (
                     <Button
-                      label="Edit"
+                      label={t('common.edit')}
                       variant="ghost"
                       onPress={() => navigate('decks', { editDeckId: item.id })}
                     />
@@ -178,51 +181,68 @@ export default function HomeScreen() {
                 </View>
               </Card>
             ))}
-            {decks?.length === 0 ? (
-              <Banner>No decks found. Add a JSON deck to the backend’s data/decks folder.</Banner>
-            ) : null}
+            {decks?.length === 0 ? <Banner>{t('home.noDecks')}</Banner> : null}
           </View>
         )}
       </View>
 
       <Card>
         <View style={styles.modeBody}>
-          <Text style={[styles.sectionTitle, { color: palette.text }]}>Read anything</Text>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('home.readerTitle')}</Text>
           <Text style={[styles.modeDescription, { color: palette.textMuted }]}>
-            Paste any Japanese text into the reader. Every word it recognises gets furigana —
-            hidden until you tap it, so you can check yourself before you look.
+            {t('home.readerBody')}
           </Text>
-          <Button label="Open the reader" variant="secondary" onPress={() => navigate('reader')} />
+          <Button label={t('home.openReader')} variant="secondary" onPress={() => navigate('reader')} />
         </View>
       </Card>
 
       <Card>
         <View style={styles.modeBody}>
-          <Text style={[styles.sectionTitle, { color: palette.text }]}>Build your own deck</Text>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('home.builderTitle')}</Text>
           <Text style={[styles.modeDescription, { color: palette.textMuted }]}>
-            Struggling with a handful of kanji? Pick exactly the ones you want — whole kanji,
-            individual words, or a mix — and practise only those.
+            {t('home.builderBody')}
           </Text>
           {isAuthenticated ? (
-            <Button label="Open the deck builder" onPress={() => navigate('decks')} />
+            <Button label={t('home.openBuilder')} onPress={() => navigate('decks')} />
           ) : (
-            <Banner>Sign in to build and save your own decks.</Banner>
+            <Banner>{t('home.builderSignIn')}</Banner>
           )}
         </View>
       </Card>
 
       <Card>
         <View style={styles.modeBody}>
-          <Text style={[styles.sectionTitle, { color: palette.text }]}>Bamboo and the garden</Text>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>
+            {t('home.classesTitle')}
+          </Text>
           <Text style={[styles.modeDescription, { color: palette.textMuted }]}>
-            Every point you score pays 10 bamboo. A reading that is only one character off still
-            earns half a point — and half the bamboo. Spend it on plants, water features and
-            decorations for your 8×8 garden.
+            {teacher ? t('home.classesBodyTeacher') : t('home.classesBodyStudent')}
           </Text>
           {isAuthenticated ? (
-            <Button label="Open your garden" onPress={() => navigate('garden')} />
+            <View style={styles.deckActions}>
+              <Button label={t('home.openClasses')} onPress={() => navigate('classes')} />
+              <Button
+                label={t('home.openHomework')}
+                variant="secondary"
+                onPress={() => navigate('homework')}
+              />
+            </View>
           ) : (
-            <Banner>Sign in to start a garden — guests can practise, but earn no bamboo.</Banner>
+            <Banner>{t('home.builderSignIn')}</Banner>
+          )}
+        </View>
+      </Card>
+
+      <Card>
+        <View style={styles.modeBody}>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('home.gardenTitle')}</Text>
+          <Text style={[styles.modeDescription, { color: palette.textMuted }]}>
+            {t('home.gardenBody')}
+          </Text>
+          {isAuthenticated ? (
+            <Button label={t('home.openGarden')} onPress={() => navigate('garden')} />
+          ) : (
+            <Banner>{t('home.gardenSignIn')}</Banner>
           )}
         </View>
       </Card>

@@ -14,7 +14,9 @@ async def register(
     payload: RegisterRequest, auth: AuthServiceDep, session: SessionDep
 ) -> TokenResponse:
     try:
-        user = await auth.register(payload.username, payload.password, payload.display_name)
+        user = await auth.register(
+            payload.username, payload.password, payload.display_name, payload.role
+        )
     except AuthError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     await session.commit()

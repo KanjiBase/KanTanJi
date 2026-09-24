@@ -18,6 +18,7 @@ import Screen from '../components/Screen';
 import TextField from '../components/TextField';
 import { useDeckSelection } from '../hooks/useDeckSelection';
 import { useResponsive } from '../hooks/useResponsive';
+import { useI18n } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
 import type { DeckDetail, DeckMeta, KanjiEntry } from '../types';
@@ -29,6 +30,7 @@ type Props = {
 
 export default function DeckBuilderScreen({ editDeckId }: Props) {
   const { palette } = useTheme();
+  const { t } = useI18n();
   const { isWide } = useResponsive();
   const { navigate } = useNavigation();
 
@@ -67,7 +69,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
       try {
         const decks = await refreshDeckList(controller.signal);
         const builtIn = decks.filter((deck) => !deck.is_custom);
-        if (builtIn.length === 0) throw new ApiError('There are no decks to build from.', 404);
+        if (builtIn.length === 0) throw new ApiError(t('home.noDecks'), 404);
 
         // Editing reuses the deck's own source so the selections still line up.
         let startingSource = builtIn[0].id;
@@ -80,7 +82,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
         setSourceId(startingSource);
       } catch (err) {
         if (controller.signal.aborted || (err as Error)?.name === 'AbortError') return;
-        setError(err instanceof ApiError ? err.message : 'Could not load your decks.');
+        setError(err instanceof ApiError ? err.message : t('decks.loadFailed'));
         setLoading(false);
       }
     })();
@@ -96,7 +98,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
         setSource(await fetchDeck(sourceId, controller.signal));
       } catch (err) {
         if (controller.signal.aborted || (err as Error)?.name === 'AbortError') return;
-        setError(err instanceof ApiError ? err.message : 'Could not load that deck.');
+        setError(err instanceof ApiError ? err.message : t('decks.loadFailed'));
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -145,11 +147,11 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
     setNotice(null);
 
     if (!title.trim()) {
-      setError('Give the deck a name.');
+      setError(t('decks.needName'));
       return;
     }
     if (selection.isEmpty) {
-      setError('Pick at least one kanji or word to put in the deck.');
+      setError(t('decks.needSelection'));
       return;
     }
 
@@ -166,9 +168,9 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
 
       setEditingId(saved.deck.id);
       await refreshDeckList();
-      setNotice(`Saved “${saved.deck.title}” — ${saved.deck.vocab_count} words.`);
+      setNotice(t('decks.savedAs', { title: saved.deck.title, count: saved.deck.vocab_count }));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not save the deck.');
+      setError(err instanceof ApiError ? err.message : t('common.unknownError'));
     } finally {
       setSaving(false);
     }
@@ -180,9 +182,9 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
       await deleteDeck(deck.id);
       if (editingId === deck.id) startNew();
       await refreshDeckList();
-      setNotice(`Deleted “${deck.title}”.`);
+      setNotice(t('decks.deleted', { title: deck.title }));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not delete that deck.');
+      setError(err instanceof ApiError ? err.message : t('common.unknownError'));
     }
   };
 
@@ -196,7 +198,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
       reset(saved.kanji, saved.vocab_ids);
       if (saved.deck.source_deck_id) setSourceId(saved.deck.source_deck_id);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not open that deck.');
+      setError(err instanceof ApiError ? err.message : t('common.unknownError'));
     }
   };
 
@@ -205,7 +207,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
       <Screen centerContent>
         <View style={styles.centered}>
           <ActivityIndicator size="large" color={palette.primary} />
-          <Text style={[styles.muted, { color: palette.textMuted }]}>Loading the deck…</Text>
+          <Text style={[styles.muted, { color: palette.textMuted }]}>{t('common.loading')}</Text>
         </View>
       </Screen>
     );
@@ -214,9 +216,9 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
   return (
     <Screen>
       <View style={styles.titleBlock}>
-        <Text style={[styles.pageTitle, { color: palette.text }]}>Your decks</Text>
+        <Text style={[styles.pageTitle, { color: palette.text }]}>{t('decks.title')}</Text>
         <Text style={[styles.muted, { color: palette.textMuted }]}>
-          Pick whole kanji, individual words, or a mix of both — then practise just those.
+          {t('decks.subtitle')}
         </Text>
       </View>
 
@@ -225,7 +227,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
 
       {myDecks.length > 0 ? (
         <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: palette.text }]}>Saved decks</Text>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('decks.saved')}</Text>
           <View style={styles.deckList}>
             {myDecks.map((deck) => (
               <Card key={deck.id} style={styles.savedDeck}>
@@ -234,20 +236,20 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
                     <Text style={[styles.savedTitle, { color: palette.text }]}>
                       {deck.title}
                       {editingId === deck.id ? (
-                        <Text style={{ color: palette.primary }}> · editing</Text>
+                        <Text style={{ color: palette.primary }}>{t('decks.editing')}</Text>
                       ) : null}
                     </Text>
                     <Text style={[styles.savedMeta, { color: palette.textMuted }]}>
-                      {deck.vocab_count} words from {deck.kanji_count} kanji
+                      {t('decks.wordsFrom', { words: deck.vocab_count, kanji: deck.kanji_count })}
                     </Text>
                   </View>
                   <View style={styles.savedActions}>
                     <Button
-                      label="Practise"
+                      label={t('decks.practise')}
                       onPress={() => navigate('quiz', { deckId: deck.id })}
                     />
-                    <Button label="Edit" variant="secondary" onPress={() => edit(deck)} />
-                    <Button label="Delete" variant="ghost" onPress={() => remove(deck)} />
+                    <Button label={t('common.edit')} variant="secondary" onPress={() => edit(deck)} />
+                    <Button label={t('common.delete')} variant="ghost" onPress={() => remove(deck)} />
                   </View>
                 </View>
               </Card>
@@ -259,20 +261,20 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
       <Card>
         <View style={styles.builderHead}>
           <Text style={[styles.sectionTitle, { color: palette.text }]}>
-            {editingId ? 'Edit deck' : 'New deck'}
+            {editingId ? t('decks.editDeck') : t('decks.newDeck')}
           </Text>
 
           <TextField
-            label="Deck name"
+            label={t('decks.deckName')}
             value={title}
             onChangeText={setTitle}
-            placeholder="e.g. Numbers and days"
+            placeholder={t('decks.deckNamePlaceholder')}
             editable={!saving}
           />
 
           {sourceDecks.length > 1 ? (
             <View style={styles.sourceRow}>
-              <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>Built from</Text>
+              <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>{t('decks.builtFrom')}</Text>
               <View style={styles.chips}>
                 {sourceDecks.map((deck) => {
                   const active = deck.id === sourceId;
@@ -312,21 +314,21 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
           <View style={[styles.summary, { backgroundColor: palette.surfaceAlt }]}>
             <View>
               <Text style={[styles.summaryValue, { color: palette.text }]}>
-                {selection.totalWords} words
+                {t('decks.wordsSelected', { count: selection.totalWords })}
               </Text>
               <Text style={[styles.summaryLabel, { color: palette.textMuted }]}>
-                across {selection.touchedKanji} kanji
+                {t('decks.acrossKanji', { count: selection.touchedKanji })}
               </Text>
             </View>
             <View style={styles.summaryActions}>
-              <Button label="Select all" variant="ghost" onPress={selection.selectAll} />
-              <Button label="Clear" variant="ghost" onPress={selection.clear} />
+              <Button label={t('decks.selectAll')} variant="ghost" onPress={selection.selectAll} />
+              <Button label={t('decks.clear')} variant="ghost" onPress={selection.clear} />
             </View>
           </View>
 
           <View style={styles.saveRow}>
             <Button
-              label={editingId ? 'Save changes' : 'Create deck'}
+              label={editingId ? t('decks.saveChanges') : t('decks.create')}
               onPress={save}
               loading={saving}
               disabled={selection.isEmpty}
@@ -335,13 +337,13 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
             {editingId ? (
               <>
                 <Button
-                  label="Practise it"
+                  label={t('decks.practiseIt')}
                   variant="secondary"
                   onPress={() => navigate('quiz', { deckId: editingId })}
                   fullWidth={!isWide}
                 />
                 <Button
-                  label="Start a new deck"
+                  label={t('decks.startNew')}
                   variant="ghost"
                   onPress={startNew}
                   fullWidth={!isWide}
@@ -354,14 +356,14 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
 
       <View style={styles.section}>
         <TextField
-          label="Find a kanji or word"
+          label={t('decks.search')}
           value={query}
           onChangeText={setQuery}
-          placeholder="日, にち, pondělí…"
+          placeholder={t('decks.searchPlaceholder')}
           autoCapitalize="none"
         />
         <Text style={[styles.muted, { color: palette.textMuted }]}>
-          {visibleEntries.length} of {entries.length} kanji shown. Tap a row to open its words.
+          {t('decks.shown', { shown: visibleEntries.length, total: entries.length })}
         </Text>
 
         <View style={styles.deckList}>
@@ -379,7 +381,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
             />
           ))}
           {visibleEntries.length === 0 ? (
-            <Banner>Nothing matches “{query}”.</Banner>
+            <Banner>{t('decks.noMatch', { query })}</Banner>
           ) : null}
         </View>
       </View>

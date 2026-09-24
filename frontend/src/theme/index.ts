@@ -1,55 +1,16 @@
-import { useColorScheme } from 'react-native';
+export { AppThemeProvider, useAppTheme, type ColorMode, type ThemeValue } from './ThemeContext';
+export {
+  DEFAULT_THEME,
+  THEMES,
+  THEME_NAMES,
+  isThemeName,
+  type Palette,
+  type ThemeDefinition,
+  type ThemeName,
+} from './palettes';
 
-export type Palette = {
-  background: string;
-  surface: string;
-  surfaceAlt: string;
-  border: string;
-  text: string;
-  textMuted: string;
-  primary: string;
-  primaryText: string;
-  primarySoft: string;
-  success: string;
-  successSoft: string;
-  danger: string;
-  dangerSoft: string;
-  overlay: string;
-};
-
-export const lightPalette: Palette = {
-  background: '#f5f6fa',
-  surface: '#ffffff',
-  surfaceAlt: '#eef0f7',
-  border: '#dfe3ec',
-  text: '#12151c',
-  textMuted: '#646b7d',
-  primary: '#4f46e5',
-  primaryText: '#ffffff',
-  primarySoft: '#eceafd',
-  success: '#15803d',
-  successSoft: '#dcfce7',
-  danger: '#b91c1c',
-  dangerSoft: '#fee2e2',
-  overlay: 'rgba(18, 21, 28, 0.06)',
-};
-
-export const darkPalette: Palette = {
-  background: '#0e1016',
-  surface: '#171a23',
-  surfaceAlt: '#1f2430',
-  border: '#2a3040',
-  text: '#f2f4f8',
-  textMuted: '#9aa3b6',
-  primary: '#7c74ff',
-  primaryText: '#0e1016',
-  primarySoft: '#242243',
-  success: '#4ade80',
-  successSoft: '#14331f',
-  danger: '#f87171',
-  dangerSoft: '#3a1a1a',
-  overlay: 'rgba(0, 0, 0, 0.35)',
-};
+import { useAppTheme } from './ThemeContext';
+import type { Palette } from './palettes';
 
 export const spacing = {
   xs: 4,
@@ -78,8 +39,13 @@ export type Theme = {
   isDark: boolean;
 };
 
+/**
+ * The palette for the current theme and light/dark mode.
+ *
+ * Kept as its own hook so the hundreds of call sites do not have to know the
+ * appearance context exists.
+ */
 export function useTheme(): Theme {
-  const scheme = useColorScheme();
-  const isDark = scheme === 'dark';
-  return { palette: isDark ? darkPalette : lightPalette, spacing, radius, isDark };
+  const { palette, isDark } = useAppTheme();
+  return { palette, spacing, radius, isDark };
 }

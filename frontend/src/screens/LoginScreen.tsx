@@ -5,17 +5,24 @@ import { ApiError } from '../api/client';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
+import OptionRow from '../components/OptionRow';
 import Screen from '../components/Screen';
 import TextField from '../components/TextField';
 import { useAuth } from '../context/AuthContext';
+import { useI18n } from '../i18n';
 import { useNavigation, useRoute } from '../navigation/NavigationContext';
 import type { RouteName } from '../navigation/routes';
 import { spacing, useTheme } from '../theme';
+import type { UserRole } from '../types';
 
 type Mode = 'login' | 'register';
 
+/** Admin is granted with the CLI, never by signing up. */
+type SignUpRole = Extract<UserRole, 'student' | 'teacher'>;
+
 export default function LoginScreen() {
   const { palette } = useTheme();
+  const { t } = useI18n();
   const { navigate, replace } = useNavigation();
   const route = useRoute<'login'>();
   const { login, register, continueAsGuest } = useAuth();
@@ -24,6 +31,7 @@ export default function LoginScreen() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [role, setRole] = useState<SignUpRole>('student');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -33,7 +41,7 @@ export default function LoginScreen() {
     setError(null);
 
     if (!username.trim() || !password) {
-      setError('Please fill in both your username and password.');
+      setError(t('login.fillBoth'));
       return;
     }
 
@@ -42,13 +50,11 @@ export default function LoginScreen() {
       if (mode === 'login') {
         await login(username, password);
       } else {
-        await register(username, password, displayName.trim() || undefined);
+        await register(username, password, displayName.trim() || undefined, role);
       }
       replace(redirectTo);
     } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : 'Something went wrong. Please try again.',
-      );
+      setError(err instanceof ApiError ? err.message : t('common.unknownError'));
     } finally {
       setSubmitting(false);
     }
@@ -65,12 +71,10 @@ export default function LoginScreen() {
         <View style={styles.body}>
           <View style={styles.header}>
             <Text style={[styles.title, { color: palette.text }]}>
-              {mode === 'login' ? 'Sign in' : 'Create an account'}
+              {mode === 'login' ? t('login.signIn') : t('login.createAccount')}
             </Text>
             <Text style={[styles.subtitle, { color: palette.textMuted }]}>
-              {mode === 'login'
-                ? 'Sign in to keep practising where you left off.'
-                : 'Pick a username and a password of at least 8 characters.'}
+              {mode === 'login' ? t('login.signInSubtitle') : t('login.registerSubtitle')}
             </Text>
           </View>
 
@@ -78,7 +82,7 @@ export default function LoginScreen() {
 
           <View style={styles.form}>
             <TextField
-              label="Username"
+              label={t('login.username')}
               value={username}
               onChangeText={setUsername}
               autoCapitalize="none"
@@ -90,18 +94,33 @@ export default function LoginScreen() {
             />
 
             {mode === 'register' ? (
-              <TextField
-                label="Display name (optional)"
-                value={displayName}
-                onChangeText={setDisplayName}
-                autoCapitalize="words"
-                placeholder="How should we greet you?"
-                editable={!submitting}
-              />
+              <>
+                <TextField
+                  label={t('login.displayName', { optional: t('common.optional') })}
+                  value={displayName}
+                  onChangeText={setDisplayName}
+                  autoCapitalize="words"
+                  placeholder={t('login.displayNamePlaceholder')}
+                  editable={!submitting}
+                />
+                <View style={styles.field}>
+                  <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>
+                    {t('login.iAmA')}
+                  </Text>
+                  <OptionRow<SignUpRole>
+                    selected={role}
+                    onSelect={setRole}
+                    choices={[
+                      { value: 'student', label: t('login.roleStudent') },
+                      { value: 'teacher', label: t('login.roleTeacher') },
+                    ]}
+                  />
+                </View>
+              </>
             ) : null}
 
             <TextField
-              label="Password"
+              label={t('login.password')}
               value={password}
               onChangeText={setPassword}
               secureTextEntry
@@ -117,13 +136,13 @@ export default function LoginScreen() {
 
           <View style={styles.actions}>
             <Button
-              label={mode === 'login' ? 'Sign in' : 'Create account'}
+              label={mode === 'login' ? t('login.signIn') : t('login.createAccount')}
               onPress={submit}
               loading={submitting}
               fullWidth
             />
             <Button
-              label="Continue as guest"
+              label={t('login.continueAsGuest')}
               variant="secondary"
               onPress={() => {
                 continueAsGuest();
@@ -135,15 +154,11 @@ export default function LoginScreen() {
 
           <Pressable onPress={switchMode} accessibilityRole="button">
             <Text style={[styles.switch, { color: palette.primary }]}>
-              {mode === 'login'
-                ? 'No account yet? Create one'
-                : 'Already have an account? Sign in'}
+              {mode === 'login' ? t('login.noAccount') : t('login.haveAccount')}
             </Text>
           </Pressable>
 
-          {mode === 'login' ? (
-            <Banner>Demo account — username: demo · password: demo1234</Banner>
-          ) : null}
+          {mode === 'login' ? <Banner>{t('login.demoHint')}</Banner> : null}
         </View>
       </Card>
     </Screen>
@@ -151,30 +166,18 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
-  body: {
-    gap: spacing.xl,
-  },
-  header: {
-    gap: spacing.sm,
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-  },
-  subtitle: {
-    fontSize: 15,
-    lineHeight: 22,
-  },
-  form: {
-    gap: spacing.lg,
-  },
-  actions: {
-    gap: spacing.md,
-  },
-  switch: {
-    fontSize: 14,
+  body: { gap: spacing.xl },
+  header: { gap: spacing.sm },
+  title: { fontSize: 26, fontWeight: '800', letterSpacing: -0.5 },
+  subtitle: { fontSize: 15, lineHeight: 22 },
+  form: { gap: spacing.lg },
+  field: { gap: spacing.sm },
+  fieldLabel: {
+    fontSize: 13,
     fontWeight: '600',
-    textAlign: 'center',
+    letterSpacing: 0.3,
+    textTransform: 'uppercase',
   },
+  actions: { gap: spacing.md },
+  switch: { fontSize: 14, fontWeight: '600', textAlign: 'center' },
 });

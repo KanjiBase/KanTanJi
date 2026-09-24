@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { useI18n } from '../i18n';
 import { isFullyConverted, romajiToKana } from '../lib/romaji';
 import { radius, spacing, useTheme } from '../theme';
 import Button from './Button';
@@ -17,6 +18,7 @@ type Props = {
  */
 export default function ReadingInput({ onSubmit, disabled = false, submitting = false }: Props) {
   const { palette } = useTheme();
+  const { t } = useI18n();
   const [raw, setRaw] = useState('');
   const [focused, setFocused] = useState(false);
 
@@ -48,7 +50,7 @@ export default function ReadingInput({ onSubmit, disabled = false, submitting = 
         autoComplete="off"
         spellCheck={false}
         returnKeyType="done"
-        placeholder="type the reading…"
+        placeholder={t('quiz.typePlaceholder')}
         placeholderTextColor={palette.textMuted}
         accessibilityLabel="Reading in hiragana"
         style={[
@@ -63,11 +65,11 @@ export default function ReadingInput({ onSubmit, disabled = false, submitting = 
 
       <Text style={[styles.hint, { color: palette.textMuted }]}>
         {isFullyConverted(kana) || kana.length === 0
-          ? 'Type romaji (ichinensei) or kana. For ん before a vowel use an apostrophe: kin’en.'
-          : `Keep typing — “${kana}” is not a full syllable yet.`}
+          ? t('quiz.typeHint')
+          : t('quiz.typeIncomplete', { value: kana })}
       </Text>
 
-      <Button label="Check answer" onPress={submit} disabled={!canSubmit} loading={submitting} fullWidth />
+      <Button label={t('quiz.checkAnswer')} onPress={submit} disabled={!canSubmit} loading={submitting} fullWidth />
     </View>
   );
 }

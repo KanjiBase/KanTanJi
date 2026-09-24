@@ -2,15 +2,27 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
-from app.models.user import User
+from app.models.user import User, UserRole
+
+#: Roles anyone may pick when signing up.
+SELF_SERVICE_ROLES = (UserRole.student, UserRole.teacher)
 
 
 class RegisterRequest(BaseModel):
     username: str = Field(min_length=3, max_length=32)
     password: str = Field(min_length=8, max_length=128)
     display_name: str | None = Field(default=None, max_length=64)
+    role: UserRole = UserRole.student
+
+    @field_validator("role")
+    @classmethod
+    def reject_self_granted_admin(cls, value: UserRole) -> UserRole:
+        # Admin is granted out of band (the CLI), never by asking for it.
+        if value not in SELF_SERVICE_ROLES:
+            raise ValueError("You cannot register as an administrator.")
+        return value
 
 
 class LoginRequest(BaseModel):
@@ -22,6 +34,7 @@ class UserPublic(BaseModel):
     id: str
     username: str
     display_name: str
+    role: UserRole
     created_at: datetime
 
     @classmethod

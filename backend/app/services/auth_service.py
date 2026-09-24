@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.config import Settings
 from app.core.security import JwtConfig, create_access_token, decode_token, hash_password, verify_password
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.repositories.user_repository import UserRepository
 
 logger = logging.getLogger(__name__)
@@ -40,7 +40,11 @@ class AuthService:
         self._settings = settings
 
     async def register(
-        self, username: str, password: str, display_name: str | None = None
+        self,
+        username: str,
+        password: str,
+        display_name: str | None = None,
+        role: UserRole = UserRole.student,
     ) -> User:
         username = username.strip()
         if len(username) < MIN_USERNAME_LENGTH:
@@ -55,6 +59,7 @@ class AuthService:
                 username=username,
                 display_name=(display_name or username).strip(),
                 password_hash=hash_password(password),
+                role=role,
             )
         except IntegrityError as exc:
             # Two registrations racing for the same name; the unique index wins.

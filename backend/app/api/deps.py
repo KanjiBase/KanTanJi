@@ -16,11 +16,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.db.session import get_session
-from app.models.user import User
+from app.models.user import User, UserRole
+from app.repositories.assessment_repository import AssessmentRepository
+from app.repositories.classroom_repository import ClassroomRepository
 from app.repositories.deck_repository import DeckRepository
 from app.repositories.garden_repository import GardenRepository
 from app.repositories.user_repository import UserRepository
+from app.services.assessment_service import AssessmentService
 from app.services.auth_service import AuthService
+from app.services.classroom_service import ClassroomService
 from app.services.deck_catalog import DeckCatalog
 from app.services.garden_service import GardenService
 from app.services.quiz_service import QuizService
@@ -47,9 +51,19 @@ def get_garden_repository(session: SessionDep) -> GardenRepository:
     return GardenRepository(session)
 
 
+def get_classroom_repository(session: SessionDep) -> ClassroomRepository:
+    return ClassroomRepository(session)
+
+
+def get_assessment_repository(session: SessionDep) -> AssessmentRepository:
+    return AssessmentRepository(session)
+
+
 DeckRepositoryDep = Annotated[DeckRepository, Depends(get_deck_repository)]
 UserRepositoryDep = Annotated[UserRepository, Depends(get_user_repository)]
 GardenRepositoryDep = Annotated[GardenRepository, Depends(get_garden_repository)]
+ClassroomRepositoryDep = Annotated[ClassroomRepository, Depends(get_classroom_repository)]
+AssessmentRepositoryDep = Annotated[AssessmentRepository, Depends(get_assessment_repository)]
 
 
 # -- services ---------------------------------------------------------------
@@ -69,10 +83,27 @@ def get_text_analyzer(decks: DeckRepositoryDep) -> TextAnalyzer:
     return TextAnalyzer(decks)
 
 
+def get_classroom_service(
+    session: SessionDep, classrooms: ClassroomRepositoryDep, decks: DeckRepositoryDep
+) -> ClassroomService:
+    return ClassroomService(session, classrooms, decks)
+
+
+def get_assessment_service(
+    session: SessionDep,
+    assessments: AssessmentRepositoryDep,
+    classrooms: ClassroomRepositoryDep,
+    decks: DeckRepositoryDep,
+) -> AssessmentService:
+    return AssessmentService(session, assessments, classrooms, decks)
+
+
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 DeckCatalogDep = Annotated[DeckCatalog, Depends(get_deck_catalog)]
 GardenServiceDep = Annotated[GardenService, Depends(get_garden_service)]
 TextAnalyzerDep = Annotated[TextAnalyzer, Depends(get_text_analyzer)]
+ClassroomServiceDep = Annotated[ClassroomService, Depends(get_classroom_service)]
+AssessmentServiceDep = Annotated[AssessmentService, Depends(get_assessment_service)]
 
 
 def get_quiz_service(
@@ -105,3 +136,24 @@ def get_current_user(user: Annotated[User | None, Depends(get_optional_user)]) -
 
 OptionalUserDep = Annotated[User | None, Depends(get_optional_user)]
 CurrentUserDep = Annotated[User, Depends(get_current_user)]
+
+
+def require_roles(*roles: UserRole):
+    """Dependency factory gating an endpoint on the caller's role."""
+
+    allowed = set(roles)
+
+    def guard(user: CurrentUserDep) -> User:
+        if user.role not in allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Your account does not have access to this.",
+            )
+        return user
+
+    return guard
+
+
+#: Teachers and admins run classrooms; admins additionally manage the library.
+TeacherDep = Annotated[User, Depends(require_roles(UserRole.teacher, UserRole.admin))]
+AdminDep = Annotated[User, Depends(require_roles(UserRole.admin))]

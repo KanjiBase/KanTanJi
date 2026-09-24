@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, HTTPException, status
 
-from app.api.deps import OptionalUserDep, QuizServiceDep, SessionDep
+from app.api.deps import AssessmentServiceDep, OptionalUserDep, QuizServiceDep, SessionDep
 from app.schemas.quiz import (
     AnswerRequest,
     AnswerResponse,
@@ -13,8 +15,11 @@ from app.schemas.quiz import (
     QuizSessionPublic,
     SessionProgress,
 )
+from app.services.assessment_service import AssessmentError
 from app.services.generators import available_generators
 from app.services.quiz_service import QuizError
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/quiz", tags=["quiz"])
 
@@ -59,7 +64,12 @@ async def get_session(session_id: str, quiz: QuizServiceDep) -> QuizSessionPubli
 
 @router.post("/sessions/{session_id}/answers", response_model=AnswerResponse)
 async def answer_question(
-    session_id: str, payload: AnswerRequest, quiz: QuizServiceDep, db: SessionDep
+    session_id: str,
+    payload: AnswerRequest,
+    quiz: QuizServiceDep,
+    assessments: AssessmentServiceDep,
+    db: SessionDep,
+    user: OptionalUserDep,
 ) -> AnswerResponse:
     try:
         question, awarded, balance = await quiz.answer(
@@ -71,13 +81,27 @@ async def answer_question(
         session = quiz.get_session(session_id)
     except QuizError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    # The bamboo award is the only thing that touches the database here.
+
+    # Finishing an attempt at homework files the result for the teacher.
+    submission = None
+    if session.assignment_id and session.is_finished and user is not None:
+        try:
+            assignment = await assessments.assignment_for_attempt(session.assignment_id, user)
+            submission = await assessments.record_attempt(
+                assignment, user, score=session.score, max_score=session.max_score
+            )
+        except AssessmentError as exc:
+            # The quiz itself still stands; only the filing failed.
+            logger.warning("Could not record attempt at %s: %s", session.assignment_id, exc)
+
     await db.commit()
 
     return AnswerResponse(
+        submission=submission,
         question_id=question.id,
         answer_type=question.answer_type,
         score=question.score,
+        points=question.points,
         is_correct=question.is_correct,
         selected_option_id=question.answered_option_id,
         correct_option_id=question.correct_option_id,

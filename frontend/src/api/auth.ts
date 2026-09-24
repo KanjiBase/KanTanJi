@@ -12,10 +12,11 @@ export function register(
   username: string,
   password: string,
   displayName?: string,
+  role: 'student' | 'teacher' = 'student',
 ): Promise<TokenResponse> {
   return apiRequest<TokenResponse>('/auth/register', {
     method: 'POST',
-    body: { username, password, display_name: displayName || null },
+    body: { username, password, display_name: displayName || null, role },
   });
 }
 

@@ -56,12 +56,25 @@ class DeckCatalog:
             return None
         if row.kind is DeckKind.library:
             return row
-        # Someone else's deck is indistinguishable from a missing one.
         owner = _owner_uuid(user_id)
-        return row if owner is not None and row.owner_id == owner else None
+        if owner is None:
+            return None
+        if row.owner_id == owner:
+            return row
+        # A teacher can share a deck with a class; everyone in it may use it.
+        if await self._decks.is_shared_with(row, owner):
+            return row
+        # Someone else's deck is indistinguishable from a missing one.
+        return None
+
+    async def _owned_row(self, deck_id: str, user_id: str) -> models.Deck | None:
+        """Visible *and* yours. Editing is never allowed on a shared deck."""
+        row = await self._visible_row(deck_id, user_id)
+        owner = _owner_uuid(user_id)
+        return row if row is not None and owner is not None and row.owner_id == owner else None
 
     async def get_selection(self, deck_id: str, user_id: str) -> tuple[list[str], list[str]] | None:
-        row = await self._visible_row(deck_id, user_id)
+        row = await self._owned_row(deck_id, user_id)
         if row is None or row.kind is not DeckKind.custom:
             return None
         return await self._decks.get_selection(row)
@@ -96,7 +109,7 @@ class DeckCatalog:
         kanji: list[str] | None = None,
         vocab_ids: list[str] | None = None,
     ) -> Deck:
-        row = await self._visible_row(deck_id, owner_id)
+        row = await self._owned_row(deck_id, owner_id)
         if row is None or row.kind is not DeckKind.custom:
             raise DeckCatalogError(f"Deck '{deck_id}' was not found.")
         source = await self._session.get(models.Deck, row.source_deck_id)
@@ -116,8 +129,8 @@ class DeckCatalog:
 
     async def delete_deck(self, deck_id: str, owner_id: str) -> None:
         """Delete a deck the caller owns. The shared library is not deletable here."""
-        row = await self._visible_row(deck_id, owner_id)
-        if row is None or row.owner_id != _owner_uuid(owner_id):
+        row = await self._owned_row(deck_id, owner_id)
+        if row is None:
             raise DeckCatalogError(f"Deck '{deck_id}' was not found.")
         await self._decks.delete(row)
 

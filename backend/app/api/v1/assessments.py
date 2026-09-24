@@ -1,0 +1,243 @@
+"""Teacher-written tests and homework, and students sitting them."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, Response, status
+
+from app.api.deps import (
+    AssessmentServiceDep,
+    CurrentUserDep,
+    QuizServiceDep,
+    SessionDep,
+    TeacherDep,
+)
+from app.models.classroom import Assignment, Test
+from app.schemas.classroom import (
+    AssignmentListResponse,
+    CreateAssignmentRequest,
+    CreateTestRequest,
+    UpdateAssignmentRequest,
+    UpdateTestRequest,
+)
+from app.schemas.quiz import QuizSessionPublic
+from app.services.assessment_service import AssessmentError
+from app.services.quiz_service import QuizError
+
+router = APIRouter(tags=["teaching"])
+
+
+def _failed(exc: Exception) -> HTTPException:
+    message = str(exc)
+    code = (
+        status.HTTP_404_NOT_FOUND
+        if "was not found" in message
+        else status.HTTP_400_BAD_REQUEST
+    )
+    return HTTPException(status_code=code, detail=message)
+
+
+# ==========================================================================
+# Tests
+# ==========================================================================
+@router.get("/tests", response_model=list[Test])
+async def list_tests(assessments: AssessmentServiceDep, teacher: TeacherDep) -> list[Test]:
+    return await assessments.list_tests(teacher)
+
+
+@router.post("/tests", response_model=Test, status_code=status.HTTP_201_CREATED)
+async def create_test(
+    payload: CreateTestRequest,
+    assessments: AssessmentServiceDep,
+    session: SessionDep,
+    teacher: TeacherDep,
+) -> Test:
+    try:
+        test = await assessments.create_test(
+            teacher,
+            title=payload.title,
+            description=payload.description,
+            classroom_id=payload.classroom_id,
+            questions=[q.model_dump() for q in payload.questions],
+        )
+    except AssessmentError as exc:
+        raise _failed(exc) from exc
+    await session.commit()
+    return test
+
+
+@router.get("/tests/{test_id}", response_model=Test)
+async def get_test(
+    test_id: str, assessments: AssessmentServiceDep, user: CurrentUserDep
+) -> Test:
+    """The teacher sees the answer key; a student in the class does not."""
+    try:
+        return await assessments.get_test(test_id, user)
+    except AssessmentError as exc:
+        raise _failed(exc) from exc
+
+
+@router.patch("/tests/{test_id}", response_model=Test)
+async def update_test(
+    test_id: str,
+    payload: UpdateTestRequest,
+    assessments: AssessmentServiceDep,
+    session: SessionDep,
+    teacher: TeacherDep,
+) -> Test:
+    try:
+        test = await assessments.update_test(
+            test_id,
+            teacher,
+            title=payload.title,
+            description=payload.description,
+            classroom_id=payload.classroom_id,
+            questions=(
+                None if payload.questions is None else [q.model_dump() for q in payload.questions]
+            ),
+        )
+    except AssessmentError as exc:
+        raise _failed(exc) from exc
+    await session.commit()
+    return test
+
+
+@router.delete("/tests/{test_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_test(
+    test_id: str,
+    assessments: AssessmentServiceDep,
+    session: SessionDep,
+    teacher: TeacherDep,
+) -> Response:
+    try:
+        await assessments.delete_test(test_id, teacher)
+    except AssessmentError as exc:
+        raise _failed(exc) from exc
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ==========================================================================
+# Homework
+# ==========================================================================
+@router.get("/assignments", response_model=AssignmentListResponse)
+async def list_assignments(
+    assessments: AssessmentServiceDep,
+    user: CurrentUserDep,
+    classroom_id: str | None = None,
+) -> AssignmentListResponse:
+    """A student sees their own standing; a teacher sees the whole class."""
+    return AssignmentListResponse(
+        assignments=await assessments.list_assignments(user, classroom_id=classroom_id)
+    )
+
+
+@router.get("/assignments/{assignment_id}", response_model=Assignment)
+async def get_assignment(
+    assignment_id: str, assessments: AssessmentServiceDep, user: CurrentUserDep
+) -> Assignment:
+    try:
+        return await assessments.get_assignment(assignment_id, user)
+    except AssessmentError as exc:
+        raise _failed(exc) from exc
+
+
+@router.post(
+    "/classrooms/{classroom_id}/assignments",
+    response_model=Assignment,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_assignment(
+    classroom_id: str,
+    payload: CreateAssignmentRequest,
+    assessments: AssessmentServiceDep,
+    session: SessionDep,
+    teacher: TeacherDep,
+) -> Assignment:
+    try:
+        assignment = await assessments.create_assignment(
+            classroom_id,
+            teacher,
+            title=payload.title,
+            instructions=payload.instructions,
+            kind=payload.kind,
+            deck_id=payload.deck_id,
+            mode=payload.mode,
+            question_count=payload.question_count,
+            test_id=payload.test_id,
+            due_at=payload.due_at,
+            min_pass_rate=payload.min_pass_rate,
+        )
+    except AssessmentError as exc:
+        raise _failed(exc) from exc
+    await session.commit()
+    return assignment
+
+
+@router.patch("/assignments/{assignment_id}", response_model=Assignment)
+async def update_assignment(
+    assignment_id: str,
+    payload: UpdateAssignmentRequest,
+    assessments: AssessmentServiceDep,
+    session: SessionDep,
+    teacher: TeacherDep,
+) -> Assignment:
+    try:
+        assignment = await assessments.update_assignment(
+            assignment_id,
+            teacher,
+            title=payload.title,
+            instructions=payload.instructions,
+            due_at=payload.due_at,
+            min_pass_rate=payload.min_pass_rate,
+        )
+    except AssessmentError as exc:
+        raise _failed(exc) from exc
+    await session.commit()
+    return assignment
+
+
+@router.delete("/assignments/{assignment_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_assignment(
+    assignment_id: str,
+    assessments: AssessmentServiceDep,
+    session: SessionDep,
+    teacher: TeacherDep,
+) -> Response:
+    try:
+        await assessments.delete_assignment(assignment_id, teacher)
+    except AssessmentError as exc:
+        raise _failed(exc) from exc
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/assignments/{assignment_id}/attempts",
+    response_model=QuizSessionPublic,
+    status_code=status.HTTP_201_CREATED,
+)
+async def start_attempt(
+    assignment_id: str,
+    assessments: AssessmentServiceDep,
+    quiz: QuizServiceDep,
+    user: CurrentUserDep,
+) -> QuizSessionPublic:
+    """Begin an attempt. The result is filed against the homework when it ends."""
+    try:
+        assignment = await assessments.assignment_for_attempt(assignment_id, user)
+        if assignment.kind.value == "test":
+            test = await assessments.load_test_questions(assignment.test_id)
+            session = await quiz.create_test_session(
+                test, owner_id=user.id, assignment_id=str(assignment.id)
+            )
+        else:
+            session = await quiz.create_session(
+                str(assignment.deck_id),
+                mode=assignment.mode or "tango_to_imi",
+                question_count=assignment.question_count,
+                owner_id=user.id,
+                assignment_id=str(assignment.id),
+            )
+    except (AssessmentError, QuizError) as exc:
+        raise _failed(exc) from exc
+    return QuizSessionPublic.from_session(session)

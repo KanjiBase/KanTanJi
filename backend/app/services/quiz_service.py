@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from typing import Protocol
 
 from app.core.config import Settings
+from app.db import models
+from app.models.deck import RubySegment, VocabItem
 from app.services.deck_catalog import DeckCatalog
 from app.services.generators import (
     DEFAULT_MODE,
@@ -22,6 +24,7 @@ from app.services.generators import (
     PARTIAL_CREDIT,
     GeneratedQuestion,
     GeneratorContext,
+    QuestionOption,
     get_generator,
 )
 from app.services.kana import diff_readings, normalise_reading
@@ -52,6 +55,9 @@ class QuizSession:
     owner_id: str | None
     questions: list[GeneratedQuestion]
     bamboo_awarded: int = 0
+    #: Set when this session is an attempt at a piece of homework, so the
+    #: result can be handed back to the teacher when it finishes.
+    assignment_id: str | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
     @property
@@ -65,6 +71,10 @@ class QuizSession:
     @property
     def score(self) -> float:
         return sum(question.score for question in self.questions)
+
+    @property
+    def max_score(self) -> float:
+        return sum(question.points for question in self.questions)
 
     @property
     def is_finished(self) -> bool:
@@ -116,6 +126,7 @@ class QuizService:
         question_count: int | None = None,
         choice_count: int | None = None,
         owner_id: str | None = None,
+        assignment_id: str | None = None,
         seed: int | None = None,
     ) -> QuizSession:
         # Custom decks belong to their owner, so resolution needs the user.
@@ -146,6 +157,74 @@ class QuizService:
             mode=mode,
             owner_id=owner_id,
             questions=questions,
+            assignment_id=assignment_id,
+        )
+        self._store.add(session)
+        return session
+
+    async def create_test_session(
+        self,
+        test: "models.Test",
+        *,
+        owner_id: str | None = None,
+        assignment_id: str | None = None,
+        shuffle: bool = True,
+    ) -> QuizSession:
+        """Turn a teacher's stored questions into a session.
+
+        The questions are fixed rather than generated, so everyone sits the same
+        paper; only the order of the options is shuffled.
+        """
+        rng = random.Random()
+        questions: list[GeneratedQuestion] = []
+
+        for row in test.questions:
+            answer_type = row.answer_type.value
+            options: list[QuestionOption] = []
+            correct_option_id: str | None = None
+
+            if answer_type == "choice":
+                for option in row.options:
+                    options.append(QuestionOption(id=str(option.id), text=option.text))
+                    if option.is_correct and correct_option_id is None:
+                        correct_option_id = str(option.id)
+                if shuffle:
+                    rng.shuffle(options)
+
+            questions.append(
+                GeneratedQuestion(
+                    id=str(row.id),
+                    # A written question has no vocabulary row behind it, so the
+                    # prompt stands in for one.
+                    prompt=VocabItem(
+                        id=str(row.id),
+                        deck_id="",
+                        kanji="",
+                        tango_raw=row.prompt,
+                        surface=row.prompt,
+                        reading="",
+                        segments=[RubySegment(text=row.prompt)],
+                        imi=row.prompt_note,
+                    ),
+                    answer_type=answer_type,
+                    options=options,
+                    correct_option_id=correct_option_id,
+                    expected_text=row.expected_text,
+                    points=row.points,
+                )
+            )
+
+        if not questions:
+            raise QuizError("That test has no questions yet.")
+
+        session = QuizSession(
+            id=uuid.uuid4().hex,
+            deck_id=str(test.id),
+            deck_title=test.title,
+            mode="test",
+            owner_id=owner_id,
+            questions=questions,
+            assignment_id=assignment_id,
         )
         self._store.add(session)
         return session
@@ -182,7 +261,9 @@ class QuizService:
             self._grade_text(question, text)
         question.answered = True
 
-        awarded, balance = await self._reward(session, question.score)
+        # Rewards follow how well it was answered, not what the question was
+        # worth, so a heavily weighted test question cannot farm bamboo.
+        awarded, balance = await self._reward(session, question.credit)
         return question, awarded, balance
 
     # -- grading ---------------------------------------------------------
@@ -193,7 +274,7 @@ class QuizService:
         if all(option.id != option_id for option in question.options):
             raise QuizError("Selected option does not belong to this question.")
         question.answered_option_id = option_id
-        question.score = FULL_CREDIT if option_id == question.correct_option_id else 0.0
+        question.credit = FULL_CREDIT if option_id == question.correct_option_id else 0.0
 
     @staticmethod
     def _grade_text(question: GeneratedQuestion, text: str | None) -> None:
@@ -207,7 +288,7 @@ class QuizService:
         question.diff = cells
         # Exactly one character off -- a substitution, a missing kana or one too
         # many -- still earns half a point.
-        question.score = (
+        question.credit = (
             FULL_CREDIT if distance == 0 else PARTIAL_CREDIT if distance == 1 else 0.0
         )
 

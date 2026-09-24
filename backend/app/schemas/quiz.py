@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.models.classroom import SubmissionSummary
 from app.models.deck import RubySegment
 from app.services.generators import DEFAULT_MODE, AnswerType, GeneratedQuestion
 from app.services.kana import DiffCell, DiffStatus
@@ -52,6 +53,8 @@ class QuestionPublic(BaseModel):
     id: str
     index: int
     answer_type: AnswerType
+    #: What this question is worth. 1 for generated exercises.
+    points: float
     prompt: QuestionPrompt
     options: list[OptionPublic]
 
@@ -64,6 +67,7 @@ class QuestionPublic(BaseModel):
             id=question.id,
             index=index,
             answer_type=question.answer_type,
+            points=question.points,
             prompt=QuestionPrompt(
                 vocab_id=item.id,
                 kanji=item.kanji,
@@ -83,6 +87,8 @@ class SessionProgress(BaseModel):
     correct: int
     #: Sum of all question scores; half points make this a float.
     score: float
+    #: Points available. Equals `total` unless a teacher weighted the questions.
+    max_score: float
     total: int
     finished: bool
 
@@ -92,6 +98,7 @@ class SessionProgress(BaseModel):
             answered=session.answered_count,
             correct=session.correct_count,
             score=session.score,
+            max_score=session.max_score,
             total=len(session.questions),
             finished=session.is_finished,
         )
@@ -103,6 +110,8 @@ class QuizSessionPublic(BaseModel):
     deck_title: str
     mode: str
     answer_type: AnswerType
+    #: Set when this session is an attempt at a piece of homework.
+    assignment_id: str | None = None
     questions: list[QuestionPublic]
     progress: SessionProgress
 
@@ -113,6 +122,7 @@ class QuizSessionPublic(BaseModel):
             deck_id=session.deck_id,
             deck_title=session.deck_title,
             mode=session.mode,
+            assignment_id=session.assignment_id,
             answer_type=session.questions[0].answer_type if session.questions else "choice",
             questions=[
                 QuestionPublic.from_question(q, index) for index, q in enumerate(session.questions)
@@ -150,8 +160,10 @@ class DiffCellPublic(BaseModel):
 class AnswerResponse(BaseModel):
     question_id: str
     answer_type: AnswerType
-    #: 1.0 for a correct answer, 0.5 when a typed reading is one character off.
+    #: Credit earned, scaled by what the question was worth.
     score: float
+    #: What the question was worth, so the client can show "2 / 2".
+    points: float
     is_correct: bool
 
     # choice questions
@@ -167,3 +179,5 @@ class AnswerResponse(BaseModel):
     #: Bamboo credited for this answer (0 for guests, who have no wallet).
     bamboo_awarded: int = 0
     bamboo_balance: int | None = None
+    #: Present on the final answer of a homework attempt: what was filed.
+    submission: SubmissionSummary | None = None

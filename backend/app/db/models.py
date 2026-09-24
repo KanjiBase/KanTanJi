@@ -19,9 +19,11 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     Column,
     DateTime,
     Enum,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -53,6 +55,31 @@ class DeckKind(str, enum.Enum):
 CONTENT_KINDS = (DeckKind.library, DeckKind.personal)
 
 
+class UserRole(str, enum.Enum):
+    #: Learns: joins classrooms, practises, hands in homework.
+    student = "student"
+    #: Teaches: owns classrooms, writes tests, sets homework.
+    teacher = "teacher"
+    #: Everything a teacher can do, plus publishing to the shared library.
+    admin = "admin"
+
+
+#: Roles allowed to run a classroom.
+TEACHING_ROLES = (UserRole.teacher, UserRole.admin)
+
+
+class AnswerType(str, enum.Enum):
+    choice = "choice"
+    text = "text"
+
+
+class AssignmentKind(str, enum.Enum):
+    #: Practise a deck with one of the generated exercise types.
+    deck_practice = "deck_practice"
+    #: Sit a test the teacher wrote by hand.
+    test = "test"
+
+
 # --------------------------------------------------------------------------
 # Users
 # --------------------------------------------------------------------------
@@ -63,12 +90,18 @@ class User(Base, TimestampMixin):
     username: Mapped[str] = mapped_column(String(32), nullable=False)
     display_name: Mapped[str] = mapped_column(String(64), nullable=False)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    role: Mapped[UserRole] = mapped_column(
+        Enum(UserRole, name="user_role"), nullable=False, default=UserRole.student
+    )
 
     decks: Mapped[list["Deck"]] = relationship(
         back_populates="owner", cascade="all, delete-orphan"
     )
     garden: Mapped["Garden | None"] = relationship(
         back_populates="user", cascade="all, delete-orphan", uselist=False
+    )
+    classrooms_taught: Mapped[list["Classroom"]] = relationship(
+        back_populates="teacher", cascade="all, delete-orphan"
     )
 
     __table_args__ = (
@@ -123,6 +156,11 @@ class Deck(Base, TimestampMixin):
     )
     source_deck_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("decks.id", ondelete="CASCADE"), index=True
+    )
+    #: Set when a teacher shares the deck with a class; everyone in that class
+    #: can then see and practise it.
+    classroom_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("classrooms.id", ondelete="SET NULL"), index=True
     )
 
     owner: Mapped["User | None"] = relationship(back_populates="decks")
@@ -182,6 +220,191 @@ class VocabItem(Base):
     segments: Mapped[list[dict]] = mapped_column(JSONB, nullable=False, default=list)
 
     entry: Mapped[DeckKanji] = relationship(back_populates="vocab")
+
+
+# --------------------------------------------------------------------------
+# Teaching: classrooms, tests, homework
+# --------------------------------------------------------------------------
+class Classroom(Base, TimestampMixin):
+    """A group of students taught by one teacher."""
+
+    __tablename__ = "classrooms"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    teacher_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(96), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    #: Short code students type to join. Unique, and regenerable by the teacher.
+    join_code: Mapped[str] = mapped_column(String(12), nullable=False, unique=True, index=True)
+    archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    teacher: Mapped[User] = relationship(back_populates="classrooms_taught")
+    members: Mapped[list["ClassroomMember"]] = relationship(
+        back_populates="classroom", cascade="all, delete-orphan"
+    )
+    assignments: Mapped[list["Assignment"]] = relationship(
+        back_populates="classroom", cascade="all, delete-orphan"
+    )
+
+
+class ClassroomMember(Base):
+    __tablename__ = "classroom_members"
+
+    classroom_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("classrooms.id", ondelete="CASCADE"), primary_key=True
+    )
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    joined_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    classroom: Mapped[Classroom] = relationship(back_populates="members")
+    student: Mapped[User] = relationship(lazy="joined")
+
+
+class Test(Base, TimestampMixin):
+    """A set of questions a teacher wrote by hand.
+
+    Unlike a deck exercise, the questions are stored rather than generated, so
+    the whole class sits exactly the same paper.
+    """
+
+    __tablename__ = "tests"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    teacher_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    #: Optional: a test can be drafted before it belongs to any class.
+    classroom_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("classrooms.id", ondelete="SET NULL"), index=True
+    )
+    title: Mapped[str] = mapped_column(String(128), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+    questions: Mapped[list["TestQuestion"]] = relationship(
+        back_populates="test",
+        cascade="all, delete-orphan",
+        order_by="TestQuestion.position",
+    )
+
+
+class TestQuestion(Base):
+    __tablename__ = "test_questions"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    test_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("tests.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    answer_type: Mapped[AnswerType] = mapped_column(
+        Enum(AnswerType, name="answer_type"), nullable=False, default=AnswerType.choice
+    )
+    #: What the student is shown — a word, a sentence, anything.
+    prompt: Mapped[str] = mapped_column(Text, nullable=False)
+    #: Optional context printed under the prompt.
+    prompt_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    #: The expected answer for a typed question. Graded like the reading
+    #: exercise, so one character off is still worth half.
+    expected_text: Mapped[str | None] = mapped_column(String(128))
+    points: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+
+    test: Mapped[Test] = relationship(back_populates="questions")
+    options: Mapped[list["TestOption"]] = relationship(
+        back_populates="question",
+        cascade="all, delete-orphan",
+        order_by="TestOption.position",
+    )
+
+
+class TestOption(Base):
+    __tablename__ = "test_options"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    question_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("test_questions.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    is_correct: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    question: Mapped[TestQuestion] = relationship(back_populates="options")
+
+
+class Assignment(Base, TimestampMixin):
+    """Homework: something to do, by when, and how well."""
+
+    __tablename__ = "assignments"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    classroom_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    teacher_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(128), nullable=False)
+    instructions: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    kind: Mapped[AssignmentKind] = mapped_column(
+        Enum(AssignmentKind, name="assignment_kind"), nullable=False
+    )
+
+    # --- deck_practice ---
+    deck_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("decks.id", ondelete="SET NULL"), index=True
+    )
+    #: Generator key, e.g. "tango_to_reading".
+    mode: Mapped[str | None] = mapped_column(String(64))
+    question_count: Mapped[int | None] = mapped_column(Integer)
+
+    # --- test ---
+    test_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("tests.id", ondelete="SET NULL"), index=True
+    )
+
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: Fraction of the available points needed to pass, 0..1.
+    min_pass_rate: Mapped[float] = mapped_column(Float, nullable=False, default=0.6)
+
+    classroom: Mapped[Classroom] = relationship(back_populates="assignments")
+    test: Mapped["Test | None"] = relationship()
+    submissions: Mapped[list["AssignmentSubmission"]] = relationship(
+        back_populates="assignment", cascade="all, delete-orphan"
+    )
+
+
+class AssignmentSubmission(Base):
+    """One attempt at one assignment.
+
+    Every attempt is kept; a student's standing is the best one, so re-taking a
+    test can only help. ``late`` is stamped at submission time rather than
+    derived later, because the deadline may be moved afterwards.
+    """
+
+    __tablename__ = "assignment_submissions"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    assignment_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("assignments.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    max_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    pass_rate: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    passed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    late: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    submitted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    assignment: Mapped[Assignment] = relationship(back_populates="submissions")
+    student: Mapped[User] = relationship(lazy="joined")
 
 
 # --------------------------------------------------------------------------
