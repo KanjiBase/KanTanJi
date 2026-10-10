@@ -4,6 +4,15 @@ import { ApiError } from '../api/client';
 import { listDecks } from '../api/decks';
 import { createSession, fetchSession, submitAnswer, type AnswerInput } from '../api/quiz';
 import { useGarden } from '../context/GardenContext';
+import { useNetwork } from '../context/NetworkContext';
+import { useI18n } from '../i18n';
+import { getOfflineDeck, offlineDecks } from '../offline/cache';
+import {
+  buildOfflineSession,
+  gradeOffline,
+  isOfflineSession,
+  OfflineQuizError,
+} from '../offline/session';
 import type { AnswerResult, QuizQuestion, QuizSession } from '../types';
 
 export type QuizStatus = 'loading' | 'ready' | 'error';
@@ -32,6 +41,8 @@ export function useQuizSession({
   sessionId,
 }: UseQuizSessionOptions) {
   const { syncBalance } = useGarden();
+  const { isOnline } = useNetwork();
+  const { t } = useI18n();
 
   const [status, setStatus] = useState<QuizStatus>('loading');
   const [error, setError] = useState<string | null>(null);
@@ -61,6 +72,18 @@ export function useQuizSession({
           return;
         }
 
+        // Offline: generate and grade on the device from a saved deck. Homework
+        // never reaches here — an attempt always has a server-made sessionId.
+        if (!isOnline) {
+          const deck = deckId ? await getOfflineDeck(deckId) : (await offlineDecks())[0] ?? null;
+          if (controller.signal.aborted) return;
+          if (!deck) throw new OfflineQuizError('offline.noSavedDeck');
+          const built = buildOfflineSession(deck, mode, questionCount, choiceCount);
+          setSession(built);
+          setStatus('ready');
+          return;
+        }
+
         let targetDeck = deckId;
         if (!targetDeck) {
           const decks = await listDecks(controller.signal);
@@ -77,13 +100,16 @@ export function useQuizSession({
         setStatus('ready');
       } catch (err) {
         if (controller.signal.aborted || (err as Error)?.name === 'AbortError') return;
-        setError(err instanceof ApiError ? err.message : 'Could not start the test.');
+        // Offline errors carry an i18n key rather than a sentence, because they
+        // are ours rather than the server's.
+        if (err instanceof OfflineQuizError) setError(t(err.message as never));
+        else setError(err instanceof ApiError ? err.message : t('quiz.couldNotStart'));
         setStatus('error');
       }
     })();
 
     return () => controller.abort();
-  }, [deckId, mode, questionCount, choiceCount, sessionId, attempt]);
+  }, [deckId, mode, questionCount, choiceCount, sessionId, attempt, isOnline, t]);
 
   const questions: QuizQuestion[] = session?.questions ?? [];
   const question: QuizQuestion | null = questions[index] ?? null;
@@ -105,17 +131,21 @@ export function useQuizSession({
       setIsSubmitting(true);
       setError(null);
       try {
-        const response = await submitAnswer(session.id, question.id, input);
+        // Offline sessions were built here, so they are graded here too.
+        const response = isOfflineSession(session.id)
+          ? gradeOffline(session.id, question.id, input)
+          : await submitAnswer(session.id, question.id, input);
         setResults((current) => ({ ...current, [question.id]: response }));
         // Keep the bamboo shown in the header honest as rewards come in.
         if (response.bamboo_balance !== null) syncBalance(response.bamboo_balance);
       } catch (err) {
-        setError(err instanceof ApiError ? err.message : 'Could not submit your answer.');
+        if (err instanceof OfflineQuizError) setError(t(err.message as never));
+        else setError(err instanceof ApiError ? err.message : t('common.unknownError'));
       } finally {
         setIsSubmitting(false);
       }
     },
-    [session, question, results, isSubmitting, syncBalance],
+    [session, question, results, isSubmitting, syncBalance, t],
   );
 
   const answerChoice = useCallback((optionId: string) => answer({ optionId }), [answer]);
@@ -142,6 +172,8 @@ export function useQuizSession({
     isFinished,
     isLastQuestion,
     isSubmitting,
+    /** True when this session was generated on the device, so nothing counts. */
+    isOffline: session !== null && isOfflineSession(session.id),
     answerChoice,
     answerText,
     next,

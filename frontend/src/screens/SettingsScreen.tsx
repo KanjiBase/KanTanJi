@@ -1,12 +1,15 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import Banner from '../components/Banner';
+import Button from '../components/Button';
 import Card from '../components/Card';
 import OptionRow from '../components/OptionRow';
 import Screen from '../components/Screen';
 import { useAuth } from '../context/AuthContext';
+import { useNetwork } from '../context/NetworkContext';
 import { LANGUAGES, useI18n, type Language } from '../i18n';
+import { listSavedDecks, removeOfflineDeck, type SavedDeck } from '../offline/cache';
 import {
   THEMES,
   THEME_NAMES,
@@ -23,12 +26,30 @@ const MODES: { value: ColorMode; labelKey: 'settings.mode.system' | 'settings.mo
   { value: 'dark', labelKey: 'settings.mode.dark' },
 ];
 
+/** Bytes as a rough KB/MB figure — the exact number is not interesting here. */
+function formatSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
 export default function SettingsScreen() {
   const { palette } = useTheme();
-  const { t } = useI18n();
-  const { language, setLanguage } = useI18n();
+  const { t, language, setLanguage } = useI18n();
   const { mode, setMode, themeName, setThemeName } = useAppTheme();
   const { user } = useAuth();
+  const { isForcedOffline, setForcedOffline } = useNetwork();
+
+  const [saved, setSaved] = useState<SavedDeck[]>([]);
+
+  const refresh = useCallback(async () => setSaved(await listSavedDecks()), []);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const remove = async (deckId: string) => {
+    await removeOfflineDeck(deckId);
+    await refresh();
+  };
 
   return (
     <Screen>
@@ -79,6 +100,53 @@ export default function SettingsScreen() {
       <Card>
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: palette.text }]}>
+            {t('offline.savedDecks')}
+          </Text>
+          {saved.length === 0 ? (
+            <Banner>{t('offline.noSavedDecks')}</Banner>
+          ) : (
+            saved.map((deck) => (
+              <View key={deck.id} style={styles.savedRow}>
+                <View style={styles.savedText}>
+                  <Text style={[styles.savedTitle, { color: palette.text }]}>{deck.title}</Text>
+                  <Text style={[styles.savedMeta, { color: palette.textMuted }]}>
+                    {t('offline.savedOn', {
+                      date: new Date(deck.savedAt).toLocaleDateString(
+                        language === 'cs' ? 'cs-CZ' : 'en-GB',
+                      ),
+                      size: formatSize(deck.bytes),
+                    })}
+                  </Text>
+                </View>
+                <Button
+                  label={t('offline.remove')}
+                  variant="ghost"
+                  onPress={() => remove(deck.id)}
+                />
+              </View>
+            ))
+          )}
+
+          <Text style={[styles.subheading, { color: palette.textMuted }]}>
+            {t('offline.pinTitle')}
+          </Text>
+          <Text style={[styles.muted, { color: palette.textMuted }]}>
+            {t('offline.pinDescription')}
+          </Text>
+          <OptionRow<'on' | 'off'>
+            selected={isForcedOffline ? 'on' : 'off'}
+            onSelect={(value) => setForcedOffline(value === 'on')}
+            choices={[
+              { value: 'off', label: t('offline.pinOff') },
+              { value: 'on', label: t('offline.pinOn') },
+            ]}
+          />
+        </View>
+      </Card>
+
+      <Card>
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>
             {t('settings.account')}
           </Text>
           {user ? (
@@ -120,4 +188,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
   },
   roleText: { fontSize: 13, fontWeight: '700' },
+  savedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  savedText: { flexShrink: 1, gap: 2 },
+  savedTitle: { fontSize: 16, fontWeight: '600' },
+  savedMeta: { fontSize: 13 },
 });

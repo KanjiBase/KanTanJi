@@ -1,9 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 
-import { ApiError } from '../api/client';
-import { listDecks } from '../api/decks';
-import { listModes } from '../api/quiz';
 import BambooBadge from '../components/Bamboo';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
@@ -11,18 +8,22 @@ import Card from '../components/Card';
 import Screen from '../components/Screen';
 import { useAuth } from '../context/AuthContext';
 import { useGarden } from '../context/GardenContext';
+import { useNetwork } from '../context/NetworkContext';
 import { useResponsive } from '../hooks/useResponsive';
-import { useI18n } from '../i18n';
+import { useI18n, type TranslationKey } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
-import { radius, spacing, useTheme } from '../theme';
-import { canTeach, type DeckMeta, type QuizMode } from '../types';
+import { ROUTES, type RouteName } from '../navigation/routes';
+import { spacing, useTheme } from '../theme';
+import { canTeach } from '../types';
 
-/** Illustrates each exercise on the mode cards. */
-const MODE_HINTS: Record<string, string> = {
-  tango_to_imi: '一年生 → “student prvního ročníku”',
-  tango_to_reading: '一年生 → いちねんせい',
-};
-
+/**
+ * The landing page.
+ *
+ * Holds no deck list and no exercise picker — both live on the Decks screen,
+ * which is the only way into practice. What is left is a welcome and a short
+ * tour of the parts of the app, so a first-time visitor knows what is here
+ * without reading the sidebar top to bottom.
+ */
 export default function HomeScreen() {
   const { palette } = useTheme();
   const { t } = useI18n();
@@ -30,59 +31,34 @@ export default function HomeScreen() {
   const { navigate } = useNavigation();
   const { user, isAuthenticated, isGuest } = useAuth();
   const { garden, bamboo } = useGarden();
+  const { isOnline } = useNetwork();
   const teacher = canTeach(user);
 
-  const [decks, setDecks] = useState<DeckMeta[] | null>(null);
-  const [modes, setModes] = useState<QuizMode[]>([]);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    Promise.all([listDecks(controller.signal), listModes(controller.signal)])
-      .then(([deckList, modeList]) => {
-        setDecks(deckList);
-        setModes(modeList);
-      })
-      .catch((err) => {
-        if (err?.name === 'AbortError') return;
-        setError(err instanceof ApiError ? err.message : 'Could not reach the backend.');
-        // (network-level message; the backend already localises its own errors)
-      });
-    return () => controller.abort();
-  }, []);
-
-  const deck = decks?.[0] ?? null;
-  const canStart = isAuthenticated || isGuest;
-
-  const startPractice = (mode?: string) => {
-    if (!canStart) {
-      navigate('login', { redirectTo: 'quiz' });
-      return;
-    }
-    navigate('quiz', { deckId: deck?.id, mode });
-  };
+  const canPractise = isAuthenticated || isGuest;
 
   return (
     <Screen>
       <Card>
         <View style={styles.hero}>
           <Text style={[styles.eyebrow, { color: palette.primary }]}>
-            {isAuthenticated ? t('home.welcomeBack', { name: user?.display_name ?? '' }) : t('home.eyebrow')}
+            {isAuthenticated
+              ? t('home.welcomeBack', { name: user?.display_name ?? '' })
+              : t('home.eyebrow')}
           </Text>
           <Text style={[styles.title, { color: palette.text, fontSize: isWide ? 40 : 30 }]}>
             {t('home.title')}
           </Text>
-          <Text style={[styles.subtitle, { color: palette.textMuted }]}>
-            {t('home.subtitle')}
-          </Text>
+          <Text style={[styles.subtitle, { color: palette.textMuted }]}>{t('home.subtitle')}</Text>
 
           <View style={[styles.actions, !isWide && styles.actionsStacked]}>
             <Button
-              label={canStart ? t('home.startTest') : t('home.signInToStart')}
-              onPress={() => startPractice()}
+              label={canPractise ? t('home.openPractice') : t('home.signInToStart')}
+              onPress={() =>
+                canPractise ? navigate('decks') : navigate('login', { redirectTo: 'decks' })
+              }
               fullWidth={!isWide}
             />
-            {isAuthenticated && garden ? (
+            {isAuthenticated && garden && isOnline ? (
               <Button
                 label={t('home.openGarden')}
                 variant="secondary"
@@ -110,153 +86,100 @@ export default function HomeScreen() {
         </View>
       </Card>
 
-      {error ? <Banner tone="error">{error}</Banner> : null}
-
-      <View style={styles.section}>
-        <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('home.practiceModes')}</Text>
-        <View style={[styles.list, isWide && styles.rowWrap]}>
-          {modes.map((mode) => (
-            <Card key={mode.key} style={isWide ? styles.halfCard : undefined}>
-              <View style={styles.modeBody}>
-                <Text style={[styles.modeTitle, { color: palette.text }]}>{mode.label}</Text>
-                <Text style={[styles.modeDescription, { color: palette.textMuted }]}>
-                  {mode.description}
-                </Text>
-                {MODE_HINTS[mode.key] ? (
-                  <View style={[styles.example, { backgroundColor: palette.surfaceAlt }]}>
-                    <Text style={[styles.exampleText, { color: palette.textMuted }]}>
-                      {MODE_HINTS[mode.key]}
-                    </Text>
-                  </View>
-                ) : null}
-                <Button
-                  label={mode.answer_type === 'text' ? t('home.typeReadings') : t('home.pickMeanings')}
-                  variant="secondary"
-                  onPress={() => startPractice(mode.key)}
-                />
-              </View>
-            </Card>
-          ))}
-          {modes.length === 0 && !error ? <ActivityIndicator color={palette.primary} /> : null}
-        </View>
+      <View style={[styles.list, isWide && styles.rowWrap]}>
+        <Feature
+          route="reader"
+          titleKey="home.readerTitle"
+          bodyKey="home.readerBody"
+          actionKey="home.openReader"
+        />
+        <Feature
+          route="builder"
+          titleKey="home.builderTitle"
+          bodyKey="home.builderBody"
+          actionKey="home.openBuilder"
+          needsAccount
+        />
+        <Feature
+          route="import"
+          titleKey="home.importTitle"
+          bodyKey="home.importBody"
+          actionKey="home.openImport"
+          needsAccount
+        />
+        <Feature
+          route="classes"
+          titleKey="home.classesTitle"
+          bodyKey={teacher ? 'home.classesBodyTeacher' : 'home.classesBodyStudent'}
+          actionKey="home.openClasses"
+          needsAccount
+        />
+        <Feature
+          route="homework"
+          titleKey="homework.title"
+          bodyKey={teacher ? 'homework.subtitleTeacher' : 'homework.subtitleStudent'}
+          actionKey="home.openHomework"
+          needsAccount
+        />
+        <Feature
+          route="garden"
+          titleKey="home.gardenTitle"
+          bodyKey="home.gardenBody"
+          actionKey="home.openGarden"
+          needsAccount
+          signInKey="home.gardenSignIn"
+        />
       </View>
-
-      <View style={styles.section}>
-        <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('home.decks')}</Text>
-        {decks === null && !error ? (
-          <ActivityIndicator color={palette.primary} />
-        ) : (
-          <View style={[styles.list, isWide && styles.rowWrap]}>
-            {decks?.map((item) => (
-              <Card key={item.id} style={isWide ? styles.halfCard : undefined}>
-                <View style={styles.deckHead}>
-                  <Text style={[styles.deckTitle, { color: palette.text }]}>{item.title}</Text>
-                  {item.is_custom ? (
-                    <View style={[styles.tag, { backgroundColor: palette.primarySoft }]}>
-                      <Text style={[styles.tagText, { color: palette.primary }]}>{t('home.yours')}</Text>
-                    </View>
-                  ) : null}
-                </View>
-                <View style={styles.statRow}>
-                  <Stat label={t('common.kanji')} value={item.kanji_count} />
-                  <Stat label={t('common.words')} value={item.vocab_count} />
-                </View>
-                <View style={styles.deckActions}>
-                  <Button
-                    label={t('home.practiseDeck')}
-                    variant="secondary"
-                    onPress={() =>
-                      canStart
-                        ? navigate('quiz', { deckId: item.id })
-                        : navigate('login', { redirectTo: 'quiz' })
-                    }
-                  />
-                  {item.is_custom ? (
-                    <Button
-                      label={t('common.edit')}
-                      variant="ghost"
-                      onPress={() => navigate('decks', { editDeckId: item.id })}
-                    />
-                  ) : null}
-                </View>
-              </Card>
-            ))}
-            {decks?.length === 0 ? <Banner>{t('home.noDecks')}</Banner> : null}
-          </View>
-        )}
-      </View>
-
-      <Card>
-        <View style={styles.modeBody}>
-          <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('home.readerTitle')}</Text>
-          <Text style={[styles.modeDescription, { color: palette.textMuted }]}>
-            {t('home.readerBody')}
-          </Text>
-          <Button label={t('home.openReader')} variant="secondary" onPress={() => navigate('reader')} />
-        </View>
-      </Card>
-
-      <Card>
-        <View style={styles.modeBody}>
-          <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('home.builderTitle')}</Text>
-          <Text style={[styles.modeDescription, { color: palette.textMuted }]}>
-            {t('home.builderBody')}
-          </Text>
-          {isAuthenticated ? (
-            <Button label={t('home.openBuilder')} onPress={() => navigate('decks')} />
-          ) : (
-            <Banner>{t('home.builderSignIn')}</Banner>
-          )}
-        </View>
-      </Card>
-
-      <Card>
-        <View style={styles.modeBody}>
-          <Text style={[styles.sectionTitle, { color: palette.text }]}>
-            {t('home.classesTitle')}
-          </Text>
-          <Text style={[styles.modeDescription, { color: palette.textMuted }]}>
-            {teacher ? t('home.classesBodyTeacher') : t('home.classesBodyStudent')}
-          </Text>
-          {isAuthenticated ? (
-            <View style={styles.deckActions}>
-              <Button label={t('home.openClasses')} onPress={() => navigate('classes')} />
-              <Button
-                label={t('home.openHomework')}
-                variant="secondary"
-                onPress={() => navigate('homework')}
-              />
-            </View>
-          ) : (
-            <Banner>{t('home.builderSignIn')}</Banner>
-          )}
-        </View>
-      </Card>
-
-      <Card>
-        <View style={styles.modeBody}>
-          <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('home.gardenTitle')}</Text>
-          <Text style={[styles.modeDescription, { color: palette.textMuted }]}>
-            {t('home.gardenBody')}
-          </Text>
-          {isAuthenticated ? (
-            <Button label={t('home.openGarden')} onPress={() => navigate('garden')} />
-          ) : (
-            <Banner>{t('home.gardenSignIn')}</Banner>
-          )}
-        </View>
-      </Card>
     </Screen>
   );
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
+type FeatureProps = {
+  route: RouteName;
+  titleKey: TranslationKey;
+  bodyKey: TranslationKey;
+  actionKey: TranslationKey;
+  /** Shows a sign-in prompt instead of the button for a guest. */
+  needsAccount?: boolean;
+  signInKey?: TranslationKey;
+};
+
+/**
+ * One tour card. The reason it reads the route table rather than taking flags is
+ * that `requiresOnline` already lives there — so a card can never disagree with
+ * what the navigator will actually allow.
+ */
+function Feature({
+  route,
+  titleKey,
+  bodyKey,
+  actionKey,
+  needsAccount = false,
+  signInKey = 'home.builderSignIn',
+}: FeatureProps) {
   const { palette } = useTheme();
+  const { t } = useI18n();
+  const { isWide } = useResponsive();
+  const { navigate } = useNavigation();
+  const { isAuthenticated } = useAuth();
+  const { isOnline } = useNetwork();
+
+  const blockedOffline = Boolean(ROUTES[route].requiresOnline) && !isOnline;
+
   return (
-    <View style={[styles.stat, { backgroundColor: palette.surfaceAlt }]}>
-      <Text style={[styles.statValue, { color: palette.text }]}>{value}</Text>
-      <Text style={[styles.statLabel, { color: palette.textMuted }]}>{label}</Text>
-    </View>
+    <Card style={isWide ? styles.halfCard : undefined}>
+      <View style={styles.featureBody}>
+        <Text style={[styles.sectionTitle, { color: palette.text }]}>{t(titleKey)}</Text>
+        <Text style={[styles.featureText, { color: palette.textMuted }]}>{t(bodyKey)}</Text>
+        {needsAccount && !isAuthenticated ? (
+          <Banner>{t(signInKey)}</Banner>
+        ) : blockedOffline ? (
+          <Banner>{t('offline.needsConnection')}</Banner>
+        ) : (
+          <Button label={t(actionKey)} variant="secondary" onPress={() => navigate(route)} />
+        )}
+      </View>
+    </Card>
   );
 }
 
@@ -297,9 +220,6 @@ const styles = StyleSheet.create({
   walletLabel: {
     fontSize: 14,
   },
-  section: {
-    gap: spacing.lg,
-  },
   sectionTitle: {
     fontSize: 20,
     fontWeight: '700',
@@ -315,70 +235,11 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     flexBasis: 320,
   },
-  modeBody: {
+  featureBody: {
     gap: spacing.md,
   },
-  modeTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  modeDescription: {
+  featureText: {
     fontSize: 14,
     lineHeight: 21,
-  },
-  example: {
-    borderRadius: radius.md,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.lg,
-  },
-  exampleText: {
-    fontSize: 15,
-  },
-  deckHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginBottom: spacing.lg,
-  },
-  deckTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    flexShrink: 1,
-  },
-  tag: {
-    borderRadius: radius.pill,
-    paddingVertical: 2,
-    paddingHorizontal: spacing.sm,
-  },
-  tagText: {
-    fontSize: 11,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  deckActions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-    marginTop: spacing.lg,
-  },
-  statRow: {
-    flexDirection: 'row',
-    gap: spacing.md,
-  },
-  stat: {
-    borderRadius: radius.md,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.lg,
-    minWidth: 90,
-  },
-  statValue: {
-    fontSize: 22,
-    fontWeight: '700',
-  },
-  statLabel: {
-    fontSize: 12,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
   },
 });

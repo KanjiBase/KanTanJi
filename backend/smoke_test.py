@@ -24,7 +24,7 @@ from app.repositories.deck_repository import DeckRepository
 from app.services.deck_catalog import DeckCatalog
 from app.services.deck_io import deck_to_document, parse_deck_document
 from app.services.furigana import parse_tango, reading_of, surface_of
-from app.services.generators import GeneratorContext
+from app.services.generators import FULL_CREDIT, PARTIAL_CREDIT, GeneratorContext
 from app.services.generators.tango_to_reading import TangoToReadingGenerator
 from app.services.kana import diff_readings, normalise_reading
 from app.services.quiz_service import QuizService
@@ -54,23 +54,24 @@ for raw in CASES:
     print(f"{raw:<28} surface={surface_of(segments):<10} reading={reading_of(segments):<14} {rendered}")
 
 # ------------------------------------------------------- reading comparison --
-print("\n--- reading comparison (distance 0 = 1pt, 1 = half pt, else 0) ---")
-DIFF_CASES = [
-    ("いちねんせい", "いちねんせい", 0),
-    ("イチネンセイ", "いちねんせい", 0),
-    (" いちねんせい ", "いちねんせい", 0),
-    ("いちねんせえ", "いちねんせい", 1),
-    ("いちねんせ", "いちねんせい", 1),
-    ("いちねんせいい", "いちねんせい", 1),
-    ("いちねん", "いちねんせい", 2),
-    ("がっこう", "がっこう", 0),
-    ("がつこう", "がっこう", 1),
-]
-for typed, expected, want in DIFF_CASES:
+# The same cases are checked against the TypeScript port by
+# `frontend/scripts/check-grading.mts`. Practice runs offline, so these rules
+# exist in two languages; sharing the fixtures is what stops them drifting.
+FIXTURES = json.loads(
+    (settings.data_dir / "grading-fixtures.json").read_text(encoding="utf-8")
+)["cases"]
+
+print(f"\n--- reading comparison ({len(FIXTURES)} shared fixtures) ---")
+for case in FIXTURES:
+    typed, expected = case["typed"], case["expected"]
     distance, cells = diff_readings(normalise_reading(typed), expected)
+    credit = (
+        FULL_CREDIT if distance == 0 else PARTIAL_CREDIT if distance == 1 else 0.0
+    )
     marks = "".join("○" if cell.status == "match" else "✗" for cell in cells)
-    print(f"{typed:<14} vs {expected:<10} distance={distance:<2} {marks}")
-    assert distance == want, (typed, expected, distance, want)
+    print(f"{typed:<14} vs {expected:<10} distance={distance:<2} credit={credit:<4} {marks}")
+    assert distance == case["distance"], (typed, expected, distance, case["distance"])
+    assert credit == case["credit"], (typed, expected, credit, case["credit"])
 
 # ------------------------------------------------------------------- JWT ----
 print("\n--- json web tokens ---")

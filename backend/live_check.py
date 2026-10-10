@@ -9,6 +9,7 @@ import json
 import sys
 import urllib.error
 import urllib.request
+import uuid
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:3000").rstrip("/")
 API = f"{BASE}/api/v1"
@@ -37,11 +38,22 @@ status, health = call("GET", "/health")
 print(f"health: {health}")
 assert status == 200 and health["database"] == "ok"
 
-status, login = call("POST", "/auth/login", {"username": "demo", "password": "demo1234"})
-assert status == 200, login
-token = login["access_token"]
-print(f"signed in as {login['user']['display_name']}, token has {len(token.split('.'))} JWT parts")
-assert len(token.split(".")) == 3, "expected a JWT"
+# The seeded demo account must work — that is what the login screen advertises.
+status, demo = call("POST", "/auth/login", {"username": "demo", "password": "demo1234"})
+assert status == 200, demo
+assert len(demo["access_token"].split(".")) == 3, "expected a JWT"
+print(f"demo login ok ({demo['user']['role']}), token has 3 JWT parts")
+
+# Everything below runs as a throwaway account. The garden assertions depend on
+# the starting bamboo balance, and reusing `demo` made them fail once its
+# balance had been spent down by earlier runs.
+username = f"livecheck_{uuid.uuid4().hex[:8]}"
+status, registered = call(
+    "POST", "/auth/register", {"username": username, "password": "password123"}
+)
+assert status == 201, registered
+token = registered["access_token"]
+print(f"running as a fresh account: {username}")
 
 status, deck = call("GET", f"/decks/{DECK}")
 assert status == 200, deck
@@ -162,6 +174,19 @@ assert {d["id"] for d in after_import["decks"]} == {DECK}, "the library must sta
 status, _ = call("DELETE", f"/decks/{imported['deck']['id']}", token=token)
 assert status == 204
 print("import stayed personal and was removed again")
+
+# Publishing to the shared library is admin-only, and the proxy must pass the
+# flag through rather than dropping it (which would silently make it personal).
+status, refused = call(
+    "POST",
+    "/decks/import",
+    {"slug": "live-check-library", "as_library": True, "entries": document[:2]},
+    token,
+)
+print(f"ordinary account publishing to the library -> {status}: {refused['detail']}")
+assert status == 403, refused
+_, library = call("GET", "/decks")
+assert "live-check-library" not in {d["id"] for d in library["decks"]}
 
 # ---------------------------------------------------------------- reader ----
 sample = "山田先生は大学で日本文学を教えます。一年生の学生は先月から花見に行きました。"

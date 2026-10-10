@@ -226,7 +226,9 @@ export default function GardenScreen() {
           <Text style={[styles.muted, { color: palette.textMuted }]}>
             {t('garden.needMoreBody')}
           </Text>
-          <Button label={t('garden.practiseNow')} onPress={() => navigate('quiz')} />
+          {/* The deck list, not a session: practice always starts from a deck
+              the learner picked rather than from whichever one came first. */}
+          <Button label={t('garden.practiseNow')} onPress={() => navigate('decks')} />
         </View>
       </Card>
     </Screen>

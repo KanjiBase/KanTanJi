@@ -5,18 +5,83 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
+from app.core.security import hash_password
+from app.db import models
+from app.db.session import dispose_engine, session_scope
 from app.main import app
+from app.repositories.deck_repository import DeckRepository
 
 DECK = "Elementary_1-80"
+
+#: Fixed rather than random: re-importing a slug replaces that deck, so even a
+#: run that dies mid-way leaves at most this one deck for the next run to clear.
+LIBRARY_SLUG = "teaching-test-library"
+ADMIN = f"admin_{uuid.uuid4().hex[:8]}"
 
 
 def suffix() -> str:
     return uuid.uuid4().hex[:8]
+
+
+def database(work) -> None:
+    """Run one piece of database work on a loop of its own.
+
+    Pooled asyncpg connections belong to the loop that opened them, so each of
+    these blocks hands the pool back before the TestClient opens its own loop.
+    """
+
+    async def run() -> None:
+        try:
+            await work()
+        finally:
+            await dispose_engine()
+
+    asyncio.run(run())
+
+
+async def _create_admin() -> None:
+    # Admin is never self-service — `POST /auth/register` rejects it — so the one
+    # admin this test needs goes straight into the database, which is what
+    # `python -m app.cli set-role` does.
+    async with session_scope() as session:
+        session.add(
+            models.User(
+                username=ADMIN,
+                display_name="Teaching test admin",
+                password_hash=hash_password("password123"),
+                role=models.UserRole.admin,
+            )
+        )
+
+
+async def _clean_up() -> None:
+    """Remove the library deck and the admin account this test created.
+
+    A leaked library deck is visible to everybody, which would break the other
+    suites' "the library is untouched" assertions — and a leaked admin account is
+    worse. The library section below runs inside a `try/finally` so this happens
+    whether it passes or fails. (`atexit` cannot be used: CPython stops the
+    thread pool before atexit handlers run, so asyncpg can no longer connect.)
+    """
+    async with session_scope() as session:
+        decks = DeckRepository(session)
+        row = await decks.get_by_slug(LIBRARY_SLUG)
+        if row is not None:
+            await decks.delete(row)
+
+        record = await session.scalar(select(models.User).where(models.User.username == ADMIN))
+        if record is not None:
+            await session.delete(record)
+
+
+database(_create_admin)
 
 
 with TestClient(app) as client:
@@ -349,5 +414,89 @@ with TestClient(app) as client:
     assert client.delete(f"/api/v1/classrooms/{classroom['id']}", headers=teacher["auth"]).status_code == 204
     assert client.get(f"/api/v1/classrooms/{classroom['id']}", headers=teacher["auth"]).status_code == 404
     print("deleting the class removed it and its homework")
+
+
+# ------------------------------------------------------- the shared library --
+# This section is the only one that writes globally visible state, so it runs
+# last, in a client of its own, under a try/finally that always tidies up.
+# The tokens from above are just strings and outlive their client.
+try:
+    with TestClient(app) as client:
+        print("\n--- library imports ---")
+        signed_in = client.post(
+            "/api/v1/auth/login", json={"username": ADMIN, "password": "password123"}
+        )
+        assert signed_in.status_code == 200, signed_in.text
+        assert signed_in.json()["user"]["role"] == "admin"
+        admin = {"Authorization": f"Bearer {signed_in.json()['access_token']}"}
+        document = client.get(f"/api/v1/decks/{DECK}/export").json()[:3]
+
+        # Publishing to the library is the one thing only an admin can do. For
+        # anyone else the flag is refused outright rather than quietly downgraded
+        # to a personal import, so a mistaken request is obvious.
+        for actor in (student, teacher):
+            denied = client.post(
+                "/api/v1/decks/import",
+                json={"slug": LIBRARY_SLUG, "as_library": True, "entries": document},
+                headers=actor["auth"],
+            )
+            print(f"{actor['role']} importing into the library -> {denied.status_code}")
+            assert denied.status_code == 403, denied.text
+        public = {d["id"] for d in client.get("/api/v1/decks").json()["decks"]}
+        assert LIBRARY_SLUG not in public, "a refused import must not have written anything"
+
+        # The same request from an admin lands in the library, where guests see it.
+        shared = client.post(
+            "/api/v1/decks/import",
+            json={
+                "slug": LIBRARY_SLUG,
+                "title": "Teaching test library deck",
+                "as_library": True,
+                "entries": document,
+            },
+            headers=admin,
+        )
+        assert shared.status_code == 201, shared.text
+        assert shared.json()["deck"]["id"] == LIBRARY_SLUG, "library decks are addressed by slug"
+        assert shared.json()["deck"]["is_custom"] is False
+        public = {d["id"] for d in client.get("/api/v1/decks").json()["decks"]}
+        print(f"admin import is public to guests: {sorted(public)}")
+        assert LIBRARY_SLUG in public
+
+        # Re-importing the slug replaces that deck instead of making a second one.
+        again = client.post(
+            "/api/v1/decks/import",
+            json={
+                "slug": LIBRARY_SLUG,
+                "title": "Teaching test library deck",
+                "as_library": True,
+                "entries": document[:2],
+            },
+            headers=admin,
+        )
+        assert again.status_code == 201, again.text
+        assert again.json()["imported_kanji"] == 2
+        listed = [d["id"] for d in client.get("/api/v1/decks").json()["decks"]]
+        assert listed.count(LIBRARY_SLUG) == 1
+        print("re-importing the same slug replaced the deck rather than duplicating it")
+
+        # Without the flag an admin's import is personal, exactly like anyone else's.
+        personal = client.post(
+            "/api/v1/decks/import",
+            json={"slug": LIBRARY_SLUG, "entries": document},
+            headers=admin,
+        )
+        assert personal.status_code == 201, personal.text
+        mine = personal.json()["deck"]
+        assert mine["id"] != LIBRARY_SLUG and mine["is_custom"] is True
+        print(f"an admin import without the flag stayed personal ({mine['id'][:8]}…)")
+        assert client.delete(f"/api/v1/decks/{mine['id']}", headers=admin).status_code == 204
+
+        # A library deck is still not deletable through the API, admin or not.
+        assert client.delete(f"/api/v1/decks/{LIBRARY_SLUG}", headers=admin).status_code == 404
+        print("DELETE /decks/{id} still refuses library decks")
+finally:
+    database(_clean_up)
+    print("removed the test's library deck and admin account")
 
 print("\nOK")

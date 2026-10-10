@@ -74,10 +74,12 @@ export default function QuizScreen({
             </Text>
             <View style={styles.rowActions}>
               <Button label={t('common.retry')} onPress={quiz.restart} />
+              {/* Usually the deck is the problem — offline it may not be saved —
+                  so the deck list is a more useful escape than the home page. */}
               <Button
-                label={t('common.backHome')}
+                label={t('home.openPractice')}
                 variant="secondary"
-                onPress={() => navigate('home')}
+                onPress={() => navigate('decks')}
               />
             </View>
           </View>
@@ -119,7 +121,9 @@ export default function QuizScreen({
               </Banner>
             ) : null}
 
-            {isAuthenticated ? (
+            {quiz.isOffline ? (
+              <Banner>{t('offline.resultsNotRecorded')}</Banner>
+            ) : isAuthenticated ? (
               <View style={styles.reward}>
                 <Text style={[styles.muted, { color: palette.textMuted }]}>
                   {t('quiz.bambooEarned')}
@@ -136,17 +140,19 @@ export default function QuizScreen({
               ) : (
                 <Button label={t('quiz.practiseAgain')} onPress={quiz.restart} />
               )}
-              {isAuthenticated ? (
+              {isAuthenticated && !quiz.isOffline ? (
                 <Button
                   label={t('quiz.goToGarden')}
                   variant="secondary"
                   onPress={() => navigate('garden')}
                 />
               ) : null}
+              {/* Back to the deck list rather than the home page: the obvious
+                  next move after finishing is to pick the next thing. */}
               <Button
-                label={t('common.backHome')}
+                label={t('home.openPractice')}
                 variant="secondary"
-                onPress={() => navigate('home')}
+                onPress={() => navigate('decks')}
               />
             </View>
           </View>

@@ -1,27 +1,39 @@
-import React from 'react';
-import { Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Platform, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '../context/AuthContext';
 import { useGarden } from '../context/GardenContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
-import { ROUTES, menuRoutes, type RouteName } from '../navigation/routes';
-import { CONTENT_MAX_WIDTH, radius, spacing, useAppTheme, useTheme } from '../theme';
+import { radius, spacing, useAppTheme, useTheme } from '../theme';
 import BambooBadge from './Bamboo';
+import ConfirmDialog from './ConfirmDialog';
 
 const androidStatusBarHeight = Platform.OS === 'android' ? StatusBar.currentHeight ?? 0 : 0;
 
-export default function AppHeader() {
+type Props = {
+  sidebarOpen: boolean;
+  onToggleSidebar: () => void;
+};
+
+/**
+ * The top bar.
+ *
+ * Deliberately holds no page links: navigation lives in the sidebar, so the bar
+ * stays the same height whatever the user's role, and practice is only ever
+ * reached by choosing a deck.
+ */
+export default function AppHeader({ sidebarOpen, onToggleSidebar }: Props) {
   const { palette } = useTheme();
   const { isDark, toggleDark } = useAppTheme();
   const { t } = useI18n();
   const { isCompact } = useResponsive();
-  const { route, navigate } = useNavigation();
+  const { navigate, reset } = useNavigation();
   const { user, isAuthenticated, isGuest, logout } = useAuth();
   const { garden, bamboo } = useGarden();
 
-  const items = menuRoutes(user?.role ?? null);
+  const [confirmingSignOut, setConfirmingSignOut] = useState(false);
 
   return (
     <View
@@ -34,52 +46,28 @@ export default function AppHeader() {
         },
       ]}
     >
-      <View style={[styles.inner, { maxWidth: CONTENT_MAX_WIDTH }]}>
-        <Pressable onPress={() => navigate('home')} accessibilityRole="link">
-          <View style={styles.brand}>
-            <Text style={[styles.brandMark, { color: palette.primary }]}>簡</Text>
-            <Text style={[styles.brandText, { color: palette.text }]}>Kantanji</Text>
-          </View>
-        </Pressable>
+      <View style={styles.inner}>
+        <View style={styles.left}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: sidebarOpen }}
+            accessibilityLabel={sidebarOpen ? t('nav.closeMenu') : t('nav.openMenu')}
+            onPress={onToggleSidebar}
+            style={({ hovered }: any) => [
+              styles.iconButton,
+              { backgroundColor: hovered ? palette.primarySoft : palette.surfaceAlt },
+            ]}
+          >
+            <Text style={[styles.icon, { color: palette.text }]}>☰</Text>
+          </Pressable>
 
-        {/* The menu grows with the user's role, so it scrolls on a phone
-            rather than wrapping into several rows. */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.nav}
-          style={styles.navScroll}
-        >
-          {items.map((name: RouteName) => {
-            const active = route.name === name;
-            return (
-              <Pressable
-                key={name}
-                accessibilityRole="link"
-                onPress={() => navigate(name)}
-                style={({ hovered }: any) => [
-                  styles.navItem,
-                  {
-                    backgroundColor: active
-                      ? palette.primarySoft
-                      : hovered
-                        ? palette.surfaceAlt
-                        : 'transparent',
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.navLabel,
-                    { color: active ? palette.primary : palette.textMuted },
-                  ]}
-                >
-                  {t(ROUTES[name].titleKey!)}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+          <Pressable onPress={() => navigate('home')} accessibilityRole="link">
+            <View style={styles.brand}>
+              <Text style={[styles.brandMark, { color: palette.primary }]}>簡</Text>
+              <Text style={[styles.brandText, { color: palette.text }]}>Kantanji</Text>
+            </View>
+          </Pressable>
+        </View>
 
         <View style={styles.right}>
           <Pressable
@@ -99,8 +87,12 @@ export default function AppHeader() {
           ) : null}
 
           {isAuthenticated ? (
-            <Pressable accessibilityRole="button" onPress={logout} style={styles.navItem}>
-              <Text style={[styles.navLabel, { color: palette.textMuted }]}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setConfirmingSignOut(true)}
+              style={styles.navItem}
+            >
+              <Text style={[styles.navLabel, { color: palette.textMuted }]} numberOfLines={1}>
                 {isCompact ? t('nav.signOut') : `${user?.display_name} · ${t('nav.signOut')}`}
               </Text>
             </Pressable>
@@ -117,6 +109,24 @@ export default function AppHeader() {
           )}
         </View>
       </View>
+
+      {/* Signing out also clears the offline decks, which is worth a question
+          rather than a single mis-tap. */}
+      <ConfirmDialog
+        visible={confirmingSignOut}
+        title={t('signOut.title')}
+        message={t('signOut.body')}
+        confirmLabel={t('nav.signOut')}
+        destructive
+        onCancel={() => setConfirmingSignOut(false)}
+        onConfirm={() => {
+          setConfirmingSignOut(false);
+          void logout();
+          // `reset`, not `navigate`: the history behind us is full of screens
+          // that now need a sign-in, and going back to them would bounce.
+          reset('home');
+        }}
+      />
     </View>
   );
 }
@@ -126,7 +136,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     paddingBottom: spacing.md,
     paddingHorizontal: spacing.lg,
-    alignItems: 'center',
   },
   inner: {
     width: '100%',
@@ -134,7 +143,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.md,
-    flexWrap: 'wrap',
+  },
+  left: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    flexShrink: 1,
   },
   brand: {
     flexDirection: 'row',
@@ -143,21 +157,17 @@ const styles = StyleSheet.create({
   },
   brandMark: { fontSize: 24, fontWeight: '700' },
   brandText: { fontSize: 19, fontWeight: '700', letterSpacing: -0.3 },
-  navScroll: { flexGrow: 1, flexShrink: 1 },
-  nav: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
   right: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
+    flexShrink: 1,
   },
   navItem: {
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: radius.pill,
+    flexShrink: 1,
   },
   signIn: { paddingHorizontal: spacing.lg },
   navLabel: { fontSize: 14, fontWeight: '600' },

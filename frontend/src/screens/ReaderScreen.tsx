@@ -8,8 +8,11 @@ import Button from '../components/Button';
 import Card from '../components/Card';
 import FuriganaToken from '../components/FuriganaToken';
 import Screen from '../components/Screen';
+import { useNetwork } from '../context/NetworkContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
+import { analyzeOffline } from '../offline/analyzer';
+import { offlineDecks } from '../offline/cache';
 import { radius, spacing, useTheme } from '../theme';
 import type { AnalyzeResult, AnalyzedToken } from '../types';
 
@@ -18,6 +21,7 @@ const SAMPLE = '山田先生は大学で日本文学を教えます。一年生�
 export default function ReaderScreen() {
   const { palette } = useTheme();
   const { t } = useI18n();
+  const { isOnline } = useNetwork();
   const { isWide } = useResponsive();
 
   const [text, setText] = useState('');
@@ -43,7 +47,15 @@ export default function ReaderScreen() {
     setError(null);
     setAnalyzing(true);
     try {
-      const analysis = await analyzeText(source);
+      // Offline the dictionary is whatever decks were saved to the device.
+      let analysis: AnalyzeResult;
+      if (isOnline) {
+        analysis = await analyzeText(source);
+      } else {
+        const decks = await offlineDecks();
+        if (decks.length === 0) throw new ApiError(t('offline.noSavedDeck'), 0);
+        analysis = analyzeOffline(source, decks);
+      }
       setResult(analysis);
       setRevealed(new Set());
       setSelected(null);

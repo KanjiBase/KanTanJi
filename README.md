@@ -7,11 +7,27 @@ A Japanese vocabulary trainer with a reader, a deck builder and a garden to grow
   same source
 - **Auth** — JSON Web Tokens (HS256), with student / teacher / admin roles
 - **Languages** — English and Czech; four colour themes, light and dark
+- **Offline** — practice and the reader run on-device from saved decks
 - **Deployment** — Docker Compose, ready for localhost
 
 ---
 
 ## What it does
+
+### Getting around
+
+The top bar holds no page links. Navigation lives in a **hideable sidebar** — docked open on a
+desktop window, a drawer with a backdrop on a phone — grouped into Learn / Create / Classroom /
+More so a teacher's ten entries stay readable.
+
+Practice is deliberately **not** in the menu. You reach it from the **Decks** page, which lists
+every deck you can study and asks for two things before starting: *which deck* and *which exercise*.
+That way you always know what you are about to practise, and the deck list is also where you edit a
+deck or save one for offline use.
+
+`src/navigation/routes.ts` is the only file that knows the menu: labels live with the menu entries
+rather than on the routes, so "is it in the menu" and "what is it called" are one decision instead
+of two that can disagree. `quiz`, `classroom` and `login` are simply absent from it.
 
 ### Practice modes
 
@@ -80,6 +96,41 @@ Appearance has two independent axes, both saved on the device:
 Assemble a deck out of an existing one by picking **whole kanji**, **individual words**, or any mix
 of the two. Selections are stored as references, not copies, so a deck stays a few hundred bytes and
 cannot drift from its source.
+
+### Importing a deck file
+
+**Create → Import JSON** turns a deck file into a deck you can practise. Choose a `.json` file (in
+the browser) or paste the JSON (anywhere), and the page counts the kanji and words before you commit
+so a wrong file is obvious without a round trip.
+
+An import is **personal** by default: visible only to you, and unable to overwrite the shared
+library. An **administrator** additionally gets a destination choice, and may publish into the
+**shared library**, where every user sees the deck. The server enforces this — `as_library` from a
+student or teacher is refused with 403 rather than quietly downgraded — so hiding the control for
+other roles is only tidiness.
+
+### Offline
+
+Save a deck for offline use and **practice and the Reader keep working with no connection** — the
+questions are generated and graded on the device, and the furigana engine runs against the saved
+deck's vocabulary.
+
+Offline sessions are pure practice: **nothing is recorded and no bamboo is earned**, so there is no
+sync queue and nothing to reconcile when you reconnect. The results screen says so plainly.
+
+Everything that reads or writes server state — classes, homework, tests, the garden, the deck
+builder, signing in — is marked `requiresOnline` in the route table and is unavailable offline. An
+existing sign-in survives, because the start-up token check only clears the session on a 401, never
+on a network failure.
+
+> **Native only.** This is designed for a built app, where the JS bundle is already on the device.
+> The code is platform-agnostic so it also keeps working in a browser tab that is already open, but
+> there is no service worker — a cold load with no network will not work on web. Expo's own docs
+> [warn against](https://docs.expo.dev/guides/progressive-web-apps/) service workers for exactly the
+> stale-cache reasons you would expect.
+
+To try it without a device, Settings has an **offline pin** that forces the app offline while your
+connection stays up.
 
 ### The garden
 
@@ -244,11 +295,22 @@ python -m app.cli set-role <user> admin   # the only way to make an administrato
 
 ```
 POST /api/v1/decks/import        -> creates a deck of your own
+POST /api/v1/decks/import        -> …or a library deck, with "as_library": true (admin only)
 GET  /api/v1/decks/{id}/export   -> the same JSON format the deck files use
 ```
 
-An API import is deliberately **personal**: it is visible only to you and can never overwrite the
-shared library. Publishing to the library is a CLI (i.e. operator) action.
+An API import is **personal** unless you ask otherwise: it is visible only to you and gets a UUID,
+so it can never collide with or overwrite a library deck. `"as_library": true` publishes to the
+shared library instead — addressed by `slug`, visible to everyone, and **refused with 403 for
+anybody who is not an administrator**. That is the same operation as `python -m app.cli import`,
+exposed to the one role that is already trusted with the library.
+
+To grant yourself an admin account (there is no self-service route — registration rejects
+`role: "admin"` outright):
+
+```bash
+docker exec kantanji-backend-1 python -m app.cli set-role <username> admin
+```
 
 ### Deck format
 
@@ -285,7 +347,7 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | GET | `/decks` | opt. | Library decks, plus your own when signed in |
 | GET | `/decks/{id}` | opt. | Full deck, parsed |
 | GET | `/decks/{id}/export` | opt. | Deck as an importable JSON document |
-| POST | `/decks/import` | ✔ | Import a JSON document as a deck of your own |
+| POST | `/decks/import` | ✔ | Import a JSON document as a deck of your own — or, with `as_library` and an admin token, into the shared library |
 | POST | `/decks/custom` | ✔ | Build a deck from selected kanji / words |
 | GET | `/decks/custom/{id}` | ✔ | The stored selections, for re-editing |
 | PATCH | `/decks/custom/{id}` | ✔ | Rename or change the selection |
@@ -366,15 +428,17 @@ kantanji/
 │   ├── App.tsx
 │   └── src/
 │       ├── api/                      # fetch client + one module per resource
-│       ├── components/               # Button, Ruby, KanaDiff, FuriganaToken, ...
-│       ├── context/                  # AuthContext, GardenContext
+│       ├── components/               # AppHeader, AppSidebar, ConfirmDialog, Button,
+│       │                             # Ruby, KanaDiff, FuriganaToken, ...
+│       ├── context/                  # AuthContext, GardenContext, NetworkContext
 │       ├── hooks/                    # useResponsive, useQuizSession, useDeckSelection
-│       ├── lib/romaji.ts             # romaji → hiragana transliteration
-│       ├── navigation/               # tiny dependency-free router
+│       ├── lib/                      # romaji → hiragana, the web file picker
+│       ├── navigation/               # tiny dependency-free router + the menu
 │       ├── i18n/                     # en.ts (source of truth), cs.ts, provider
-│       ├── screens/                  # Home, Login, Quiz, Reader, DeckBuilder,
-│       │                             # Garden, Classes, Classroom, TestBuilder,
-│       │                             # Homework, Settings
+│       ├── offline/                  # on-device cache, generators, grading, analyser
+│       ├── screens/                  # Home, Login, DeckLibrary, Quiz, Reader,
+│       │                             # DeckBuilder, DeckImport, Garden, Classes,
+│       │                             # Classroom, TestBuilder, Homework, Settings
 │       └── theme/                    # four themes × light/dark, provider
 └── docker-compose.yml
 ```
@@ -417,6 +481,11 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
   register it in `LANGUAGES`. TypeScript then lists any key you missed.
 - **New colour theme** — add a `ThemeDefinition` (light and dark palettes) to
   `frontend/src/theme/palettes.ts`; it appears in Settings automatically.
+- **New exercise type that works offline** — after adding the Python generator, port it to
+  `frontend/src/offline/generators.ts` and branch on it in `offline/session.ts`. Skip this and the
+  mode simply stays online-only, which is a fine choice.
+- **Marking a screen online-only** — set `requiresOnline: true` in
+  `frontend/src/navigation/routes.ts`. `Navigator.tsx` and the header menu both honour it.
 - **Schema change** — edit `app/db/models.py`, run `alembic revision --autogenerate`, review the
   generated migration, then `alembic upgrade head`.
 
@@ -439,6 +508,23 @@ Deliberate for this stage of the project:
   `app/core/security.py` behind `hash_password`/`verify_password`.
 - The deck builder loads a whole deck and renders every kanji as a plain list. Fine for 80; a
   `FlatList` would be wanted for several hundred.
+- **Grading and the furigana engine now exist in Python *and* TypeScript**, because practice runs
+  offline. The shared fixtures and the analyser cross-check catch drift, but the duplication is
+  real. The alternative — a server-generated "offline pack" endpoint — keeps one implementation at
+  the cost of only being able to practise a finite, pre-downloaded set.
+- **Offline decks are stored in AsyncStorage.** One deck is ~200–400 KB of JSON; Android's default
+  AsyncStorage database has a 6 MB ceiling, so a large library would want `expo-file-system`
+  instead. Settings shows each saved deck's size, so this is visible before it bites.
+- **A saved deck does not auto-update.** If the deck changes on the server the saved copy stays as
+  it was until you save it again; Settings shows when each was saved.
+- **Offline is for native.** There is no service worker, so a cold load with no network will not
+  work in a browser. An already-open tab keeps working.
+- **Choosing an import file needs a browser.** The picker is a DOM `<input type="file">`
+  (`src/lib/filePicker.ts`); on a phone the same screen offers a paste box instead. A real native
+  picker means adding `expo-document-picker` + `expo-file-system` and rebuilding the app.
+- **Practice runs on one deck at a time.** The deck page selects a single deck because
+  `POST /quiz/sessions` takes one `deck_id`; mixing several would need the question generators to
+  draw from a merged pool. Building a custom deck out of several sources is the current answer.
 
 ---
 
@@ -461,6 +547,22 @@ python live_check.py http://localhost:3000
 python teaching_test.py
 python live_teaching_check.py http://localhost:3000
 ```
+
+```bash
+# Offline engine. `check:grading` needs nothing; the other two need the stack up.
+cd frontend
+npm run check:offline      # all three
+npm run check:grading      # TS grading vs the shared fixtures
+npm run check:quiz         # generators + grading invariants, against a real deck
+npm run check:analyzer     # offline furigana vs the server's own analyser
+```
+
+The offline engine duplicates grading and furigana logic in TypeScript so it can run on-device, so
+it is checked two ways: `data/grading-fixtures.json` is read by **both** `smoke_test.py` and
+`check:grading`, and `check:analyzer` compares the port's output against the live backend
+sample-by-sample. `check:quiz` asserts the invariants the UI relies on — four distinct options, one
+correct, the reading and furigana withheld from typed questions, no bamboo awarded, and that a
+superseded session leaves no answer key in memory.
 
 `smoke_test.py` covers the furigana parser, the ½-point grading rules, JWT signing and every way a
 token can be rejected, deck import/export round-tripping, custom decks and their privacy, the

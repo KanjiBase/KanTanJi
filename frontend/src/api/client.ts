@@ -24,6 +24,22 @@ export function setAuthTokenProvider(provider: () => string | null): void {
   tokenProvider = provider;
 }
 
+/**
+ * The network context registers here so it learns whether the backend is
+ * actually reachable. A radio-level signal cannot tell us that: the device can
+ * have full signal while the server is down or its LAN address has moved.
+ */
+export type NetworkReporter = {
+  onNetworkFailure: () => void;
+  onSuccess: () => void;
+};
+
+let networkReporter: NetworkReporter | null = null;
+
+export function setNetworkReporter(reporter: NetworkReporter | null): void {
+  networkReporter = reporter;
+}
+
 type RequestOptions = {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
@@ -61,9 +77,15 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch (error) {
+    // An abort is us cancelling, not the network failing — it must not be
+    // reported as a connectivity problem.
     if ((error as Error)?.name === 'AbortError') throw error;
+    networkReporter?.onNetworkFailure();
     throw new ApiError(`Cannot reach the server at ${API_BASE_URL}.`, 0);
   }
+
+  // We got an HTTP response, so the backend is reachable even if it said no.
+  networkReporter?.onSuccess();
 
   if (!response.ok) {
     throw new ApiError(await extractErrorMessage(response), response.status);

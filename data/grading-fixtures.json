@@ -1,0 +1,18 @@
+{
+  "_comment": "Shared by backend/smoke_test.py and frontend/scripts/check-grading.ts. The typed-answer grading rules exist in both Python (app/services/kana.py) and TypeScript (src/offline/kana.ts) because practice runs offline; these cases are what make a divergence show up as a failing check rather than as a wrong grade in front of a student. Add a case whenever you change either implementation.",
+  "cases": [
+    { "typed": "いちねんせい", "expected": "いちねんせい", "distance": 0, "credit": 1.0, "why": "exact" },
+    { "typed": "イチネンセイ", "expected": "いちねんせい", "distance": 0, "credit": 1.0, "why": "katakana folds to hiragana" },
+    { "typed": " いちねんせい ", "expected": "いちねんせい", "distance": 0, "credit": 1.0, "why": "whitespace ignored" },
+    { "typed": "いちねんせえ", "expected": "いちねんせい", "distance": 1, "credit": 0.5, "why": "one substitution" },
+    { "typed": "いちねんせ", "expected": "いちねんせい", "distance": 1, "credit": 0.5, "why": "one missing kana" },
+    { "typed": "いちねんせいい", "expected": "いちねんせい", "distance": 1, "credit": 0.5, "why": "one extra kana" },
+    { "typed": "いちねん", "expected": "いちねんせい", "distance": 2, "credit": 0.0, "why": "too far off" },
+    { "typed": "がっこう", "expected": "がっこう", "distance": 0, "credit": 1.0, "why": "small tsu kept" },
+    { "typed": "がつこう", "expected": "がっこう", "distance": 1, "credit": 0.5, "why": "small tsu missed" },
+    { "typed": "ひとりっこ", "expected": "ひとりっこ", "distance": 0, "credit": 1.0, "why": "exact with small tsu" },
+    { "typed": "にほん", "expected": "にっぽん", "distance": 2, "credit": 0.0, "why": "different reading of the same word" },
+    { "typed": "　せんせい　", "expected": "せんせい", "distance": 0, "credit": 1.0, "why": "full-width space ignored" },
+    { "typed": "せんせい・", "expected": "せんせい", "distance": 0, "credit": 1.0, "why": "separator ignored" }
+  ]
+}

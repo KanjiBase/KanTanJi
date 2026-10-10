@@ -53,12 +53,22 @@ async def import_deck(
 ) -> ImportDeckResponse:
     """Load a deck document into the database as a deck of your own.
 
-    Imports through the API are always personal, so they can never overwrite the
-    shared library — that is the CLI's job (``python -m app.cli import``).
+    Imports are personal by default, so an ordinary account can never overwrite
+    the shared library. An administrator may ask for a library deck instead with
+    ``as_library`` — the same thing ``python -m app.cli import`` does.
     """
+    if payload.as_library and not user.role.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only an administrator can add a deck to the shared library.",
+        )
     try:
         deck = await catalog.import_document(
-            payload.entries, slug=payload.slug, title=payload.title, owner_id=user.id
+            payload.entries,
+            slug=payload.slug,
+            title=payload.title,
+            # No owner means a shared library deck, addressed by its slug.
+            owner_id=None if payload.as_library else user.id,
         )
     except DeckCatalogError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

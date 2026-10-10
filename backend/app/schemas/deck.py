@@ -62,12 +62,16 @@ class CustomDeckResponse(BaseModel):
 class ImportDeckRequest(BaseModel):
     """Import a deck in the project's JSON format.
 
-    An existing deck with the same slug is replaced, which makes importing an
-    edited export the natural way to update a deck.
+    An existing library deck with the same slug is replaced, which makes
+    importing an edited export the natural way to update a deck.
     """
 
     slug: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._-]+$")
     title: str | None = Field(default=None, max_length=128)
+    #: Administrators only. Puts the deck in the shared library — visible to
+    #: everyone and addressed by ``slug`` — instead of the importer's own
+    #: collection. Rejected with 403 for anybody else.
+    as_library: bool = False
     entries: list[dict[str, Any]] = Field(
         description="The deck document: a list of {kanji, kunyomi, onyomi, vocab}."
     )

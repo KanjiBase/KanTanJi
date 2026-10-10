@@ -1,13 +1,15 @@
 import React, { useEffect } from 'react';
 
 import { useAuth } from '../context/AuthContext';
+import { useNetwork } from '../context/NetworkContext';
 import { useNavigation } from './NavigationContext';
 import { ROUTES } from './routes';
 
-/** Renders the active route and enforces its auth and role requirements. */
+/** Renders the active route and enforces its auth, role and network needs. */
 export default function Navigator() {
   const { route, replace } = useNavigation();
   const { user, isAuthenticated, isRestoring } = useAuth();
+  const { isOnline } = useNetwork();
 
   const definition = ROUTES[route.name];
   const settled = !isRestoring;
@@ -17,14 +19,17 @@ export default function Navigator() {
     settled &&
     definition.roles !== undefined &&
     (user === null || !definition.roles.includes(user.role));
+  const needsNetwork = Boolean(definition.requiresOnline) && !isOnline;
 
   useEffect(() => {
     if (needsLogin) replace('login', { redirectTo: route.name });
     // A signed-in user without the role has nowhere useful to go but home.
     else if (wrongRole) replace('home');
-  }, [needsLogin, wrongRole, replace, route.name]);
+    // Offline, home still works and explains what is unavailable.
+    else if (needsNetwork) replace('home');
+  }, [needsLogin, wrongRole, needsNetwork, replace, route.name]);
 
-  if (needsLogin || wrongRole) return null;
+  if (needsLogin || wrongRole || needsNetwork) return null;
 
   const Screen = definition.component;
   return <Screen {...(route.params ?? {})} />;

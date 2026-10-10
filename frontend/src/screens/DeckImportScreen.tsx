@@ -1,0 +1,323 @@
+import React, { useMemo, useState } from 'react';
+import { Platform, StyleSheet, Text, View } from 'react-native';
+
+import { ApiError } from '../api/client';
+import { importDeck, type ImportedDeck } from '../api/decks';
+import Banner from '../components/Banner';
+import Button from '../components/Button';
+import Card from '../components/Card';
+import OptionRow from '../components/OptionRow';
+import Screen from '../components/Screen';
+import TextField from '../components/TextField';
+import { useAuth } from '../context/AuthContext';
+import { useResponsive } from '../hooks/useResponsive';
+import { useI18n } from '../i18n';
+import { canPickFiles, pickTextFile } from '../lib/filePicker';
+import { useNavigation } from '../navigation/NavigationContext';
+import { spacing, useTheme } from '../theme';
+
+/** Where an import lands. Only an administrator ever sees the choice. */
+type Destination = 'mine' | 'library';
+
+/**
+ * Turns a name into something the slug pattern accepts (`[A-Za-z0-9._-]+`).
+ *
+ * Accents are folded rather than dropped, so "Příklad" becomes "Priklad" instead
+ * of "Pr-klad". A title written entirely in Japanese reduces to nothing, which
+ * is what the caller's fallback is for.
+ */
+function slugify(value: string): string {
+  return value
+    .normalize('NFKD')
+    // Drop the combining marks NFKD just split off, so they do not become "-".
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+    .replace(/^[-.]+|[-.]+$/g, '')
+    .slice(0, 128);
+}
+
+type Preview =
+  | { ok: true; entries: unknown[]; kanji: number; words: number }
+  | { ok: false; message: string };
+
+export default function DeckImportScreen() {
+  const { palette } = useTheme();
+  const { t } = useI18n();
+  const { isWide } = useResponsive();
+  const { navigate } = useNavigation();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
+
+  const [raw, setRaw] = useState('');
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [title, setTitle] = useState('');
+  const [slugInput, setSlugInput] = useState('');
+  const [destination, setDestination] = useState<Destination>('mine');
+
+  const [reading, setReading] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<ImportedDeck | null>(null);
+
+  /**
+   * A cheap local sanity check and a word count, so a mistyped file is obvious
+   * before a round trip. The authoritative validation stays on the server —
+   * duplicating `parse_deck_document` here would be a second set of rules to
+   * keep in step for no real gain.
+   */
+  const preview = useMemo<Preview | null>(() => {
+    const text = raw.trim();
+    if (!text) return null;
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch (err) {
+      return { ok: false, message: t('import.invalidJson', { reason: (err as Error).message }) };
+    }
+    if (!Array.isArray(parsed)) return { ok: false, message: t('import.notArray') };
+
+    const rows = parsed as Record<string, unknown>[];
+    const kanji = rows.filter(
+      (row) => row && typeof row === 'object' && typeof row.kanji === 'string' && row.kanji.trim(),
+    ).length;
+    const words = rows.reduce(
+      (total, row) => total + (Array.isArray(row?.vocab) ? row.vocab.length : 0),
+      0,
+    );
+    return { ok: true, entries: parsed, kanji, words };
+  }, [raw, t]);
+
+  const slug = useMemo(() => {
+    const chosen = slugify(slugInput);
+    if (chosen) return chosen;
+    const fromTitle = slugify(title);
+    if (fromTitle) return fromTitle;
+    const fromFile = slugify((fileName ?? '').replace(/\.json$/i, ''));
+    return fromFile || 'imported-deck';
+  }, [slugInput, title, fileName]);
+
+  const choose = async () => {
+    setReading(true);
+    setError(null);
+    try {
+      const picked = await pickTextFile();
+      if (!picked) return;
+      setRaw(picked.text);
+      setFileName(picked.name);
+      // The file name is the best guess at a deck name, and most people keep it.
+      if (!title.trim()) setTitle(picked.name.replace(/\.json$/i, '').replace(/[_-]+/g, ' '));
+    } catch {
+      setError(t('import.readFailed'));
+    } finally {
+      setReading(false);
+    }
+  };
+
+  const submit = async () => {
+    setError(null);
+    if (preview === null) {
+      setError(t('import.needJson'));
+      return;
+    }
+    if (!preview.ok) {
+      setError(preview.message);
+      return;
+    }
+    if (!title.trim()) {
+      setError(t('import.needName'));
+      return;
+    }
+
+    setImporting(true);
+    try {
+      const result = await importDeck({
+        slug,
+        title: title.trim(),
+        entries: preview.entries,
+        asLibrary: destination === 'library',
+      });
+      setDone(result);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('import.failed'));
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const reset = () => {
+    setRaw('');
+    setFileName(null);
+    setTitle('');
+    setSlugInput('');
+    setDone(null);
+    setError(null);
+  };
+
+  if (done) {
+    return (
+      <Screen>
+        <View style={styles.titleBlock}>
+          <Text style={[styles.pageTitle, { color: palette.text }]}>{t('import.title')}</Text>
+        </View>
+        <Card>
+          <View style={styles.block}>
+            <Banner tone="success">
+              {t('import.done', {
+                title: done.deck.title,
+                kanji: done.imported_kanji,
+                words: done.imported_vocab,
+              })}
+            </Banner>
+            {destination === 'library' ? (
+              <Banner>{t('import.wentToLibrary')}</Banner>
+            ) : null}
+            <View style={styles.actions}>
+              <Button label={t('import.practiseIt')} onPress={() => navigate('decks')} />
+              <Button label={t('import.another')} variant="secondary" onPress={reset} />
+            </View>
+          </View>
+        </Card>
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen>
+      <View style={styles.titleBlock}>
+        <Text style={[styles.pageTitle, { color: palette.text }]}>{t('import.title')}</Text>
+        <Text style={[styles.muted, { color: palette.textMuted }]}>{t('import.subtitle')}</Text>
+      </View>
+
+      {error ? <Banner tone="error">{error}</Banner> : null}
+
+      <Card>
+        <View style={styles.block}>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>
+            {t('import.theFile')}
+          </Text>
+
+          {canPickFiles ? (
+            <View style={styles.actions}>
+              <Button
+                label={reading ? t('import.reading') : t('import.pickFile')}
+                loading={reading}
+                onPress={choose}
+              />
+              {fileName ? (
+                <Text style={[styles.fileName, { color: palette.textMuted }]} numberOfLines={1}>
+                  {fileName}
+                </Text>
+              ) : null}
+            </View>
+          ) : (
+            <Banner>{t('import.noPickerHere')}</Banner>
+          )}
+
+          <TextField
+            label={t('import.orPaste')}
+            value={raw}
+            onChangeText={setRaw}
+            placeholder={t('import.pastePlaceholder')}
+            multiline
+            numberOfLines={8}
+            autoCapitalize="none"
+            autoCorrect={false}
+            spellCheck={false}
+            style={[styles.code, { minHeight: isWide ? 180 : 140 }]}
+          />
+
+          {preview === null ? (
+            <Text style={[styles.muted, { color: palette.textMuted }]}>{t('import.formatHint')}</Text>
+          ) : preview.ok ? (
+            <Banner tone="success">
+              {t('import.preview', { kanji: preview.kanji, words: preview.words })}
+            </Banner>
+          ) : (
+            <Banner tone="error">{preview.message}</Banner>
+          )}
+        </View>
+      </Card>
+
+      <Card>
+        <View style={styles.block}>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>
+            {t('import.theDeck')}
+          </Text>
+
+          <TextField
+            label={t('import.deckName')}
+            value={title}
+            onChangeText={setTitle}
+            placeholder={t('import.deckNamePlaceholder')}
+          />
+
+          {/* Publishing to the shared library is an admin capability; the server
+              refuses the flag from anybody else, so hiding it is only tidiness. */}
+          {isAdmin ? (
+            <>
+              <Text style={[styles.subheading, { color: palette.textMuted }]}>
+                {t('import.destination')}
+              </Text>
+              <OptionRow<Destination>
+                selected={destination}
+                onSelect={setDestination}
+                choices={[
+                  { value: 'mine', label: t('import.destinationMine') },
+                  { value: 'library', label: t('import.destinationLibrary') },
+                ]}
+              />
+              {destination === 'library' ? (
+                <>
+                  <TextField
+                    label={t('import.slug')}
+                    value={slugInput}
+                    onChangeText={setSlugInput}
+                    placeholder={slug}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                  <Banner tone="info">{t('import.libraryHint', { slug })}</Banner>
+                </>
+              ) : null}
+            </>
+          ) : null}
+
+          <Button
+            label={importing ? t('import.importing') : t('import.submit')}
+            loading={importing}
+            disabled={preview === null || preview.ok === false}
+            onPress={submit}
+            fullWidth={!isWide}
+          />
+        </View>
+      </Card>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  titleBlock: { gap: spacing.xs },
+  pageTitle: { fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
+  sectionTitle: { fontSize: 20, fontWeight: '700' },
+  subheading: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
+  muted: { fontSize: 15, lineHeight: 22 },
+  block: { gap: spacing.lg },
+  actions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  fileName: { fontSize: 14, flexShrink: 1 },
+  code: {
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    fontSize: 13,
+    textAlignVertical: 'top',
+  },
+});

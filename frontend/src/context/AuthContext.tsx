@@ -3,6 +3,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 
 import * as authApi from '../api/auth';
 import { ApiError, setAuthTokenProvider } from '../api/client';
+import { clearAll as clearOfflineCache } from '../offline/cache';
 import type { User } from '../types';
 
 const STORAGE_KEY = '@kantanji/session';
@@ -117,6 +118,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     setIsGuest(false);
     await persist(null);
+    // Cached decks belong to the account that downloaded them — a shared device
+    // must not leave one user's material behind for the next.
+    await clearOfflineCache();
   }, [persist]);
 
   const value = useMemo<AuthValue>(

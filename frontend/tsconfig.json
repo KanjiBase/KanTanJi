@@ -2,5 +2,14 @@
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "strict": true
-  }
+  },
+  "exclude": [
+    "node_modules",
+    "dist",
+    ".expo",
+    // Node scripts, not app code: they use explicit `.ts` import specifiers
+    // and Node built-ins, neither of which the app's config allows. They are
+    // verified by being run (`npm run check:offline`), which is stronger.
+    "scripts"
+  ]
 }

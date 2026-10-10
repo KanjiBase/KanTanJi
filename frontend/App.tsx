@@ -1,9 +1,14 @@
 import { StatusBar } from 'expo-status-bar';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import AppHeader from './src/components/AppHeader';
+import AppSidebar from './src/components/AppSidebar';
+import OfflineBanner from './src/components/OfflineBanner';
 import { AuthProvider } from './src/context/AuthContext';
 import { GardenProvider } from './src/context/GardenContext';
+import { NetworkProvider } from './src/context/NetworkContext';
+import { useResponsive } from './src/hooks/useResponsive';
 import { I18nProvider } from './src/i18n';
 import { NavigationProvider } from './src/navigation/NavigationContext';
 import Navigator from './src/navigation/Navigator';
@@ -11,13 +16,27 @@ import { AppThemeProvider, useTheme } from './src/theme';
 
 function AppShell() {
   const { palette, isDark } = useTheme();
+  const { isCompact } = useResponsive();
+
+  // The sidebar is docked open on a desktop-sized window and closed on a phone,
+  // where it covers the page. Tied to the breakpoint rather than set once, so
+  // resizing the browser does not leave a drawer stranded over the content.
+  const [sidebarOpen, setSidebarOpen] = useState(!isCompact);
+  useEffect(() => setSidebarOpen(!isCompact), [isCompact]);
 
   return (
     <View style={[styles.root, { backgroundColor: palette.background }]}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
-      <AppHeader />
-      <View style={styles.content}>
-        <Navigator />
+      <AppHeader
+        sidebarOpen={sidebarOpen}
+        onToggleSidebar={() => setSidebarOpen((open) => !open)}
+      />
+      <OfflineBanner />
+      <View style={styles.body}>
+        <AppSidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+        <View style={styles.content}>
+          <Navigator />
+        </View>
       </View>
     </View>
   );
@@ -26,16 +45,19 @@ function AppShell() {
 export default function App() {
   return (
     // Appearance and language wrap everything, so even the login screen and
-    // error states are themed and translated.
+    // error states are themed and translated. Network sits above auth because
+    // auth's start-up revalidation needs to tolerate being offline.
     <AppThemeProvider>
       <I18nProvider>
-        <AuthProvider>
-          <GardenProvider>
-            <NavigationProvider>
-              <AppShell />
-            </NavigationProvider>
-          </GardenProvider>
-        </AuthProvider>
+        <NetworkProvider>
+          <AuthProvider>
+            <GardenProvider>
+              <NavigationProvider>
+                <AppShell />
+              </NavigationProvider>
+            </GardenProvider>
+          </AuthProvider>
+        </NetworkProvider>
       </I18nProvider>
     </AppThemeProvider>
   );
@@ -45,7 +67,14 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
+  body: {
+    flex: 1,
+    flexDirection: 'row',
+  },
   content: {
     flex: 1,
+    // Without this the page's own ScrollView can be stretched by wide content
+    // (a long table of kanji) instead of scrolling inside its column.
+    minWidth: 0,
   },
 });

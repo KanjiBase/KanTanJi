@@ -3,11 +3,13 @@
 Three kinds of deck live side by side, all behind the same interface:
 
 ``library``
-    Ships with the app or was imported by an administrator through the CLI.
-    Owns its rows, visible to everybody.
+    Ships with the app, or was published by an administrator — through the CLI or
+    through ``POST /decks/import`` with ``as_library``. Owns its rows, addressed
+    by slug, visible to everybody.
 ``personal``
-    Imported by a learner from their own JSON. Owns its rows, visible only to
-    them — so an API import can never overwrite the shared library.
+    Imported by a learner from their own JSON. Owns its rows, addressed by UUID,
+    visible only to them — so an ordinary import can neither collide with nor
+    overwrite the shared library.
 ``custom``
     A selection of kanji and words out of a deck the learner can see. Stores
     references, never copies, so it cannot drift from its source.
@@ -180,7 +182,8 @@ class DeckCatalog:
         """Import a JSON deck document.
 
         With an owner the result is that user's own deck; without one it becomes
-        part of the shared library, which only the CLI is allowed to do.
+        part of the shared library. Passing no owner is privileged: the callers
+        that do are the CLI and the import route, which first checks for admin.
         """
         try:
             parsed = parse_deck_document(raw, slug=slug, title=title)

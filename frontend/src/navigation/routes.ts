@@ -5,6 +5,8 @@ import type { UserRole } from '../types';
 import ClassesScreen from '../screens/ClassesScreen';
 import ClassroomScreen from '../screens/ClassroomScreen';
 import DeckBuilderScreen from '../screens/DeckBuilderScreen';
+import DeckImportScreen from '../screens/DeckImportScreen';
+import DeckLibraryScreen from '../screens/DeckLibraryScreen';
 import GardenScreen from '../screens/GardenScreen';
 import HomeScreen from '../screens/HomeScreen';
 import HomeworkScreen from '../screens/HomeworkScreen';
@@ -21,9 +23,12 @@ import TestBuilderScreen from '../screens/TestBuilderScreen';
 export type RouteParamList = {
   home: undefined;
   login: { redirectTo?: RouteName } | undefined;
+  /** The deck list: where practice is started from. */
+  decks: undefined;
   quiz: { deckId?: string; mode?: string; sessionId?: string; assignmentId?: string } | undefined;
   reader: undefined;
-  decks: { editDeckId?: string } | undefined;
+  builder: { editDeckId?: string } | undefined;
+  import: undefined;
   garden: undefined;
   classes: undefined;
   classroom: { classroomId?: string } | undefined;
@@ -36,57 +41,107 @@ export type RouteName = keyof RouteParamList;
 
 export type RouteDefinition = {
   component: ComponentType<any>;
-  /** Shown in the header navigation; omit to keep the route out of the menu. */
-  titleKey?: TranslationKey;
   /** Redirects to the login screen when nobody is signed in. */
   requiresAuth?: boolean;
   /** Restricts the route (and its menu entry) to these roles. */
   roles?: UserRole[];
+  /**
+   * Needs the backend. Practice and the Reader work from cached decks, but
+   * anything that reads or writes server state does not.
+   */
+  requiresOnline?: boolean;
 };
 
 export const ROUTES: Record<RouteName, RouteDefinition> = {
-  home: { component: HomeScreen, titleKey: 'nav.home' },
-  quiz: { component: QuizScreen, titleKey: 'nav.quiz' },
-  reader: { component: ReaderScreen, titleKey: 'nav.reader' },
-  decks: { component: DeckBuilderScreen, titleKey: 'nav.decks', requiresAuth: true },
-  classes: { component: ClassesScreen, titleKey: 'nav.classes', requiresAuth: true },
-  homework: { component: HomeworkScreen, titleKey: 'nav.homework', requiresAuth: true },
-  garden: { component: GardenScreen, titleKey: 'nav.garden', requiresAuth: true },
-  settings: { component: SettingsScreen, titleKey: 'nav.settings' },
+  // Home, Decks, Practice, Reader and Settings are the offline-capable set.
+  home: { component: HomeScreen },
+  decks: { component: DeckLibraryScreen },
+  reader: { component: ReaderScreen },
+  settings: { component: SettingsScreen },
+  quiz: { component: QuizScreen },
+
+  builder: { component: DeckBuilderScreen, requiresAuth: true, requiresOnline: true },
+  import: { component: DeckImportScreen, requiresAuth: true, requiresOnline: true },
+  classes: { component: ClassesScreen, requiresAuth: true, requiresOnline: true },
+  homework: { component: HomeworkScreen, requiresAuth: true, requiresOnline: true },
+  garden: { component: GardenScreen, requiresAuth: true, requiresOnline: true },
+  classroom: { component: ClassroomScreen, requiresAuth: true, requiresOnline: true },
   tests: {
     component: TestBuilderScreen,
-    titleKey: 'tests.title',
     requiresAuth: true,
+    requiresOnline: true,
     roles: ['teacher', 'admin'],
   },
-  // Reached from within the class list rather than from the menu.
-  classroom: { component: ClassroomScreen, requiresAuth: true },
-  login: { component: LoginScreen },
+  login: { component: LoginScreen, requiresOnline: true },
 };
 
 export const INITIAL_ROUTE: RouteName = 'home';
 
-const MENU_ORDER: RouteName[] = [
-  'home',
-  'quiz',
-  'reader',
-  'decks',
-  'classes',
-  // Teachers only — `roles` on the route filters it out for everyone else.
-  'tests',
-  'homework',
-  'garden',
-  'settings',
+export type MenuItem = {
+  route: RouteName;
+  labelKey: TranslationKey;
+};
+
+export type MenuGroup = {
+  titleKey: TranslationKey;
+  items: MenuItem[];
+};
+
+/**
+ * The sidebar, and the whole of it: a route not listed here has no menu entry.
+ *
+ * Labels live with the menu rather than on the route, so "is it in the menu" and
+ * "what is it called" are one decision instead of two that can disagree. The
+ * routes deliberately missing are `quiz` (reached by choosing a deck, so you
+ * always know what you are about to practise), `classroom` (opened from the
+ * class list) and `login`.
+ *
+ * Grouping is for legibility: a teacher has ten entries, and four short lists
+ * scan far better than one long one.
+ */
+const MENU_GROUPS: MenuGroup[] = [
+  {
+    titleKey: 'nav.groupLearn',
+    items: [
+      { route: 'home', labelKey: 'nav.home' },
+      { route: 'decks', labelKey: 'nav.decks' },
+      { route: 'reader', labelKey: 'nav.reader' },
+    ],
+  },
+  {
+    titleKey: 'nav.groupCreate',
+    items: [
+      { route: 'builder', labelKey: 'nav.builder' },
+      { route: 'import', labelKey: 'nav.import' },
+    ],
+  },
+  {
+    titleKey: 'nav.groupClass',
+    items: [
+      { route: 'classes', labelKey: 'nav.classes' },
+      // Teachers only — `roles` on the route filters this out for everyone else.
+      { route: 'tests', labelKey: 'tests.title' },
+      { route: 'homework', labelKey: 'nav.homework' },
+    ],
+  },
+  {
+    titleKey: 'nav.groupMore',
+    items: [
+      { route: 'garden', labelKey: 'nav.garden' },
+      { route: 'settings', labelKey: 'nav.settings' },
+    ],
+  },
 ];
 
-/** Menu entries this user is allowed to see. */
-export function menuRoutes(role: UserRole | null): RouteName[] {
-  return MENU_ORDER.filter((name) => {
-    const definition = ROUTES[name];
-    if (!definition.titleKey) return false;
-    if (!definition.roles) return true;
-    return role !== null && definition.roles.includes(role);
-  });
+/** The menu this user is allowed to see, with empty groups dropped. */
+export function menuGroups(role: UserRole | null): MenuGroup[] {
+  return MENU_GROUPS.map((group) => ({
+    titleKey: group.titleKey,
+    items: group.items.filter((item) => {
+      const { roles } = ROUTES[item.route];
+      return roles === undefined || (role !== null && roles.includes(role));
+    }),
+  })).filter((group) => group.items.length > 0);
 }
 
 export function isRouteName(value: string): value is RouteName {
