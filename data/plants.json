@@ -42,7 +42,7 @@
     "emoji": "🍁",
     "cost": 55,
     "category": "plants",
-    "description": "Autumn colour in one tile."
+    "description": "Autumn colour in one tree."
   },
   {
     "id": "sakura",
@@ -60,7 +60,7 @@
     "emoji": "🌊",
     "cost": 35,
     "category": "water",
-    "description": "A patch of still water."
+    "description": "A patch of still water. Put things on top of it."
   },
   {
     "id": "lotus",
@@ -69,16 +69,7 @@
     "emoji": "🪷",
     "cost": 40,
     "category": "water",
-    "description": "Best placed beside a pond."
-  },
-  {
-    "id": "koi",
-    "name": "Koi",
-    "name_ja": "鯉",
-    "emoji": "🐟",
-    "cost": 70,
-    "category": "water",
-    "description": "Carp for your pond."
+    "description": "Pads and a bloom. Floats best on a pond."
   },
   {
     "id": "stone",
@@ -115,5 +106,59 @@
     "cost": 140,
     "category": "decor",
     "description": "Marks the entrance to sacred ground."
+  },
+  {
+    "id": "sparrow",
+    "name": "Sparrow",
+    "name_ja": "雀",
+    "emoji": "🐦",
+    "cost": 25,
+    "category": "animals",
+    "description": "Hops about and never sits still for long."
+  },
+  {
+    "id": "frog",
+    "name": "Frog",
+    "name_ja": "蛙",
+    "emoji": "🐸",
+    "cost": 30,
+    "category": "animals",
+    "description": "Happiest on a lily pad."
+  },
+  {
+    "id": "dragonfly",
+    "name": "Dragonfly",
+    "name_ja": "蜻蛉",
+    "emoji": "🪰",
+    "cost": 35,
+    "category": "animals",
+    "description": "Hovers over the water all summer."
+  },
+  {
+    "id": "koi",
+    "name": "Koi",
+    "name_ja": "鯉",
+    "emoji": "🐟",
+    "cost": 70,
+    "category": "animals",
+    "description": "Carp for your pond. Place one on the water."
+  },
+  {
+    "id": "cat",
+    "name": "Cat",
+    "name_ja": "猫",
+    "emoji": "🐈",
+    "cost": 85,
+    "category": "animals",
+    "description": "Will sit exactly where you did not plan."
+  },
+  {
+    "id": "deer",
+    "name": "Sika deer",
+    "name_ja": "鹿",
+    "emoji": "🦌",
+    "cost": 120,
+    "category": "animals",
+    "description": "Wandered in from Nara and stayed."
   }
 ]

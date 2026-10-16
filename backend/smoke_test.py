@@ -12,12 +12,15 @@ import asyncio
 import json
 import sys
 import time
+import uuid
+from datetime import datetime, timedelta, timezone
 
 import jwt
 from fastapi.testclient import TestClient
 
 from app.core.config import get_settings
 from app.core.security import JwtConfig, create_access_token, decode_token
+from app.db import models
 from app.db.session import dispose_engine, session_scope
 from app.main import app
 from app.repositories.deck_repository import DeckRepository
@@ -25,6 +28,7 @@ from app.services.deck_catalog import DeckCatalog
 from app.services.deck_io import deck_to_document, parse_deck_document
 from app.services.furigana import parse_tango, reading_of, surface_of
 from app.services.generators import FULL_CREDIT, PARTIAL_CREDIT, GeneratorContext
+from app.services.garden_service import GardenService
 from app.services.generators.tango_to_reading import TangoToReadingGenerator
 from app.services.kana import diff_readings, normalise_reading
 from app.services.quiz_service import QuizService
@@ -158,6 +162,91 @@ async def _check_grading() -> None:
 
 asyncio.run(check_grading())
 
+# ------------------------------------------------------------ garden care --
+# `care_for` is a pure function of two columns, so it can be checked against a
+# table of rows that were never saved — no clock to wind forward, no fixtures.
+print("\n--- garden care ---")
+
+
+def care(hours_idle: float | None, streak: int):
+    row = models.Garden(
+        user_id=uuid.uuid4(),
+        bamboo=0,
+        ground="grass",
+        care_streak=streak,
+        last_practised_at=(
+            None
+            if hours_idle is None
+            else datetime.now(timezone.utc) - timedelta(hours=hours_idle)
+        ),
+    )
+    # `care_for` never touches the repository, so it does not need a real one.
+    return GardenService(None, settings).care_for(row)  # type: ignore[arg-type]
+
+
+LIMIT = settings.garden_idle_hours
+TARGET = settings.garden_recovery_sessions
+
+CARE_CASES = [
+    (1, TARGET, "thriving", 0, "practised today, streak intact"),
+    (LIMIT - 1, TARGET, "thriving", 0, "just inside the idle window"),
+    (1, 1, "recovering", TARGET - 1, "came back after a gap, two sessions to go"),
+    (1, TARGET - 1, "recovering", 1, "one more session to full health"),
+    (LIMIT + 1, TARGET, "wilting", 0, "past the window, starting to suffer"),
+    (LIMIT * 2 + 1, TARGET, "wilted", 0, "left for days"),
+    (LIMIT * 2 + 1, 1, "wilted", TARGET - 1, "neglected and mid-recovery"),
+]
+
+for hours, streak, expected_stage, expected_left, why in CARE_CASES:
+    state = care(hours, streak)
+    print(
+        f"  idle {hours:>5.0f}h  streak {streak}  -> {state.stage.value:<10} "
+        f"health {state.health:.2f}  {state.sessions_to_recover} to go   ({why})"
+    )
+    assert state.stage.value == expected_stage, (why, state.stage)
+    assert state.sessions_to_recover == expected_left, (why, state.sessions_to_recover)
+
+# Health only ever falls as the garden is left longer.
+curve = [care(hours, TARGET).health for hours in (1, LIMIT + 1, LIMIT * 2, LIMIT * 6)]
+assert curve == sorted(curve, reverse=True), curve
+assert curve[0] == 1.0 and curve[-1] > 0, "a neglected garden fades but never dies"
+print(f"  health curve as it is left: {[round(value, 2) for value in curve]}")
+
+# Each session on the way back is visible, so recovery feels like progress.
+climb = [care(1, streak).health for streak in range(1, TARGET + 1)]
+assert climb == sorted(climb), climb
+print(f"  health as sessions are completed: {[round(value, 2) for value in climb]}")
+
+# The journey the mechanic actually promises: leave it, come back, and it takes
+# exactly `TARGET` sessions to get right. Walked here rather than against the
+# API because it spans days, and `next_streak` is pure so it needs no clock.
+service = GardenService(None, settings)  # type: ignore[arg-type]
+now = datetime.now(timezone.utc)
+neglected = now - timedelta(hours=LIMIT * 3)
+
+assert care(LIMIT * 3, TARGET).stage.value == "wilted"
+streak = service.next_streak(neglected, TARGET, now)
+assert streak == 1, "a session after a long gap restarts the streak"
+
+journey = []
+last = now
+# `streak` already reflects the first session, so the counter starts at one.
+for session in range(1, TARGET + 2):
+    state = care(0.5, streak)
+    journey.append(
+        f"after {session} session(s): {state.stage.value} ({state.sessions_to_recover} to go)"
+    )
+    if state.stage.value == "thriving":
+        break
+    # The next session an hour later, well inside the window.
+    last = last + timedelta(hours=1)
+    streak = service.next_streak(last - timedelta(hours=1), streak, last)
+
+for line in journey:
+    print(f"  recovery — {line}")
+assert care(0.5, streak).stage.value == "thriving"
+assert len(journey) == TARGET, f"recovery should take exactly {TARGET} sessions, took {len(journey)}"
+
 # ------------------------------------------------------------------- api ----
 print("\n--- api ---")
 with TestClient(app) as client:
@@ -173,9 +262,20 @@ with TestClient(app) as client:
     modes = client.get("/api/v1/quiz/modes").json()["modes"]
     assert {m["key"] for m in modes} == {"tango_to_imi", "tango_to_reading"}
 
+    # The seeded demo account must work — it is what the login screen advertises.
     login = client.post("/api/v1/auth/login", json={"username": "demo", "password": "demo1234"})
     assert login.status_code == 200, login.text
-    auth = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    # Everything below runs as a throwaway account. The garden assertions depend
+    # on the starting bamboo balance, and sharing `demo` made them fail once its
+    # balance had been spent down by earlier runs.
+    account = f"smoke_{uuid.uuid4().hex[:8]}"
+    registered = client.post(
+        "/api/v1/auth/register", json={"username": account, "password": "password123"}
+    )
+    assert registered.status_code == 201, registered.text
+    auth = {"Authorization": f"Bearer {registered.json()['access_token']}"}
+    print(f"running as a fresh account: {account}")
 
     assert client.get("/api/v1/auth/me", headers=auth).status_code == 200
     assert client.get("/api/v1/auth/me").status_code == 401
@@ -364,38 +464,114 @@ with TestClient(app) as client:
     assert client.get("/api/v1/garden").status_code == 401
     garden = client.get("/api/v1/garden", headers=auth).json()
     shop = client.get("/api/v1/garden/shop", headers=auth).json()["plants"]
-    assert garden["size"] == 8 and len(shop) > 5
+    assert len(shop) > 5
+    assert garden["ground"] in garden["grounds"]
+    assert {p["category"] for p in shop} >= {"plants", "water", "decor", "animals"}
+    print(f"shop: {len(shop)} items across {sorted({p['category'] for p in shop})}")
 
-    taken = {(t["x"], t["y"]) for t in garden["tiles"]}
-    spot = next((x, y) for y in range(8) for x in range(8) if (x, y) not in taken)
+    # A fresh garden has never been neglected.
+    assert garden["care"]["stage"] == "thriving", garden["care"]
+    assert garden["care"]["health"] == 1.0 and garden["care"]["sessions_to_recover"] == 0
+
     cheapest, second = sorted(shop, key=lambda p: p["cost"])[:2]
 
-    planted = client.post(
-        "/api/v1/garden/tiles",
-        json={"x": spot[0], "y": spot[1], "plant_id": cheapest["id"]},
+    placed = client.post(
+        "/api/v1/garden/items",
+        json={"plant_id": cheapest["id"], "x": 0.25, "y": 0.6},
         headers=auth,
-    ).json()
-    print(f"planted {cheapest['id']} at {spot}: {garden['bamboo']} -> {planted['bamboo']}")
-    assert planted["bamboo"] == garden["bamboo"] - cheapest["cost"]
+    )
+    assert placed.status_code == 201, placed.text
+    placed = placed.json()
+    item = placed["items"][-1]
+    print(f"placed {cheapest['id']} at (0.25, 0.6): {garden['bamboo']} -> {placed['bamboo']}")
+    assert placed["bamboo"] == garden["bamboo"] - cheapest["cost"]
+    assert item["scale"] == 1.0 and item["z"] >= 1
+
+    # Free placement means overlapping is allowed — that is the whole point.
+    second_placed = client.post(
+        "/api/v1/garden/items",
+        json={"plant_id": second["id"], "x": 0.25, "y": 0.6, "scale": 1.8},
+        headers=auth,
+    )
+    assert second_placed.status_code == 201, second_placed.text
+    stacked = second_placed.json()["items"][-1]
+    assert stacked["z"] > item["z"], "a new item lands in front"
+    assert stacked["scale"] == 1.8
+    print(f"stacked {second['id']} on the same spot at z={stacked['z']}, scale {stacked['scale']}")
 
     for payload, why in [
-        ({"x": spot[0], "y": spot[1], "plant_id": cheapest["id"]}, "same plant twice"),
-        ({"x": 8, "y": 0, "plant_id": cheapest["id"]}, "out of bounds"),
-        ({"x": 0, "y": 0, "plant_id": "nope"}, "unknown plant"),
+        ({"plant_id": cheapest["id"], "x": 1.4, "y": 0.5}, "x off the scene"),
+        ({"plant_id": cheapest["id"], "x": 0.5, "y": -0.2}, "y off the scene"),
     ]:
-        assert client.post("/api/v1/garden/tiles", json=payload, headers=auth).status_code == 400, why
+        code = client.post("/api/v1/garden/items", json=payload, headers=auth).status_code
+        assert code == 422, (why, code)
+    assert (
+        client.post(
+            "/api/v1/garden/items", json={"plant_id": "nope", "x": 0.5, "y": 0.5}, headers=auth
+        ).status_code
+        == 400
+    ), "unknown plant"
 
-    replaced = client.post(
-        "/api/v1/garden/tiles",
-        json={"x": spot[0], "y": spot[1], "plant_id": second["id"]},
+    # Moving, resizing and restacking are free.
+    before_move = second_placed.json()["bamboo"]
+    moved = client.patch(
+        f"/api/v1/garden/items/{item['id']}",
+        json={"x": 0.8, "y": 0.2, "scale": 99.0, "bring_to_front": True},
         headers=auth,
     ).json()
-    assert replaced["bamboo"] == planted["bamboo"] + cheapest["cost"] // 2 - second["cost"]
-    print(f"replaced with {second['id']}: {planted['bamboo']} -> {replaced['bamboo']}")
+    front = next(i for i in moved["items"] if i["id"] == item["id"])
+    assert moved["bamboo"] == before_move, "rearranging must not cost bamboo"
+    assert front["x"] == 0.8 and front["y"] == 0.2
+    assert front["scale"] == settings.garden_max_scale, "an absurd scale is clamped, not rejected"
+    assert front["z"] > stacked["z"]
+    print(f"moved and resized for free; scale clamped to {front['scale']}")
 
-    cleared = client.delete(f"/api/v1/garden/tiles/{spot[0]}/{spot[1]}", headers=auth).json()
-    assert cleared["bamboo"] == replaced["bamboo"] + second["cost"] // 2
-    print(f"dug up: {replaced['bamboo']} -> {cleared['bamboo']}")
+    assert (
+        client.patch(
+            f"/api/v1/garden/items/{item['id']}",
+            json={"bring_to_front": True, "send_to_back": True},
+            headers=auth,
+        ).status_code
+        == 422
+    ), "cannot go both ways at once"
+    assert client.patch("/api/v1/garden/items/999999", json={"x": 0.1}, headers=auth).status_code == 400
+
+    ground = client.put("/api/v1/garden/ground", json={"ground": "sand"}, headers=auth).json()
+    assert ground["ground"] == "sand"
+    assert client.put("/api/v1/garden/ground", json={"ground": "lava"}, headers=auth).status_code == 422
+    print("ground set to sand; an unknown surface was rejected")
+
+    removed = client.delete(f"/api/v1/garden/items/{item['id']}", headers=auth).json()
+    assert removed["bamboo"] == ground["bamboo"] + cheapest["cost"] // 2
+    print(f"removed one: {ground['bamboo']} -> {removed['bamboo']}")
+
+    emptied = client.delete("/api/v1/garden/items", headers=auth).json()
+    assert emptied["items"] == []
+    assert emptied["bamboo"] == removed["bamboo"] + second["cost"] // 2
+    print(f"cleared the scene, everything refunded: {removed['bamboo']} -> {emptied['bamboo']}")
+
+    # Finishing a session is what the garden watches — not the score.
+    before_practice = client.get("/api/v1/garden", headers=auth).json()["care"]
+    short = client.post(
+        "/api/v1/quiz/sessions",
+        json={"deck_id": DECK, "mode": "tango_to_imi", "question_count": 2},
+        headers=auth,
+    ).json()
+    for item in short["questions"]:
+        # Deliberately always the first option: turning up has to count even
+        # when every answer is wrong.
+        client.post(
+            f"/api/v1/quiz/sessions/{short['id']}/answers",
+            json={"question_id": item["id"], "option_id": item["options"][0]["id"]},
+            headers=auth,
+        )
+    after_practice = client.get("/api/v1/garden", headers=auth).json()["care"]
+    print(
+        f"practised: last_practised_at {before_practice['last_practised_at']} "
+        f"-> {after_practice['last_practised_at']}"
+    )
+    assert after_practice["last_practised_at"] > before_practice["last_practised_at"]
+    assert after_practice["stage"] == "thriving"
 
     # -- text analyser ------------------------------------------------------
     print("\n--- text analyser ---")

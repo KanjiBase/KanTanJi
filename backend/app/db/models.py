@@ -429,25 +429,48 @@ class Garden(Base):
         Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
     bamboo: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    #: Which surface the scene is laid out on: dirt, grass, moss or sand.
+    ground: Mapped[str] = mapped_column(String(16), nullable=False, default="grass")
+
+    # -- the care mechanic ------------------------------------------------
+    # Two columns are enough to answer both "is this garden neglected?" and
+    # "how much practice is left before it recovers?", with no clock-driven job
+    # and no writing on a read: see `GardenService.care_for`.
+    last_practised_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    #: Finished sessions since the last long gap, saturating at the recovery
+    #: target. Below the target means the garden is still coming back.
+    care_streak: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
 
     user: Mapped[User] = relationship(back_populates="garden")
-    tiles: Mapped[list["GardenTile"]] = relationship(
+    items: Mapped[list["GardenItem"]] = relationship(
         back_populates="garden", cascade="all, delete-orphan"
     )
 
 
-class GardenTile(Base):
-    __tablename__ = "garden_tiles"
+class GardenItem(Base):
+    """One thing placed in the scene.
+
+    There is no grid: ``x`` and ``y`` are fractions of the scene (0–1), so a
+    layout survives being drawn at any size, on any screen. ``z`` is the paint
+    order, which is what lets a koi sit on top of a pond.
+    """
+
+    __tablename__ = "garden_items"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("gardens.user_id", ondelete="CASCADE"), nullable=False, index=True
     )
-    x: Mapped[int] = mapped_column(Integer, nullable=False)
-    y: Mapped[int] = mapped_column(Integer, nullable=False)
+    x: Mapped[float] = mapped_column(Float, nullable=False)
+    y: Mapped[float] = mapped_column(Float, nullable=False)
+    scale: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+    z: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     plant_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("plants.id", ondelete="RESTRICT"), nullable=False
     )
@@ -455,9 +478,5 @@ class GardenTile(Base):
         DateTime(timezone=True), default=utcnow, nullable=False
     )
 
-    garden: Mapped[Garden] = relationship(back_populates="tiles")
+    garden: Mapped[Garden] = relationship(back_populates="items")
     plant: Mapped[Plant] = relationship(lazy="joined")
-
-    __table_args__ = (
-        UniqueConstraint("user_id", "x", "y", name="uq_garden_tiles_user_id_x_y"),
-    )

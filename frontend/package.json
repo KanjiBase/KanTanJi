@@ -6,11 +6,14 @@
     "@expo/metro-runtime": "~57.0.3",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-community/netinfo": "12.0.1",
-    "expo": "~57.0.2",
-    "expo-status-bar": "~57.0.0",
+    "expo": "~57.0.30",
+    "expo-build-properties": "~57.0.22",
+    "expo-status-bar": "~57.0.1",
+    "expo-system-ui": "~57.0.4",
     "react": "19.2.3",
     "react-dom": "19.2.3",
-    "react-native": "0.86.0",
+    "react-native": "0.86.3",
+    "react-native-svg": "15.15.4",
     "react-native-web": "^0.21.2"
   },
   "devDependencies": {
@@ -19,15 +22,16 @@
   },
   "scripts": {
     "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "web": "expo start --web",
     "build:web": "expo export --platform web --output-dir dist",
     "typecheck": "tsc --noEmit",
     "check:grading": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-grading.mts",
     "check:analyzer": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-analyzer.mts",
     "check:quiz": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-offline-quiz.mts",
-    "check:offline": "npm run check:grading && npm run check:quiz && npm run check:analyzer"
+    "check:offline": "npm run check:grading && npm run check:quiz && npm run check:analyzer",
+    "art:preview": "node scripts/render-art.cjs"
   },
   "private": true
 }

@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timezone
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.db import models
-from app.models.garden import Garden, GardenTile, Plant
+from app.models.garden import Garden, GardenCare, GardenItem, Ground, Plant
 
 
 class GardenRepository:
@@ -59,41 +60,73 @@ class GardenRepository:
         stmt = (
             select(models.Garden)
             .where(models.Garden.user_id == parsed)
-            .options(selectinload(models.Garden.tiles))
+            .options(selectinload(models.Garden.items))
         )
         return await self._session.scalar(stmt)
 
-    async def create(self, user_id: str, bamboo: int) -> models.Garden:
-        # `tiles=[]` is set while the object is still transient, which marks the
+    async def create(self, user_id: str, bamboo: int, care_streak: int) -> models.Garden:
+        # `items=[]` is set while the object is still transient, which marks the
         # collection loaded. Assigning it after the flush would instead trigger
         # a lazy load, and lazy loads are not allowed on an async session.
-        garden = models.Garden(user_id=uuid.UUID(user_id), bamboo=bamboo, tiles=[])
+        garden = models.Garden(
+            user_id=uuid.UUID(user_id),
+            bamboo=bamboo,
+            items=[],
+            # A new garden starts healthy with the idle clock running: the care
+            # streak begins at the recovery target, so nobody opens the garden
+            # for the first time and finds it already needing to be rescued.
+            last_practised_at=datetime.now(timezone.utc),
+            care_streak=care_streak,
+        )
         self._session.add(garden)
         await self._session.flush()
         return garden
 
     @staticmethod
-    def to_domain(garden: models.Garden) -> Garden:
+    def to_domain(garden: models.Garden, care: GardenCare) -> Garden:
         return Garden(
             user_id=str(garden.user_id),
             bamboo=garden.bamboo,
+            ground=Ground(garden.ground),
             updated_at=garden.updated_at,
-            tiles=[
-                GardenTile(x=tile.x, y=tile.y, plant_id=tile.plant_id, planted_at=tile.planted_at)
-                for tile in sorted(garden.tiles, key=lambda t: (t.y, t.x))
+            care=care,
+            items=[
+                GardenItem(
+                    id=item.id,
+                    plant_id=item.plant_id,
+                    x=item.x,
+                    y=item.y,
+                    scale=item.scale,
+                    z=item.z,
+                    planted_at=item.planted_at,
+                )
+                # Back to front, so the client can paint them in order.
+                for item in sorted(garden.items, key=lambda i: (i.z, i.id))
             ],
         )
 
-    async def tile_at(self, garden: models.Garden, x: int, y: int) -> models.GardenTile | None:
-        return next((tile for tile in garden.tiles if tile.x == x and tile.y == y), None)
+    def item_by_id(self, garden: models.Garden, item_id: int) -> models.GardenItem | None:
+        return next((item for item in garden.items if item.id == item_id), None)
 
-    async def place(self, garden: models.Garden, x: int, y: int, plant_id: str) -> None:
-        garden.tiles.append(models.GardenTile(user_id=garden.user_id, x=x, y=y, plant_id=plant_id))
+    def top_z(self, garden: models.Garden) -> int:
+        return max((item.z for item in garden.items), default=0)
+
+    async def place(
+        self, garden: models.Garden, *, plant_id: str, x: float, y: float, scale: float, z: int
+    ) -> models.GardenItem:
+        item = models.GardenItem(
+            user_id=garden.user_id, plant_id=plant_id, x=x, y=y, scale=scale, z=z
+        )
+        garden.items.append(item)
+        await self._session.flush()
+        return item
+
+    async def remove(self, garden: models.Garden, item: models.GardenItem) -> None:
+        garden.items.remove(item)
+        await self._session.execute(
+            delete(models.GardenItem).where(models.GardenItem.id == item.id)
+        )
         await self._session.flush()
 
-    async def remove(self, garden: models.Garden, tile: models.GardenTile) -> None:
-        garden.tiles.remove(tile)
-        await self._session.execute(
-            delete(models.GardenTile).where(models.GardenTile.id == tile.id)
-        )
+    async def flush(self) -> None:
         await self._session.flush()

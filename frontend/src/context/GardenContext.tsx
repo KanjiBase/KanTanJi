@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 
 import { ApiError } from '../api/client';
 import * as gardenApi from '../api/garden';
-import type { GardenState, Plant } from '../types';
+import type { GardenState, Ground, Plant } from '../types';
 import { useAuth } from './AuthContext';
 
 type GardenValue = {
@@ -13,8 +13,14 @@ type GardenValue = {
   bamboo: number;
   plantById: (plantId: string) => Plant | undefined;
   refresh: () => Promise<void>;
-  plant: (x: number, y: number, plantId: string) => Promise<void>;
-  clear: (x: number, y: number) => Promise<void>;
+  /** Buy something and drop it in the scene. `x`/`y` are fractions, 0–1. */
+  place: (plantId: string, x: number, y: number, scale?: number) => Promise<void>;
+  move: (itemId: number, x: number, y: number) => Promise<void>;
+  resize: (itemId: number, scale: number) => Promise<void>;
+  restack: (itemId: number, direction: 'front' | 'back') => Promise<void>;
+  remove: (itemId: number) => Promise<void>;
+  clearAll: () => Promise<void>;
+  chooseGround: (ground: Ground) => Promise<void>;
   /** Called by the quiz when an answer pays out, to keep the header in sync. */
   syncBalance: (bamboo: number) => void;
   dismissError: () => void;
@@ -74,14 +80,43 @@ export function GardenProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const plant = useCallback(
-    (x: number, y: number, plantId: string) =>
-      runAction(() => gardenApi.plantTile(x, y, plantId)),
+  const place = useCallback(
+    (plantId: string, x: number, y: number, scale?: number) =>
+      runAction(() => gardenApi.placeItem(plantId, x, y, scale)),
     [runAction],
   );
 
-  const clear = useCallback(
-    (x: number, y: number) => runAction(() => gardenApi.clearTile(x, y)),
+  const move = useCallback(
+    (itemId: number, x: number, y: number) =>
+      runAction(() => gardenApi.updateItem(itemId, { x, y })),
+    [runAction],
+  );
+
+  const resize = useCallback(
+    (itemId: number, scale: number) => runAction(() => gardenApi.updateItem(itemId, { scale })),
+    [runAction],
+  );
+
+  const restack = useCallback(
+    (itemId: number, direction: 'front' | 'back') =>
+      runAction(() =>
+        gardenApi.updateItem(itemId, {
+          bringToFront: direction === 'front',
+          sendToBack: direction === 'back',
+        }),
+      ),
+    [runAction],
+  );
+
+  const remove = useCallback(
+    (itemId: number) => runAction(() => gardenApi.removeItem(itemId)),
+    [runAction],
+  );
+
+  const clearAll = useCallback(() => runAction(() => gardenApi.clearGarden()), [runAction]);
+
+  const chooseGround = useCallback(
+    (ground: Ground) => runAction(() => gardenApi.setGround(ground)),
     [runAction],
   );
 
@@ -103,12 +138,32 @@ export function GardenProvider({ children }: { children: React.ReactNode }) {
       bamboo: garden?.bamboo ?? 0,
       plantById,
       refresh: () => load(),
-      plant,
-      clear,
+      place,
+      move,
+      resize,
+      restack,
+      remove,
+      clearAll,
+      chooseGround,
       syncBalance,
       dismissError: () => setError(null),
     }),
-    [garden, shop, isLoading, error, plantById, load, plant, clear, syncBalance],
+    [
+      garden,
+      shop,
+      isLoading,
+      error,
+      plantById,
+      load,
+      place,
+      move,
+      resize,
+      restack,
+      remove,
+      clearAll,
+      chooseGround,
+      syncBalance,
+    ],
   );
 
   return <GardenContext.Provider value={value}>{children}</GardenContext.Provider>;

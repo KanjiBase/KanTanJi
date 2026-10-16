@@ -134,8 +134,51 @@ connection stays up.
 
 ### The garden
 
-Every point pays **10 bamboo** (so a half point pays 5). Spend it in the plant shop on an 8×8
-garden: plants, water features and decorations. Digging something up refunds half its price.
+Every point pays **10 bamboo** (so a half point pays 5). Spend it in the shop on plants, water,
+decorations and animals. Removing something refunds half its price.
+
+**There is no grid.** The garden is a free-form scene: drop anything anywhere, drag it around, resize
+it, and move it in front of or behind its neighbours. Positions are stored as fractions of the scene
+rather than pixels, so a layout you built on a phone looks the same on a desktop window. Because
+pieces stack, they are designed to compose — the lotus and the koi draw no water of their own, so you
+place them on top of a pond.
+
+Four **grounds** to build on: dirt, grass, moss and sand (sand comes raked, karesansui-style).
+
+Eighteen shop items, each with its own **illustration** rather than an emoji: a pruned pine, a maple
+turning, a stone lantern, a kadomatsu, a torii gate — and six **animals** that idle on a loop, a
+sparrow hopping, a dragonfly hovering, a koi drifting, a cat and a deer swaying.
+
+#### The garden notices whether you practise
+
+This is what the garden is for. Go **two days without finishing a practice session** and it starts to
+suffer: the colour drains out of everything, plants lean and sag, and the animals close their eyes,
+slow right down and look miserable. The ground dries out with them.
+
+Bringing it back takes **three finished sessions**, not one — a session arriving after a long gap
+restarts the streak rather than continuing it. Each one visibly helps, so recovery feels like
+progress rather than a cliff. Finishing counts regardless of your score: the garden rewards turning
+up, not being right.
+
+None of this runs on a timer or a background job. The server stores two columns — when you last
+finished a session, and the streak since the last long gap — and derives everything else from them,
+so reading the garden never writes to it and nothing decays while the app is closed.
+
+The artwork is **vector, drawn in code** (`src/components/art/`, using `react-native-svg`), not image
+files. That means one drawing serves a 28 px board tile and a 44 px shop card with nothing to
+re-export, it scales to any screen, and it adds ~85 KB to the bundle instead of a folder of PNGs.
+The garden keeps its own natural palette rather than following the app's colour theme — recolouring
+soil and vermilion paint to match an indigo UI accent would look wrong.
+
+To see the whole set at once while tweaking it:
+
+```bash
+cd frontend
+npm run art:preview        # writes art-preview.svg — open it in a browser
+```
+
+That renders the real components through `react-dom/server`, so the preview cannot drift from what
+the app draws.
 
 ---
 
@@ -203,15 +246,16 @@ npm run web        # browser at http://localhost:8081
 
 The frontend figures out where the API lives on its own:
 
-| Where it runs             | API base URL it uses                    |
-| ------------------------- | --------------------------------------- |
-| `npm run web` (port 8081) | `http://localhost:8000`                 |
-| Served by nginx (Docker)  | same origin, proxied to the backend     |
-| Expo Go on a phone        | `http://<your-dev-machine-LAN-IP>:8000` |
+| Where it runs                 | API base URL it uses                    |
+| ----------------------------- | --------------------------------------- |
+| `npm run web` (port 8081)     | `http://localhost:8000`                 |
+| Served by nginx (Docker)      | same origin, proxied to the backend     |
+| Expo Go / a dev build on LAN  | `http://<your-dev-machine-LAN-IP>:8000` |
+| **A release build**           | **nothing — you must set it** (below)   |
 
 Override it with `EXPO_PUBLIC_API_URL=http://host:8000 npm run web`.
 
-### Running on a phone
+### Running on a phone with Expo Go
 
 ```bash
 cd frontend
@@ -220,6 +264,52 @@ npm start          # scan the QR code with Expo Go
 
 The LAN IP is taken from the Metro bundler URL, so no hard-coded address is needed — just run the
 backend with `--host 0.0.0.0` and allow port 8000 through your firewall.
+
+### Building a real Android app
+
+Expo Go fetches the JS bundle from the Metro dev server, so **offline mode cannot be demonstrated
+there** — you need a build with the bundle embedded.
+
+```bash
+cd frontend
+npx expo run:android --variant release
+```
+
+Prerequisites, and the traps in order:
+
+**Node and the Android SDK must be on the same machine.** On Windows with WSL this is the usual
+first failure: Android Studio installs the SDK on the Windows side, so building from WSL fails with
+`Failed to resolve the Android SDK path` and then `spawn adb EACCES`. Build from PowerShell, and
+make sure `npm ci` was also run from Windows — a `node_modules` installed under Linux has no `.cmd`
+shims for `node_modules/.bin`.
+
+```powershell
+setx ANDROID_HOME "$env:LOCALAPPDATA\Android\Sdk"
+setx JAVA_HOME    "C:\Program Files\Android\Android Studio\jbr"
+# then, in a new shell:
+$env:PATH = "$env:ANDROID_HOME\platform-tools;$env:ANDROID_HOME\emulator;$env:PATH"
+```
+
+**A release build must be told where the backend is.** On native, `src/config/env.ts` derives the
+API host from the Metro bundle URL — and a release build has no Metro, so it falls back to
+`localhost:8000`, which on a phone means the phone itself. Pass it at build time:
+
+```powershell
+$env:EXPO_PUBLIC_API_URL = "http://10.0.2.2:8000"   # emulator: 10.0.2.2 is the host
+$env:EXPO_PUBLIC_API_URL = "http://192.168.1.x:8000" # physical device: your LAN IP
+```
+
+Note port **8000** (the backend directly), not 3000 (nginx serving the web build).
+
+**Cleartext HTTP is blocked in release builds** on Android 9+, and the generated manifest only
+allows it for debug. `app.json` therefore carries `expo-build-properties` with
+`android.usesCleartextTraffic: true` — without it the release app cannot reach an `http://` backend
+at all. It is a config plugin rather than a manifest edit because `prebuild` regenerates the
+manifest.
+
+`android/` and `ios/` are generated by `expo prebuild` and are **gitignored**. After changing
+`app.json` plugins, regenerate them (`npx expo prebuild --clean -p android`) — `expo run:android`
+only prebuilds when the directory is missing.
 
 ---
 
@@ -235,7 +325,7 @@ users ──< decks ──< deck_kanji >── kanji
 decks ──< deck_selected_kanji >── kanji          custom-deck selections
 decks ──< deck_selected_vocab >── vocab_items
 
-users ──1 gardens ──< garden_tiles >── plants
+users ──1 gardens ──< garden_items >── plants
 
 users ──< classrooms ──< classroom_members >── users
               │  ▲
@@ -355,10 +445,13 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | GET | `/quiz/modes` | | Exercise types and their answer format |
 | POST | `/quiz/sessions` | opt. | Start a quiz (signed in ⇒ earns bamboo) |
 | POST | `/quiz/sessions/{id}/answers` | | Submit one answer, get feedback + reward |
-| GET | `/garden` | ✔ | Grid size, bamboo balance, planted tiles |
-| GET | `/garden/shop` | ✔ | Plant catalogue |
-| POST | `/garden/tiles` | ✔ | Plant (or replace) at `{x, y}` |
-| DELETE | `/garden/tiles/{x}/{y}` | ✔ | Dig up, refunding half the price |
+| GET | `/garden` | ✔ | Bamboo balance, ground, placed items, and how the garden is doing |
+| GET | `/garden/shop` | ✔ | The catalogue |
+| POST | `/garden/items` | ✔ | Buy something and drop it at `{x, y}` (scene fractions, 0–1) |
+| PATCH | `/garden/items/{id}` | ✔ | Move, resize or restack — rearranging is free |
+| DELETE | `/garden/items/{id}` | ✔ | Remove one, refunding half the price |
+| DELETE | `/garden/items` | ✔ | Empty the scene, refunding everything |
+| PUT | `/garden/ground` | ✔ | Choose dirt / grass / moss / sand |
 | POST | `/analyze` | | Furigana for arbitrary text |
 | GET | `/classrooms` | ✔ | Classes you teach, or have joined |
 | POST | `/classrooms` | teacher | Create a class |
@@ -429,7 +522,8 @@ kantanji/
 │   └── src/
 │       ├── api/                      # fetch client + one module per resource
 │       ├── components/               # AppHeader, AppSidebar, ConfirmDialog, Button,
-│       │                             # Ruby, KanaDiff, FuriganaToken, ...
+│       │   │                         # Ruby, KanaDiff, FuriganaToken, ...
+│       │   └── art/                  # the garden drawings + the field texture
 │       ├── context/                  # AuthContext, GardenContext, NetworkContext
 │       ├── hooks/                    # useResponsive, useQuizSession, useDeckSelection
 │       ├── lib/                      # romaji → hiragana, the web file picker
@@ -444,8 +538,9 @@ kantanji/
 ```
 
 Layering is strict: routes talk to services, services talk to repositories, and only repositories
-touch SQLAlchemy. Nothing above the repositories sees an ORM object, which is also why no lazy load
-can escape into a response.
+issue SQL. **Routes and schemas never see an ORM object** — a few services do, because `DeckCatalog`
+and `GardenService` mutate rows directly — so what actually keeps a lazy load out of a response is
+the `selectinload` in the repository plus the conversion to a pydantic domain model on the way out.
 
 ---
 
@@ -469,7 +564,9 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
 ## Extending the app
 
 - **New deck** — drop a JSON file in `data/decks/` and restart, or `python -m app.cli import`.
-- **New plant** — add an entry to `data/plants.json` and reseed.
+- **New plant or animal** — add an entry to `data/plants.json` and reseed, then draw it in
+  `frontend/src/components/art/` and register it in `art/index.tsx`. The drawing is optional: an
+  item with none falls back to the emoji the API already sends.
 - **New exercise type** — add a class in `backend/app/services/generators/` implementing the
   `QuestionGenerator` protocol (`answer_type` `"choice"` or `"text"`) and register it in
   `registry.py`. It appears in `/quiz/modes`, on the home page and in the reward flow automatically.
@@ -519,9 +616,28 @@ Deliberate for this stage of the project:
   it was until you save it again; Settings shows when each was saved.
 - **Offline is for native.** There is no service worker, so a cold load with no network will not
   work in a browser. An already-open tab keeps working.
+- **The garden art is hand-drawn vector, not generated images.** It scales and themes for free, but
+  the style ceiling is flat cartoon illustration and each drawing is coordinates tuned by eye. To
+  switch to painted or AI-generated raster art, `src/components/art/index.tsx` is the one place to
+  change — swap the registry's components for `<Image>`.
 - **Choosing an import file needs a browser.** The picker is a DOM `<input type="file">`
   (`src/lib/filePicker.ts`); on a phone the same screen offers a paste box instead. A real native
   picker means adding `expo-document-picker` + `expo-file-system` and rebuilding the app.
+- **Do not run `npm audit fix --force` in `frontend/`.** The remaining advisories are all in build
+  tooling (Metro, the Expo CLI, the RN CLI) rather than in anything that ships to a browser or a
+  phone, and npm's "fix" for them is to install **expo@44.0.6** — a four-year downgrade that would
+  destroy the project. The correct update path for an Expo app is `npx expo install --check` and
+  `npx expo install --fix`, which keep every package on the version its SDK expects. Plain
+  `npm audit fix` (no `--force`) is safe and has already been applied.
+- **Pick one OS for npm.** `node_modules/.bin` gets shell shims on Linux and `.cmd` wrappers on
+  Windows, so installing from WSL and then building from PowerShell (or the reverse) leaves a tree
+  the other side cannot run. Since the Android toolchain lives on Windows, run npm there.
+- **The garden has no collision or depth sorting.** Items paint in the order you give them, so a
+  tree placed "behind" another is behind it because you said so, not because it is further away.
+  Sorting by `y` would be more automatic and much harder to override deliberately.
+- **A neglected garden is driven entirely by the clock, not by a job.** Nothing changes while the app
+  is closed; the state is derived from two columns on read. The upside is that it cannot drift out of
+  sync, the downside is that there is nowhere to hang a "your garden misses you" notification.
 - **Practice runs on one deck at a time.** The deck page selects a single deck because
   `POST /quiz/sessions` takes one `deck_id`; mixing several would need the question generators to
   draw from a merged pool. Building a custom deck out of several sources is the current answer.

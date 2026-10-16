@@ -61,12 +61,20 @@ class Settings(BaseSettings):
     max_question_count: int = 50
 
     # --- garden ----------------------------------------------------------
-    garden_size: int = 8
     garden_starting_bamboo: int = 60
     #: Fraction of the price returned when a plant is dug up.
     garden_refund_ratio: float = 0.5
     #: Bamboo awarded per point scored in a practice exercise.
     bamboo_per_point: int = 10
+    #: Scenes are free-placement, so a cap replaces the old 8×8 tile limit.
+    garden_max_items: int = 120
+    #: How small and how large a single item may be drawn.
+    garden_min_scale: float = 0.4
+    garden_max_scale: float = 2.5
+    #: Go this long without practising and the garden starts to suffer.
+    garden_idle_hours: int = 48
+    #: Finished practice sessions needed to bring a neglected garden back.
+    garden_recovery_sessions: int = 3
 
     # --- text analyser ---------------------------------------------------
     max_analyze_length: int = 5000

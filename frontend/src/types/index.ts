@@ -304,15 +304,38 @@ export type Plant = {
   description: string;
 };
 
-export type GardenTile = {
+/** The surface the scene is laid out on. */
+export type Ground = 'dirt' | 'grass' | 'moss' | 'sand';
+
+/** How the garden is doing. Derived server-side from practice history. */
+export type CareStage = 'thriving' | 'recovering' | 'wilting' | 'wilted';
+
+export type GardenItem = {
+  id: number;
+  plant_id: string;
+  /** Fractions of the scene, 0–1 — not pixels, so a layout survives any screen. */
   x: number;
   y: number;
-  plant_id: string;
+  scale: number;
+  /** Paint order. Higher is nearer the viewer. */
+  z: number;
   planted_at: string;
 };
 
+export type GardenCare = {
+  stage: CareStage;
+  /** 0 (neglected) to 1 (thriving). Drives how drained the colours are. */
+  health: number;
+  idle_hours: number;
+  /** Finished sessions still needed to bring the garden back. 0 when well. */
+  sessions_to_recover: number;
+  last_practised_at: string | null;
+};
+
 export type GardenState = {
-  size: number;
   bamboo: number;
-  tiles: GardenTile[];
+  ground: Ground;
+  items: GardenItem[];
+  care: GardenCare;
+  grounds: Ground[];
 };

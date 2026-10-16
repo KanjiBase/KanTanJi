@@ -10,7 +10,7 @@ from app.models.classroom import (
     TestQuestion,
 )
 from app.models.deck import Deck, DeckMeta, KanjiEntry, RubySegment, VocabItem
-from app.models.garden import Garden, GardenTile, Plant
+from app.models.garden import CareStage, Garden, GardenCare, GardenItem, Ground, Plant
 from app.models.user import User, UserRole
 
 __all__ = [
@@ -28,8 +28,11 @@ __all__ = [
     "KanjiEntry",
     "RubySegment",
     "VocabItem",
+    "CareStage",
     "Garden",
-    "GardenTile",
+    "GardenCare",
+    "GardenItem",
+    "Ground",
     "Plant",
     "User",
     "UserRole",

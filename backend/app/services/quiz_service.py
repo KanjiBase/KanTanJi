@@ -45,6 +45,15 @@ class RewardSink(Protocol):
 
     async def balance(self, user_id: str) -> int: ...
 
+    async def record_practice(self, user_id: str) -> None:
+        """Called once when a session is finished, however well it went.
+
+        Separate from the bamboo award because they answer different questions:
+        bamboo is "how well did you do", this is "did you turn up". The garden
+        uses it to decide whether it is being looked after.
+        """
+        ...
+
 
 @dataclass
 class QuizSession:
@@ -58,6 +67,8 @@ class QuizSession:
     #: Set when this session is an attempt at a piece of homework, so the
     #: result can be handed back to the teacher when it finishes.
     assignment_id: str | None = None
+    #: Guards the one-shot "you practised" signal to the garden.
+    practice_recorded: bool = False
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
     @property
@@ -298,4 +309,12 @@ class QuizService:
             return 0, None
         awarded = await self._rewards.award_bamboo(session.owner_id, score)
         session.bamboo_awarded += awarded
+
+        # Turning up counts even when the score was poor, so the garden rewards
+        # the habit rather than the result. Guarded because this runs on every
+        # answer, and only the one that completes the session should fire it.
+        if session.is_finished and not session.practice_recorded:
+            session.practice_recorded = True
+            await self._rewards.record_practice(session.owner_id)
+
         return awarded, await self._rewards.balance(session.owner_id)

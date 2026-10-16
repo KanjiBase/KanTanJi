@@ -98,21 +98,33 @@ cheapest = min(shop["plants"], key=lambda p: p["cost"])
 print(f"\nshop: {len(shop['plants'])} plants, cheapest {cheapest['name']} @ {cheapest['cost']}")
 
 _, before = call("GET", "/garden", token=token)
-taken = {(t["x"], t["y"]) for t in before["tiles"]}
-spot = next(
-    (x, y) for y in range(before["size"]) for x in range(before["size"]) if (x, y) not in taken
-)
+print(f"garden: {before['ground']} ground, care {before['care']['stage']}")
+
 status, planted = call(
-    "POST", "/garden/tiles", {"x": spot[0], "y": spot[1], "plant_id": cheapest["id"]}, token
+    "POST", "/garden/items", {"plant_id": cheapest["id"], "x": 0.3, "y": 0.7}, token
 )
-assert status == 200, planted
-print(f"planted at {spot}: {before['bamboo']} -> {planted['bamboo']}")
+assert status == 201, planted
+item = planted["items"][-1]
+print(f"placed at (0.3, 0.7): {before['bamboo']} -> {planted['bamboo']}")
 assert planted["bamboo"] == before["bamboo"] - cheapest["cost"]
 
-status, cleared = call("DELETE", f"/garden/tiles/{spot[0]}/{spot[1]}", token=token)
+# Moving and resizing cost nothing — only owning things does.
+status, moved = call(
+    "PATCH", f"/garden/items/{item['id']}", {"x": 0.6, "scale": 1.5, "bring_to_front": True}, token
+)
+assert status == 200, moved
+front = next(i for i in moved["items"] if i["id"] == item["id"])
+assert moved["bamboo"] == planted["bamboo"] and front["x"] == 0.6 and front["scale"] == 1.5
+print(f"moved and resized for free (scale {front['scale']})")
+
+status, ground = call("PUT", "/garden/ground", {"ground": "moss"}, token)
+assert status == 200 and ground["ground"] == "moss", ground
+print("ground switched to moss")
+
+status, cleared = call("DELETE", f"/garden/items/{item['id']}", token=token)
 assert status == 200, cleared
-print(f"dug up: {planted['bamboo']} -> {cleared['bamboo']}")
-assert cleared["bamboo"] == planted["bamboo"] + cheapest["cost"] // 2
+print(f"removed: {moved['bamboo']} -> {cleared['bamboo']}")
+assert cleared["bamboo"] == moved["bamboo"] + cheapest["cost"] // 2
 
 status, _ = call("GET", "/garden")
 print(f"unauthenticated /garden -> {status}")
