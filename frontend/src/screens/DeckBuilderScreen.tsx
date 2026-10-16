@@ -13,6 +13,7 @@ import {
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
+import ConfirmDialog from '../components/ConfirmDialog';
 import KanjiPicker from '../components/KanjiPicker';
 import Screen from '../components/Screen';
 import TextField from '../components/TextField';
@@ -176,6 +177,9 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
     }
   };
 
+  //-- The deck waiting on a "are you sure"; deleting one is not undoable.
+  const [deleting, setDeleting] = useState<DeckMeta | null>(null);
+
   const remove = async (deck: DeckMeta) => {
     setError(null);
     try {
@@ -249,7 +253,11 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
                       onPress={() => navigate('quiz', { deckId: deck.id })}
                     />
                     <Button label={t('common.edit')} variant="secondary" onPress={() => edit(deck)} />
-                    <Button label={t('common.delete')} variant="ghost" onPress={() => remove(deck)} />
+                    <Button
+                      label={t('common.delete')}
+                      variant="ghost"
+                      onPress={() => setDeleting(deck)}
+                    />
                   </View>
                 </View>
               </Card>
@@ -385,6 +393,19 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
           ) : null}
         </View>
       </View>
+      <ConfirmDialog
+        visible={deleting !== null}
+        title={t('decks.deleteTitle')}
+        message={t('decks.deleteConfirm', { title: deleting?.title ?? '' })}
+        confirmLabel={t('common.delete')}
+        destructive
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => {
+          const target = deleting;
+          setDeleting(null);
+          if (target) void remove(target);
+        }}
+      />
     </Screen>
   );
 }

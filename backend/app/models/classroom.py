@@ -72,11 +72,33 @@ class Test(BaseModel):
     title: str
     description: str = ""
     teacher_id: str
-    classroom_id: str | None = None
+    #: Every class this test has been set for. Empty means it is a template.
+    classroom_ids: list[str] = []
+    classroom_names: list[str] = []
     question_count: int = 0
     total_points: float = 0.0
     questions: list[TestQuestion] = []
+    #: When students may start it. ``None`` means "as soon as it is set".
+    available_from: datetime | None = None
     created_at: datetime
+
+    @property
+    def is_template(self) -> bool:
+        """A test kept only to copy from. No class has it, so no student sees it."""
+        return not self.classroom_ids
+
+    def is_open_at(self, moment: datetime) -> bool:
+        return self.available_from is None or moment >= self.available_from
+
+
+class TestForStudent(Test):
+    """A test as a student sees it, with the answer key already stripped."""
+
+    #: False while the test exists but has not opened yet.
+    is_open: bool = True
+    #: The student's best score so far, if they have sat it.
+    best_score: float | None = None
+    attempts: int = 0
 
 
 # --------------------------------------------------------------------------

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,7 +37,8 @@ class AssessmentRepository:
             select(models.Test)
             .where(models.Test.id == parsed)
             .options(
-                selectinload(models.Test.questions).selectinload(models.TestQuestion.options)
+                selectinload(models.Test.questions).selectinload(models.TestQuestion.options),
+                selectinload(models.Test.classrooms),
             )
         )
         return await self._session.scalar(stmt)
@@ -47,25 +48,103 @@ class AssessmentRepository:
             select(models.Test)
             .where(models.Test.teacher_id == teacher_id)
             .options(
-                selectinload(models.Test.questions).selectinload(models.TestQuestion.options)
+                selectinload(models.Test.questions).selectinload(models.TestQuestion.options),
+                selectinload(models.Test.classrooms),
             )
             .order_by(models.Test.created_at.desc())
         )
         return list(await self._session.scalars(stmt))
 
     async def create_test(
-        self, *, teacher_id: uuid.UUID, title: str, description: str, classroom_id: uuid.UUID | None
+        self,
+        *,
+        teacher_id: uuid.UUID,
+        title: str,
+        description: str,
+        available_from: datetime | None,
     ) -> models.Test:
+        # `questions=[]` and `classrooms=[]` are set while the object is still
+        # transient, which marks both collections loaded; assigning them after
+        # the flush would trigger a lazy load instead.
         test = models.Test(
             teacher_id=teacher_id,
             title=title,
             description=description,
-            classroom_id=classroom_id,
+            available_from=available_from,
             questions=[],
+            classrooms=[],
         )
         self._session.add(test)
         await self._session.flush()
         return test
+
+    async def set_test_classrooms(
+        self, test: models.Test, classrooms: list[models.Classroom]
+    ) -> None:
+        test.classrooms = list(classrooms)
+        await self._session.flush()
+
+    async def tests_for_classrooms(self, classroom_ids: list[uuid.UUID]) -> list[models.Test]:
+        """Every test set for any of these classes."""
+        if not classroom_ids:
+            return []
+        stmt = (
+            select(models.Test)
+            .join(models.test_classrooms, models.test_classrooms.c.test_id == models.Test.id)
+            .where(models.test_classrooms.c.classroom_id.in_(classroom_ids))
+            .options(
+                selectinload(models.Test.questions).selectinload(models.TestQuestion.options),
+                selectinload(models.Test.classrooms),
+            )
+            .order_by(models.Test.created_at.desc())
+            .distinct()
+        )
+        return list(await self._session.scalars(stmt))
+
+    async def record_test_submission(
+        self, *, test_id: uuid.UUID, student_id: uuid.UUID, score: float, max_score: float
+    ) -> models.TestSubmission:
+        row = models.TestSubmission(
+            test_id=test_id,
+            student_id=student_id,
+            score=score,
+            max_score=max_score,
+            submitted_at=datetime.now(timezone.utc),
+        )
+        self._session.add(row)
+        await self._session.flush()
+        return row
+
+    async def test_results_for(
+        self, student_id: uuid.UUID, test_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, tuple[float, int]]:
+        """Best score and attempt count per test, for one student."""
+        if not test_ids:
+            return {}
+        stmt = (
+            select(
+                models.TestSubmission.test_id,
+                func.max(models.TestSubmission.score),
+                func.count(models.TestSubmission.id),
+            )
+            .where(
+                models.TestSubmission.student_id == student_id,
+                models.TestSubmission.test_id.in_(test_ids),
+            )
+            .group_by(models.TestSubmission.test_id)
+        )
+        return {
+            test_id: (best, attempts)
+            for test_id, best, attempts in await self._session.execute(stmt)
+        }
+
+    async def test_submissions(self, test_id: uuid.UUID) -> list[models.TestSubmission]:
+        stmt = (
+            select(models.TestSubmission)
+            .where(models.TestSubmission.test_id == test_id)
+            .order_by(models.TestSubmission.submitted_at.desc())
+        )
+        return list(await self._session.scalars(stmt))
 
     async def replace_questions(self, test: models.Test, questions: list[dict]) -> models.Test:
         """Swap the whole question set. Editing a test always rewrites it.
@@ -137,10 +216,12 @@ class AssessmentRepository:
             title=test.title,
             description=test.description,
             teacher_id=str(test.teacher_id),
-            classroom_id=str(test.classroom_id) if test.classroom_id else None,
+            classroom_ids=[str(room.id) for room in test.classrooms],
+            classroom_names=[room.name for room in test.classrooms],
             question_count=len(questions),
             total_points=sum(question.points for question in questions),
             questions=questions,
+            available_from=test.available_from,
             created_at=test.created_at,
         )
 

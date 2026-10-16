@@ -132,6 +132,18 @@ on a network failure.
 To try it without a device, Settings has an **offline pin** that forces the app offline while your
 connection stays up.
 
+### Tests
+
+A teacher writes a test on its own page, chooses **which classes** sit it (any number), and
+optionally **when it opens**. A test set for no class at all is a **template**: it is tagged as one,
+no student can see it, and it exists to be copied — starting a new test from a template prefills the
+questions and leaves the template untouched.
+
+Students find tests on the **Tests** tab of the Homework page. Before a test opens they can see that
+it exists and when, but cannot start it; the gate is enforced on the server, so knowing a test's id
+is not enough to read the questions early. Results are recorded against the test, separately from
+homework submissions.
+
 ### The garden
 
 Every point pays **10 bamboo** (so a half point pays 5). Spend it in the shop on plants, water,
@@ -329,6 +341,8 @@ users ──1 gardens ──< garden_items >── plants
 
 users ──< classrooms ──< classroom_members >── users
               │  ▲
+              │  └──< test_classrooms >── tests       (a test set for several classes)
+              │  ▲
               │  └──────── decks.classroom_id          (shared with the class)
               └──< assignments ──< assignment_submissions >── users
                         └── tests ──< test_questions ──< test_options
@@ -434,6 +448,8 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | POST | `/auth/register` | | Create an account, returns a JWT |
 | POST | `/auth/login` | | Sign in, returns a JWT |
 | GET | `/auth/me` | ✔ | Current user |
+| PATCH | `/auth/me` | ✔ | Change your display name — the username is fixed |
+| POST | `/auth/password` | ✔ | Change your password, proving the current one |
 | GET | `/decks` | opt. | Library decks, plus your own when signed in |
 | GET | `/decks/{id}` | opt. | Full deck, parsed |
 | GET | `/decks/{id}/export` | opt. | Deck as an importable JSON document |
@@ -465,6 +481,8 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | GET/POST | `/tests` | teacher | List or write tests |
 | GET | `/tests/{id}` | ✔ | The paper (answer key withheld from students) |
 | PATCH/DELETE | `/tests/{id}` | teacher | Edit or delete |
+| GET | `/tests/available` | ✔ | Tests set for your classes, answer keys stripped |
+| POST | `/tests/{id}/attempts` | ✔ | Sit a test directly, once it has opened |
 | GET | `/assignments` | ✔ | Your homework, or your classes' progress |
 | POST | `/classrooms/{id}/assignments` | teacher | Set homework |
 | PATCH/DELETE | `/assignments/{id}` | teacher | Edit or withdraw |
@@ -632,6 +650,12 @@ Deliberate for this stage of the project:
 - **Pick one OS for npm.** `node_modules/.bin` gets shell shims on Linux and `.cmd` wrappers on
   Windows, so installing from WSL and then building from PowerShell (or the reverse) leaves a tree
   the other side cannot run. Since the Android toolchain lives on Windows, run npm there.
+- **Changing your password does not log out other devices.** Tokens are stateless JWTs with no
+  revocation list, so anything issued before the change stays valid until it expires (24h by
+  default). Revocation would need a token store or a per-user token version column.
+- **The garden is daylight-only.** The ground surfaces and every drawing use one fixed palette
+  regardless of the light/dark setting — a ground that dimmed at night while the trees on it did
+  not looked lit from two different worlds.
 - **The garden has no collision or depth sorting.** Items paint in the order you give them, so a
   tree placed "behind" another is behind it because you said so, not because it is further away.
   Sorting by `y` would be more automatic and much harder to override deliberately.

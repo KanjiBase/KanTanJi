@@ -94,6 +94,16 @@ async def answer_question(
             # The quiz itself still stands; only the filing failed.
             logger.warning("Could not record attempt at %s: %s", session.assignment_id, exc)
 
+    # A test sat straight from the Tests tab is filed against the test instead.
+    # The two are mutually exclusive: a session carries one id or the other.
+    if session.test_id and session.is_finished and user is not None:
+        try:
+            await assessments.record_test_attempt(
+                session.test_id, user, score=session.score, max_score=session.max_score
+            )
+        except AssessmentError as exc:
+            logger.warning("Could not record test attempt at %s: %s", session.test_id, exc)
+
     await db.commit()
 
     return AnswerResponse(

@@ -284,6 +284,59 @@ with TestClient(app) as client:
         == 401
     )
 
+    # -- profile ------------------------------------------------------------
+    print()
+    print("--- profile ---")
+    renamed = client.patch(
+        "/api/v1/auth/me", json={"display_name": "  Renamed  Learner  "}, headers=auth
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["display_name"] == "Renamed Learner", "whitespace is collapsed"
+    assert renamed.json()["username"] == account, "the username is not editable"
+    assert client.get("/api/v1/auth/me", headers=auth).json()["display_name"] == "Renamed Learner"
+    print(f"display name -> {renamed.json()['display_name']!r} (username unchanged)")
+
+    for bad, why in [({"display_name": ""}, "empty"), ({"display_name": "   "}, "blank")]:
+        code = client.patch("/api/v1/auth/me", json=bad, headers=auth).status_code
+        assert code in (400, 422), (why, code)
+    assert client.patch("/api/v1/auth/me", json={"display_name": "x"}).status_code == 401
+
+    # Changing the password requires proving you know the current one.
+    for body, why in [
+        ({"current_password": "wrong-one", "new_password": "newpassword123"}, "wrong current"),
+        ({"current_password": "password123", "new_password": "short"}, "too short"),
+        ({"current_password": "password123", "new_password": "password123"}, "unchanged"),
+    ]:
+        response = client.post("/api/v1/auth/password", json=body, headers=auth)
+        assert response.status_code in (400, 422), (why, response.status_code, response.text)
+        print(f"rejected ({why})")
+
+    changed = client.post(
+        "/api/v1/auth/password",
+        json={"current_password": "password123", "new_password": "a-better-password"},
+        headers=auth,
+    )
+    assert changed.status_code == 200, changed.text
+    assert len(changed.json()["access_token"].split(".")) == 3, "a fresh token comes back"
+    assert (
+        client.post(
+            "/api/v1/auth/login", json={"username": account, "password": "password123"}
+        ).status_code
+        == 401
+    ), "the old password must stop working"
+    assert (
+        client.post(
+            "/api/v1/auth/login", json={"username": account, "password": "a-better-password"}
+        ).status_code
+        == 200
+    )
+    print("password changed; old one rejected, new one accepted")
+
+    # The token issued before the change still works — these are stateless JWTs
+    # with no revocation list, which is a documented limitation.
+    assert client.get("/api/v1/auth/me", headers=auth).status_code == 200
+    auth = {"Authorization": f"Bearer {changed.json()['access_token']}"}
+
     # -- import / export ----------------------------------------------------
     print("\n--- import / export ---")
     exported = client.get(f"/api/v1/decks/{DECK}/export")

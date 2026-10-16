@@ -14,7 +14,8 @@ import LoginScreen from '../screens/LoginScreen';
 import QuizScreen from '../screens/QuizScreen';
 import ReaderScreen from '../screens/ReaderScreen';
 import SettingsScreen from '../screens/SettingsScreen';
-import TestBuilderScreen from '../screens/TestBuilderScreen';
+import TestEditorScreen from '../screens/TestEditorScreen';
+import TestsScreen from '../screens/TestsScreen';
 
 /**
  * Route table. Adding a screen = adding one entry here plus the component;
@@ -32,8 +33,13 @@ export type RouteParamList = {
   garden: undefined;
   classes: undefined;
   classroom: { classroomId?: string } | undefined;
-  tests: { classroomId?: string; editTestId?: string } | undefined;
-  homework: undefined;
+  tests: undefined;
+  /**
+   * The test editor. With no `testId` it creates; `templateId` prefills a copy,
+   * and `classroomId` preselects the class you came from.
+   */
+  testEditor: { testId?: string; templateId?: string; classroomId?: string } | undefined;
+  homework: { tab?: 'homework' | 'tests' } | undefined;
   settings: undefined;
 };
 
@@ -67,7 +73,15 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
   garden: { component: GardenScreen, requiresAuth: true, requiresOnline: true },
   classroom: { component: ClassroomScreen, requiresAuth: true, requiresOnline: true },
   tests: {
-    component: TestBuilderScreen,
+    component: TestsScreen,
+    requiresAuth: true,
+    requiresOnline: true,
+    roles: ['teacher', 'admin'],
+  },
+  // Reached from the Tests list rather than the menu: you always arrive here
+  // knowing whether you are creating or editing.
+  testEditor: {
+    component: TestEditorScreen,
     requiresAuth: true,
     requiresOnline: true,
     roles: ['teacher', 'admin'],

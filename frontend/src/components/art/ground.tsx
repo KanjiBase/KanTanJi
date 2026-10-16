@@ -15,6 +15,11 @@ import type { Ground } from '../../types';
  * Health drains the colour here too, but through the palette rather than the
  * SVG filter the plants use — grass going brown is a different, slower thing
  * than a leaf curling, and it reads better hand-tuned.
+ *
+ * There is deliberately **no dark variant**. The garden is a picture of a place
+ * in daylight, and the drawings placed on it (`plants.tsx` and friends) have
+ * always used fixed colours — a ground that dimmed with the app theme while the
+ * trees on it did not made the scene look lit from two different worlds.
  */
 
 type Tone = {
@@ -24,23 +29,11 @@ type Tone = {
   detail: string;
 };
 
-const SURFACES: Record<Ground, { light: Tone; dark: Tone }> = {
-  dirt: {
-    light: { top: '#b98f66', bottom: '#8f6a48', fleck: '#6f5236', detail: '#cda981' },
-    dark: { top: '#4b3b2d', bottom: '#33281e', fleck: '#1d1811', detail: '#5d4a38' },
-  },
-  grass: {
-    light: { top: '#7fb355', bottom: '#4e8438', fleck: '#3c6a2b', detail: '#9ccb6d' },
-    dark: { top: '#33502b', bottom: '#21361d', fleck: '#172611', detail: '#436634' },
-  },
-  moss: {
-    light: { top: '#86a86a', bottom: '#5d7f4c', fleck: '#46633a', detail: '#a6c489' },
-    dark: { top: '#36472f', bottom: '#243121', fleck: '#182114', detail: '#475c3c' },
-  },
-  sand: {
-    light: { top: '#e3d5b0', bottom: '#c9b68c', fleck: '#a8946a', detail: '#f1e7cb' },
-    dark: { top: '#564c37', bottom: '#3b3426', fleck: '#2a2419', detail: '#6a5f46' },
-  },
+const SURFACES: Record<Ground, Tone> = {
+  dirt: { top: '#b98f66', bottom: '#8f6a48', fleck: '#6f5236', detail: '#cda981' },
+  grass: { top: '#7fb355', bottom: '#4e8438', fleck: '#3c6a2b', detail: '#9ccb6d' },
+  moss: { top: '#86a86a', bottom: '#5d7f4c', fleck: '#46633a', detail: '#a6c489' },
+  sand: { top: '#e3d5b0', bottom: '#c9b68c', fleck: '#a8946a', detail: '#f1e7cb' },
 };
 
 /** Stable pseudo-random: no state, same answer every render. */
@@ -53,7 +46,6 @@ type Props = {
   ground: Ground;
   width: number;
   height: number;
-  isDark: boolean;
   /** 0–1 from the server. Below 1 the surface dries out along with the plants. */
   health: number;
 };
@@ -74,8 +66,8 @@ function drain(hex: string, health: number): string {
   return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
 }
 
-function GroundSurface({ ground, width, height, isDark, health }: Props) {
-  const base = SURFACES[ground][isDark ? 'dark' : 'light'];
+function GroundSurface({ ground, width, height, health }: Props) {
+  const base = SURFACES[ground];
   const tone = {
     top: drain(base.top, health),
     bottom: drain(base.bottom, health),
@@ -152,7 +144,7 @@ function GroundSurface({ ground, width, height, isDark, health }: Props) {
   // SVG ids are document-global on web, and react-native-svg renders inline.
   // A fixed id here meant four grounds drawn side by side all picked up
   // whichever gradient was defined first — they came out identically brown.
-  const fadeId = `groundFade-${ground}-${isDark ? 'd' : 'l'}-${Math.round(health * 20)}`;
+  const fadeId = `groundFade-${ground}-${Math.round(health * 20)}`;
 
   return (
     <Svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>

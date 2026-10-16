@@ -6,6 +6,7 @@ from app.models.classroom import (
     ClassroomMember,
     SubmissionSummary,
     Test,
+    TestForStudent,
     TestOption,
     TestQuestion,
 )
@@ -21,6 +22,7 @@ __all__ = [
     "ClassroomMember",
     "SubmissionSummary",
     "Test",
+    "TestForStudent",
     "TestOption",
     "TestQuestion",
     "Deck",

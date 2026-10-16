@@ -266,6 +266,18 @@ class ClassroomMember(Base):
     student: Mapped[User] = relationship(lazy="joined")
 
 
+#: Which classes a test has been set for. A test with no rows here is a
+#: **template**: the teacher keeps it to copy from, and no student can see it.
+test_classrooms = Table(
+    "test_classrooms",
+    Base.metadata,
+    Column("test_id", Uuid, ForeignKey("tests.id", ondelete="CASCADE"), primary_key=True),
+    Column(
+        "classroom_id", Uuid, ForeignKey("classrooms.id", ondelete="CASCADE"), primary_key=True
+    ),
+)
+
+
 class Test(Base, TimestampMixin):
     """A set of questions a teacher wrote by hand.
 
@@ -279,13 +291,12 @@ class Test(Base, TimestampMixin):
     teacher_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    #: Optional: a test can be drafted before it belongs to any class.
-    classroom_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("classrooms.id", ondelete="SET NULL"), index=True
-    )
     title: Mapped[str] = mapped_column(String(128), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    #: When students may start it. NULL means "as soon as it is set".
+    available_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    classrooms: Mapped[list["Classroom"]] = relationship(secondary=test_classrooms)
     questions: Mapped[list["TestQuestion"]] = relationship(
         back_populates="test",
         cascade="all, delete-orphan",
@@ -333,6 +344,34 @@ class TestOption(Base):
     is_correct: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     question: Mapped[TestQuestion] = relationship(back_populates="options")
+
+
+class TestSubmission(Base):
+    """One attempt at a test sat directly, outside any homework.
+
+    Deliberately separate from `assignment_submissions`: that table answers "how
+    is this piece of homework going", which needs a deadline, a pass mark and a
+    lateness flag. A test sat from the Tests tab has none of those — it is just
+    a score — and bolting it onto the homework table would have meant a row with
+    half its columns meaningless.
+    """
+
+    __tablename__ = "test_submissions"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    test_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("tests.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    max_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    submitted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    student: Mapped[User] = relationship(lazy="joined")
 
 
 class Assignment(Base, TimestampMixin):

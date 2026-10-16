@@ -73,6 +73,41 @@ class AuthService:
             raise AuthError("Incorrect username or password.")
         return UserRepository.to_domain(record)
 
+    async def update_display_name(self, user_id: str, display_name: str) -> User:
+        """Rename what other people see. The username itself never changes.
+
+        Usernames are the login handle and are referenced all over the teaching
+        side; the display name is cosmetic, so this is the one piece of identity
+        a learner can edit themselves.
+        """
+        cleaned = " ".join(display_name.split())
+        if not cleaned:
+            raise AuthError("Give yourself a display name.")
+
+        record = await self._users.get_by_id(user_id)
+        if record is None:
+            raise AuthError("Account not found.")
+        record.display_name = cleaned[:64]
+        return UserRepository.to_domain(record)
+
+    async def change_password(self, user_id: str, current: str, new: str) -> User:
+        """Replace the password, after proving you know the current one."""
+        record = await self._users.get_by_id(user_id)
+        if record is None:
+            raise AuthError("Account not found.")
+        # Checked even though the request is authenticated: otherwise anyone who
+        # picked up an unlocked session could lock the owner out of the account.
+        if not verify_password(current, record.password_hash):
+            raise AuthError("That is not your current password.")
+        if len(new) < MIN_PASSWORD_LENGTH:
+            raise AuthError(f"Password must be at least {MIN_PASSWORD_LENGTH} characters long.")
+        if verify_password(new, record.password_hash):
+            raise AuthError("That is already your password.")
+
+        record.password_hash = hash_password(new)
+        logger.info("Password changed for user %s", user_id)
+        return UserRepository.to_domain(record)
+
     def issue_token(self, user: User) -> tuple[str, int]:
         ttl = self._settings.access_token_ttl_seconds
         token = create_access_token(user.id, config=jwt_config(self._settings), ttl_seconds=ttl)

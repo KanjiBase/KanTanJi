@@ -66,7 +66,7 @@ export default function GardenCanvas({
   onPlaceAt,
   emptyHint,
 }: Props) {
-  const { palette, isDark } = useTheme();
+  const { palette } = useTheme();
   const base = height * BASE_FRACTION;
 
   /**
@@ -152,7 +152,7 @@ export default function GardenCanvas({
       pointerEvents="box-none"
     >
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <GroundSurface ground={ground} width={width} height={height} isDark={isDark} health={health} />
+        <GroundSurface ground={ground} width={width} height={height} health={health} />
       </View>
 
       <Pressable

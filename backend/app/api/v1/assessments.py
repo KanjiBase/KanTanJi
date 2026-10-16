@@ -11,7 +11,7 @@ from app.api.deps import (
     SessionDep,
     TeacherDep,
 )
-from app.models.classroom import Assignment, Test
+from app.models.classroom import Assignment, Test, TestForStudent
 from app.schemas.classroom import (
     AssignmentListResponse,
     CreateAssignmentRequest,
@@ -56,13 +56,46 @@ async def create_test(
             teacher,
             title=payload.title,
             description=payload.description,
-            classroom_id=payload.classroom_id,
+            classroom_ids=payload.classroom_ids,
+            available_from=payload.available_from,
             questions=[q.model_dump() for q in payload.questions],
         )
     except AssessmentError as exc:
         raise _failed(exc) from exc
     await session.commit()
     return test
+
+
+@router.get("/tests/available", response_model=list[TestForStudent])
+async def list_available_tests(
+    assessments: AssessmentServiceDep, user: CurrentUserDep
+) -> list[TestForStudent]:
+    """Tests set for a class this user is in, answer keys stripped.
+
+    Declared before `/tests/{test_id}` so the literal path is not swallowed by
+    the parameter.
+    """
+    return await assessments.list_tests_for_student(user)
+
+
+@router.post(
+    "/tests/{test_id}/attempts",
+    response_model=QuizSessionPublic,
+    status_code=status.HTTP_201_CREATED,
+)
+async def start_test_attempt(
+    test_id: str,
+    assessments: AssessmentServiceDep,
+    quiz: QuizServiceDep,
+    user: CurrentUserDep,
+) -> QuizSessionPublic:
+    """Sit a test directly, outside any homework."""
+    try:
+        test = await assessments.test_for_attempt(test_id, user)
+        session = await quiz.create_test_session(test, owner_id=user.id, test_id=str(test.id))
+    except (AssessmentError, QuizError) as exc:
+        raise _failed(exc) from exc
+    return QuizSessionPublic.from_session(session)
 
 
 @router.get("/tests/{test_id}", response_model=Test)
@@ -90,7 +123,9 @@ async def update_test(
             teacher,
             title=payload.title,
             description=payload.description,
-            classroom_id=payload.classroom_id,
+            classroom_ids=payload.classroom_ids,
+            available_from=payload.available_from,
+            clear_available_from=payload.clear_available_from,
             questions=(
                 None if payload.questions is None else [q.model_dump() for q in payload.questions]
             ),

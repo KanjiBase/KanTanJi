@@ -23,3 +23,26 @@ export function register(
 export function fetchCurrentUser(): Promise<User> {
   return apiRequest<User>('/auth/me');
 }
+
+/** Rename what other people see. The username itself is not editable. */
+export function updateDisplayName(displayName: string): Promise<User> {
+  return apiRequest<User>('/auth/me', {
+    method: 'PATCH',
+    body: { display_name: displayName },
+  });
+}
+
+/**
+ * Replace the password. Returns a fresh token — the old one is not revoked
+ * (these are stateless JWTs), but the caller should not keep using a token
+ * older than the credential it was issued against.
+ */
+export function changePassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<TokenResponse> {
+  return apiRequest<TokenResponse>('/auth/password', {
+    method: 'POST',
+    body: { current_password: currentPassword, new_password: newPassword },
+  });
+}

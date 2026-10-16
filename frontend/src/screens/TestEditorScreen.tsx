@@ -7,15 +7,22 @@ import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
 import Checkbox from '../components/Checkbox';
-import OptionRow from '../components/OptionRow';
 import Screen from '../components/Screen';
 import TextField from '../components/TextField';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
+import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
-import type { Classroom, Test } from '../types';
+import { isTemplate, type Classroom, type Test } from '../types';
 
-type Props = { classroomId?: string; editTestId?: string };
+type Props = {
+  /** Editing an existing test. */
+  testId?: string;
+  /** Creating a new test prefilled from this template. */
+  templateId?: string;
+  /** Arrived from a class page: start with that class ticked. */
+  classroomId?: string;
+};
 
 type QuestionDraft = teaching.QuestionDraft;
 
@@ -36,59 +43,58 @@ function blankQuestion(answerType: 'choice' | 'text'): QuestionDraft {
   };
 }
 
-export default function TestBuilderScreen({ classroomId, editTestId }: Props) {
+/** Parses `YYYY-MM-DD HH:MM` (or an ISO string) into an ISO timestamp. */
+function parseWhen(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const parsed = new Date(trimmed.includes('T') ? trimmed : trimmed.replace(' ', 'T'));
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
+/** Renders an ISO timestamp back into the format the field above accepts. */
+function formatWhen(iso: string | null): string {
+  if (!iso) return '';
+  const when = new Date(iso);
+  if (Number.isNaN(when.getTime())) return '';
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return (
+    `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())} ` +
+    `${pad(when.getHours())}:${pad(when.getMinutes())}`
+  );
+}
+
+/**
+ * Writing or editing one test.
+ *
+ * Three ways in, and the difference is entirely in what gets prefilled:
+ *
+ * - **no params** — a blank test
+ * - **`templateId`** — prefilled from a template, but saved as a *new* test, so
+ *   the template itself is never touched
+ * - **`testId`** — editing that test in place
+ */
+export default function TestEditorScreen({ testId, templateId, classroomId }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
   const { isWide } = useResponsive();
+  const { navigate } = useNavigation();
 
-  const [tests, setTests] = useState<Test[]>([]);
   const [classrooms, setClassrooms] = useState<Classroom[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
-  const [editingId, setEditingId] = useState<string | null>(editTestId ?? null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [targetClass, setTargetClass] = useState<string>(classroomId ?? '');
+  const [selectedClasses, setSelectedClasses] = useState<string[]>(
+    classroomId ? [classroomId] : [],
+  );
+  const [availableFrom, setAvailableFrom] = useState('');
   const [questions, setQuestions] = useState<QuestionDraft[]>([blankQuestion('choice')]);
 
-  const refresh = useCallback(async (signal?: AbortSignal) => {
-    const [testList, classList] = await Promise.all([
-      teaching.listTests(signal),
-      teaching.listClassrooms(signal),
-    ]);
-    if (signal?.aborted) return;
-    setTests(testList);
-    setClassrooms(classList);
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    (async () => {
-      try {
-        await refresh(controller.signal);
-        if (editTestId) {
-          const existing = await teaching.fetchTest(editTestId, controller.signal);
-          if (controller.signal.aborted) return;
-          loadIntoForm(existing);
-        }
-      } catch (err) {
-        if (controller.signal.aborted || (err as Error)?.name === 'AbortError') return;
-        setError(err instanceof ApiError ? err.message : t('common.unknownError'));
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    })();
-    return () => controller.abort();
-  }, [editTestId, refresh, t]);
-
-  const loadIntoForm = (test: Test) => {
-    setEditingId(test.id);
+  const draftFrom = useCallback((test: Test) => {
     setTitle(test.title);
     setDescription(test.description);
-    setTargetClass(test.classroom_id ?? '');
     setQuestions(
       test.questions.map((question) => ({
         answer_type: question.answer_type,
@@ -102,16 +108,42 @@ export default function TestBuilderScreen({ classroomId, editTestId }: Props) {
         })),
       })),
     );
-  };
+  }, []);
 
-  const reset = () => {
-    setEditingId(null);
-    setTitle('');
-    setDescription('');
-    setQuestions([blankQuestion('choice')]);
-    setNotice(null);
-    setError(null);
-  };
+  useEffect(() => {
+    const controller = new AbortController();
+    (async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const classList = await teaching.listClassrooms(controller.signal);
+        if (controller.signal.aborted) return;
+        setClassrooms(classList.filter((item) => !item.archived));
+
+        const source = testId ?? templateId;
+        if (source) {
+          const test = await teaching.fetchTest(source, controller.signal);
+          if (controller.signal.aborted) return;
+          draftFrom(test);
+          if (testId) {
+            // Editing: keep where it is set and when it opens.
+            setSelectedClasses(test.classroom_ids);
+            setAvailableFrom(formatWhen(test.available_from));
+          } else {
+            // From a template: the questions come across, the targeting does
+            // not — the whole point is to set this copy somewhere new.
+            setTitle(t('tests.copyOf', { title: test.title }));
+          }
+        }
+      } catch (err) {
+        if (controller.signal.aborted || (err as Error)?.name === 'AbortError') return;
+        setError(err instanceof ApiError ? err.message : t('common.unknownError'));
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [testId, templateId, draftFrom, t]);
 
   const patchQuestion = (index: number, patch: Partial<QuestionDraft>) =>
     setQuestions((current) =>
@@ -140,45 +172,40 @@ export default function TestBuilderScreen({ classroomId, editTestId }: Props) {
       }),
     );
 
+  const toggleClass = (id: string) =>
+    setSelectedClasses((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+    );
+
   const save = async () => {
     setError(null);
-    setNotice(null);
+    if (!title.trim()) {
+      setError(t('tests.needTitle'));
+      return;
+    }
+    // Checked before the round trip so a typo in the time is caught in place.
+    if (availableFrom.trim() && parseWhen(availableFrom) === null) {
+      setError(t('tests.badTime'));
+      return;
+    }
+
     setBusy(true);
     try {
-      const payload = {
+      const draft = {
         title: title.trim(),
         description: description.trim(),
-        classroom_id: targetClass || null,
+        classroom_ids: selectedClasses,
+        available_from: parseWhen(availableFrom),
         questions,
       };
-      const saved = editingId
-        ? await teaching.updateTest(editingId, payload)
-        : await teaching.createTest(payload);
-      setEditingId(saved.id);
-      setNotice(
-        t('tests.saved', {
-          title: saved.title,
-          count: saved.question_count,
-          points: saved.total_points,
-        }),
-      );
-      await refresh();
+      // A template is only ever read from; saving from one creates a new test.
+      if (testId) await teaching.updateTest(testId, draft);
+      else await teaching.createTest(draft);
+      navigate('tests');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('common.unknownError'));
     } finally {
       setBusy(false);
-    }
-  };
-
-  const remove = async (test: Test) => {
-    setError(null);
-    try {
-      await teaching.deleteTest(test.id);
-      if (editingId === test.id) reset();
-      setNotice(t('tests.deleted', { title: test.title }));
-      await refresh();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('common.unknownError'));
     }
   };
 
@@ -190,58 +217,23 @@ export default function TestBuilderScreen({ classroomId, editTestId }: Props) {
     );
   }
 
+  const savingAsTemplate = selectedClasses.length === 0;
+
   return (
     <Screen>
       <View style={styles.titleBlock}>
-        <Text style={[styles.pageTitle, { color: palette.text }]}>{t('tests.title')}</Text>
-        <Text style={[styles.muted, { color: palette.textMuted }]}>{t('tests.subtitle')}</Text>
+        <Text style={[styles.pageTitle, { color: palette.text }]}>
+          {testId ? t('tests.edit') : t('tests.new')}
+        </Text>
+        <Text style={[styles.muted, { color: palette.textMuted }]}>
+          {templateId ? t('tests.fromTemplateHint') : t('tests.editorHint')}
+        </Text>
       </View>
 
       {error ? <Banner tone="error">{error}</Banner> : null}
-      {notice ? <Banner tone="success">{notice}</Banner> : null}
-
-      {tests.length > 0 ? (
-        <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('tests.title')}</Text>
-          {tests.map((test) => (
-            <Card key={test.id}>
-              <View style={[styles.savedRow, !isWide && styles.stack]}>
-                <View style={styles.grow}>
-                  <Text style={[styles.savedTitle, { color: palette.text }]}>
-                    {test.title}
-                    {editingId === test.id ? (
-                      <Text style={{ color: palette.primary }}>{t('decks.editing')}</Text>
-                    ) : null}
-                  </Text>
-                  <Text style={[styles.meta, { color: palette.textMuted }]}>
-                    {t('tests.summary', {
-                      count: test.question_count,
-                      points: test.total_points,
-                    })}
-                  </Text>
-                </View>
-                <View style={styles.rowActions}>
-                  <Button
-                    label={t('common.edit')}
-                    variant="secondary"
-                    onPress={() => loadIntoForm(test)}
-                  />
-                  <Button label={t('common.delete')} variant="ghost" onPress={() => remove(test)} />
-                </View>
-              </View>
-            </Card>
-          ))}
-        </View>
-      ) : (
-        <Banner>{t('tests.none')}</Banner>
-      )}
 
       <Card>
         <View style={styles.form}>
-          <Text style={[styles.sectionTitle, { color: palette.text }]}>
-            {editingId ? t('tests.edit') : t('tests.new')}
-          </Text>
-
           <TextField
             label={t('tests.testTitle')}
             value={title}
@@ -250,28 +242,66 @@ export default function TestBuilderScreen({ classroomId, editTestId }: Props) {
             editable={!busy}
           />
           <TextField
-            label={t('classes.description', { optional: t('common.optional') })}
+            label={t('tests.descriptionLabel', { optional: t('common.optional') })}
             value={description}
             onChangeText={setDescription}
             placeholder={t('tests.descriptionPlaceholder')}
             editable={!busy}
           />
 
-          {classrooms.length > 0 ? (
-            <View style={styles.field}>
-              <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>
-                {t('tests.forClass')}
-              </Text>
-              <OptionRow
-                selected={targetClass}
-                onSelect={setTargetClass}
-                choices={[
-                  { value: '', label: t('common.none') },
-                  ...classrooms.map((item) => ({ value: item.id, label: item.name })),
-                ]}
-              />
+          <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>
+            {t('tests.forClasses')}
+          </Text>
+          {classrooms.length === 0 ? (
+            <Banner>{t('tests.noClasses')}</Banner>
+          ) : (
+            <View style={styles.classList}>
+              {classrooms.map((item) => {
+                const picked = selectedClasses.includes(item.id);
+                return (
+                  <Pressable
+                    key={item.id}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: picked }}
+                    onPress={() => toggleClass(item.id)}
+                    style={({ hovered }: any) => [
+                      styles.classRow,
+                      {
+                        backgroundColor: picked ? palette.primarySoft : palette.surface,
+                        borderColor: picked
+                          ? palette.primary
+                          : hovered
+                            ? palette.textMuted
+                            : palette.border,
+                      },
+                    ]}
+                  >
+                    <Checkbox state={picked ? 'checked' : 'unchecked'} size={20} />
+                    <Text style={[styles.className, { color: palette.text }]} numberOfLines={1}>
+                      {item.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
+          )}
+
+          {/* Picking no class is a real choice, not an oversight, so it is
+              named rather than left as an empty selection. */}
+          {savingAsTemplate ? (
+            <Banner tone="info">{t('tests.templateExplain')}</Banner>
           ) : null}
+
+          <TextField
+            label={t('tests.availableFrom', { optional: t('common.optional') })}
+            value={availableFrom}
+            onChangeText={setAvailableFrom}
+            placeholder={t('tests.availableFromPlaceholder')}
+            editable={!busy}
+          />
+          <Text style={[styles.hint, { color: palette.textMuted }]}>
+            {t('tests.availableFromHint')}
+          </Text>
         </View>
       </Card>
 
@@ -402,15 +432,18 @@ export default function TestBuilderScreen({ classroomId, editTestId }: Props) {
 
       <View style={styles.rowActions}>
         <Button
-          label={editingId ? t('common.save') : t('tests.new')}
+          label={savingAsTemplate ? t('tests.saveTemplate') : t('common.save')}
           onPress={save}
           loading={busy}
-          disabled={!title.trim() || questions.length === 0}
+          disabled={questions.length === 0}
           fullWidth={!isWide}
         />
-        {editingId ? (
-          <Button label={t('decks.startNew')} variant="ghost" onPress={reset} />
-        ) : null}
+        <Button
+          label={t('common.cancel')}
+          variant="secondary"
+          onPress={() => navigate('tests')}
+          fullWidth={!isWide}
+        />
       </View>
     </Screen>
   );
@@ -420,11 +453,9 @@ const styles = StyleSheet.create({
   titleBlock: { gap: spacing.xs },
   pageTitle: { fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
   muted: { fontSize: 15, lineHeight: 22 },
-  meta: { fontSize: 13 },
-  hint: { fontSize: 13, lineHeight: 19 },
-  section: { gap: spacing.md },
-  sectionTitle: { fontSize: 20, fontWeight: '700' },
   form: { gap: spacing.lg },
+  section: { gap: spacing.lg },
+  sectionTitle: { fontSize: 20, fontWeight: '700' },
   field: { gap: spacing.sm },
   fieldLabel: {
     fontSize: 13,
@@ -432,25 +463,29 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
     textTransform: 'uppercase',
   },
-  savedRow: {
+  classList: { gap: spacing.sm },
+  classRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: spacing.md,
+    borderWidth: 1.5,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
   },
-  stack: { flexDirection: 'column', alignItems: 'stretch' },
-  grow: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
-  savedTitle: { fontSize: 17, fontWeight: '700' },
-  rowActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  className: { fontSize: 15, fontWeight: '600', flexShrink: 1 },
   questionHead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.md,
   },
-  questionTitle: { fontSize: 16, fontWeight: '700' },
-  remove: { fontSize: 13, fontWeight: '600' },
-  optionRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  questionTitle: { fontSize: 17, fontWeight: '700' },
+  remove: { fontSize: 14, fontWeight: '600' },
+  removeOption: { fontSize: 22, fontWeight: '700', paddingHorizontal: spacing.sm },
+  optionRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   checkHit: { padding: spacing.xs },
-  removeOption: { fontSize: 20, fontWeight: '800', paddingHorizontal: spacing.sm },
+  grow: { flexGrow: 1, flexShrink: 1 },
+  hint: { fontSize: 13, lineHeight: 19 },
+  rowActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
 });

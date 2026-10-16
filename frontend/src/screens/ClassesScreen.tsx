@@ -6,6 +6,7 @@ import * as teaching from '../api/teaching';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
+import Dialog from '../components/Dialog';
 import Screen from '../components/Screen';
 import TextField from '../components/TextField';
 import { useAuth } from '../context/AuthContext';
@@ -24,6 +25,7 @@ export default function ClassesScreen() {
   const teacher = canTeach(user);
 
   const [classrooms, setClassrooms] = useState<Classroom[] | null>(null);
+  const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [joinCode, setJoinCode] = useState('');
@@ -54,6 +56,7 @@ export default function ClassesScreen() {
       const created = await teaching.createClassroom(name.trim(), description.trim());
       setName('');
       setDescription('');
+      setCreating(false);
       setNotice(t('classes.created', { name: created.name }));
       await refresh();
     } catch (err) {
@@ -93,28 +96,22 @@ export default function ClassesScreen() {
 
       <Card>
         {teacher ? (
+          /* Creating a class is occasional, so it lives behind a button rather
+             than taking up the top of the page every visit. */
           <View style={styles.form}>
             <Text style={[styles.sectionTitle, { color: palette.text }]}>
-              {t('classes.create')}
+              {t('classes.yourClasses')}
             </Text>
-            <TextField
-              label={t('classes.className')}
-              value={name}
-              onChangeText={setName}
-              placeholder={t('classes.classNamePlaceholder')}
-              editable={!busy}
-            />
-            <TextField
-              label={t('classes.description', { optional: t('common.optional') })}
-              value={description}
-              onChangeText={setDescription}
-              editable={!busy}
-            />
+            <Text style={[styles.muted, { color: palette.textMuted }]}>
+              {t('classes.createHint')}
+            </Text>
             <Button
               label={t('classes.create')}
-              onPress={create}
-              loading={busy}
-              disabled={!name.trim()}
+              onPress={() => {
+                setError(null);
+                setNotice(null);
+                setCreating(true);
+              }}
               fullWidth={!isWide}
             />
           </View>
@@ -196,6 +193,44 @@ export default function ClassesScreen() {
           ))}
         </View>
       )}
+
+      <Dialog
+        visible={creating}
+        title={t('classes.create')}
+        subtitle={t('classes.createHint')}
+        onClose={() => setCreating(false)}
+        footer={
+          <>
+            <Button
+              label={t('common.cancel')}
+              variant="secondary"
+              onPress={() => setCreating(false)}
+              style={styles.dialogAction}
+            />
+            <Button
+              label={t('classes.create')}
+              onPress={create}
+              loading={busy}
+              disabled={!name.trim()}
+              style={styles.dialogAction}
+            />
+          </>
+        }
+      >
+        <TextField
+          label={t('classes.className')}
+          value={name}
+          onChangeText={setName}
+          placeholder={t('classes.classNamePlaceholder')}
+          editable={!busy}
+        />
+        <TextField
+          label={t('classes.description', { optional: t('common.optional') })}
+          value={description}
+          onChangeText={setDescription}
+          editable={!busy}
+        />
+      </Dialog>
     </Screen>
   );
 }
@@ -217,5 +252,6 @@ const styles = StyleSheet.create({
   tagText: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
   codeBox: { borderRadius: radius.md, padding: spacing.md, gap: 2 },
   codeLabel: { fontSize: 12 },
+  dialogAction: { flexGrow: 1, flexBasis: 120 },
   code: { fontSize: 24, fontWeight: '800', letterSpacing: 4 },
 });

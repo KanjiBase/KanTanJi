@@ -58,14 +58,28 @@ class TestQuestionInput(BaseModel):
 class CreateTestRequest(BaseModel):
     title: str = Field(min_length=1, max_length=128)
     description: str = ""
-    classroom_id: str | None = None
+    #: Every class to set this test for. Empty saves it as a template.
+    classroom_ids: list[str] = []
+    #: When students may start it. ``None`` opens it straight away.
+    available_from: datetime | None = None
     questions: list[TestQuestionInput]
 
 
 class UpdateTestRequest(BaseModel):
+    """Every field is optional; omitted ones are left alone.
+
+    `classroom_ids` and `available_from` are the exception to "omitted means
+    unchanged" in one direction only: passing `[]` or `null` is a real value
+    (make it a template / open it immediately), which is why they are separate
+    from not passing them at all.
+    """
+
     title: str | None = Field(default=None, min_length=1, max_length=128)
     description: str | None = None
-    classroom_id: str | None = None
+    classroom_ids: list[str] | None = None
+    available_from: datetime | None = None
+    #: Set when `available_from` of `null` means "clear it" rather than "skip".
+    clear_available_from: bool = False
     questions: list[TestQuestionInput] | None = None
 
 

@@ -216,7 +216,6 @@ label(14, y, 'grounds — healthy, then the same four neglected');
           ground,
           width: groundW,
           height: groundH / 2 - 6,
-          isDark: false,
           health,
         }),
       ),

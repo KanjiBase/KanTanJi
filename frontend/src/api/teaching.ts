@@ -5,6 +5,7 @@ import type {
   ClassroomDetail,
   QuizSession,
   Test,
+  TestForStudent,
 } from '../types';
 import { apiRequest } from './client';
 
@@ -90,25 +91,42 @@ export function fetchTest(id: string, signal?: AbortSignal): Promise<Test> {
   return apiRequest<Test>(`/tests/${encodeURIComponent(id)}`, { signal });
 }
 
-export function createTest(input: {
+export type TestDraft = {
   title: string;
   description: string;
-  classroom_id: string | null;
+  /** Empty saves it as a template. */
+  classroom_ids: string[];
+  /** ISO timestamp, or null to open it straight away. */
+  available_from: string | null;
   questions: QuestionDraft[];
-}): Promise<Test> {
+};
+
+export function createTest(input: TestDraft): Promise<Test> {
   return apiRequest<Test>('/tests', { method: 'POST', body: input });
 }
 
-export function updateTest(
-  id: string,
-  input: Partial<{
-    title: string;
-    description: string;
-    classroom_id: string | null;
-    questions: QuestionDraft[];
-  }>,
-): Promise<Test> {
-  return apiRequest<Test>(`/tests/${encodeURIComponent(id)}`, { method: 'PATCH', body: input });
+export function updateTest(id: string, input: Partial<TestDraft>): Promise<Test> {
+  return apiRequest<Test>(`/tests/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    // `available_from: null` is ambiguous over the wire — "leave it" or "clear
+    // it" — so the intent is sent explicitly rather than inferred.
+    body: {
+      ...input,
+      clear_available_from: 'available_from' in input && input.available_from === null,
+    },
+  });
+}
+
+/** Tests set for a class this student is in, answer keys stripped. */
+export function listAvailableTests(signal?: AbortSignal): Promise<TestForStudent[]> {
+  return apiRequest<TestForStudent[]>('/tests/available', { signal });
+}
+
+/** Sit a test directly, outside any homework. */
+export function startTestAttempt(testId: string): Promise<QuizSession> {
+  return apiRequest<QuizSession>(`/tests/${encodeURIComponent(testId)}/attempts`, {
+    method: 'POST',
+  });
 }
 
 export function deleteTest(id: string): Promise<void> {

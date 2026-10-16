@@ -14,7 +14,13 @@ from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
-from app.models.classroom import Assignment, AssignmentKind, SubmissionSummary, Test
+from app.models.classroom import (
+    Assignment,
+    AssignmentKind,
+    SubmissionSummary,
+    Test,
+    TestForStudent,
+)
 from app.models.user import User
 from app.repositories.assessment_repository import AssessmentRepository
 from app.repositories.classroom_repository import ClassroomRepository, as_uuid
@@ -59,10 +65,11 @@ class AssessmentService:
             raise AssessmentError("Test was not found.")
         if str(row.teacher_id) == user.id:
             return AssessmentRepository.test_to_domain(row, include_answers=True)
-        # A student may only see a test through an assignment, and never its
-        # answer key.
-        if row.classroom_id and await self._is_member(row.classroom_id, user):
-            return AssessmentRepository.test_to_domain(row, include_answers=False)
+        # A student may only see a test their class has been set, and never its
+        # answer key. A template belongs to no class, so nobody else sees it.
+        for room in row.classrooms:
+            if await self._is_member(room.id, user):
+                return AssessmentRepository.test_to_domain(row, include_answers=False)
         raise AssessmentError("Test was not found.")
 
     async def create_test(
@@ -71,19 +78,21 @@ class AssessmentService:
         *,
         title: str,
         description: str,
-        classroom_id: str | None,
+        classroom_ids: list[str],
+        available_from: datetime | None,
         questions: list[dict],
     ) -> Test:
         teacher_id = _require_uuid(teacher.id)
-        target = await self._owned_classroom_id(classroom_id, teacher)
+        rooms = await self._owned_classrooms(classroom_ids, teacher)
         validated = self._validate_questions(questions)
 
         test = await self._assessments.create_test(
             teacher_id=teacher_id,
             title=_clean(title, "Give the test a title."),
             description=description.strip(),
-            classroom_id=target,
+            available_from=available_from,
         )
+        await self._assessments.set_test_classrooms(test, rooms)
         test = await self._assessments.replace_questions(test, validated)
         return AssessmentRepository.test_to_domain(test, include_answers=True)
 
@@ -94,7 +103,9 @@ class AssessmentService:
         *,
         title: str | None = None,
         description: str | None = None,
-        classroom_id: str | None = None,
+        classroom_ids: list[str] | None = None,
+        available_from: datetime | None = None,
+        clear_available_from: bool = False,
         questions: list[dict] | None = None,
     ) -> Test:
         test = await self._owned_test(test_id, teacher)
@@ -102,8 +113,15 @@ class AssessmentService:
             test.title = _clean(title, "Give the test a title.")
         if description is not None:
             test.description = description.strip()
-        if classroom_id is not None:
-            test.classroom_id = await self._owned_classroom_id(classroom_id, teacher)
+        if classroom_ids is not None:
+            # An empty list is meaningful: it turns the test back into a template.
+            await self._assessments.set_test_classrooms(
+                test, await self._owned_classrooms(classroom_ids, teacher)
+            )
+        if clear_available_from:
+            test.available_from = None
+        elif available_from is not None:
+            test.available_from = available_from
         if questions is not None:
             test = await self._assessments.replace_questions(
                 test, self._validate_questions(questions)
@@ -113,6 +131,72 @@ class AssessmentService:
 
     async def delete_test(self, test_id: str, teacher: User) -> None:
         await self._assessments.delete_test(await self._owned_test(test_id, teacher))
+
+    # -- sitting a test directly (outside homework) ----------------------
+    async def list_tests_for_student(self, student: User) -> list[TestForStudent]:
+        """Every test set for a class this student is in.
+
+        Templates have no class, so they never appear here — which is the whole
+        point of modelling "template" as "no classrooms" rather than as a flag.
+        """
+        student_id = _require_uuid(student.id)
+        classroom_ids = await self._classrooms.member_classroom_ids(student_id)
+        rows = await self._assessments.tests_for_classrooms(classroom_ids)
+        results = await self._assessments.test_results_for(
+            student_id, [row.id for row in rows]
+        )
+
+        now = datetime.now(timezone.utc)
+        tests: list[TestForStudent] = []
+        for row in rows:
+            # The answer key never leaves the server for a student, open or not.
+            base = AssessmentRepository.test_to_domain(row, include_answers=False)
+            best, attempts = results.get(row.id, (None, 0))
+            is_open = base.is_open_at(now)
+            tests.append(
+                TestForStudent(
+                    **base.model_dump(),
+                    is_open=is_open,
+                    best_score=best,
+                    attempts=attempts,
+                )
+            )
+        return tests
+
+    async def test_for_attempt(self, test_id: str, student: User) -> models.Test:
+        """The test a student is allowed to start right now."""
+        row = await self._assessments.get_test(test_id)
+        if row is None:
+            raise AssessmentError("Test was not found.")
+
+        member = False
+        for room in row.classrooms:
+            if await self._is_member(room.id, student):
+                member = True
+                break
+        if not member:
+            raise AssessmentError("Test was not found.")
+
+        # Enforced here rather than only in the UI: knowing a test's id must not
+        # be enough to read the questions before it opens.
+        if row.available_from is not None and datetime.now(timezone.utc) < row.available_from:
+            raise AssessmentError("This test has not opened yet.")
+        if not row.questions:
+            raise AssessmentError("That test is no longer available.")
+        return row
+
+    async def record_test_attempt(
+        self, test_id: str, student: User, *, score: float, max_score: float
+    ) -> None:
+        parsed = as_uuid(test_id)
+        if parsed is None:
+            return
+        await self._assessments.record_test_submission(
+            test_id=parsed,
+            student_id=_require_uuid(student.id),
+            score=score,
+            max_score=max_score,
+        )
 
     def _validate_questions(self, questions: list[dict]) -> list[dict]:
         if not questions:
@@ -327,6 +411,24 @@ class AssessmentService:
         if not classroom_id:
             return None
         return (await self._owned_classroom(classroom_id, teacher)).id
+
+    async def _owned_classrooms(
+        self, classroom_ids: list[str], teacher: User
+    ) -> list[models.Classroom]:
+        """Resolve every id, refusing any class this teacher does not own.
+
+        Checked one at a time rather than with a single `IN` query because a
+        teacher naming someone else's class should be told so, not silently
+        given a shorter list than they asked for.
+        """
+        rooms: list[models.Classroom] = []
+        seen: set[uuid.UUID] = set()
+        for classroom_id in classroom_ids:
+            room = await self._owned_classroom(classroom_id, teacher)
+            if room.id not in seen:
+                seen.add(room.id)
+                rooms.append(room)
+        return rooms
 
     async def _owned_test(self, test_id: str, teacher: User) -> models.Test:
         test = await self._assessments.get_test(test_id)

@@ -3,7 +3,14 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthServiceDep, CurrentUserDep, SessionDep
-from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse, UserPublic
+from app.schemas.auth import (
+    ChangePasswordRequest,
+    LoginRequest,
+    RegisterRequest,
+    TokenResponse,
+    UpdateProfileRequest,
+    UserPublic,
+)
 from app.services.auth_service import AuthError
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -42,3 +49,44 @@ async def login(payload: LoginRequest, auth: AuthServiceDep) -> TokenResponse:
 @router.get("/me", response_model=UserPublic)
 async def me(user: CurrentUserDep) -> UserPublic:
     return UserPublic.from_user(user)
+
+
+@router.patch("/me", response_model=UserPublic)
+async def update_me(
+    payload: UpdateProfileRequest,
+    user: CurrentUserDep,
+    auth: AuthServiceDep,
+    session: SessionDep,
+) -> UserPublic:
+    try:
+        updated = await auth.update_display_name(user.id, payload.display_name)
+    except AuthError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    await session.commit()
+    return UserPublic.from_user(updated)
+
+
+@router.post("/password", response_model=TokenResponse)
+async def change_password(
+    payload: ChangePasswordRequest,
+    user: CurrentUserDep,
+    auth: AuthServiceDep,
+    session: SessionDep,
+) -> TokenResponse:
+    """Change the password and hand back a fresh token.
+
+    The old token is *not* invalidated — these are stateless JWTs with no
+    revocation list, so anything already issued stays valid until it expires.
+    Re-issuing at least means the caller is not left holding a token older than
+    the credential change.
+    """
+    try:
+        updated = await auth.change_password(
+            user.id, payload.current_password, payload.new_password
+        )
+    except AuthError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    await session.commit()
+
+    token, ttl = auth.issue_token(updated)
+    return TokenResponse(access_token=token, expires_in=ttl, user=UserPublic.from_user(updated))

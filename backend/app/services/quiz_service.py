@@ -67,6 +67,9 @@ class QuizSession:
     #: Set when this session is an attempt at a piece of homework, so the
     #: result can be handed back to the teacher when it finishes.
     assignment_id: str | None = None
+    #: Set when a test is being sat directly, outside homework. Exactly one of
+    #: these two is ever set.
+    test_id: str | None = None
     #: Guards the one-shot "you practised" signal to the garden.
     practice_recorded: bool = False
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
@@ -179,6 +182,7 @@ class QuizService:
         *,
         owner_id: str | None = None,
         assignment_id: str | None = None,
+        test_id: str | None = None,
         shuffle: bool = True,
     ) -> QuizSession:
         """Turn a teacher's stored questions into a session.
@@ -236,6 +240,7 @@ class QuizService:
             owner_id=owner_id,
             questions=questions,
             assignment_id=assignment_id,
+            test_id=test_id,
         )
         self._store.add(session)
         return session

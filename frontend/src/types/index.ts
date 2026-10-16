@@ -205,12 +205,29 @@ export type Test = {
   title: string;
   description: string;
   teacher_id: string;
-  classroom_id: string | null;
+  /** Every class this test is set for. Empty means it is a template. */
+  classroom_ids: string[];
+  classroom_names: string[];
   question_count: number;
   total_points: number;
   questions: TestQuestion[];
+  /** ISO timestamp, or null for "open as soon as it is set". */
+  available_from: string | null;
   created_at: string;
 };
+
+/** A test as a student sees it: no answer key, plus their standing. */
+export type TestForStudent = Test & {
+  /** False while the test exists but has not opened yet. */
+  is_open: boolean;
+  best_score: number | null;
+  attempts: number;
+};
+
+/** A test with no classes is kept only to copy from. */
+export function isTemplate(test: Test): boolean {
+  return test.classroom_ids.length === 0;
+}
 
 export type AssignmentKind = 'deck_practice' | 'test';
 

@@ -104,7 +104,7 @@ status, test = call(
     {
         "title": "Live check test",
         "description": "",
-        "classroom_id": classroom["id"],
+        "classroom_ids": [classroom["id"]],
         "questions": [
             {
                 "answer_type": "choice",
@@ -128,6 +128,40 @@ assert status == 200
 assert all(q["expected_text"] is None for q in student_view["questions"])
 assert all(o["is_correct"] is None for q in student_view["questions"] for o in q["options"])
 print("the student's copy has the answer key stripped")
+
+# The student can find it on their Tests tab and sit it.
+status, available = call("GET", "/tests/available", token=student["token"])
+assert status == 200, available
+mine = {item["id"]: item for item in available}
+assert test["id"] in mine, "a test set for my class shows up"
+assert mine[test["id"]]["is_open"] is True
+print(f"student sees {len(available)} available test(s), open now")
+
+status, sitting = call("POST", f"/tests/{test['id']}/attempts", token=student["token"])
+assert status == 201, sitting
+for question in sitting["questions"]:
+    body = (
+        {"question_id": question["id"], "option_id": question["options"][0]["id"]}
+        if question["answer_type"] == "choice"
+        else {"question_id": question["id"], "text": "がくせい"}
+    )
+    _, graded = call(
+        "POST", f"/quiz/sessions/{sitting['id']}/answers", body, student["token"]
+    )
+assert graded["progress"]["finished"] is True
+
+status, after = call("GET", "/tests/available", token=student["token"])
+recorded = {item["id"]: item for item in after}[test["id"]]
+print(f"sat it: {recorded['attempts']} attempt, best {recorded['best_score']}/{recorded['total_points']}")
+assert recorded["attempts"] == 1
+
+# Lock it behind a future time and the student can see it but not start it.
+later = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+call("PATCH", f"/tests/{test['id']}", {"available_from": later}, teacher["token"])
+status, blocked = call("POST", f"/tests/{test['id']}/attempts", token=student["token"])
+print(f"before it opens -> {status}: {blocked['detail']}")
+assert status == 400
+call("PATCH", f"/tests/{test['id']}", {"available_from": None, "clear_available_from": True}, teacher["token"])
 
 # -- homework ----------------------------------------------------------------
 due = (datetime.now(timezone.utc) + timedelta(days=3)).isoformat()

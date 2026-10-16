@@ -211,7 +211,7 @@ with TestClient(app) as client:
     test_payload = {
         "title": "Week 1 check",
         "description": "Numbers and days",
-        "classroom_id": classroom["id"],
+        "classroom_ids": [classroom["id"]],
         "questions": [
             {
                 "answer_type": "choice",
@@ -237,6 +237,9 @@ with TestClient(app) as client:
     test = made.json()
     print(f"created test {test['title']!r}: {test['question_count']} questions, {test['total_points']} points")
     assert test["total_points"] == 3.0
+    assert test["classroom_ids"] == [classroom["id"]]
+    assert test["classroom_names"] == [classroom["name"]]
+    assert test["available_from"] is None, "no time set means open straight away"
 
     # A student may see the paper but never the answer key.
     as_student = client.get(f"/api/v1/tests/{test['id']}", headers=student["auth"])
@@ -279,6 +282,111 @@ with TestClient(app) as client:
         response = client.post("/api/v1/tests", json=bad, headers=teacher["auth"])
         assert response.status_code in (400, 422), (why, response.status_code)
         print(f"rejected ({why})")
+
+    # ------------------------------------------------- templates & timing --
+    print()
+    print("--- templates, many classes, availability ---")
+    second = client.post(
+        "/api/v1/classrooms", json={"name": "Japanese 102"}, headers=teacher["auth"]
+    ).json()
+
+    # A test with no classes is a template: the teacher keeps it, nobody sits it.
+    template = client.post(
+        "/api/v1/tests",
+        json={
+            "title": "Reusable template",
+            "classroom_ids": [],
+            "questions": test_payload["questions"],
+        },
+        headers=teacher["auth"],
+    )
+    assert template.status_code == 201, template.text
+    template = template.json()
+    assert template["classroom_ids"] == [], "a template belongs to no class"
+    print(f"saved template {template['title']!r}")
+
+    # One test, two classes.
+    both = client.patch(
+        f"/api/v1/tests/{test['id']}",
+        json={"classroom_ids": [classroom["id"], second["id"]]},
+        headers=teacher["auth"],
+    )
+    assert both.status_code == 200, both.text
+    assert set(both.json()["classroom_ids"]) == {classroom["id"], second["id"]}
+    print(f"set for {len(both.json()['classroom_ids'])} classes: {both.json()['classroom_names']}")
+
+    # A teacher cannot set a test for someone else's class.
+    stolen = client.patch(
+        f"/api/v1/tests/{test['id']}",
+        json={"classroom_ids": [classroom["id"]]},
+        headers=other_teacher["auth"],
+    )
+    assert stolen.status_code == 404, stolen.text
+
+    # The student sees it, and the template is invisible to them.
+    available = client.get("/api/v1/tests/available", headers=student["auth"])
+    assert available.status_code == 200, available.text
+    visible = {item["id"]: item for item in available.json()}
+    assert test["id"] in visible, "a test set for my class shows up"
+    assert template["id"] not in visible, "a template is not a student's business"
+    assert visible[test["id"]]["is_open"] is True
+    assert all(
+        option["is_correct"] is None
+        for item in available.json()
+        for question in item["questions"]
+        for option in question["options"]
+    ), "the answer key never reaches a student"
+    print(f"student sees {len(visible)} test(s); template hidden; answer key stripped")
+
+    # Lock it behind a time in the future.
+    later = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    client.patch(
+        f"/api/v1/tests/{test['id']}", json={"available_from": later}, headers=teacher["auth"]
+    )
+    closed = {item["id"]: item for item in client.get(
+        "/api/v1/tests/available", headers=student["auth"]
+    ).json()}
+    assert closed[test["id"]]["is_open"] is False, "not open yet"
+    blocked = client.post(f"/api/v1/tests/{test['id']}/attempts", headers=student["auth"])
+    print(f"starting a test before it opens -> {blocked.status_code}: {blocked.json()['detail']}")
+    assert blocked.status_code == 400
+
+    # Move it into the past and it becomes answerable.
+    earlier = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+    client.patch(
+        f"/api/v1/tests/{test['id']}", json={"available_from": earlier}, headers=teacher["auth"]
+    )
+    attempt = client.post(f"/api/v1/tests/{test['id']}/attempts", headers=student["auth"])
+    assert attempt.status_code == 201, attempt.text
+    sitting = attempt.json()
+    print(f"student started the test: {len(sitting['questions'])} questions")
+
+    for question in sitting["questions"]:
+        body = (
+            {"question_id": question["id"], "option_id": question["options"][0]["id"]}
+            if question["answer_type"] == "choice"
+            else {"question_id": question["id"], "text": "がくせい"}
+        )
+        last = client.post(
+            f"/api/v1/quiz/sessions/{sitting['id']}/answers", json=body, headers=student["auth"]
+        ).json()
+    assert last["progress"]["finished"] is True
+
+    # The attempt is recorded against the test, not against any homework.
+    after = {item["id"]: item for item in client.get(
+        "/api/v1/tests/available", headers=student["auth"]
+    ).json()}
+    assert after[test["id"]]["attempts"] == 1, after[test["id"]]
+    assert after[test["id"]]["best_score"] is not None
+    print(
+        f"recorded: {after[test['id']]['attempts']} attempt, "
+        f"best {after[test['id']]['best_score']}/{after[test['id']]['total_points']}"
+    )
+
+    # An outsider cannot start it even knowing the id.
+    outsider = client.post(f"/api/v1/tests/{test['id']}/attempts", headers=other_teacher["auth"])
+    assert outsider.status_code == 404, outsider.text
+    print("a non-member cannot start it")
 
     # ---------------------------------------------------------- homework --
     print("\n--- homework ---")

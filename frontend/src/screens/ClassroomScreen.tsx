@@ -8,6 +8,7 @@ import AssignmentCard from '../components/AssignmentCard';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
+import ConfirmDialog from '../components/ConfirmDialog';
 import OptionRow from '../components/OptionRow';
 import Screen from '../components/Screen';
 import TextField from '../components/TextField';
@@ -99,6 +100,19 @@ export default function ClassroomScreen({ classroomId }: Props) {
 
   const myDecks = useMemo(() => decks.filter((deck) => deck.is_custom), [decks]);
   const sharedIds = useMemo(() => new Set(classroom?.deck_ids ?? []), [classroom]);
+
+  /**
+   * A destructive action waiting on a yes/no.
+   *
+   * One piece of state and one dialog for all five deletes on this page, rather
+   * than five dialogs that drift apart — the only thing that differs between
+   * them is the wording and the call.
+   */
+  const [pending, setPending] = useState<{
+    title: string;
+    message: string;
+    action: () => Promise<unknown>;
+  } | null>(null);
 
   const run = async (action: () => Promise<unknown>, message?: string) => {
     setError(null);
@@ -215,7 +229,12 @@ export default function ClassroomScreen({ classroomId }: Props) {
               isTeacher={Boolean(isTeacher)}
               onDelete={
                 isTeacher
-                  ? () => run(() => teaching.deleteAssignment(item.id))
+                  ? () =>
+                      setPending({
+                        title: t('homework.deleteTitle'),
+                        message: t('homework.deleteConfirm', { title: item.title }),
+                        action: () => teaching.deleteAssignment(item.id),
+                      })
                   : undefined
               }
             />
@@ -311,7 +330,7 @@ export default function ClassroomScreen({ classroomId }: Props) {
                 <Button
                   label={t('tests.new')}
                   variant="ghost"
-                  onPress={() => navigate('tests', { classroomId: classroom.id })}
+                  onPress={() => navigate('testEditor', { classroomId: classroom.id })}
                 />
               </View>
             )}
@@ -370,7 +389,15 @@ export default function ClassroomScreen({ classroomId }: Props) {
                   {isTeacher ? (
                     <Pressable
                       accessibilityRole="button"
-                      onPress={() => run(() => teaching.unshareDeck(classroom.id, id))}
+                      onPress={() =>
+                        setPending({
+                          title: t('decks.stopSharing'),
+                          message: t('classes.stopSharingConfirm', {
+                            title: deck?.title ?? id,
+                          }),
+                          action: () => teaching.unshareDeck(classroom.id, id),
+                        })
+                      }
                     >
                       <Text style={[styles.remove, { color: palette.danger }]}>×</Text>
                     </Pressable>
@@ -426,7 +453,13 @@ export default function ClassroomScreen({ classroomId }: Props) {
                     label={t('classes.removeStudent')}
                     variant="ghost"
                     onPress={() =>
-                      run(() => teaching.removeMember(classroom.id, member.student_id))
+                      setPending({
+                        title: t('classes.removeStudent'),
+                        message: t('classes.removeStudentConfirm', {
+                          name: member.display_name,
+                        }),
+                        action: () => teaching.removeMember(classroom.id, member.student_id),
+                      })
                     }
                   />
                 </View>
@@ -452,9 +485,13 @@ export default function ClassroomScreen({ classroomId }: Props) {
               label={t('common.delete')}
               variant="ghost"
               onPress={() =>
-                run(async () => {
-                  await teaching.deleteClassroom(classroom.id);
-                  navigate('classes');
+                setPending({
+                  title: t('classes.deleteTitle'),
+                  message: t('classes.deleteConfirm'),
+                  action: async () => {
+                    await teaching.deleteClassroom(classroom.id);
+                    navigate('classes');
+                  },
                 })
               }
             />
@@ -464,14 +501,32 @@ export default function ClassroomScreen({ classroomId }: Props) {
             label={t('classes.leave')}
             variant="ghost"
             onPress={() =>
-              run(async () => {
-                await teaching.leaveClassroom(classroom.id);
-                navigate('classes');
+              setPending({
+                title: t('classes.leave'),
+                message: t('classes.leaveConfirm'),
+                action: async () => {
+                  await teaching.leaveClassroom(classroom.id);
+                  navigate('classes');
+                },
               })
             }
           />
         )}
       </View>
+
+      <ConfirmDialog
+        visible={pending !== null}
+        title={pending?.title ?? ''}
+        message={pending?.message}
+        confirmLabel={t('common.delete')}
+        destructive
+        onCancel={() => setPending(null)}
+        onConfirm={() => {
+          const confirmed = pending;
+          setPending(null);
+          if (confirmed) void run(confirmed.action);
+        }}
+      />
     </Screen>
   );
 }

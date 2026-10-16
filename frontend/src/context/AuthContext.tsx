@@ -30,6 +30,10 @@ type AuthValue = {
   ) => Promise<void>;
   continueAsGuest: () => void;
   logout: () => Promise<void>;
+  /** Rename yourself. The username is fixed; only the display name moves. */
+  setDisplayName: (displayName: string) => Promise<void>;
+  /** Replace the password, proving you know the current one. */
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
 };
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -115,6 +119,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const continueAsGuest = useCallback(() => setIsGuest(true), []);
 
+  // Both of these live here rather than in the settings screen because they
+  // change the stored session, not just the server. A renamed user whose
+  // persisted copy still says the old name would revert on the next reload.
+  const setDisplayName = useCallback(
+    async (displayName: string) => {
+      const updated = await authApi.updateDisplayName(displayName);
+      await persist(
+        tokenRef.current ? { token: tokenRef.current, user: updated } : null,
+      );
+    },
+    [persist],
+  );
+
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      const response = await authApi.changePassword(currentPassword, newPassword);
+      await persist({ token: response.access_token, user: response.user });
+    },
+    [persist],
+  );
+
   const logout = useCallback(async () => {
     setIsGuest(false);
     await persist(null);
@@ -134,8 +159,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       register,
       continueAsGuest,
       logout,
+      setDisplayName,
+      changePassword,
     }),
-    [session, isRestoring, isGuest, login, register, continueAsGuest, logout],
+    [
+      session,
+      isRestoring,
+      isGuest,
+      login,
+      register,
+      continueAsGuest,
+      logout,
+      setDisplayName,
+      changePassword,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

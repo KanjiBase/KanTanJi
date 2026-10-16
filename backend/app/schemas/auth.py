@@ -30,6 +30,19 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class UpdateProfileRequest(BaseModel):
+    """Change the name shown to other people. The username is immutable."""
+
+    display_name: str = Field(min_length=1, max_length=64)
+
+
+class ChangePasswordRequest(BaseModel):
+    #: Required even though the caller is already authenticated: a borrowed
+    #: unlocked session should not be enough to lock the owner out.
+    current_password: str
+    new_password: str = Field(min_length=8, max_length=128)
+
+
 class UserPublic(BaseModel):
     id: str
     username: str
