@@ -149,6 +149,9 @@ class DeckRepository:
             title=deck.title,
             entries=entries,
             is_custom=deck.kind is not DeckKind.library,
+            kind=deck.kind.value,
+            # `load` has no caller identity, so ownership is filled in by the
+            # catalog, which does. Defaults to False: never claim it is yours.
             source_deck_id=None if owns_content else source_public,
         )
 
@@ -206,6 +209,8 @@ class DeckRepository:
                     kanji_count=kanji_count,
                     vocab_count=vocab_count,
                     is_custom=deck.kind is not DeckKind.library,
+                    kind=deck.kind.value,
+                    is_owner=owner_id is not None and deck.owner_id == owner_id,
                     source_deck_id=source_slugs.get(deck.source_deck_id),
                 )
             )

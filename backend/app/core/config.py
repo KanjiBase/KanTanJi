@@ -54,6 +54,11 @@ class Settings(BaseSettings):
     demo_password: str = "demo1234"
     demo_teacher_username: str = "teacher"
     demo_teacher_password: str = "teacher1234"
+    #: Seeded so the admin-only features (publishing to the shared library) are
+    #: reachable without a CLI round trip. Change the password before this is
+    #: exposed anywhere but localhost.
+    demo_admin_username: str = "admin"
+    demo_admin_password: str = "admin1234"
 
     # --- quiz defaults ---------------------------------------------------
     default_question_count: int = 10

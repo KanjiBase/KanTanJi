@@ -36,7 +36,6 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
   const { navigate } = useNavigation();
 
   const [sourceDecks, setSourceDecks] = useState<DeckMeta[]>([]);
-  const [myDecks, setMyDecks] = useState<DeckMeta[]>([]);
   const [source, setSource] = useState<DeckDetail | null>(null);
   const [sourceId, setSourceId] = useState<string | null>(null);
 
@@ -57,8 +56,9 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
   // --- loading -------------------------------------------------------------
   const refreshDeckList = useCallback(async (signal?: AbortSignal) => {
     const decks = await listDecks(signal);
-    setSourceDecks(decks.filter((deck) => !deck.is_custom));
-    setMyDecks(decks.filter((deck) => deck.is_custom));
+    // `can_be_source` is "owns its own kanji and words" — library decks and
+    // your own imports. A custom deck has nothing of its own to select from.
+    setSourceDecks(decks.filter((deck) => deck.can_be_source));
     return decks;
   }, []);
 
@@ -69,11 +69,11 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
       setError(null);
       try {
         const decks = await refreshDeckList(controller.signal);
-        const builtIn = decks.filter((deck) => !deck.is_custom);
-        if (builtIn.length === 0) throw new ApiError(t('home.noDecks'), 404);
+        const sources = decks.filter((deck) => deck.can_be_source);
+        if (sources.length === 0) throw new ApiError(t('home.noDecks'), 404);
 
         // Editing reuses the deck's own source so the selections still line up.
-        let startingSource = builtIn[0].id;
+        let startingSource = sources[0].id;
         if (editDeckId) {
           const saved = await fetchCustomDeck(editDeckId, controller.signal);
           startingSource = saved.deck.source_deck_id ?? startingSource;
@@ -229,42 +229,6 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
       {error ? <Banner tone="error">{error}</Banner> : null}
       {notice ? <Banner tone="success">{notice}</Banner> : null}
 
-      {myDecks.length > 0 ? (
-        <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('decks.saved')}</Text>
-          <View style={styles.deckList}>
-            {myDecks.map((deck) => (
-              <Card key={deck.id} style={styles.savedDeck}>
-                <View style={[styles.savedRow, !isWide && styles.savedRowStacked]}>
-                  <View style={styles.savedText}>
-                    <Text style={[styles.savedTitle, { color: palette.text }]}>
-                      {deck.title}
-                      {editingId === deck.id ? (
-                        <Text style={{ color: palette.primary }}>{t('decks.editing')}</Text>
-                      ) : null}
-                    </Text>
-                    <Text style={[styles.savedMeta, { color: palette.textMuted }]}>
-                      {t('decks.wordsFrom', { words: deck.vocab_count, kanji: deck.kanji_count })}
-                    </Text>
-                  </View>
-                  <View style={styles.savedActions}>
-                    <Button
-                      label={t('decks.practise')}
-                      onPress={() => navigate('quiz', { deckId: deck.id })}
-                    />
-                    <Button label={t('common.edit')} variant="secondary" onPress={() => edit(deck)} />
-                    <Button
-                      label={t('common.delete')}
-                      variant="ghost"
-                      onPress={() => setDeleting(deck)}
-                    />
-                  </View>
-                </View>
-              </Card>
-            ))}
-          </View>
-        </View>
-      ) : null}
 
       <Card>
         <View style={styles.builderHead}>

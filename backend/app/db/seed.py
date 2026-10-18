@@ -76,7 +76,14 @@ async def seed_plants(session: AsyncSession, settings: Settings) -> int:
 
 
 async def seed_demo_user(session: AsyncSession, settings: Settings) -> bool:
-    """Create the demo student and a demo teacher, so both roles are reachable."""
+    """Create one account per role, so every role is reachable out of the box.
+
+    The admin is seeded here rather than left to `python -m app.cli set-role`
+    because otherwise the admin-only features — publishing a deck to the shared
+    library — cannot be tried at all on a fresh database without reading the
+    docs first. Registration still refuses to grant admin: this is the install
+    step doing it, not a user asking.
+    """
     if not settings.seed_demo_user:
         return False
 
@@ -87,11 +94,14 @@ async def seed_demo_user(session: AsyncSession, settings: Settings) -> bool:
     accounts = (
         (settings.demo_username, settings.demo_password, "Demo student", UserRole.student),
         (settings.demo_teacher_username, settings.demo_teacher_password, "Demo teacher", UserRole.teacher),
+        (settings.demo_admin_username, settings.demo_admin_password, "Demo admin", UserRole.admin),
     )
     for username, password, display_name, role in accounts:
         if await users.get_by_username(username) is not None:
             continue
         try:
+            # `register` takes the role directly; the self-service restriction
+            # lives in the API schema, which is not involved here.
             await auth.register(username, password, display_name, role)
         except AuthError as exc:  # pragma: no cover - defensive
             logger.error("Could not seed %s: %s", username, exc)

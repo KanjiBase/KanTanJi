@@ -157,6 +157,51 @@ class DiffCellPublic(BaseModel):
         return cls(status=cell.status, expected=cell.expected, actual=cell.actual)
 
 
+class SubmitTestRequest(BaseModel):
+    """A whole paper, handed in at once."""
+
+    answers: list[AnswerRequest] = []
+
+
+class QuestionResult(BaseModel):
+    """How one question of a submitted paper was marked."""
+
+    question_id: str
+    answer_type: AnswerType
+    score: float
+    points: float
+    is_correct: bool
+    selected_option_id: str | None = None
+    #: Revealed only now — a test withholds it until the paper is in.
+    correct_option_id: str | None = None
+    submitted_text: str | None = None
+    expected_text: str | None = None
+    diff: list[DiffCellPublic] = []
+
+    @classmethod
+    def from_question(cls, question: GeneratedQuestion) -> "QuestionResult":
+        return cls(
+            question_id=question.id,
+            answer_type=question.answer_type,
+            score=question.score,
+            points=question.points,
+            is_correct=question.is_correct,
+            selected_option_id=question.answered_option_id,
+            correct_option_id=question.correct_option_id,
+            submitted_text=question.answered_text,
+            expected_text=question.expected_text,
+            diff=[DiffCellPublic.from_cell(cell) for cell in question.diff],
+        )
+
+
+class TestResultResponse(BaseModel):
+    results: list[QuestionResult]
+    progress: SessionProgress
+    bamboo_awarded: int = 0
+    bamboo_balance: int | None = None
+    submission: SubmissionSummary | None = None
+
+
 class AnswerResponse(BaseModel):
     question_id: str
     answer_type: AnswerType

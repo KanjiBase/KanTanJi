@@ -3,7 +3,18 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { radius, spacing, useTheme } from '../theme';
 
-export type AnswerState = 'idle' | 'correct' | 'incorrect' | 'revealed' | 'muted';
+/**
+ * `selected` is the test state: picked, but not yet marked. It deliberately
+ * reads as a choice rather than as a verdict — no green, no red — because a
+ * test reveals nothing until the paper is handed in.
+ */
+export type AnswerState =
+  | 'idle'
+  | 'selected'
+  | 'correct'
+  | 'incorrect'
+  | 'revealed'
+  | 'muted';
 
 type Props = {
   label: string;
@@ -19,6 +30,11 @@ export default function AnswerOption({ label, badge, state, disabled, onPress }:
 
   const colors: Record<AnswerState, { background: string; border: string; text: string }> = {
     idle: { background: palette.surface, border: palette.border, text: palette.text },
+    selected: {
+      background: palette.primarySoft,
+      border: palette.primary,
+      text: palette.primary,
+    },
     correct: { background: palette.successSoft, border: palette.success, text: palette.success },
     incorrect: { background: palette.dangerSoft, border: palette.danger, text: palette.danger },
     revealed: { background: palette.successSoft, border: palette.success, text: palette.success },

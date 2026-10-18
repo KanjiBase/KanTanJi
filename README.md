@@ -139,6 +139,18 @@ optionally **when it opens**. A test set for no class at all is a **template**: 
 no student can see it, and it exists to be copied — starting a new test from a template prefills the
 questions and leaves the template untouched.
 
+A test is sat as a **whole paper**: you can move back and forth between questions and change your
+answers, nothing says whether an answer is right, and the last question offers **Hand in** behind a
+confirmation. Only then is it marked, and a paper cannot be handed in twice.
+
+That is enforced on the server, not just in the UI — `POST /quiz/sessions/{id}/answers` (which
+replies with the correct option) refuses a test session outright, so the key cannot be read one
+question at a time.
+
+The teacher's Tests page shows who has sat each one — *4 of 12 have sat this*, then each student's
+best score and attempt count, the same information homework gives. Re-sitting can only help: the
+standing is the best attempt.
+
 Students find tests on the **Tests** tab of the Homework page. Before a test opens they can see that
 it exists and when, but cannot start it; the gate is enforced on the server, so knowing a test's id
 is not enough to read the questions early. Results are recorded against the test, separately from
@@ -213,8 +225,18 @@ imports `data/` into the empty database, and starts serving.
 nginx proxies `/api/` to the backend container, so the browser talks to a single origin and no CORS
 configuration is needed.
 
-Two demo accounts are seeded: **`demo` / `demo1234`** (student) and
-**`teacher` / `teacher1234`** (teacher). *Continue as guest* also works, with no saved progress.
+One account per role is seeded, so every feature is reachable on a fresh database:
+
+| Account | Password | Role |
+| ------- | -------- | ---- |
+| `demo` | `demo1234` | student |
+| `teacher` | `teacher1234` | teacher — classes, tests, homework |
+| `admin` | `admin1234` | administrator — everything a teacher can do, plus publishing to the shared library |
+
+*Continue as guest* also works, with no saved progress. The admin is seeded by the installer rather
+than left to `python -m app.cli set-role`, because otherwise the admin-only features cannot be tried
+at all without reading the docs first — registration still refuses to grant admin to anyone asking
+for it. **Change these passwords before exposing the app beyond localhost.**
 
 Stop with `Ctrl+C`, or `docker compose down`. Data survives restarts in the `kantanji-pgdata`
 volume; use `docker compose down -v` to start from scratch.
@@ -360,6 +382,10 @@ A deck is one of three kinds:
 | `personal` | yes | its owner | `POST /decks/import` |
 | `custom` | no — references another deck | its owner | the deck builder |
 
+The deck list tells the client what it may do with each one — `is_owner`, `can_edit`
+(a custom selection *and* yours) and `can_be_source` (owns its own rows). Re-deriving those
+from `is_custom` is what once put an Edit button on a deck a teacher had shared with the class.
+
 Deck ids in URLs are the **slug** for library decks (`Elementary_1-80`) and the **UUID** for
 personal and custom ones, so library URLs stay readable and survive a re-seed.
 
@@ -483,6 +509,7 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | PATCH/DELETE | `/tests/{id}` | teacher | Edit or delete |
 | GET | `/tests/available` | ✔ | Tests set for your classes, answer keys stripped |
 | POST | `/tests/{id}/attempts` | ✔ | Sit a test directly, once it has opened |
+| POST | `/quiz/sessions/{id}/submit` | opt. | Hand in a whole test paper; marks it once |
 | GET | `/assignments` | ✔ | Your homework, or your classes' progress |
 | POST | `/classrooms/{id}/assignments` | teacher | Set homework |
 | PATCH/DELETE | `/assignments/{id}` | teacher | Edit or withdraw |

@@ -5,13 +5,26 @@ export type RubySegment = {
   ruby: string | null;
 };
 
+export type DeckKind = 'library' | 'personal' | 'custom';
+
 export type DeckMeta = {
   id: string;
   title: string;
   kanji_count: number;
   vocab_count: number;
-  /** True for decks the learner assembled themselves. */
+  /** True for anything that is not a shared library deck. */
   is_custom: boolean;
+  kind: DeckKind;
+  /** True when you own it. A deck shared with your class is visible, not yours. */
+  is_owner: boolean;
+  /**
+   * Whether the deck builder may open it. Ask this rather than re-deriving it
+   * from `kind` and `is_owner` — that re-derivation is what once put an Edit
+   * button on a classmate's shared deck.
+   */
+  can_edit: boolean;
+  /** Owns its own kanji and words, so a custom deck can be built from it. */
+  can_be_source: boolean;
   /** For custom decks, the deck their selections point into. */
   source_deck_id: string | null;
 };
@@ -131,6 +144,29 @@ export type DiffCell = {
   actual: string | null;
 };
 
+/** How one question of a submitted test was marked. */
+export type QuestionResult = {
+  question_id: string;
+  answer_type: AnswerType;
+  score: number;
+  points: number;
+  is_correct: boolean;
+  selected_option_id: string | null;
+  /** Revealed only after the paper is handed in. */
+  correct_option_id: string | null;
+  submitted_text: string | null;
+  expected_text: string | null;
+  diff: DiffCell[];
+};
+
+export type TestResult = {
+  results: QuestionResult[];
+  progress: SessionProgress;
+  bamboo_awarded: number;
+  bamboo_balance: number | null;
+  submission: SubmissionSummary | null;
+};
+
 export type AnswerResult = {
   question_id: string;
   answer_type: AnswerType;
@@ -214,6 +250,25 @@ export type Test = {
   /** ISO timestamp, or null for "open as soon as it is set". */
   available_from: string | null;
   created_at: string;
+};
+
+/** One student's standing on one test, as the teacher sees it. */
+export type TestResultSummary = {
+  student_id: string;
+  display_name: string;
+  attempts: number;
+  best_score: number;
+  max_score: number;
+  last_submitted_at: string | null;
+};
+
+/** A test as its author sees it, with how the classes are doing. */
+export type TestForTeacher = Test & {
+  results: TestResultSummary[];
+  /** Students across every class this test is set for. */
+  class_size: number;
+  /** How many of them have handed it in at least once. */
+  sat_count: number;
 };
 
 /** A test as a student sees it: no answer key, plus their standing. */

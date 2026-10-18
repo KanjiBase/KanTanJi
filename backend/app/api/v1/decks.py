@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, HTTPException, Response, status
 
 from app.api.deps import CurrentUserDep, DeckCatalogDep, OptionalUserDep, SessionDep
@@ -16,12 +18,21 @@ from app.schemas.deck import (
 from app.services.deck_catalog import DeckCatalog, DeckCatalogError
 from app.services.deck_io import deck_to_document
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/decks", tags=["decks"])
 
 
 def _not_found(deck_id: str) -> HTTPException:
+    """A deck that is missing, or is not yours — the two are indistinguishable.
+
+    The id is deliberately left out of the message: it is a UUID that means
+    nothing to a reader, and repeating it back is how an error turns into a
+    wall of hex. It stays in the log line, where it is useful.
+    """
+    logger.info("Deck %s was not found for this caller", deck_id)
     return HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND, detail=f"Deck '{deck_id}' was not found."
+        status_code=status.HTTP_404_NOT_FOUND, detail="That deck was not found."
     )
 
 

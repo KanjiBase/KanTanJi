@@ -15,11 +15,26 @@ class DeckSummary(BaseModel):
     kanji_count: int
     vocab_count: int
     is_custom: bool
+    #: library | personal | custom.
+    kind: str
+    #: True when the caller owns it; a deck shared with your class is not yours.
+    is_owner: bool
+    #: Whether the deck builder may open it. The client should ask this rather
+    #: than re-deriving it from `kind` and `is_owner` — that re-derivation is
+    #: what once put an Edit button on a classmate's shared deck.
+    can_edit: bool
+    #: True when it owns its own kanji and words, so it can be a source to
+    #: build a custom deck out of.
+    can_be_source: bool
     source_deck_id: str | None
 
     @classmethod
     def from_meta(cls, meta: DeckMeta) -> "DeckSummary":
-        return cls(**meta.model_dump(exclude={"db_id"}))
+        return cls(
+            **meta.model_dump(exclude={"db_id"}),
+            can_edit=meta.can_edit,
+            can_be_source=meta.kind in ("library", "personal"),
+        )
 
 
 class DeckListResponse(BaseModel):
@@ -31,7 +46,10 @@ class DeckDetailResponse(DeckSummary):
 
     @classmethod
     def from_deck(cls, deck: Deck) -> "DeckDetailResponse":
-        return cls(**deck.meta.model_dump(exclude={"db_id"}), entries=deck.entries)
+        # Built from the summary rather than from the meta directly, so the
+        # computed fields are worked out in exactly one place. Dumping the meta
+        # here instead is how `can_edit` went missing from this response.
+        return cls(**DeckSummary.from_meta(deck.meta).model_dump(), entries=deck.entries)
 
 
 class CreateCustomDeckRequest(BaseModel):

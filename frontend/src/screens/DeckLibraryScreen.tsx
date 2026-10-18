@@ -130,9 +130,20 @@ export default function DeckLibraryScreen() {
 
       {/* 1 — the deck */}
       <View style={styles.section}>
-        <Text style={[styles.sectionTitle, { color: palette.text }]}>
-          {t('practice.chooseDeck')}
-        </Text>
+        <View style={styles.sectionHead}>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>
+            {t('practice.chooseDeck')}
+          </Text>
+          {/* Building a deck is its own page, reached from here — the same
+              shape as creating a class. */}
+          {isAuthenticated && isOnline ? (
+            <Button
+              label={t('decks.newDeck')}
+              variant="secondary"
+              onPress={() => navigate('builder')}
+            />
+          ) : null}
+        </View>
 
         {decks === null && error === null ? (
           <ActivityIndicator color={palette.primary} />
@@ -178,7 +189,10 @@ export default function DeckLibraryScreen() {
                     </Text>
 
                     <View style={styles.tags}>
-                      {deck.is_custom ? <Tag label={t('home.yours')} tone="primary" /> : null}
+                      {deck.is_owner ? <Tag label={t('home.yours')} tone="primary" /> : null}
+                      {deck.is_custom && !deck.is_owner ? (
+                        <Tag label={t('decks.sharedTag')} tone="muted" />
+                      ) : null}
                       {savedIds.has(deck.id) ? (
                         <Tag label={t('offline.savedDeck')} tone="success" />
                       ) : !isOnline ? (
@@ -191,7 +205,10 @@ export default function DeckLibraryScreen() {
                       bottom of the page, so these stay quiet secondary actions. */}
                   {isOnline ? (
                     <View style={styles.deckActions}>
-                      {deck.is_custom ? (
+                      {/* `can_edit` comes from the server: it is a custom
+                          selection *and* it is yours. A deck a teacher shared
+                          with your class is neither. */}
+                      {deck.can_edit ? (
                         <Button
                           label={t('common.edit')}
                           variant="ghost"
@@ -306,6 +323,13 @@ const styles = StyleSheet.create({
   muted: { fontSize: 15, lineHeight: 22 },
   section: { gap: spacing.lg },
   sectionTitle: { fontSize: 20, fontWeight: '700' },
+  sectionHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: spacing.md,
+  },
   list: { gap: spacing.md },
   rowWrap: { flexDirection: 'row', flexWrap: 'wrap' },
   deckCard: {

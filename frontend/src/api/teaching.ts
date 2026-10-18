@@ -6,6 +6,7 @@ import type {
   QuizSession,
   Test,
   TestForStudent,
+  TestForTeacher,
 } from '../types';
 import { apiRequest } from './client';
 
@@ -83,8 +84,9 @@ export type QuestionDraft = {
   options: { text: string; is_correct: boolean }[];
 };
 
-export function listTests(signal?: AbortSignal): Promise<Test[]> {
-  return apiRequest<Test[]>('/tests', { signal });
+/** Your own tests, each carrying how your classes are doing on it. */
+export function listTests(signal?: AbortSignal): Promise<TestForTeacher[]> {
+  return apiRequest<TestForTeacher[]>('/tests', { signal });
 }
 
 export function fetchTest(id: string, signal?: AbortSignal): Promise<Test> {

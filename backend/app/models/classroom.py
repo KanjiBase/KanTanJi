@@ -91,6 +91,32 @@ class Test(BaseModel):
         return self.available_from is None or moment >= self.available_from
 
 
+class TestResultSummary(BaseModel):
+    """One student's standing on one test.
+
+    Deliberately not `SubmissionSummary`: that carries a pass mark and a
+    lateness flag, and a test has neither — it opens at a time and is sat.
+    Reusing it would mean three fields that are always meaningless.
+    """
+
+    student_id: str
+    display_name: str
+    attempts: int = 0
+    best_score: float = 0.0
+    max_score: float = 0.0
+    last_submitted_at: datetime | None = None
+
+
+class TestForTeacher(Test):
+    """A test as its author sees it, with how the classes are doing."""
+
+    results: list[TestResultSummary] = []
+    #: Students across every class this test is set for.
+    class_size: int = 0
+    #: How many of them have handed it in at least once.
+    sat_count: int = 0
+
+
 class TestForStudent(Test):
     """A test as a student sees it, with the answer key already stripped."""
 

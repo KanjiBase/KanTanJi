@@ -11,7 +11,7 @@ from app.api.deps import (
     SessionDep,
     TeacherDep,
 )
-from app.models.classroom import Assignment, Test, TestForStudent
+from app.models.classroom import Assignment, Test, TestForStudent, TestForTeacher
 from app.schemas.classroom import (
     AssignmentListResponse,
     CreateAssignmentRequest,
@@ -39,8 +39,11 @@ def _failed(exc: Exception) -> HTTPException:
 # ==========================================================================
 # Tests
 # ==========================================================================
-@router.get("/tests", response_model=list[Test])
-async def list_tests(assessments: AssessmentServiceDep, teacher: TeacherDep) -> list[Test]:
+@router.get("/tests", response_model=list[TestForTeacher])
+async def list_tests(
+    assessments: AssessmentServiceDep, teacher: TeacherDep
+) -> list[TestForTeacher]:
+    """Your tests, each with how your classes are doing on it."""
     return await assessments.list_tests(teacher)
 
 

@@ -6,6 +6,7 @@ import BambooBadge from '../components/Bamboo';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
+import ConfirmDialog from '../components/ConfirmDialog';
 import KanaDiff from '../components/KanaDiff';
 import ProgressBar from '../components/ProgressBar';
 import ReadingInput from '../components/ReadingInput';
@@ -48,6 +49,7 @@ export default function QuizScreen({
 
   const quiz = useQuizSession({ deckId, mode, sessionId });
   const isHomework = Boolean(assignmentId ?? quiz.session?.assignment_id);
+  const [confirmingSubmit, setConfirmingSubmit] = useState(false);
 
   if (quiz.status === 'loading') {
     return (
@@ -135,7 +137,9 @@ export default function QuizScreen({
             )}
 
             <View style={styles.rowActions}>
-              {isHomework ? (
+              {/* A handed-in paper offers no "again": the session is spent, and
+                  the server refuses a second submission anyway. */}
+              {isHomework || quiz.isTest ? (
                 <Button label={t('nav.homework')} onPress={() => navigate('homework')} />
               ) : (
                 <Button label={t('quiz.practiseAgain')} onPress={quiz.restart} />
@@ -161,11 +165,18 @@ export default function QuizScreen({
     );
   }
 
-  const { question, result } = quiz;
+  const { question, result, isTest } = quiz;
   const answered = result !== null;
   const isTyped = question.answer_type === 'text';
 
+  //-- While a test is being sat, the only thing an option knows is whether it
+  //-- is the one picked. Correctness arrives with the marks, not before.
+  const picked = quiz.draft[question.id];
+  const pickedOptionId = picked && 'optionId' in picked ? picked.optionId : undefined;
+  const draftText = picked && 'text' in picked ? picked.text : '';
+
   const stateFor = (optionId: string): AnswerState => {
+    if (isTest && !answered) return optionId === pickedOptionId ? 'selected' : 'idle';
     if (!answered) return 'idle';
     if (optionId === result.correct_option_id) return 'revealed';
     if (optionId === result.selected_option_id) return 'incorrect';
@@ -221,7 +232,16 @@ export default function QuizScreen({
 
       {isTyped ? (
         answered ? null : (
-          <ReadingInput onSubmit={quiz.answerText} submitting={quiz.isSubmitting} />
+          <ReadingInput
+            // In a test the box is a draft: it keeps what was typed so coming
+            // back to a question shows your answer, and there is no per-question
+            // submit — the whole paper goes in at the end.
+            value={isTest ? draftText : undefined}
+            onChange={isTest ? (text) => quiz.draftAnswer(question.id, { text }) : undefined}
+            onSubmit={isTest ? () => undefined : quiz.answerText}
+            hideSubmit={isTest}
+            submitting={quiz.isSubmitting}
+          />
         )
       ) : (
         <View style={[styles.options, optionColumns === 2 && styles.optionsGrid]}>
@@ -234,13 +254,49 @@ export default function QuizScreen({
                 label={option.text}
                 badge={OPTION_BADGES[position] ?? String(position + 1)}
                 state={stateFor(option.id)}
-                disabled={answered || quiz.isSubmitting}
-                onPress={() => quiz.answerChoice(option.id)}
+                // A test lets you change your mind right up until you hand in.
+                disabled={(answered && !isTest) || quiz.isSubmitting}
+                onPress={() =>
+                  isTest
+                    ? quiz.draftAnswer(question.id, { optionId: option.id })
+                    : quiz.answerChoice(option.id)
+                }
               />
             </View>
           ))}
         </View>
       )}
+
+      {/* Sitting a test: move between questions freely, hand in at the end. */}
+      {isTest && !answered ? (
+        <View style={styles.testNav}>
+          <Button
+            label={t('quiz.previous')}
+            variant="secondary"
+            onPress={() => quiz.goTo(quiz.questionNumber - 2)}
+            disabled={!quiz.canGoBack || quiz.isSubmitting}
+          />
+          <Text style={[styles.answeredCount, { color: palette.textMuted }]}>
+            {t('quiz.answeredCount', {
+              count: Object.keys(quiz.draft).length,
+              total: quiz.total,
+            })}
+          </Text>
+          {quiz.isLastQuestion ? (
+            <Button
+              label={t('quiz.handIn')}
+              onPress={() => setConfirmingSubmit(true)}
+              loading={quiz.isSubmitting}
+            />
+          ) : (
+            <Button
+              label={t('quiz.nextQuestion')}
+              onPress={quiz.next}
+              disabled={quiz.isSubmitting}
+            />
+          )}
+        </View>
+      ) : null}
 
       {answered ? (
         <View style={styles.feedback}>
@@ -297,6 +353,21 @@ export default function QuizScreen({
       ) : null}
 
       {quiz.error ? <Banner tone="error">{quiz.error}</Banner> : null}
+
+      <ConfirmDialog
+        visible={confirmingSubmit}
+        title={t('quiz.handInTitle')}
+        message={t('quiz.handInConfirm', {
+          answered: Object.keys(quiz.draft).length,
+          total: quiz.total,
+        })}
+        confirmLabel={t('quiz.handIn')}
+        onCancel={() => setConfirmingSubmit(false)}
+        onConfirm={() => {
+          setConfirmingSubmit(false);
+          void quiz.submitPaper();
+        }}
+      />
     </Screen>
   );
 }
@@ -334,6 +405,14 @@ const styles = StyleSheet.create({
   options: {
     gap: spacing.md,
   },
+  testNav: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: spacing.md,
+  },
+  answeredCount: { fontSize: 14, fontWeight: '600' },
   optionsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',

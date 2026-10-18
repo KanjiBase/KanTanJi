@@ -1,4 +1,4 @@
-import type { AnswerResult, QuizMode, QuizSession } from '../types';
+import type { AnswerResult, QuizMode, QuizSession, TestResult } from '../types';
 import { apiRequest } from './client';
 
 export type CreateSessionInput = {
@@ -49,4 +49,27 @@ export function submitAnswer(
 export async function listModes(signal?: AbortSignal): Promise<QuizMode[]> {
   const response = await apiRequest<{ modes: QuizMode[] }>('/quiz/modes', { signal });
   return response.modes;
+}
+
+/**
+ * Hand in a whole test paper.
+ *
+ * Separate from `submitAnswer` because a test is graded in one go: nothing is
+ * revealed, and no bamboo is paid, until the paper is in. The server refuses a
+ * second submission, so a reloaded page cannot score twice.
+ */
+export function submitTest(
+  sessionId: string,
+  answers: { questionId: string; optionId?: string; text?: string }[],
+): Promise<TestResult> {
+  return apiRequest<TestResult>(`/quiz/sessions/${encodeURIComponent(sessionId)}/submit`, {
+    method: 'POST',
+    body: {
+      answers: answers.map((item) => ({
+        question_id: item.questionId,
+        option_id: item.optionId ?? null,
+        text: item.text ?? null,
+      })),
+    },
+  });
 }

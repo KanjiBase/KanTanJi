@@ -139,16 +139,25 @@ print(f"student sees {len(available)} available test(s), open now")
 
 status, sitting = call("POST", f"/tests/{test['id']}/attempts", token=student["token"])
 assert status == 201, sitting
-for question in sitting["questions"]:
-    body = (
-        {"question_id": question["id"], "option_id": question["options"][0]["id"]}
-        if question["answer_type"] == "choice"
-        else {"question_id": question["id"], "text": "がくせい"}
-    )
-    _, graded = call(
-        "POST", f"/quiz/sessions/{sitting['id']}/answers", body, student["token"]
-    )
+# A test is handed in as a whole paper, not graded one answer at a time.
+status, graded = call(
+    "POST",
+    f"/quiz/sessions/{sitting['id']}/submit",
+    {
+        "answers": [
+            (
+                {"question_id": q["id"], "option_id": q["options"][0]["id"]}
+                if q["answer_type"] == "choice"
+                else {"question_id": q["id"], "text": "がくせい"}
+            )
+            for q in sitting["questions"]
+        ]
+    },
+    student["token"],
+)
+assert status == 200, graded
 assert graded["progress"]["finished"] is True
+assert any(r["correct_option_id"] for r in graded["results"]), "the key comes back only now"
 
 status, after = call("GET", "/tests/available", token=student["token"])
 recorded = {item["id"]: item for item in after}[test["id"]]
@@ -184,18 +193,18 @@ assert status == 201, attempt
 print(f"\nattempt has {len(attempt['questions'])} questions worth {attempt['progress']['max_score']}")
 assert attempt["assignment_id"] == homework["id"]
 
-result = None
+answers = []
 for question in attempt["questions"]:
     if question["answer_type"] == "choice":
         key = next(q for q in test["questions"] if q["id"] == question["id"])
         correct = next(o["id"] for o in key["options"] if o["is_correct"])
-        body = {"question_id": question["id"], "option_id": correct}
+        answers.append({"question_id": question["id"], "option_id": correct})
     else:
-        body = {"question_id": question["id"], "text": "がくせい"}
-    status, result = call(
-        "POST", f"/quiz/sessions/{attempt['id']}/answers", body, student["token"]
-    )
-    assert status == 200, result
+        answers.append({"question_id": question["id"], "text": "がくせい"})
+status, result = call(
+    "POST", f"/quiz/sessions/{attempt['id']}/submit", {"answers": answers}, student["token"]
+)
+assert status == 200, result
 
 print(f"final: {result['progress']['score']} / {result['progress']['max_score']}")
 submission = result["submission"]

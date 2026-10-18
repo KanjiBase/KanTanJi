@@ -12,7 +12,7 @@ import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
-import { isTemplate, type Test } from '../types';
+import { isTemplate, type TestForTeacher } from '../types';
 
 /** Reads an ISO timestamp as a short local date and time. */
 function formatWhen(iso: string, locale: string): string {
@@ -38,10 +38,10 @@ export default function TestsScreen() {
   const { isWide } = useResponsive();
   const { navigate } = useNavigation();
 
-  const [tests, setTests] = useState<Test[] | null>(null);
+  const [tests, setTests] = useState<TestForTeacher[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<Test | null>(null);
+  const [deleting, setDeleting] = useState<TestForTeacher | null>(null);
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(
@@ -154,6 +154,38 @@ export default function TestsScreen() {
                   </Text>
                 ) : null}
 
+                {/* Who has sat it — the same information homework gives, minus
+                    the pass mark and lateness a test does not have. */}
+                {isTemplate(test) ? null : (
+                  <>
+                    <Text style={[styles.meta, { color: palette.textMuted }]}>
+                      {t('tests.satProgress', {
+                        sat: test.sat_count,
+                        total: test.class_size,
+                      })}
+                    </Text>
+                    {test.results.length > 0 ? (
+                      <View style={[styles.results, { borderTopColor: palette.border }]}>
+                        {test.results.map((row) => (
+                          <View key={row.student_id} style={styles.resultRow}>
+                            <Text style={[styles.resultName, { color: palette.text }]}>
+                              {row.display_name}
+                            </Text>
+                            <Text style={[styles.resultScore, { color: palette.textMuted }]}>
+                              {row.best_score} / {row.max_score} ·{' '}
+                              {t('homework.attempts', { count: row.attempts })}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    ) : (
+                      <Text style={[styles.meta, { color: palette.textMuted }]}>
+                        {t('tests.nobodySatYet')}
+                      </Text>
+                    )}
+                  </>
+                )}
+
                 <View style={styles.actions}>
                   <Button
                     label={t('common.edit')}
@@ -210,6 +242,20 @@ const styles = StyleSheet.create({
   testTitle: { fontSize: 19, fontWeight: '700', flexShrink: 1 },
   tag: { borderRadius: radius.pill, paddingVertical: 2, paddingHorizontal: spacing.sm },
   tagText: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
+  results: {
+    borderTopWidth: 1,
+    paddingTop: spacing.sm,
+    marginTop: spacing.xs,
+    gap: spacing.xs,
+  },
+  resultRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  resultName: { fontSize: 14, fontWeight: '600', flexShrink: 1 },
+  resultScore: { fontSize: 13 },
   actions: {
     flexDirection: 'row',
     flexWrap: 'wrap',

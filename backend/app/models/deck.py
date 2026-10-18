@@ -47,10 +47,26 @@ class DeckMeta(BaseModel):
     title: str
     kanji_count: int
     vocab_count: int
-    #: True for decks a learner assembled themselves.
+    #: True for anything that is not a shared library deck.
     is_custom: bool = False
+    #: Which kind it is: library, personal or custom.
+    kind: str = "library"
+    #: True when the user who asked owns it. A deck shared with your class is
+    #: visible but not yours.
+    is_owner: bool = False
     #: For custom decks, the public id of the deck their selections point into.
     source_deck_id: str | None = None
+
+    @property
+    def can_edit(self) -> bool:
+        """Whether the deck builder can open it.
+
+        Three things have to line up, and conflating them is what let the UI
+        offer an Edit button on a classmate's deck: it must be a *custom*
+        selection (personal imports own their rows and have nothing to select),
+        and it must be *yours*.
+        """
+        return self.is_owner and self.kind == "custom"
 
 
 class Deck(BaseModel):
@@ -59,6 +75,8 @@ class Deck(BaseModel):
     title: str
     entries: list[KanjiEntry]
     is_custom: bool = False
+    kind: str = "library"
+    is_owner: bool = False
     source_deck_id: str | None = None
 
     @property
@@ -74,5 +92,7 @@ class Deck(BaseModel):
             kanji_count=len(self.entries),
             vocab_count=len(self.vocab),
             is_custom=self.is_custom,
+            kind=self.kind,
+            is_owner=self.is_owner,
             source_deck_id=self.source_deck_id,
         )

@@ -197,6 +197,29 @@ with TestClient(app) as client:
     assert client.delete(f"/api/v1/decks/{deck_id}", headers=student["auth"]).status_code == 404
     print("a shared deck is read-only for students")
 
+    # ...and the deck list has to *say* so, or the client cannot know. This is
+    # the bug that put an Edit button on a classmate's deck: `is_custom` means
+    # "not a library deck", which is true for a shared deck too.
+    listing = {d["id"]: d for d in client.get("/api/v1/decks", headers=student["auth"]).json()["decks"]}
+    theirs = listing[deck_id]
+    assert theirs["is_custom"] is True, "it is not a library deck"
+    assert theirs["is_owner"] is False, "but it is not the student's"
+    assert theirs["can_edit"] is False, "so the builder must not offer to open it"
+    assert theirs["can_be_source"] is False, "a custom deck owns no rows to select from"
+    print("the student's listing marks it visible but not editable")
+
+    # The teacher's own copy is editable, and their own import can be a source.
+    mine = {d["id"]: d for d in client.get("/api/v1/decks", headers=teacher["auth"]).json()["decks"]}
+    assert mine[deck_id]["can_edit"] is True and mine[deck_id]["is_owner"] is True
+    assert mine[DECK]["can_be_source"] is True and mine[DECK]["can_edit"] is False
+    print("the owner can edit it; the library deck can be a source but not edited")
+
+    # Refusals never quote an internal id back at the reader.
+    refused = client.get(f"/api/v1/decks/custom/{deck_id}", headers=student["auth"])
+    assert refused.status_code == 404, refused.text
+    assert deck_id not in refused.json()["detail"], refused.json()
+    print(f"refusal reads: {refused.json()['detail']!r}")
+
     # They can practise it.
     practice = client.post(
         "/api/v1/quiz/sessions",
@@ -361,16 +384,39 @@ with TestClient(app) as client:
     sitting = attempt.json()
     print(f"student started the test: {len(sitting['questions'])} questions")
 
-    for question in sitting["questions"]:
-        body = (
-            {"question_id": question["id"], "option_id": question["options"][0]["id"]}
-            if question["answer_type"] == "choice"
-            else {"question_id": question["id"], "text": "がくせい"}
+    # A test is handed in as a whole paper. Nothing about correctness comes
+    # back before that — which is what lets the student change their mind.
+    answers = [
+        (
+            {"question_id": q["id"], "option_id": q["options"][0]["id"]}
+            if q["answer_type"] == "choice"
+            else {"question_id": q["id"], "text": "がくせい"}
         )
-        last = client.post(
-            f"/api/v1/quiz/sessions/{sitting['id']}/answers", json=body, headers=student["auth"]
-        ).json()
-    assert last["progress"]["finished"] is True
+        for q in sitting["questions"]
+    ]
+    handed_in = client.post(
+        f"/api/v1/quiz/sessions/{sitting['id']}/submit",
+        json={"answers": answers},
+        headers=student["auth"],
+    )
+    assert handed_in.status_code == 200, handed_in.text
+    marked = handed_in.json()
+    assert marked["progress"]["finished"] is True
+    assert len(marked["results"]) == len(sitting["questions"])
+    # Only now does the key come back.
+    assert any(r["correct_option_id"] for r in marked["results"]), marked["results"]
+    print(f"handed in: {marked['progress']['score']}/{marked['progress']['max_score']}")
+
+    # Handing the same paper in twice must not score twice.
+    again = client.post(
+        f"/api/v1/quiz/sessions/{sitting['id']}/submit",
+        json={"answers": answers},
+        headers=student["auth"],
+    )
+    print(f"resubmitting -> {again.status_code}: {again.json()['detail']}")
+    assert again.status_code == 400
+
+    last = {"progress": marked["progress"]}
 
     # The attempt is recorded against the test, not against any homework.
     after = {item["id"]: item for item in client.get(
@@ -387,6 +433,45 @@ with TestClient(app) as client:
     outsider = client.post(f"/api/v1/tests/{test['id']}/attempts", headers=other_teacher["auth"])
     assert outsider.status_code == 404, outsider.text
     print("a non-member cannot start it")
+
+    # ...and the teacher sees who has sat it, the same way they see homework.
+    owned = {item["id"]: item for item in client.get("/api/v1/tests", headers=teacher["auth"]).json()}
+    mine = owned[test["id"]]
+    assert mine["sat_count"] == 1, mine
+    assert mine["class_size"] >= 1
+    standing = mine["results"][0]
+    assert standing["display_name"] == student["name"]
+    assert standing["attempts"] == 1 and standing["best_score"] == marked["progress"]["score"]
+    print(
+        f"teacher sees {mine['sat_count']}/{mine['class_size']} sat; "
+        f"{standing['display_name']} best {standing['best_score']}/{standing['max_score']}"
+    )
+
+    # A second, worse attempt must not lower the standing.
+    retake = client.post(f"/api/v1/tests/{test['id']}/attempts", headers=student["auth"]).json()
+    client.post(
+        f"/api/v1/quiz/sessions/{retake['id']}/submit",
+        json={
+            "answers": [
+                {"question_id": q["id"], "text": "まちがい"}
+                for q in retake["questions"]
+                if q["answer_type"] == "text"
+            ]
+        },
+        headers=student["auth"],
+    )
+    after_retake = {item["id"]: item for item in client.get("/api/v1/tests", headers=teacher["auth"]).json()}
+    again_standing = after_retake[test["id"]]["results"][0]
+    assert again_standing["attempts"] == 2
+    assert again_standing["best_score"] == standing["best_score"], "the best attempt stands"
+    print(f"after a worse retake: {again_standing['attempts']} attempts, best still {again_standing['best_score']}")
+
+    # The template nobody sat reports an empty sheet rather than missing fields.
+    assert owned[template["id"]]["results"] == []
+    assert owned[template["id"]]["class_size"] == 0
+
+    # A student must never see the results sheet.
+    assert client.get("/api/v1/tests", headers=student["auth"]).status_code == 403
 
     # ---------------------------------------------------------- homework --
     print("\n--- homework ---")
@@ -457,21 +542,33 @@ with TestClient(app) as client:
     assert paper["progress"]["max_score"] == 3.0
     assert all(q["options"] == [] or len(q["options"]) >= 2 for q in paper["questions"])
 
+    # Grading one answer at a time is refused for a test: that endpoint answers
+    # with the correct option, so leaving it open would leak the key.
+    leak = client.post(
+        f"/api/v1/quiz/sessions/{paper['id']}/answers",
+        json={"question_id": paper["questions"][0]["id"], "option_id": "x"},
+        headers=student["auth"],
+    )
+    print(f"answering a test one question at a time -> {leak.status_code}: {leak.json()['detail']}")
+    assert leak.status_code == 400
+
     # Answer everything correctly: pick the right option, type the right reading.
-    result = None
+    answers = []
     for question in paper["questions"]:
         if question["answer_type"] == "choice":
             # The student view hides which is correct, so use the teacher's key.
             key = next(q for q in test["questions"] if q["id"] == question["id"])
             correct = next(o["id"] for o in key["options"] if o["is_correct"])
-            body = {"question_id": question["id"], "option_id": correct}
+            answers.append({"question_id": question["id"], "option_id": correct})
         else:
-            body = {"question_id": question["id"], "text": "がくせい"}
-        response = client.post(
-            f"/api/v1/quiz/sessions/{paper['id']}/answers", json=body, headers=student["auth"]
-        )
-        assert response.status_code == 200, response.text
-        result = response.json()
+            answers.append({"question_id": question["id"], "text": "がくせい"})
+    response = client.post(
+        f"/api/v1/quiz/sessions/{paper['id']}/submit",
+        json={"answers": answers},
+        headers=student["auth"],
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()
 
     print(f"final progress: {result['progress']}")
     assert result["progress"]["score"] == 3.0
@@ -491,15 +588,20 @@ with TestClient(app) as client:
     retry = client.post(
         f"/api/v1/assignments/{assignment['id']}/attempts", headers=student["auth"]
     ).json()
-    for question in retry["questions"]:
-        body = (
-            {"question_id": question["id"], "option_id": question["options"][0]["id"]}
-            if question["answer_type"] == "choice"
-            else {"question_id": question["id"], "text": "まちがい"}
-        )
-        last = client.post(
-            f"/api/v1/quiz/sessions/{retry['id']}/answers", json=body, headers=student["auth"]
-        ).json()
+    client.post(
+        f"/api/v1/quiz/sessions/{retry['id']}/submit",
+        json={
+            "answers": [
+                (
+                    {"question_id": q["id"], "option_id": q["options"][0]["id"]}
+                    if q["answer_type"] == "choice"
+                    else {"question_id": q["id"], "text": "まちがい"}
+                )
+                for q in retry["questions"]
+            ]
+        },
+        headers=student["auth"],
+    )
     after = client.get(f"/api/v1/assignments/{assignment['id']}", headers=teacher["auth"]).json()
     standing = after["submissions"][0]
     print(f"after a worse retry: {standing['attempts']} attempts, best {standing['best_score']}, passed={standing['passed']}")

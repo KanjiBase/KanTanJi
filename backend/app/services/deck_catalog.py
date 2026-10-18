@@ -50,7 +50,13 @@ class DeckCatalog:
     async def resolve(self, deck_id: str, user_id: str | None) -> Deck | None:
         """A ready-to-use deck, or ``None`` when it does not exist for this user."""
         row = await self._visible_row(deck_id, user_id)
-        return await self._decks.load(row) if row else None
+        if row is None:
+            return None
+        deck = await self._decks.load(row)
+        # The repository has no idea who is asking; this layer does.
+        owner = _owner_uuid(user_id)
+        deck.is_owner = owner is not None and row.owner_id == owner
+        return deck
 
     async def _visible_row(self, deck_id: str, user_id: str | None) -> models.Deck | None:
         row = await self._decks.resolve(deck_id)
@@ -95,7 +101,7 @@ class DeckCatalog:
 
         source = await self._visible_row(source_deck_id, owner_id)
         if source is None or source.kind not in CONTENT_KINDS:
-            raise DeckCatalogError(f"Deck '{source_deck_id}' was not found.")
+            raise DeckCatalogError("That deck was not found.")
 
         deck = await self._decks.create_custom(
             owner_id=owner, title=_clean_title(title), source=source
@@ -113,7 +119,7 @@ class DeckCatalog:
     ) -> Deck:
         row = await self._owned_row(deck_id, owner_id)
         if row is None or row.kind is not DeckKind.custom:
-            raise DeckCatalogError(f"Deck '{deck_id}' was not found.")
+            raise DeckCatalogError("That deck was not found.")
         source = await self._session.get(models.Deck, row.source_deck_id)
         if source is None:
             raise DeckCatalogError("The deck this was built from no longer exists.")
@@ -133,7 +139,7 @@ class DeckCatalog:
         """Delete a deck the caller owns. The shared library is not deletable here."""
         row = await self._owned_row(deck_id, owner_id)
         if row is None:
-            raise DeckCatalogError(f"Deck '{deck_id}' was not found.")
+            raise DeckCatalogError("That deck was not found.")
         await self._decks.delete(row)
 
     async def _apply_selection(

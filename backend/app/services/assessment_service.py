@@ -20,6 +20,7 @@ from app.models.classroom import (
     SubmissionSummary,
     Test,
     TestForStudent,
+    TestForTeacher,
 )
 from app.models.user import User
 from app.repositories.assessment_repository import AssessmentRepository
@@ -52,12 +53,38 @@ class AssessmentService:
     # ==================================================================
     # Tests
     # ==================================================================
-    async def list_tests(self, teacher: User) -> list[Test]:
+    async def list_tests(self, teacher: User) -> list[TestForTeacher]:
+        """The teacher's own tests, each with how their classes are doing.
+
+        Decorated the same way homework is: one query for every result across
+        every test, and one for class sizes, rather than a pair per test.
+        """
         teacher_id = _require_uuid(teacher.id)
-        return [
-            AssessmentRepository.test_to_domain(row, include_answers=True)
-            for row in await self._assessments.tests_for_teacher(teacher_id)
-        ]
+        rows = await self._assessments.tests_for_teacher(teacher_id)
+        results = await self._assessments.test_summaries([row.id for row in rows])
+
+        # Class sizes, for "4 of 12 have sat this".
+        classroom_ids = {room.id for row in rows for room in row.classrooms}
+        member_counts = await self._classrooms.counts(list(classroom_ids))
+
+        tests: list[TestForTeacher] = []
+        for row in rows:
+            base = AssessmentRepository.test_to_domain(row, include_answers=True)
+            sat = results.get(row.id, [])
+            tests.append(
+                TestForTeacher(
+                    **base.model_dump(),
+                    results=sat,
+                    # A test can be set for several classes, so the cohort is
+                    # the sum of them. Overlapping membership would double-count,
+                    # which is why this is "places", not "people".
+                    class_size=sum(
+                        member_counts.get(room.id, (0, 0))[0] for room in row.classrooms
+                    ),
+                    sat_count=len(sat),
+                )
+            )
+        return tests
 
     async def get_test(self, test_id: str, user: User) -> Test:
         row = await self._assessments.get_test(test_id)

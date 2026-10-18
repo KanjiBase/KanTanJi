@@ -2,7 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { ApiError } from '../api/client';
 import { listDecks } from '../api/decks';
-import { createSession, fetchSession, submitAnswer, type AnswerInput } from '../api/quiz';
+import {
+  createSession,
+  fetchSession,
+  submitAnswer,
+  submitTest,
+  type AnswerInput,
+} from '../api/quiz';
 import { useGarden } from '../context/GardenContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useI18n } from '../i18n';
@@ -13,7 +19,12 @@ import {
   isOfflineSession,
   OfflineQuizError,
 } from '../offline/session';
-import type { AnswerResult, QuizQuestion, QuizSession } from '../types';
+import type {
+  AnswerResult,
+  QuizQuestion,
+  QuizSession,
+  SubmissionSummary,
+} from '../types';
 
 export type QuizStatus = 'loading' | 'ready' | 'error';
 
@@ -51,6 +62,10 @@ export function useQuizSession({
   const [results, setResults] = useState<Record<string, AnswerResult>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  //-- Set by a test submission, where these are session-level rather than
+  //-- accumulated one answer at a time.
+  const [submissionOverride, setSubmissionOverride] = useState<SubmissionSummary | null>(null);
+  const [bambooOverride, setBambooOverride] = useState<number | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -60,6 +75,10 @@ export function useQuizSession({
     setSession(null);
     setResults({});
     setIndex(0);
+    setDraft({});
+    setIsSubmitted(false);
+    setSubmissionOverride(null);
+    setBambooOverride(null);
 
     (async () => {
       try {
@@ -117,13 +136,15 @@ export function useQuizSession({
 
   const answered = Object.values(results);
   const score = answered.reduce((total, item) => total + item.score, 0);
-  const bambooEarned = answered.reduce((total, item) => total + item.bamboo_awarded, 0);
+  const bambooEarned =
+    bambooOverride ?? answered.reduce((total, item) => total + item.bamboo_awarded, 0);
   const isFinished = questions.length > 0 && answered.length === questions.length;
   const isLastQuestion = index === questions.length - 1;
   //-- Points available. Equals the question count unless a teacher weighted them.
   const maxScore = questions.reduce((total, item) => total + (item.points ?? 1), 0);
   //-- Filed with the teacher on the last answer of a homework attempt.
-  const submission = answered.find((item) => item.submission !== null)?.submission ?? null;
+  const submission =
+    submissionOverride ?? answered.find((item) => item.submission !== null)?.submission ?? null;
 
   const answer = useCallback(
     async (input: AnswerInput) => {
@@ -150,6 +171,69 @@ export function useQuizSession({
 
   const answerChoice = useCallback((optionId: string) => answer({ optionId }), [answer]);
   const answerText = useCallback((text: string) => answer({ text }), [answer]);
+
+  /**
+   * A test is answered differently: nothing is sent until the paper is handed
+   * in, so the student can go back and change their mind without the server
+   * telling them what was right.
+   */
+  const isTest = session?.mode === 'test';
+  const [draft, setDraft] = useState<Record<string, AnswerInput>>({});
+  const [isSubmitted, setIsSubmitted] = useState(false);
+
+  const draftAnswer = useCallback((questionId: string, input: AnswerInput) => {
+    setDraft((current) => ({ ...current, [questionId]: input }));
+  }, []);
+
+  const submitPaper = useCallback(async () => {
+    if (!session || isSubmitting || isSubmitted) return;
+    setIsSubmitting(true);
+    setError(null);
+    try {
+      const marked = await submitTest(
+        session.id,
+        session.questions.map((question) => {
+          const input = draft[question.id];
+          return {
+            questionId: question.id,
+            optionId: input && 'optionId' in input ? input.optionId : undefined,
+            text: input && 'text' in input ? input.text : undefined,
+          };
+        }),
+      );
+      // Fold the marks into the same shape the practice path produces, so the
+      // results screen does not need to know which way the answers arrived.
+      setResults(
+        Object.fromEntries(
+          marked.results.map((item) => [
+            item.question_id,
+            {
+              ...item,
+              progress: marked.progress,
+              bamboo_awarded: 0,
+              bamboo_balance: marked.bamboo_balance,
+              submission: null,
+            } as AnswerResult,
+          ]),
+        ),
+      );
+      setSubmissionOverride(marked.submission);
+      setBambooOverride(marked.bamboo_awarded);
+      setIsSubmitted(true);
+      if (marked.bamboo_balance !== null) syncBalance(marked.bamboo_balance);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('common.unknownError'));
+    } finally {
+      setIsSubmitting(false);
+    }
+  }, [session, draft, isSubmitting, isSubmitted, syncBalance, t]);
+
+  const goTo = useCallback(
+    (position: number) => {
+      setIndex(Math.max(0, Math.min(position, questions.length - 1)));
+    },
+    [questions.length],
+  );
 
   const next = useCallback(() => {
     setIndex((current) => Math.min(current + 1, questions.length - 1));
@@ -178,5 +262,14 @@ export function useQuizSession({
     answerText,
     next,
     restart,
+    /** True for a teacher's test: answers are collected, then handed in. */
+    isTest,
+    /** What has been picked so far, by question id. Tests only. */
+    draft,
+    draftAnswer,
+    submitPaper,
+    isSubmitted,
+    goTo,
+    canGoBack: index > 0,
   };
 }

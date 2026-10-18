@@ -11,13 +11,14 @@ from sqlalchemy.orm import selectinload
 
 from app.db import models
 from app.models.classroom import (
+    AnswerType,
     Assignment,
     AssignmentKind,
-    AnswerType,
     SubmissionSummary,
     Test,
     TestOption,
     TestQuestion,
+    TestResultSummary,
 )
 from app.repositories.classroom_repository import as_uuid
 
@@ -136,6 +137,50 @@ class AssessmentRepository:
         return {
             test_id: (best, attempts)
             for test_id, best, attempts in await self._session.execute(stmt)
+        }
+
+    async def test_summaries(
+        self, test_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, list[TestResultSummary]]:
+        """Best attempt per student, per test — the teacher's view.
+
+        Mirrors `summaries` for homework, minus the pass mark and lateness a
+        test does not have. One query for every test the teacher owns, rather
+        than one per test.
+        """
+        if not test_ids:
+            return {}
+
+        stmt = (
+            select(models.TestSubmission)
+            .where(models.TestSubmission.test_id.in_(test_ids))
+            .options(selectinload(models.TestSubmission.student))
+        )
+
+        grouped: dict[uuid.UUID, dict[uuid.UUID, TestResultSummary]] = {}
+        for row in await self._session.scalars(stmt):
+            per_test = grouped.setdefault(row.test_id, {})
+            current = per_test.get(row.student_id)
+            if current is None:
+                current = TestResultSummary(
+                    student_id=str(row.student_id),
+                    display_name=row.student.display_name,
+                    max_score=row.max_score,
+                )
+                per_test[row.student_id] = current
+
+            current.attempts += 1
+            # The standing is the best attempt, as it is for homework: sitting
+            # a paper again can only help.
+            if row.score > current.best_score or current.attempts == 1:
+                current.best_score = row.score
+                current.max_score = row.max_score
+            if current.last_submitted_at is None or row.submitted_at > current.last_submitted_at:
+                current.last_submitted_at = row.submitted_at
+
+        return {
+            test_id: sorted(students.values(), key=lambda s: s.display_name.lower())
+            for test_id, students in grouped.items()
         }
 
     async def test_submissions(self, test_id: uuid.UUID) -> list[models.TestSubmission]:

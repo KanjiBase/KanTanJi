@@ -30,6 +30,10 @@ from app.services.generators import (
 from app.services.kana import diff_readings, normalise_reading
 
 
+#: `mode` of a session built from a teacher's stored questions.
+TEST_MODE = "test"
+
+
 class QuizError(Exception):
     """Raised when a quiz cannot be created or answered."""
 
@@ -236,7 +240,7 @@ class QuizService:
             id=uuid.uuid4().hex,
             deck_id=str(test.id),
             deck_title=test.title,
-            mode="test",
+            mode=TEST_MODE,
             owner_id=owner_id,
             questions=questions,
             assignment_id=assignment_id,
@@ -265,6 +269,12 @@ class QuizService:
         new balance (``None`` for guests, who have no wallet).
         """
         session = self.get_session(session_id)
+        # A test is handed in as a whole paper. Refused here and not only in the
+        # UI: this endpoint answers with `correct_option_id`, so leaving it open
+        # on a test session would let anyone read the key one question at a
+        # time and make the "nothing until you submit" rule decorative.
+        if session.mode == TEST_MODE:
+            raise QuizError("Hand this test in as a whole paper.")
         question = session.question(question_id)
         if question is None:
             raise QuizError("Question does not belong to this quiz session.")
@@ -281,6 +291,51 @@ class QuizService:
         # worth, so a heavily weighted test question cannot farm bamboo.
         awarded, balance = await self._reward(session, question.credit)
         return question, awarded, balance
+
+    async def submit_all(
+        self, session_id: str, answers: list[tuple[str, str | None, str | None]]
+    ) -> tuple[QuizSession, int, int | None]:
+        """Grade a whole paper at once, the way a test is sat.
+
+        Practice grades one answer at a time because immediate feedback is the
+        point. A test must not work that way: showing whether an answer was
+        right before the paper is handed in tells the student what to change,
+        and letting them change it would hand out bamboo per toggle. So the
+        answers are collected on the client, sent together, and graded once.
+
+        Refuses a session that is already finished, which is what stops a paper
+        being submitted twice.
+        """
+        session = self.get_session(session_id)
+        if session.mode != TEST_MODE:
+            raise QuizError("Only a test is handed in as a whole paper.")
+        if session.is_finished:
+            raise QuizError("This test has already been submitted.")
+
+        provided = {question_id: (option_id, text) for question_id, option_id, text in answers}
+        unknown = provided.keys() - {question.id for question in session.questions}
+        if unknown:
+            raise QuizError("An answer does not belong to this test.")
+
+        for question in session.questions:
+            option_id, text = provided.get(question.id, (None, None))
+            if question.answer_type == "choice":
+                # An unanswered question scores zero rather than blocking the
+                # submission: running out of time is a legitimate way to finish.
+                if option_id:
+                    self._grade_choice(question, option_id)
+                else:
+                    question.credit = 0.0
+            else:
+                if (text or "").strip():
+                    self._grade_text(question, text)
+                else:
+                    question.credit = 0.0
+            question.answered = True
+
+        # One payout for the paper, from its total credit.
+        awarded, balance = await self._reward(session, sum(q.credit for q in session.questions))
+        return session, awarded, balance
 
     # -- grading ---------------------------------------------------------
     @staticmethod

@@ -10,10 +10,13 @@ from app.schemas.quiz import (
     AnswerResponse,
     CreateSessionRequest,
     DiffCellPublic,
+    QuestionResult,
     QuizModeInfo,
     QuizModesResponse,
     QuizSessionPublic,
     SessionProgress,
+    SubmitTestRequest,
+    TestResultResponse,
 )
 from app.services.assessment_service import AssessmentError
 from app.services.generators import available_generators
@@ -121,4 +124,56 @@ async def answer_question(
         progress=SessionProgress.from_session(session),
         bamboo_awarded=awarded,
         bamboo_balance=balance,
+    )
+
+
+@router.post("/sessions/{session_id}/submit", response_model=TestResultResponse)
+async def submit_test(
+    session_id: str,
+    payload: SubmitTestRequest,
+    quiz: QuizServiceDep,
+    assessments: AssessmentServiceDep,
+    db: SessionDep,
+    user: OptionalUserDep,
+) -> TestResultResponse:
+    """Hand in a whole paper.
+
+    Separate from `/answers` because a test is graded in one go: nothing is
+    revealed, and nothing is paid out, until the paper is in. Submitting twice
+    is refused by the service, so a reloaded page cannot double-score.
+    """
+    try:
+        session, awarded, balance = await quiz.submit_all(
+            session_id,
+            [(item.question_id, item.option_id, item.text) for item in payload.answers],
+        )
+    except QuizError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    submission = None
+    if session.assignment_id and user is not None:
+        try:
+            assignment = await assessments.assignment_for_attempt(session.assignment_id, user)
+            submission = await assessments.record_attempt(
+                assignment, user, score=session.score, max_score=session.max_score
+            )
+        except AssessmentError as exc:
+            logger.warning("Could not record attempt at %s: %s", session.assignment_id, exc)
+
+    if session.test_id and user is not None:
+        try:
+            await assessments.record_test_attempt(
+                session.test_id, user, score=session.score, max_score=session.max_score
+            )
+        except AssessmentError as exc:
+            logger.warning("Could not record test attempt at %s: %s", session.test_id, exc)
+
+    await db.commit()
+
+    return TestResultResponse(
+        results=[QuestionResult.from_question(question) for question in session.questions],
+        progress=SessionProgress.from_session(session),
+        bamboo_awarded=awarded,
+        bamboo_balance=balance,
+        submission=submission,
     )
