@@ -30,6 +30,16 @@ FULL_CREDIT = 1.0
 PARTIAL_CREDIT = 0.5
 
 
+def credit_for(distance: int) -> float:
+    """Credit for a typed reading that is ``distance`` edits from the answer.
+
+    Exactly one character off -- a substitution, a missing kana or one too many
+    -- still earns half a point. Shared by live grading and by the re-grading of
+    sessions a device played offline, so the two cannot disagree.
+    """
+    return FULL_CREDIT if distance == 0 else PARTIAL_CREDIT if distance == 1 else 0.0
+
+
 @dataclass
 class QuestionOption:
     id: str

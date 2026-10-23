@@ -117,8 +117,10 @@ hide furi hotkey
     na mobilu lepsi placement
 
 reader exmaple button inam / mensi / hintlike
+    kanji prec - velky priestor na malo info
 
 syncing
 
 test / sablona pro llmko - na vytvorenie otazok csv/json
 
+zrusit preciarknutie

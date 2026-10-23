@@ -8,6 +8,7 @@ import OfflineBanner from './src/components/OfflineBanner';
 import { AuthProvider } from './src/context/AuthContext';
 import { GardenProvider } from './src/context/GardenContext';
 import { NetworkProvider } from './src/context/NetworkContext';
+import { SyncProvider } from './src/context/SyncContext';
 import { useResponsive } from './src/hooks/useResponsive';
 import { I18nProvider } from './src/i18n';
 import { NavigationProvider } from './src/navigation/NavigationContext';
@@ -51,11 +52,15 @@ export default function App() {
       <I18nProvider>
         <NetworkProvider>
           <AuthProvider>
-            <GardenProvider>
-              <NavigationProvider>
-                <AppShell />
-              </NavigationProvider>
-            </GardenProvider>
+            {/* Sync needs to know who is signed in and what the connection
+                is; the garden replays the sync queue, so it sits inside. */}
+            <SyncProvider>
+              <GardenProvider>
+                <NavigationProvider>
+                  <AppShell />
+                </NavigationProvider>
+              </GardenProvider>
+            </SyncProvider>
           </AuthProvider>
         </NetworkProvider>
       </I18nProvider>

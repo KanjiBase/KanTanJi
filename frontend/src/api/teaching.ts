@@ -1,3 +1,5 @@
+import { HOMEWORK_KEY, TESTS_KEY } from '../offline/cache';
+import { cached } from '../offline/cached';
 import type {
   Assignment,
   AssignmentKind,
@@ -120,8 +122,9 @@ export function updateTest(id: string, input: Partial<TestDraft>): Promise<Test>
 }
 
 /** Tests set for a class this student is in, answer keys stripped. */
+/** Tests set for you. Kept on the device so the list shows offline, closed. */
 export function listAvailableTests(signal?: AbortSignal): Promise<TestForStudent[]> {
-  return apiRequest<TestForStudent[]>('/tests/available', { signal });
+  return cached(TESTS_KEY, () => apiRequest<TestForStudent[]>('/tests/available', { signal }));
 }
 
 /** Sit a test directly, outside any homework. */
@@ -141,10 +144,13 @@ export async function listAssignments(
   signal?: AbortSignal,
 ): Promise<Assignment[]> {
   const query = classroomId ? `?classroom_id=${encodeURIComponent(classroomId)}` : '';
-  const response = await apiRequest<{ assignments: Assignment[] }>(`/assignments${query}`, {
-    signal,
-  });
-  return response.assignments;
+  const fetchAll = async () =>
+    (await apiRequest<{ assignments: Assignment[] }>(`/assignments${query}`, { signal }))
+      .assignments;
+  // Only the unfiltered list — "all my homework" — is kept on the device; it
+  // is what the Homework page shows, and what deck homework is started from
+  // offline.
+  return classroomId ? fetchAll() : cached(HOMEWORK_KEY, fetchAll);
 }
 
 export type AssignmentDraft = {

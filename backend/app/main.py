@@ -61,6 +61,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
+        # A cross-origin page only sees the headers listed here. The deck ETag
+        # must be among them, or a web client served from another origin could
+        # never revalidate its offline copies.
+        expose_headers=["ETag"],
     )
 
     app.include_router(api_router, prefix=settings.api_v1_prefix)

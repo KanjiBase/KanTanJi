@@ -441,6 +441,13 @@ class AssignmentSubmission(Base):
     submitted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )
+    #: Done on the device without a connection and handed in by a later sync.
+    #: ``submitted_at`` is then the time the device says the work was finished —
+    #: a claim, not a measurement — so the teacher is shown which attempts
+    #: rest on it.
+    completed_offline: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    #: When the server actually received an offline attempt. Null for online ones.
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     assignment: Mapped[Assignment] = relationship(back_populates="submissions")
     student: Mapped[User] = relationship(lazy="joined")
@@ -501,8 +508,15 @@ class GardenItem(Base):
     """
 
     __tablename__ = "garden_items"
+    __table_args__ = (
+        UniqueConstraint("user_id", "client_id", name="uq_garden_items_user_id_client_id"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    #: The id the device gave an item it placed while offline. Later queued
+    #: operations on that item can only name it this way, because the server id
+    #: did not exist yet when they were recorded.
+    client_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("gardens.user_id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -519,3 +533,39 @@ class GardenItem(Base):
 
     garden: Mapped[Garden] = relationship(back_populates="items")
     plant: Mapped[Plant] = relationship(lazy="joined")
+
+
+# --------------------------------------------------------------------------
+# Offline sync
+# --------------------------------------------------------------------------
+class SyncReceipt(Base):
+    """One operation a device queued offline, as the server dealt with it.
+
+    This table is what makes sync safe to retry. A device that loses the
+    response to a sync it sent cannot know which of its operations landed, so it
+    simply sends them all again; the server finds each one here by
+    ``(user_id, op_id)`` and answers with the stored outcome instead of
+    applying it a second time. Without it, a flaky connection would pay out
+    bamboo twice.
+
+    Rejected operations are stored too, so a retry is rejected the same way
+    rather than given a second chance under different circumstances.
+    """
+
+    __tablename__ = "sync_receipts"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    #: Generated on the device when the operation was queued.
+    op_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: ``applied`` or ``rejected``.
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    #: What the device is told about this operation — the same on every replay.
+    result: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    #: When the device says it recorded the operation.
+    client_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )

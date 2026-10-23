@@ -13,11 +13,12 @@ from __future__ import annotations
 
 import logging
 import math
+import uuid
 from datetime import datetime, timezone
 
 from app.core.config import Settings
 from app.db import models
-from app.models.garden import CareStage, Garden, GardenCare, Ground, Plant
+from app.models.garden import CareStage, Garden, GardenCare, GardenRules, Ground, Plant
 from app.repositories.garden_repository import GardenRepository
 
 logger = logging.getLogger(__name__)
@@ -90,12 +91,24 @@ class GardenService:
         )
         return 1 if gap else min(target, streak + 1)
 
-    async def record_practice(self, user_id: str) -> None:
-        """Note that a practice session was finished."""
+    async def record_practice(self, user_id: str, at: datetime | None = None) -> None:
+        """Note that a practice session was finished — now, or at ``at``.
+
+        ``at`` is for sessions played offline and synced later. Such a session
+        can arrive *after* a newer one has already been recorded, and replaying
+        it then would move ``last_practised_at`` backwards and make a healthy
+        garden look neglected. So an out-of-order session is simply not counted
+        towards care: it still earned its bamboo, but the garden only ever
+        moves forward in time, which keeps :meth:`next_streak` a plain
+        function of "the last session and this one".
+        """
         row = await self._require_row(user_id)
-        now = _now()
-        row.care_streak = self.next_streak(row.last_practised_at, row.care_streak, now)
-        row.last_practised_at = now
+        when = at or _now()
+        last = row.last_practised_at
+        if last is not None and _as_utc(when) < _as_utc(last):
+            return
+        row.care_streak = self.next_streak(last, row.care_streak, when)
+        row.last_practised_at = when
         await self._gardens.flush()
 
     # -- garden ----------------------------------------------------------
@@ -110,7 +123,14 @@ class GardenService:
         return GardenRepository.to_domain(row, self.care_for(row))
 
     async def place(
-        self, user_id: str, *, plant_id: str, x: float, y: float, scale: float | None = None
+        self,
+        user_id: str,
+        *,
+        plant_id: str,
+        x: float,
+        y: float,
+        scale: float | None = None,
+        client_id: uuid.UUID | None = None,
     ) -> Garden:
         plant = await self._gardens.get_plant(plant_id)
         if plant is None:
@@ -135,13 +155,14 @@ class GardenService:
             scale=self._clamp_scale(scale if scale is not None else 1.0),
             # New things land in front, which is where you just put them.
             z=self._gardens.top_z(row) + 1,
+            client_id=client_id,
         )
         return GardenRepository.to_domain(row, self.care_for(row))
 
     async def update_item(
         self,
         user_id: str,
-        item_id: int,
+        item_id: int | uuid.UUID,
         *,
         x: float | None = None,
         y: float | None = None,
@@ -151,7 +172,7 @@ class GardenService:
     ) -> Garden:
         """Move, resize or restack one item. Rearranging is free."""
         row = await self._require_row(user_id)
-        item = self._gardens.item_by_id(row, item_id)
+        item = self._find(row, item_id)
         if item is None:
             raise GardenError("That item is not in your garden.")
 
@@ -169,9 +190,9 @@ class GardenService:
         await self._gardens.flush()
         return GardenRepository.to_domain(row, self.care_for(row))
 
-    async def remove_item(self, user_id: str, item_id: int) -> Garden:
+    async def remove_item(self, user_id: str, item_id: int | uuid.UUID) -> Garden:
         row = await self._require_row(user_id)
-        item = self._gardens.item_by_id(row, item_id)
+        item = self._find(row, item_id)
         if item is None:
             raise GardenError("That item is not in your garden.")
         row.bamboo += await self._refund_for(item.plant_id)
@@ -199,7 +220,25 @@ class GardenService:
     async def balance(self, user_id: str) -> int:
         return (await self._require_row(user_id)).bamboo
 
+    def rules(self) -> GardenRules:
+        """The numbers a device needs to run the garden while offline."""
+        return GardenRules(
+            bamboo_per_point=self._settings.bamboo_per_point,
+            refund_ratio=self._settings.garden_refund_ratio,
+            max_items=self._settings.garden_max_items,
+            min_scale=self._settings.garden_min_scale,
+            max_scale=self._settings.garden_max_scale,
+            idle_hours=self._settings.garden_idle_hours,
+            recovery_sessions=self._settings.garden_recovery_sessions,
+        )
+
     # -- helpers ---------------------------------------------------------
+    def _find(self, row: models.Garden, item_id: int | uuid.UUID) -> models.GardenItem | None:
+        """An item by its server id, or — for one placed offline — its client id."""
+        if isinstance(item_id, uuid.UUID):
+            return self._gardens.item_by_client_id(row, item_id)
+        return self._gardens.item_by_id(row, item_id)
+
     async def _require_row(self, user_id: str) -> models.Garden:
         row = await self._gardens.get(user_id)
         if row is None:
@@ -225,12 +264,14 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _hours_between(start: datetime, end: datetime) -> float:
+def _as_utc(value: datetime) -> datetime:
     # Rows written before timezone awareness was enforced can come back naive;
     # treating those as UTC is right and avoids a comparison crash.
-    if start.tzinfo is None:
-        start = start.replace(tzinfo=timezone.utc)
-    return (end - start).total_seconds() / 3600.0
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
+def _hours_between(start: datetime, end: datetime) -> float:
+    return (_as_utc(end) - _as_utc(start)).total_seconds() / 3600.0
 
 
 def _clamp(value: float, low: float, high: float) -> float:

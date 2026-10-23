@@ -12,6 +12,10 @@ type Props = {
   isTeacher: boolean;
   onStart?: () => void;
   onDelete?: () => void;
+  /** Attempts finished on this device that have not reached the server yet. */
+  queued?: number;
+  /** Why it cannot be started right now (for example, it needs a connection). */
+  unavailableReason?: string | null;
 };
 
 function formatDate(value: string, language: string): string {
@@ -23,7 +27,14 @@ function formatDate(value: string, language: string): string {
   });
 }
 
-export default function AssignmentCard({ assignment, isTeacher, onStart, onDelete }: Props) {
+export default function AssignmentCard({
+  assignment,
+  isTeacher,
+  onStart,
+  onDelete,
+  queued = 0,
+  unavailableReason = null,
+}: Props) {
   const { palette } = useTheme();
   const { t, language } = useI18n();
 
@@ -94,6 +105,9 @@ export default function AssignmentCard({ assignment, isTeacher, onStart, onDelet
                     >
                       {row.best_score} / {row.max_score} ·{' '}
                       {t('homework.attempts', { count: row.attempts })}
+                      {/* Its time came from the student's device, so lateness
+                          rests on that clock — the teacher should know. */}
+                      {row.offline ? ` · ${t('homework.doneOffline')}` : ''}
                     </Text>
                   </View>
                 ))}
@@ -115,6 +129,15 @@ export default function AssignmentCard({ assignment, isTeacher, onStart, onDelet
               : t('homework.notAttempted')}
           </Text>
         )}
+
+        {queued > 0 ? (
+          <Text style={[styles.meta, { color: palette.primary }]}>
+            {t('homework.queuedAttempts', { count: queued })}
+          </Text>
+        ) : null}
+        {unavailableReason ? (
+          <Text style={[styles.meta, { color: palette.warning }]}>{unavailableReason}</Text>
+        ) : null}
 
         <View style={styles.actions}>
           {onStart ? (

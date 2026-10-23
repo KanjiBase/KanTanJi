@@ -142,6 +142,9 @@ class SubmissionSummary(BaseModel):
     passed: bool = False
     last_submitted_at: datetime | None = None
     late: bool = False
+    #: The latest attempt was done offline and synced later, so its time — and
+    #: therefore ``late`` — rests on the device's clock.
+    offline: bool = False
 
 
 class Assignment(BaseModel):

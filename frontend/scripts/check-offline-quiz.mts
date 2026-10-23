@@ -9,7 +9,7 @@
  *   npm run check:quiz -- http://host:3000
  */
 
-import { buildOfflineSession, gradeOffline } from '../src/offline/session.ts';
+import { buildOfflineSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
 import type { DeckDetail } from '../src/types/index.ts';
 
 const BASE = (process.argv[2] ?? 'http://localhost:3000').replace(/\/+$/, '');
@@ -69,20 +69,40 @@ async function main(): Promise<void> {
   }
   check(gradedCorrect > 0, `grading the right option scores 1 (${gradedCorrect} checked)`);
   check(gradedWrong === 0, 'correct_option_id always matches the meaning');
+  // Answer whatever the loop above left, so the session finishes…
+  for (const q of choice.questions) {
+    try {
+      gradeOffline(choice.id, q.id, { optionId: q.options[0].id });
+    } catch {
+      // answered in the loop above
+    }
+  }
+  // …and never twice: a second answer would let a learner fish for the right
+  // option and queue a session the server would score differently.
+  let twice = false;
+  try {
+    gradeOffline(choice.id, choice.questions[0].id, { optionId: choice.questions[0].options[0].id });
+  } catch {
+    twice = true;
+  }
+  check(twice, 'a question cannot be answered twice');
+
+  // The finished session, as it goes into the outbox: raw answers, no score.
+  const op = finishedOperation(choice.id) as Record<string, any> | null;
+  check(op !== null, 'a finished session yields an outbox operation');
+  check(op?.deck_id === deck.id && op?.mode === 'tango_to_imi', 'it names the deck and the exercise');
+  check(op?.answers?.length === choice.questions.length, 'one raw answer per question');
   check(
-    choice.questions.every((q) => {
-      const again = (() => {
-        try {
-          gradeOffline(choice.id, q.id, { optionId: q.options[0].id });
-          return true;
-        } catch {
-          return false;
-        }
-      })();
-      return again;
-    }),
-    'grading is callable for every question',
+    (op?.answers ?? []).every(
+      (answer: any) => typeof answer.vocab_id === 'string' && typeof answer.chosen_meaning === 'string',
+    ),
+    'each answer is a word id and the meaning picked, as text',
   );
+  check(
+    !('score' in (op ?? {})) && !('bamboo_awarded' in (op ?? {})),
+    'no score is sent — the server re-grades',
+  );
+  check(typeof op?.completed_at === 'string', 'it carries the time it was finished');
 
   // ----------------------------------------------------------- text mode --
   console.log('\n--- tango_to_reading ---');
@@ -112,8 +132,8 @@ async function main(): Promise<void> {
   const exact = gradeOffline(typed.id, first.id, { text: truth });
   check(exact.score === 1 && exact.is_correct, `exact reading scores 1 (${first.prompt.surface} = ${truth})`);
   check(exact.expected_text === truth, 'expected_text is revealed after answering');
-  check(exact.bamboo_awarded === 0, 'offline answers award no bamboo');
-  check(exact.submission === null, 'offline answers file no submission');
+  check(exact.bamboo_awarded === 0, 'with no rules (a guest), no bamboo is estimated');
+  check(exact.submission === null, 'nothing is filed on the device — that happens on sync');
 
   const second = typed.questions[1];
   const truth2 = vocabBySurface.get(second.prompt.surface)?.reading ?? '';
@@ -133,6 +153,43 @@ async function main(): Promise<void> {
     miss.progress.answered === 3 && miss.progress.score === 1.5,
     `progress accumulates (${miss.progress.answered} answered, ${miss.progress.score} points)`,
   );
+
+  // The estimate shown while playing must match what the server pays:
+  // floored per answer, so a half-right answer at 10 per point shows 5.
+  const paid = buildOfflineSession(deck, 'tango_to_reading', 2, 4, { bambooPerPoint: 10 });
+  const [p1, p2] = paid.questions;
+  const r1 = gradeOffline(paid.id, p1.id, { text: vocabBySurface.get(p1.prompt.surface)?.reading ?? '' });
+  const t2 = vocabBySurface.get(p2.prompt.surface)?.reading ?? '';
+  const r2 = gradeOffline(paid.id, p2.id, { text: t2.slice(0, -1) });
+  check(r1.bamboo_awarded === 10, `a right answer previews 10 bamboo (${r1.bamboo_awarded})`);
+  check(r2.bamboo_awarded === 5, `a one-off answer previews 5 (${r2.bamboo_awarded})`);
+  const paidOp = finishedOperation(paid.id) as Record<string, any> | null;
+  check(paidOp?.local_bamboo === 15, 'the queued session remembers the estimate it showed');
+  check(
+    paidOp?.answers?.[1]?.text === t2.slice(0, -1),
+    'a typed answer is sent exactly as typed, for the server to normalise',
+  );
+
+  // An empty answer is no answer, even to a one-kana word — where it is "one
+  // edit away" and once previewed half a point the server never paid.
+  // (Found by check:sync; pinned here so it cannot come back.)
+  const tiny = deck.entries
+    .flatMap((entry) => entry.vocab)
+    .find((item) => /[一-鿿]/.test(item.surface) && [...item.reading].length === 1 && item.imi);
+  if (tiny) {
+    const single: DeckDetail = {
+      ...deck,
+      entries: [{ ...deck.entries[0], vocab: [tiny] }],
+    };
+    const lone = buildOfflineSession(single, 'tango_to_reading', 1, 4, { bambooPerPoint: 10 });
+    const blank = gradeOffline(lone.id, lone.questions[0].id, { text: '' });
+    check(
+      blank.score === 0 && blank.bamboo_awarded === 0,
+      `an empty answer to ${tiny.surface} (${tiny.reading}) scores 0, as on the server`,
+    );
+  } else {
+    check(true, 'no one-kana word in this deck to test the empty answer on');
+  }
 
   // ------------------------------------------------------------ safety ----
   console.log('\n--- safety ---');

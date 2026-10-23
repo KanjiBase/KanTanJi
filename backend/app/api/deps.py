@@ -21,6 +21,7 @@ from app.repositories.assessment_repository import AssessmentRepository
 from app.repositories.classroom_repository import ClassroomRepository
 from app.repositories.deck_repository import DeckRepository
 from app.repositories.garden_repository import GardenRepository
+from app.repositories.sync_repository import SyncRepository
 from app.repositories.user_repository import UserRepository
 from app.services.assessment_service import AssessmentService
 from app.services.auth_service import AuthService
@@ -28,6 +29,7 @@ from app.services.classroom_service import ClassroomService
 from app.services.deck_catalog import DeckCatalog
 from app.services.garden_service import GardenService
 from app.services.quiz_service import QuizService
+from app.services.sync_service import SyncService
 from app.services.text_analyzer import TextAnalyzer
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
@@ -114,6 +116,20 @@ def get_quiz_service(
 
 
 QuizServiceDep = Annotated[QuizService, Depends(get_quiz_service)]
+
+
+def get_sync_service(
+    session: SessionDep,
+    catalog: DeckCatalogDep,
+    garden: GardenServiceDep,
+    assessments: AssessmentServiceDep,
+    settings: SettingsDep,
+) -> SyncService:
+    # Replays offline work through the same services the live endpoints use.
+    return SyncService(session, SyncRepository(session), catalog, garden, assessments, settings)
+
+
+SyncServiceDep = Annotated[SyncService, Depends(get_sync_service)]
 
 
 # -- current user -----------------------------------------------------------

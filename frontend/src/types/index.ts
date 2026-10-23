@@ -296,6 +296,8 @@ export type SubmissionSummary = {
   passed: boolean;
   last_submitted_at: string | null;
   late: boolean;
+  /** The latest attempt was done offline; its time comes from the device. */
+  offline?: boolean;
 };
 
 export type Assignment = {
@@ -392,6 +394,8 @@ export type GardenItem = {
   /** Paint order. Higher is nearer the viewer. */
   z: number;
   planted_at: string;
+  /** Set when it was placed offline: the id the device gave it. */
+  client_id?: string | null;
 };
 
 export type GardenCare = {
@@ -402,6 +406,20 @@ export type GardenCare = {
   /** Finished sessions still needed to bring the garden back. 0 when well. */
   sessions_to_recover: number;
   last_practised_at: string | null;
+};
+
+/**
+ * The garden's numbers, from the server, so the device can run the shop and
+ * the care clock offline exactly the way the server will replay them.
+ */
+export type GardenRules = {
+  bamboo_per_point: number;
+  refund_ratio: number;
+  max_items: number;
+  min_scale: number;
+  max_scale: number;
+  idle_hours: number;
+  recovery_sessions: number;
 };
 
 export type GardenState = {

@@ -1,26 +1,24 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '../api/client';
-import { listDecks } from '../api/decks';
-import {
-  createSession,
-  fetchSession,
-  submitAnswer,
-  submitTest,
-  type AnswerInput,
-} from '../api/quiz';
+import { fetchDeck, listDecks } from '../api/decks';
+import { fetchSession, submitTest, type AnswerInput } from '../api/quiz';
+import { useAuth } from '../context/AuthContext';
 import { useGarden } from '../context/GardenContext';
-import { useNetwork } from '../context/NetworkContext';
+import { useSync } from '../context/SyncContext';
 import { useI18n } from '../i18n';
-import { getOfflineDeck, offlineDecks } from '../offline/cache';
+import { cachedDeckList, getOfflineDeck } from '../offline/cache';
+import { enqueue } from '../offline/outbox';
 import {
   buildOfflineSession,
+  finishedOperation,
   gradeOffline,
   isOfflineSession,
   OfflineQuizError,
 } from '../offline/session';
 import type {
   AnswerResult,
+  DeckDetail,
   QuizQuestion,
   QuizSession,
   SubmissionSummary,
@@ -34,15 +32,48 @@ export type UseQuizSessionOptions = {
   questionCount?: number;
   choiceCount?: number;
   /**
-   * Resume a session that already exists — how a homework attempt arrives,
-   * since the server created it when the student pressed Start.
+   * Resume a session the server created — how a teacher's test arrives, since
+   * its answer key never leaves the server.
    */
   sessionId?: string;
+  /** Deck homework, played on the device and filed with the teacher on sync. */
+  assignmentId?: string;
 };
 
 /**
+ * The deck to play, from the device first.
+ *
+ * A downloaded copy starts the session instantly and works with no
+ * connection; only a deck that has never been downloaded is fetched (and so
+ * downloaded) now.
+ */
+async function resolveDeck(deckId: string | undefined, signal: AbortSignal): Promise<DeckDetail> {
+  let target = deckId;
+  if (!target) {
+    const decks = (await cachedDeckList()) ?? (await listDecks(signal));
+    if (decks.length === 0) throw new ApiError('No decks are available yet.', 404);
+    target = decks[0].id;
+  }
+  const local = await getOfflineDeck(target);
+  if (local) return local;
+  try {
+    return await fetchDeck(target, signal);
+  } catch (error) {
+    if (error instanceof ApiError && error.isNetworkError) {
+      throw new OfflineQuizError('offline.noSavedDeck');
+    }
+    throw error;
+  }
+}
+
+/**
  * Owns the whole quiz lifecycle so the screen stays presentational: resolve the
- * deck, create a session, submit answers one at a time and track the score.
+ * deck, build a session, grade answers one at a time and track the score.
+ *
+ * Practice and deck homework run entirely on the device (`offline/session.ts`)
+ * whether or not there is a connection, and the finished session is queued
+ * for sync. Only a teacher's test goes to the server: its answers are
+ * collected here and handed in as one paper.
  */
 export function useQuizSession({
   deckId,
@@ -50,10 +81,18 @@ export function useQuizSession({
   questionCount = 10,
   choiceCount = 4,
   sessionId,
+  assignmentId,
 }: UseQuizSessionOptions) {
-  const { syncBalance } = useGarden();
-  const { isOnline } = useNetwork();
+  const { syncBalance, rules } = useGarden();
+  const { isAuthenticated } = useAuth();
+  const { requestSync } = useSync();
   const { t } = useI18n();
+  //-- Read when a session is built, so the live estimate cannot jump mid-quiz
+  //-- when a sync brings new rules.
+  const perPoint = useRef(rules.bamboo_per_point);
+  perPoint.current = rules.bamboo_per_point;
+  //-- Set once the finished session is in the outbox.
+  const [isQueued, setIsQueued] = useState(false);
 
   const [status, setStatus] = useState<QuizStatus>('loading');
   const [error, setError] = useState<string | null>(null);
@@ -79,10 +118,11 @@ export function useQuizSession({
     setIsSubmitted(false);
     setSubmissionOverride(null);
     setBambooOverride(null);
+    setIsQueued(false);
 
     (async () => {
       try {
-        // A homework attempt is created by the server; everything else starts here.
+        // A test is created by the server, which keeps its answer key.
         if (sessionId) {
           const existing = await fetchSession(sessionId, controller.signal);
           if (controller.signal.aborted) return;
@@ -91,31 +131,14 @@ export function useQuizSession({
           return;
         }
 
-        // Offline: generate and grade on the device from a saved deck. Homework
-        // never reaches here — an attempt always has a server-made sessionId.
-        if (!isOnline) {
-          const deck = deckId ? await getOfflineDeck(deckId) : (await offlineDecks())[0] ?? null;
-          if (controller.signal.aborted) return;
-          if (!deck) throw new OfflineQuizError('offline.noSavedDeck');
-          const built = buildOfflineSession(deck, mode, questionCount, choiceCount);
-          setSession(built);
-          setStatus('ready');
-          return;
-        }
-
-        let targetDeck = deckId;
-        if (!targetDeck) {
-          const decks = await listDecks(controller.signal);
-          if (decks.length === 0) throw new ApiError('No decks are available yet.', 404);
-          targetDeck = decks[0].id;
-        }
-
-        const created = await createSession(
-          { deckId: targetDeck, mode, questionCount, choiceCount },
-          controller.signal,
-        );
+        const deck = await resolveDeck(deckId, controller.signal);
         if (controller.signal.aborted) return;
-        setSession(created);
+        const built = buildOfflineSession(deck, mode, questionCount, choiceCount, {
+          assignmentId: assignmentId ?? null,
+          // Guests have no wallet, so there is nothing to estimate.
+          bambooPerPoint: isAuthenticated ? perPoint.current : 0,
+        });
+        setSession(built);
         setStatus('ready');
       } catch (err) {
         if (controller.signal.aborted || (err as Error)?.name === 'AbortError') return;
@@ -128,7 +151,9 @@ export function useQuizSession({
     })();
 
     return () => controller.abort();
-  }, [deckId, mode, questionCount, choiceCount, sessionId, attempt, isOnline, t]);
+    // Deliberately not keyed on the connection: losing it mid-quiz changes
+    // nothing, because nothing here needs it.
+  }, [deckId, mode, questionCount, choiceCount, sessionId, assignmentId, attempt, isAuthenticated, t]);
 
   const questions: QuizQuestion[] = session?.questions ?? [];
   const question: QuizQuestion | null = questions[index] ?? null;
@@ -152,13 +177,20 @@ export function useQuizSession({
       setIsSubmitting(true);
       setError(null);
       try {
-        // Offline sessions were built here, so they are graded here too.
-        const response = isOfflineSession(session.id)
-          ? gradeOffline(session.id, question.id, input)
-          : await submitAnswer(session.id, question.id, input);
+        // Built here, so graded here. A server session only ever reaches this
+        // hook as a test, which is answered through `draftAnswer` instead.
+        if (!isOfflineSession(session.id)) return;
+        const response = gradeOffline(session.id, question.id, input);
         setResults((current) => ({ ...current, [question.id]: response }));
-        // Keep the bamboo shown in the header honest as rewards come in.
-        if (response.bamboo_balance !== null) syncBalance(response.bamboo_balance);
+
+        // The last answer: queue the whole session for the server to re-grade
+        // and pay out. Guests have no account to pay into, so nothing is queued.
+        const finished = finishedOperation(session.id);
+        if (finished && isAuthenticated) {
+          await enqueue('practice.finished', finished);
+          setIsQueued(true);
+          requestSync();
+        }
       } catch (err) {
         if (err instanceof OfflineQuizError) setError(t(err.message as never));
         else setError(err instanceof ApiError ? err.message : t('common.unknownError'));
@@ -166,7 +198,7 @@ export function useQuizSession({
         setIsSubmitting(false);
       }
     },
-    [session, question, results, isSubmitting, syncBalance, t],
+    [session, question, results, isSubmitting, isAuthenticated, requestSync, t],
   );
 
   const answerChoice = useCallback((optionId: string) => answer({ optionId }), [answer]);
@@ -256,8 +288,10 @@ export function useQuizSession({
     isFinished,
     isLastQuestion,
     isSubmitting,
-    /** True when this session was generated on the device, so nothing counts. */
-    isOffline: session !== null && isOfflineSession(session.id),
+    /** True when this session was built on the device (all practice is). */
+    isLocal: session !== null && isOfflineSession(session.id),
+    /** The finished session is queued to be handed in at the next sync. */
+    isQueued,
     answerChoice,
     answerText,
     next,

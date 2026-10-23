@@ -12,6 +12,8 @@ import { containsKanji, isTypableReading } from './kana';
 /** The answer the client must not show until the question has been answered. */
 export type AnswerKey = {
   questionId: string;
+  /** The word asked about. What the server re-grades the answer against. */
+  vocabId: string;
   answerType: 'choice' | 'text';
   correctOptionId: string | null;
   expectedText: string | null;
@@ -100,6 +102,7 @@ export function tangoToImi(
     const id = newId();
     keys.set(id, {
       questionId: id,
+      vocabId: prompt.id,
       answerType: 'choice',
       correctOptionId: correct.id,
       expectedText: null,
@@ -132,6 +135,7 @@ export function tangoToReading(deck: DeckDetail, questionCount: number): Generat
     const id = newId();
     keys.set(id, {
       questionId: id,
+      vocabId: prompt.id,
       answerType: 'text',
       correctOptionId: null,
       expectedText: prompt.reading,

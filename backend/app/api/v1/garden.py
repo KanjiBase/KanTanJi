@@ -35,7 +35,7 @@ async def get_garden(
 
 @router.get("/shop", response_model=ShopResponse)
 async def get_shop(user: CurrentUserDep, garden: GardenServiceDep) -> ShopResponse:
-    return ShopResponse(plants=await garden.catalogue())
+    return ShopResponse(plants=await garden.catalogue(), rules=garden.rules())
 
 
 @router.post("/items", response_model=GardenResponse, status_code=status.HTTP_201_CREATED)

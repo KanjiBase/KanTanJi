@@ -42,7 +42,7 @@ export const en = {
 
   'signOut.title': 'Sign out?',
   'signOut.body':
-    'You will be signed out on this device, and any decks saved for offline use will be removed.',
+    'You will be signed out, and everything this account keeps on this device — downloaded decks, the garden, homework — will be removed.',
 
   'home.eyebrow': 'Japanese vocabulary trainer',
   'home.welcomeBack': 'Welcome back, {name}',
@@ -113,8 +113,8 @@ export const en = {
   'practice.startOn': 'Ready: {deck} · {mode}',
   'practice.pickFirst': 'Choose a deck above to get started.',
   'practice.offlineOnlySaved':
-    'Offline — only decks you saved to this device can be practised right now.',
-  'practice.notAvailableOffline': 'not saved',
+    'Offline — decks downloaded to this device can be practised; your results sync later.',
+  'practice.notAvailableOffline': 'not downloaded',
   'practice.loadFailed': 'Could not load your decks.',
 
   'quiz.preparing': 'Preparing your test…',
@@ -464,27 +464,77 @@ export const en = {
   'settings.passwordMismatch': 'The two new passwords do not match.',
   'settings.passwordChanged': 'Password changed.',
 
-  'offline.banner': 'Offline — practice and the reader work from saved decks. Results are not recorded.',
+  'offline.banner': 'Offline — everything you do is saved on this device and syncs when you reconnect.',
   'offline.pinnedBanner': 'Offline mode is pinned on. Turn it off in Settings to reconnect.',
-  'offline.noSavedDeck': 'No deck is saved for offline use. Connect and save one first.',
+  'offline.noSavedDeck': 'This deck has not been downloaded yet. Connect once and it will be.',
   'offline.notEnoughData': 'That deck does not have enough words for this exercise.',
   'offline.sessionExpired': 'This offline session is no longer available. Start a new one.',
   'offline.needsConnection': 'This needs a connection.',
-  'offline.resultsNotRecorded': 'Practised offline — nothing was recorded and no bamboo was earned.',
-  'offline.saveDeck': 'Save for offline',
-  'offline.saving': 'Saving…',
-  'offline.savedDeck': 'Saved for offline',
-  'offline.savedDecks': 'Saved for offline',
-  'offline.noSavedDecks': 'No decks saved yet. Open a deck and choose “Save for offline”.',
   'offline.savedOn': 'Saved {date} · {size}',
-  'offline.remove': 'Remove',
-  'offline.saveFailed': 'Could not save that deck for offline use.',
-  'offline.deckSaved': 'Saved “{title}” for offline use.',
   'offline.pinTitle': 'Offline mode',
   'offline.pinDescription':
-    'Pin the app offline to try offline practice without turning off your connection.',
+    'Pin the app offline to try it without a connection, without actually turning yours off. Nothing syncs while it is pinned.',
   'offline.pinOn': 'Pinned offline',
   'offline.pinOff': 'Normal',
+
+  // --- offline-first sync ---
+  'common.dismiss': 'Dismiss',
+  'signOut.bodyPending':
+    '{count} changes made on this device have not synced yet. Signing out now deletes them, along with everything else this account keeps here.',
+  'signOut.syncFirst': 'Sync, then sign out',
+  'signOut.discard': 'Sign out and discard',
+  'garden.refusedNotInShop': 'That is not in the shop any more.',
+  'garden.refusedTooPoor': 'Not enough bamboo for that yet — practise to earn more.',
+  'garden.refusedFull': 'The garden is full. Dig something up to make room.',
+  'garden.refusedMissing': 'That item is no longer in your garden.',
+  'homework.doneOffline': 'done offline',
+  'homework.queuedAttempts': '{count} finished attempt(s) waiting to sync to your teacher.',
+  'homework.testNeedsConnection': 'A test needs a connection — its answers are kept on the server.',
+  'offline.downloadedTag': 'on this device',
+  'offline.downloadedDecks': 'Downloaded decks',
+  'offline.noDownloadedDecks':
+    'Nothing downloaded yet. Decks download by themselves at the next sync.',
+  'sync.title': 'Offline & sync',
+  'sync.pendingCount': '{count} change(s) waiting to sync.',
+  'sync.nothingPending': 'Everything is synced.',
+  'sync.lastSynced': 'Last synced {when}.',
+  'sync.neverSynced': 'Not synced yet.',
+  'sync.syncNow': 'Sync now',
+  'sync.syncing': 'Syncing…',
+  'sync.needsConnection': 'Syncing needs a connection.',
+  'sync.policyTitle': 'Sync automatically',
+  'sync.policyWifi': 'On Wi-Fi',
+  'sync.policyAny': 'On any connection',
+  'sync.policyManual': 'Only when I ask',
+  'sync.policyWifiHint':
+    'Syncs by itself on Wi-Fi. On mobile data it waits until you tap Sync now. (Most browsers cannot tell the two apart, so in a browser any connection counts as Wi-Fi.)',
+  'sync.policyAnyHint': 'Syncs by itself whenever there is a connection, mobile data included.',
+  'sync.policyManualHint': 'Never syncs by itself — tap Sync now when you want to.',
+  'sync.storageTitle': 'Storage on this device',
+  'sync.storageUsed': '{size} used ({engine}).',
+  'sync.storageQuota': 'This browser allows up to {quota}.',
+  'sync.notPersisted':
+    'This browser may clear the data if space runs low. Installing the app, or visiting regularly, makes that less likely.',
+  'sync.engineSqlite': 'SQLite',
+  'sync.engineIndexedDb': 'IndexedDB',
+  'sync.engineMemory': 'memory only — storage is blocked, nothing survives a restart',
+  'sync.problemAuth': 'Your sign-in has expired. Sign in again to sync — nothing waiting is lost.',
+  'sync.problemNetwork': 'The last sync could not reach the server. It will try again.',
+  'sync.problemServer': 'The last sync failed on the server. It will try again.',
+  'sync.rejectedIntro': '{count} change(s) could not be applied:',
+  'sync.rejectedBanner': '{count} change(s) could not be synced — tap to see why.',
+  'sync.badgePending': '☁ {count} to sync',
+  'sync.badgeSyncing': '⟳ Syncing',
+  'sync.badgeSignIn': '☁ Sign in to sync',
+  'sync.resultSynced': 'Synced — your bamboo and garden are up to date.',
+  'sync.homeworkSynced': 'Synced — your teacher can see this attempt.',
+  'sync.resultSyncing': 'Saved on this device — syncing now.',
+  'sync.resultQueuedOffline':
+    'Saved on this device. It counts — bamboo and garden — as soon as you are back online.',
+  'sync.homeworkQueuedOffline':
+    'Saved on this device. It reaches your teacher at the next sync, dated when you finished it.',
+  'sync.resultQueuedManual':
+    'Saved on this device. You are on mobile data, so it waits — tap the sync button above to send it now.',
 } as const;
 
 export type TranslationKey = keyof typeof en;

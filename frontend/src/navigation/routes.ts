@@ -26,7 +26,9 @@ export type RouteParamList = {
   login: { redirectTo?: RouteName } | undefined;
   /** The deck list: where practice is started from. */
   decks: undefined;
-  quiz: { deckId?: string; mode?: string; sessionId?: string; assignmentId?: string } | undefined;
+  quiz:
+    | { deckId?: string; mode?: string; sessionId?: string; assignmentId?: string; questionCount?: number }
+    | undefined;
   reader: undefined;
   builder: { editDeckId?: string } | undefined;
   import: undefined;
@@ -52,14 +54,16 @@ export type RouteDefinition = {
   /** Restricts the route (and its menu entry) to these roles. */
   roles?: UserRole[];
   /**
-   * Needs the backend. Practice and the Reader work from cached decks, but
-   * anything that reads or writes server state does not.
+   * Needs the backend. The learner's side of the app is offline-first — decks,
+   * practice, homework, the garden and the Reader all work from the device —
+   * so this is left on the screens that edit shared server state as you go:
+   * the deck builder, imports, classes and the teacher's tests.
    */
   requiresOnline?: boolean;
 };
 
 export const ROUTES: Record<RouteName, RouteDefinition> = {
-  // Home, Decks, Practice, Reader and Settings are the offline-capable set.
+  // Offline-first: these all work from what is on the device.
   home: { component: HomeScreen },
   decks: { component: DeckLibraryScreen },
   reader: { component: ReaderScreen },
@@ -69,8 +73,8 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
   builder: { component: DeckBuilderScreen, requiresAuth: true, requiresOnline: true },
   import: { component: DeckImportScreen, requiresAuth: true, requiresOnline: true },
   classes: { component: ClassesScreen, requiresAuth: true, requiresOnline: true },
-  homework: { component: HomeworkScreen, requiresAuth: true, requiresOnline: true },
-  garden: { component: GardenScreen, requiresAuth: true, requiresOnline: true },
+  homework: { component: HomeworkScreen, requiresAuth: true },
+  garden: { component: GardenScreen, requiresAuth: true },
   classroom: { component: ClassroomScreen, requiresAuth: true, requiresOnline: true },
   tests: {
     component: TestsScreen,

@@ -247,6 +247,24 @@ for line in journey:
 assert care(0.5, streak).stage.value == "thriving"
 assert len(journey) == TARGET, f"recovery should take exactly {TARGET} sessions, took {len(journey)}"
 
+# The device runs a TypeScript port of the same rules so the garden can wilt and
+# recover offline. Both sides are checked against one shared table, so a change
+# to either shows up as a failure instead of a garden that looks different on
+# the phone than on the server.
+fixtures = json.loads((settings.data_dir / "care-fixtures.json").read_text(encoding="utf-8"))
+assert (fixtures["idle_hours"], fixtures["recovery_sessions"]) == (LIMIT, TARGET), (
+    "care-fixtures.json was generated with different settings; regenerate it"
+)
+for case in fixtures["care"]:
+    state = care(case["idle_hours"], case["streak"])
+    assert state.stage.value == case["stage"], case
+    assert state.sessions_to_recover == case["sessions_to_recover"], case
+    assert abs(state.health - case["health"]) < 1e-3, (case, state.health)
+for case in fixtures["next_streak"]:
+    last = None if case["gap_hours"] is None else now - timedelta(hours=case["gap_hours"])
+    assert service.next_streak(last, case["streak"], now) == case["next"], case
+print(f"  shared care fixtures: {len(fixtures['care'])} states, {len(fixtures['next_streak'])} streak steps agree")
+
 # ------------------------------------------------------------------- api ----
 print("\n--- api ---")
 with TestClient(app) as client:

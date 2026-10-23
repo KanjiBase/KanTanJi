@@ -13,6 +13,8 @@ import ReadingInput from '../components/ReadingInput';
 import Ruby from '../components/Ruby';
 import Screen from '../components/Screen';
 import { useAuth } from '../context/AuthContext';
+import { useNetwork } from '../context/NetworkContext';
+import { useSync } from '../context/SyncContext';
 import { useQuizSession } from '../hooks/useQuizSession';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
@@ -29,9 +31,11 @@ function formatScore(score: number): string {
 type Props = {
   deckId?: string;
   mode?: string;
-  /** Set when the session already exists — a homework attempt. */
+  /** Set when the server created the session — a teacher's test. */
   sessionId?: string;
+  /** Deck homework: played here, filed with the teacher when it syncs. */
   assignmentId?: string;
+  questionCount?: number;
 };
 
 export default function QuizScreen({
@@ -39,15 +43,18 @@ export default function QuizScreen({
   mode = 'tango_to_imi',
   sessionId,
   assignmentId,
+  questionCount,
 }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
   const { navigate } = useNavigation();
   const { isWide, optionColumns } = useResponsive();
   const { isAuthenticated } = useAuth();
+  const { status: syncStatus, pendingCount, autoAllowed } = useSync();
+  const { isOnline } = useNetwork();
   const [showRuby, setShowRuby] = useState(true);
 
-  const quiz = useQuizSession({ deckId, mode, sessionId });
+  const quiz = useQuizSession({ deckId, mode, sessionId, assignmentId, questionCount });
   const isHomework = Boolean(assignmentId ?? quiz.session?.assignment_id);
   const [confirmingSubmit, setConfirmingSubmit] = useState(false);
 
@@ -112,7 +119,8 @@ export default function QuizScreen({
             </Text>
             <ProgressBar value={quiz.score} total={max} />
 
-            {/* Homework results are filed with the teacher as the last answer lands. */}
+            {/* A test is filed by the server as it is handed in; deck homework
+                is filed when its queued session syncs. */}
             {submission ? (
               <Banner tone={submission.passed ? 'success' : 'error'}>
                 {t('quiz.handedIn', {
@@ -123,9 +131,7 @@ export default function QuizScreen({
               </Banner>
             ) : null}
 
-            {quiz.isOffline ? (
-              <Banner>{t('offline.resultsNotRecorded')}</Banner>
-            ) : isAuthenticated ? (
+            {isAuthenticated ? (
               <View style={styles.reward}>
                 <Text style={[styles.muted, { color: palette.textMuted }]}>
                   {t('quiz.bambooEarned')}
@@ -136,6 +142,24 @@ export default function QuizScreen({
               <Banner>{t('quiz.signInForBamboo')}</Banner>
             )}
 
+            {/* Where the result is now. It counts once the server has it, and
+                saying so is what makes offline practice trustworthy. */}
+            {quiz.isQueued ? (
+              <Banner tone={pendingCount === 0 && syncStatus !== 'syncing' ? 'success' : 'info'}>
+                {pendingCount === 0 && syncStatus !== 'syncing'
+                  ? isHomework
+                    ? t('sync.homeworkSynced')
+                    : t('sync.resultSynced')
+                  : !isOnline
+                    ? isHomework
+                      ? t('sync.homeworkQueuedOffline')
+                      : t('sync.resultQueuedOffline')
+                    : autoAllowed
+                      ? t('sync.resultSyncing')
+                      : t('sync.resultQueuedManual')}
+              </Banner>
+            ) : null}
+
             <View style={styles.rowActions}>
               {/* A handed-in paper offers no "again": the session is spent, and
                   the server refuses a second submission anyway. */}
@@ -144,7 +168,7 @@ export default function QuizScreen({
               ) : (
                 <Button label={t('quiz.practiseAgain')} onPress={quiz.restart} />
               )}
-              {isAuthenticated && !quiz.isOffline ? (
+              {isAuthenticated ? (
                 <Button
                   label={t('quiz.goToGarden')}
                   variant="secondary"

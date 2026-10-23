@@ -1,0 +1,199 @@
+/**
+ * End-to-end check of the offline-first web app, in headless Chrome over the
+ * DevTools protocol (no test framework needed — Node 22+ has WebSocket).
+ *
+ * 1. Sign in as the demo student and let the first sync download everything.
+ * 2. Stop the frontend container — the server is now unreachable for real,
+ *    not merely "offline" in DevTools.
+ * 3. Reload: the service worker must start the app, IndexedDB must feed it.
+ * 4. Play a whole practice session offline; it must land in the outbox.
+ * 5. Start the container again: the app must notice by itself, sync, empty the
+ *    outbox, and the server must pay out for the session.
+ *
+ *   npm run check:pwa          # needs the Docker stack and Google Chrome
+ *
+ * It stops and restarts the `frontend` container, so do not run it against
+ * a stack someone else is using.
+ */
+const { spawn, execSync } = require('node:child_process');
+const path = require('node:path');
+
+const CHROME = process.env.CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const BASE = 'http://localhost:3000';
+const PORT = 9333;
+const ROOT = path.resolve(__dirname, '..', '..');
+// Short on purpose: a deep profile path breaks CacheStorage in headless Chrome.
+const PROFILE = path.join(require('node:os').tmpdir(), `kc-${Date.now()}`);
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let failures = 0;
+const check = (ok, label) => {
+  if (!ok) failures += 1;
+  console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${label}`);
+};
+
+async function main() {
+  const browser = spawn(CHROME, [
+    '--headless=new',
+    `--remote-debugging-port=${PORT}`,
+    `--user-data-dir=${PROFILE}`,
+    '--no-first-run',
+    '--window-size=1280,900',
+    '--lang=en-US',
+    '--accept-lang=en-US',
+    'about:blank',
+  ]);
+  let targets;
+  for (let i = 0; i < 50; i += 1) {
+    try {
+      targets = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
+      if (targets.some((t) => t.type === 'page')) break;
+    } catch {}
+    await sleep(200);
+  }
+  const page = targets.find((t) => t.type === 'page');
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((r) => ws.addEventListener('open', r));
+  let id = 0;
+  const waiting = new Map();
+  const logs = [];
+  ws.addEventListener('message', (event) => {
+    const msg = JSON.parse(event.data);
+    if (msg.id && waiting.has(msg.id)) {
+      waiting.get(msg.id)(msg);
+      waiting.delete(msg.id);
+    } else if (msg.method === 'ServiceWorker.workerErrorReported') {
+      logs.push('service worker: ' + msg.params.errorMessage.errorMessage);
+    } else if (msg.method === 'Runtime.exceptionThrown') {
+      logs.push('EXCEPTION ' + (msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text));
+    } else if (msg.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(msg.params.type)) {
+      logs.push(`${msg.params.type}: ${msg.params.args.map((a) => a.value ?? a.description).join(' ')}`.slice(0, 300));
+    }
+  });
+  const send = (method, params = {}) =>
+    new Promise((resolve) => {
+      id += 1;
+      waiting.set(id, resolve);
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+  const evaluate = async (expression) => {
+    const res = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (res.result?.exceptionDetails) throw new Error(JSON.stringify(res.result.exceptionDetails).slice(0, 500));
+    return res.result?.result?.value;
+  };
+  const text = () => evaluate('document.body.innerText');
+  const go = async (hash) => {
+    // A unique query string makes every call a real page load, not a hash change.
+    await send('Page.navigate', { url: `${BASE}/?load=${Date.now()}${hash}` });
+    await sleep(3500);
+  };
+  /** Click the smallest button whose text matches. */
+  const click = async (pattern) => {
+    const box = await evaluate(`(() => {
+      const re = new RegExp(${JSON.stringify(pattern)});
+      const all = [...document.querySelectorAll('[role="button"],button,[tabindex="0"]')]
+        .filter((el) => re.test(el.innerText.trim()) && el.offsetParent !== null);
+      all.sort((a, b) => a.innerText.length - b.innerText.length);
+      const el = all[0];
+      if (!el) return null;
+      el.scrollIntoView({ block: 'center' });
+      const r = el.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    })()`);
+    if (!box) return false;
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1 });
+    }
+    await sleep(400);
+    return true;
+  };
+  const idb = (userId) =>
+    evaluate(`(async () => {
+      const open = indexedDB.open('kantanji-u-${userId}');
+      const db = await new Promise((res, rej) => { open.onsuccess = () => res(open.result); open.onerror = () => rej(open.error); });
+      const all = (store) => new Promise((res) => { const r = db.transaction(store).objectStore(store).getAll(); r.onsuccess = () => res(r.result); });
+      const cache = await all('cache');
+      const outbox = await all('outbox');
+      db.close();
+      return { keys: cache.map((row) => row.key), bytes: cache.reduce((t, row) => t + row.bytes, 0), outbox: outbox.map((row) => row.op.kind) };
+    })()`);
+
+  await send('Page.enable');
+  await send('Runtime.enable');
+  await send('ServiceWorker.enable');
+
+  console.log('--- online: sign in, first sync ---');
+  await go('#/home');
+  const userId = await evaluate(`(async () => {
+    const r = await fetch('/api/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'demo', password: 'demo1234' }) });
+    const b = await r.json();
+    localStorage.setItem('@kantanji/session', JSON.stringify({ token: b.access_token, user: b.user }));
+    return b.user.id;
+  })()`);
+  await go('#/home');
+  await sleep(6000);
+  const controlled = await evaluate('Boolean(navigator.serviceWorker && navigator.serviceWorker.controller)');
+  const swReady = await evaluate('navigator.serviceWorker.getRegistration().then((r) => Boolean(r && r.active))');
+  check(swReady, 'the service worker is installed and active');
+  const first = await idb(userId);
+  check(first.keys.includes('decks/list'), `deck list cached (${first.keys.length} entries, ${Math.round(first.bytes / 1024)} KB)`);
+  check(first.keys.filter((k) => k.startsWith('decks/detail/')).length >= 2, `every deck downloaded: ${first.keys.filter((k) => k.startsWith('decks/detail/')).join(', ')}`);
+  check(first.keys.includes('garden/state') && first.keys.includes('homework/assignments'), 'garden and homework cached');
+  const bambooBefore = await evaluate(`fetch('/api/v1/garden', { headers: { Authorization: 'Bearer ' + JSON.parse(localStorage.getItem('@kantanji/session')).token } }).then((r) => r.json()).then((g) => g.bamboo)`);
+  console.log(`  (server bamboo before: ${bambooBefore}; page controlled by SW on first load: ${controlled})`);
+
+  console.log('\n--- server down: cold start from the service worker ---');
+  execSync('docker compose stop frontend', { cwd: ROOT, stdio: 'ignore' });
+  await go('#/decks');
+  await sleep(2000);
+  let body = await text();
+  check(body.includes('Kantanji'), 'the app starts with the server unreachable');
+  check(/Offline/.test(body), 'the offline banner is shown');
+  check(body.includes('Start practice'), 'the deck page renders from the device');
+
+  console.log('\n--- practice offline ---');
+  check(await click('^Start practice$'), 'start practice');
+  await sleep(1500);
+  let answered = 0;
+  for (let i = 0; i < 12; i += 1) {
+    body = await text();
+    if (/See results|Next question/.test(body) === false && !(await click('^A\\s'))) break;
+    if (!/See results|Next question/.test(await text())) await click('^A\\s');
+    answered += 1;
+    if (await click('^See results$')) break;
+    await click('^Next question$');
+  }
+  await sleep(800);
+  body = await text();
+  check(/Saved on this device/.test(body), `results say it is saved for later (${answered} answered)`);
+  const queued = await idb(userId);
+  check(queued.outbox.length === 1 && queued.outbox[0] === 'practice.finished', `the session is in the outbox: [${queued.outbox}]`);
+
+  await go('#/garden');
+  body = await text();
+  check(/bamboo|Bamboo|🎋/.test(body) && !/could not load/i.test(body), 'the garden opens offline');
+
+  console.log('\n--- server back: automatic recovery and sync ---');
+  execSync('docker compose start frontend', { cwd: ROOT, stdio: 'ignore' });
+  let drained = false;
+  for (let i = 0; i < 25 && !drained; i += 1) {
+    await sleep(2000);
+    drained = (await idb(userId)).outbox.length === 0;
+  }
+  check(drained, 'the app noticed the server was back and emptied the outbox');
+  const bambooAfter = await evaluate(`fetch('/api/v1/garden', { headers: { Authorization: 'Bearer ' + JSON.parse(localStorage.getItem('@kantanji/session')).token } }).then((r) => r.json()).then((g) => g.bamboo)`);
+  check(bambooAfter > bambooBefore, `the server paid for the offline session (${bambooBefore} -> ${bambooAfter})`);
+
+  if (logs.length) console.log('\nbrowser errors/warnings:\n  ' + [...new Set(logs)].slice(0, 12).join('\n  '));
+  ws.close();
+  browser.kill();
+  console.log(failures ? `\n${failures} failure(s)` : '\nOK — offline-first web app works end to end');
+  process.exit(failures ? 1 : 0);
+}
+
+main().catch((error) => {
+  console.error(error);
+  try { execSync('docker compose start frontend', { cwd: ROOT, stdio: 'ignore' }); } catch {}
+  process.exit(1);
+});

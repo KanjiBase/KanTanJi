@@ -10,9 +10,10 @@ import Checkbox from '../components/Checkbox';
 import Screen from '../components/Screen';
 import { useAuth } from '../context/AuthContext';
 import { useNetwork } from '../context/NetworkContext';
+import { useSync } from '../context/SyncContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n, type TranslationKey } from '../i18n';
-import { listSavedDecks, saveDeckOffline } from '../offline/cache';
+import { cachedDeckList, downloadedDeckIds } from '../offline/cache';
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
 import type { DeckMeta } from '../types';
@@ -43,26 +44,36 @@ export default function DeckLibraryScreen() {
   const { navigate } = useNavigation();
   const { isAuthenticated, isGuest } = useAuth();
   const { isOnline } = useNetwork();
+  const { version } = useSync();
 
   const [decks, setDecks] = useState<DeckMeta[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const [selected, setSelected] = useState<string | null>(null);
   const [mode, setMode] = useState<string>(MODES[0].key);
 
-  //-- Which decks are available offline, and which one is downloading.
+  //-- Which decks have a copy on this device. Every sync downloads every deck
+  //-- in the list, so this is "all of them" once the first sync has run.
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
-  const [saving, setSaving] = useState<string | null>(null);
 
   const refreshSaved = useCallback(async () => {
-    setSavedIds(new Set((await listSavedDecks()).map((deck) => deck.id)));
+    setSavedIds(await downloadedDeckIds());
   }, []);
 
   useEffect(() => {
     void refreshSaved();
-  }, [refreshSaved]);
+  }, [refreshSaved, version]);
 
+  // The list on the device first, so the page renders at once, offline or not…
+  useEffect(() => {
+    void cachedDeckList().then((list) => {
+      if (!list) return;
+      setDecks((current) => current ?? list);
+      setSelected((current) => current ?? list[0]?.id ?? null);
+    });
+  }, []);
+
+  // …then the server's, which also writes it through for next time.
   useEffect(() => {
     const controller = new AbortController();
     listDecks(controller.signal)
@@ -77,7 +88,7 @@ export default function DeckLibraryScreen() {
         setError(err instanceof ApiError ? err.message : t('practice.loadFailed'));
       });
     return () => controller.abort();
-  }, [t]);
+  }, [t, version]);
 
   // Offline, only decks saved to the device can be practised, so the pre-selected
   // deck may not be a usable one.
@@ -88,21 +99,6 @@ export default function DeckLibraryScreen() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOnline, savedIds, decks, selected]);
-
-  const saveForOffline = async (deckId: string, title: string) => {
-    setSaving(deckId);
-    setError(null);
-    setNotice(null);
-    try {
-      await saveDeckOffline(deckId);
-      await refreshSaved();
-      setNotice(t('offline.deckSaved', { title }));
-    } catch {
-      setError(t('offline.saveFailed'));
-    } finally {
-      setSaving(null);
-    }
-  };
 
   const start = () => {
     if (selected === null) return;
@@ -125,7 +121,6 @@ export default function DeckLibraryScreen() {
       </View>
 
       {error ? <Banner tone="error">{error}</Banner> : null}
-      {notice ? <Banner tone="success">{notice}</Banner> : null}
       {!isOnline ? <Banner>{t('practice.offlineOnlySaved')}</Banner> : null}
 
       {/* 1 — the deck */}
@@ -194,7 +189,7 @@ export default function DeckLibraryScreen() {
                         <Tag label={t('decks.sharedTag')} tone="muted" />
                       ) : null}
                       {savedIds.has(deck.id) ? (
-                        <Tag label={t('offline.savedDeck')} tone="success" />
+                        <Tag label={t('offline.downloadedTag')} tone="success" />
                       ) : !isOnline ? (
                         <Tag label={t('practice.notAvailableOffline')} tone="muted" />
                       ) : null}
@@ -203,26 +198,19 @@ export default function DeckLibraryScreen() {
 
                   {/* Per-deck upkeep. Starting practice is the one button at the
                       bottom of the page, so these stay quiet secondary actions. */}
-                  {isOnline ? (
+                  {/* Editing writes to the server as you go, so it is the one
+                      per-deck action that needs a connection. Downloading needs
+                      no button any more: every sync does it. */}
+                  {isOnline && deck.can_edit ? (
                     <View style={styles.deckActions}>
                       {/* `can_edit` comes from the server: it is a custom
                           selection *and* it is yours. A deck a teacher shared
                           with your class is neither. */}
-                      {deck.can_edit ? (
-                        <Button
-                          label={t('common.edit')}
-                          variant="ghost"
-                          onPress={() => navigate('builder', { editDeckId: deck.id })}
-                        />
-                      ) : null}
-                      {savedIds.has(deck.id) ? null : (
-                        <Button
-                          label={saving === deck.id ? t('offline.saving') : t('offline.saveDeck')}
-                          variant="ghost"
-                          loading={saving === deck.id}
-                          onPress={() => saveForOffline(deck.id, deck.title)}
-                        />
-                      )}
+                      <Button
+                        label={t('common.edit')}
+                        variant="ghost"
+                        onPress={() => navigate('builder', { editDeckId: deck.id })}
+                      />
                     </View>
                   ) : null}
                 </View>
