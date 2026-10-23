@@ -1,0 +1,240 @@
+# KanjiBase — KanTanJi data server
+
+KanjiBase replaces the static generator in the old KanTanJi repository
+(Google Sheets → GitHub Pages at <https://kanjibase.github.io/KanTanJi/>). It
+stores kanji, words, orderings (kanji sequences split into sections, e.g. per textbook) and attached files in a database with full
+history. Changes are reviewed before they go live, data quality is checked
+continuously, and study packs are built on demand.
+
+It runs inside the same server process as the mobile app API (`backend/`), or
+on its own — environment switches decide. The two parts share infrastructure
+(database engine, password hashing and tokens, model conventions in
+`backend/common/`) but no models, routes or users. On one Postgres, KanjiBase
+uses only its own `kb` schema.
+
+```
+backend/
+  server.py        combined entry point: mobile API at /api/v1, data server at /db
+  common/          shared infrastructure (db engines, security, settings switches, model conventions)
+  app/             mobile app API
+  kanjibase/       data server (package `kanjibase`); migrations in kanjibase/migrations
+  tests/kanjibase/ data server tests; tests/test_server.py covers the combined server
+kanjibase/
+  web/             React + Vite UI, built to static files the server serves at /db/
+  data/            bundled reference data (radicals, KANJIDIC2 / JmdictFurigana extracts, Anki strings, HanziWriter)
+```
+
+## Running
+
+One `docker-compose.yml` at the repository root, two profiles:
+
+| What | Command | URL |
+|---|---|---|
+| Data server only | `docker compose --profile data up --build` | <http://localhost:8000/db/> |
+| Mobile app + data server | `docker compose --profile app up --build` | <http://localhost:8000/db/> (also :3000/db/), mobile web :3000 |
+
+Both profiles run the same image with the same settings (a YAML anchor); they
+differ only in `KANTANJI_SERVE_APP` and whether the mobile web frontend starts.
+The switches can also be set by hand (e.g. `KANTANJI_SERVE_DATA=false` for the
+mobile API alone):
+
+| Variable | Default | Effect |
+|---|---|---|
+| `KANTANJI_SERVE_APP` | `true` | mobile app API at `/api/v1` |
+| `KANTANJI_SERVE_DATA` | `true` | data server at `KANTANJI_DATA_ROOT` |
+| `KANTANJI_DATA_ROOT` | `/db` | mount point (API `/db/api/v1`, UI `/db/`) |
+| `KANJIBASE_DATABASE_URL` | the mobile `KANTANJI_DATABASE_URL` | same URL = one shared connection pool |
+| `KANJIBASE_ADMIN_USERNAME` | `admin` | bootstrap admin account |
+| `KANJIBASE_ADMIN_PASSWORD` | empty | its initial password; empty = no admin is created |
+
+The container entrypoint migrates only the enabled parts (`alembic upgrade head`
+for the app, `alembic -n kanjibase upgrade head` for the data server).
+
+The admin works like Keycloak's `KEYCLOAK_ADMIN`: on start-up the account is
+created from `KANJIBASE_ADMIN_USERNAME` / `KANJIBASE_ADMIN_PASSWORD` if it does
+not exist yet. With Docker Compose, pass it on first start, e.g.
+`KANJIBASE_ADMIN_PASSWORD=<something long> docker compose --profile data up`, or put it in
+an `.env` file next to `docker-compose.yml`. No default password is shipped. The env password is only the initial one — change it under
+*Change password* in the sidebar; restarts never overwrite it. Locked out:
+`python -m kanjibase.cli reset-password admin`. Admins can also reset anyone's
+password on the *People* page. Change `KANJIBASE_SECRET_KEY` (and the admin
+password) before the server is reachable by anyone else.
+
+### Local development
+
+```bash
+cd backend
+python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt   # bin/ on Linux/macOS
+export KANTANJI_SERVE_APP=false                                              # data server only (the app needs Postgres)
+export KANJIBASE_DATABASE_URL=sqlite+aiosqlite:///./dev.sqlite               # or a postgresql+asyncpg URL
+export KANJIBASE_ADMIN_PASSWORD=admin1234                                    # creates the admin on first start
+alembic -n kanjibase upgrade head
+uvicorn server:app --reload --port 8000
+
+cd ../kanjibase/web && npm install && npm run dev   # http://localhost:5173/db/, proxies /db/api to :8000
+```
+
+All data-server settings use the `KANJIBASE_` prefix; see `backend/kanjibase/core/config.py`.
+
+## How data flows
+
+* **Everything is a proposal.** Edits in the UI, sheet imports and automatic
+  fixes all open a proposal. Anyone can open one, including visitors who are not
+  signed in; those are grouped by a per-browser token and an optional name.
+  Reviewers and admins merge or reject proposals, whole or change by change, one
+  at a time or in bulk.
+* **History is append-only.** Each merge creates a revision that stores the full
+  new version of every changed entry. The UI shows the history and blame of any
+  entry, and any past state can be rebuilt (`ContentRepository.state_at`).
+  Releases tag a revision, and the download catalogue serves the latest release.
+* **Conflicts work like a three-way merge.** A proposal remembers what it was
+  based on. If someone else merged changes to *other* fields of the same entry
+  in the meantime, the proposal is rebased automatically. If both changed the
+  same field, the reviewer picks which value wins.
+* **Mirror to git.** `python -m kanjibase.cli export ./mirror` writes one JSON
+  file per entry, which gives diff-friendly backups to commit on a schedule.
+  `GET /db/api/v1/export` returns the same data as a single document.
+
+## Input: sheets
+
+The old row format is fully supported (`backend/kanjibase/importers/sheet_rows.py`):
+
+* key/value cell pairs;
+* trailing-dash importance (`tango-`, `kanji-`, `setto-`);
+* `[md]` notes;
+* `onyomi` / `kunyomi` lists, `raberu` labels, `tsukaikata` examples;
+* `ID` / `setto` / `subid` / `junban` / `IDS` course rows.
+
+Problems are reported per row instead of being printed and ignored.
+
+* **UI:** *Import sheets*. Upload CSV files (one per sheet) or the old JSON row
+  dumps, preview what would change and what the checks say, then open a proposal.
+* **CLI:**
+  * CSV files: `python -m kanjibase.cli import sheets/*.csv --merge-as admin`
+  * Google Drive: `python -m kanjibase.cli import-sheets --merge-as admin`. It
+    needs `KANJIBASE_GOOGLE_SERVICE` (the service-account JSON) and
+    `KANJIBASE_GOOGLE_FOLDER`. The old `GOOGLE_SERVICE` / `FOLDER_ID` names work
+    too.
+* **Modes:**
+  * `merge` adds and updates.
+  * `mirror` also deletes what the sheet no longer contains.
+* **Fields the sheet does not own survive a re-import:** English meanings,
+  radical overrides, attached files, and each word's Anki ID.
+
+## Checks
+
+Checks are rules in `backend/kanjibase/checks/rules/`. Each one has a title, a
+description and often an automatic fix. They run in four places:
+
+* live while editing;
+* on every proposal, which shows the issues it introduces, fixes and leaves;
+* on import previews;
+* across all data on the *Data health* page. A reviewer can mark a finding as
+  intended, for example a proper noun written with a capital letter.
+
+What they cover:
+
+* **Readings and furigana:**
+  * broken markup;
+  * kanji left without a reading. The fix fills in the reading from
+    JmdictFurigana and never creates a duplicate;
+  * readings that JMdict or KANJIDIC2 do not know;
+  * on'yomi or kun'yomi written in the wrong script;
+  * malformed `・`.
+* **Labels:** an irregular reading (a `<group><reading>` or a jukujikun in the
+  dictionary) without the `fukisokuna` label; unknown labels.
+* **Duplicates:**
+  * the same word listed twice under a kanji, or under several kanji;
+  * the same kanji defined twice;
+  * different words with the same translation (電車 and 列車 both "vlak"), which
+    makes ambiguous Anki cards.
+* **Formatting:** meanings that start with a capital letter, stray whitespace,
+  mixed bracket widths.
+* **Structure:**
+  * a word that does not contain its kanji;
+  * a word under an undefined kanji;
+  * a section of an ordering listing an undefined kanji;
+  * a kanji repeated across sections;
+  * sections with the same order number.
+* **Files:** licence not cleared; attached to a missing entry.
+
+### Reference data
+
+The radical of each kanji is assigned automatically from KANJIDIC2. All
+reference data is kept in the repository as compact gzipped JSON in
+`data/external`, so nothing is downloaded at build or run time:
+
+| File | Source | Licence |
+|---|---|---|
+| `kanjidic.json.gz` | KANJIDIC2 (EDRDG) | CC BY-SA 4.0 |
+| `jmdict-furigana.json.gz` | JmdictFurigana (Doublevil), from JMdict | CC BY-SA 4.0 |
+| `hanzi-writer-ja.json.gz` | hanzi-writer-data-ja (mnako), from AnimCJK — stroke order for 3,821 characters | Arphic Public License, text in `data/external/licenses/` |
+
+The old KanTanJi repository pulled the stroke data in as a git submodule; here
+it is compiled into one file instead (built from upstream commit `d0cd248`,
+2025-10-13). To refresh any of them, run
+`python -m kanjibase.cli reference build` — it downloads the sources (or takes
+local copies via `--kanjidic`, `--furigana`, `--strokes <checkout>`). The
+dictionary attribution is shown in the UI and in exports.
+
+## Output: packs
+
+The packs are built by `backend/kanjibase/generators/`:
+
+* **Anki (.apkg)** keeps the old note type, field and template IDs, and note
+  GUIDs, so importing an updated deck keeps everyone's review history. The
+  card templates, stroke-order practice and tap-to-reveal furigana are ported
+  verbatim.
+* **PDF** and **HTML** study sheets, with words grouped as learnable now, later
+  in the section, or later in the ordering.
+* **JSON** in the mobile app's deck format, and **LivelyKanji** JSON.
+
+### Options
+
+* furigana shown, hidden or left out;
+* word importance cut-off;
+* kanji cards on or off;
+* reverse cards;
+* stroke order;
+* examples, notes and attached files (attached files only with a cleared
+  licence);
+* one or two columns.
+
+The *Build a pack* page shows a live summary (kanji, words, card count). Builds
+run as jobs, and identical requests share one build. By default jobs run inside
+the web process; set `KANJIBASE_INLINE_JOBS=false` and run
+`python -m kanjibase.cli worker` to move them to a separate worker.
+
+PDF rendering needs Pango, which the Docker image includes. On Windows without
+GTK the PDF format fails with a clear error.
+
+Stroke-order data for the Anki cards is bundled (see *Reference data*), so
+local and Docker builds work offline.
+
+## Integrating the mobile app later
+
+The mobile backend still imports `data/decks/*.json`. The new endpoint
+`GET /db/api/v1/catalog/decks/{collection_id}/{lesson_key}.json` returns exactly that
+deck format from live data, so the mobile seed step can switch to it without
+changing its parser. For direct database access, the `kb.entity` table holds the
+current documents (filter on `type = 'kanji' | 'vocab'`).
+
+## Tests
+
+```bash
+cd backend && .venv/Scripts/python -m pytest              # SQLite by default (data server + combined server)
+KANJIBASE_TEST_DATABASE_URL=postgresql+asyncpg://... pytest # against Postgres (schema kb is recreated)
+cd kanjibase/web && npm test && npm run typecheck
+```
+
+The backend tests cover:
+
+* the parser, on the old repository's own fixtures;
+* furigana handling and diff/merge;
+* every check rule;
+* the full proposal workflow over HTTP: anonymous proposals, rebase, conflict
+  resolution, partial merge, bulk actions, rate limits;
+* imports and re-imports;
+* autofix and suppression;
+* generators, including importing the `.apkg` back into Anki;
+* migration drift.

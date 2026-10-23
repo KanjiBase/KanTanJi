@@ -1,0 +1,211 @@
+"""Custom packs, the public catalogue and data exports."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, BackgroundTasks
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel
+
+from kanjibase.api.deps import ContentRepositoryDep, JobRepositoryDep, OptionalUserDep, SessionDep, SettingsDep
+from kanjibase.core.errors import InvalidData, NotFound
+from kanjibase.db.models import JobStatus
+from kanjibase.domain.documents import EntityType
+from kanjibase.external.reference import ATTRIBUTION
+from kanjibase.generators.json_deck import deck_document
+from kanjibase.generators.material import Format, FuriganaMode, GenerateOptions, Selection, build_material
+from kanjibase.services.generation import EXTENSIONS, GenerationService, job_out, run_job, state_for
+from kanjibase.services.storage import LocalStorage
+
+router = APIRouter(tags=["generate"])
+
+FORMATS = [
+    {"format": Format.anki, "title": "Anki deck", "description": "Flashcards with stroke-order practice. Keeps your review history when you update."},
+    {"format": Format.pdf, "title": "PDF study sheet", "description": "Printable sheet: readings, meaning and words per kanji."},
+    {"format": Format.html, "title": "Web page", "description": "Study sheet for the browser; tap to show furigana."},
+    {"format": Format.json, "title": "KanTanJi app deck", "description": "JSON deck for the KanTanJi mobile app."},
+    {"format": Format.lively, "title": "LivelyKanji", "description": "JSON for the LivelyKanji wallpaper app."},
+]
+
+
+@router.get("/generate/formats")
+async def formats() -> dict[str, Any]:
+    return {"formats": FORMATS, "options_schema": GenerateOptions.model_json_schema()}
+
+
+class GenerateIn(BaseModel):
+    options: GenerateOptions
+    #: Build from a release (tag) instead of the latest data.
+    release: str | None = None
+
+
+async def _queue(
+    options: GenerateOptions,
+    revision_id: int | None,
+    user,
+    session,
+    jobs,
+    content,
+    settings,
+    background: BackgroundTasks,
+) -> dict[str, Any]:
+    service = GenerationService(jobs, content, settings)
+    job, needs_run = await service.request(options, user, revision_id)
+    await session.commit()
+    if needs_run and settings.inline_jobs:
+        background.add_task(run_job, job.id, settings)
+    return job_out(job, settings.api_root)
+
+
+@router.post("/generate", status_code=202)
+async def generate(
+    body: GenerateIn,
+    background: BackgroundTasks,
+    user: OptionalUserDep,
+    session: SessionDep,
+    jobs: JobRepositoryDep,
+    content: ContentRepositoryDep,
+    settings: SettingsDep,
+) -> dict[str, Any]:
+    revision_id = None
+    if body.release:
+        release = await content.release_by_tag(body.release)
+        if release is None:
+            raise NotFound(f"Release {body.release} not found.")
+        revision_id = release.revision_id
+    return await _queue(body.options, revision_id, user, session, jobs, content, settings, background)
+
+
+@router.post("/generate/preview")
+async def preview(body: GenerateIn, content: ContentRepositoryDep) -> dict[str, Any]:
+    """What a pack would contain — instant, for the builder's live summary."""
+    state, revision = await state_for(content, None)
+    try:
+        material = build_material(state, body.options)
+    except ValueError as exc:
+        raise InvalidData(str(exc)) from exc
+    words = sum(len(k.words) for k in material.kanji)
+    cards = 0
+    if body.options.format is Format.anki:
+        per = 2 if body.options.reverse_cards else 1
+        cards = per * (words + (len(material.kanji) if body.options.include_kanji else 0))
+    return {
+        "title": material.title,
+        "revision_id": revision,
+        "kanji": [k.char for k in material.kanji],
+        "kanji_count": len(material.kanji),
+        "word_count": words,
+        "card_count": cards,
+        "missing": material.missing,
+        "by_significance": {
+            str(level): sum(1 for k in material.kanji for w in k.words if min(w.significance, 2) == level)
+            for level in (0, 1, 2)
+        },
+    }
+
+
+@router.get("/jobs/{job_id}")
+async def job_status(job_id: str, jobs: JobRepositoryDep, content: ContentRepositoryDep, settings: SettingsDep) -> dict[str, Any]:
+    job = await GenerationService(jobs, content, settings).get(job_id)
+    return job_out(job, settings.api_root)
+
+
+@router.get("/jobs/{job_id}/download")
+async def download(job_id: str, jobs: JobRepositoryDep, content: ContentRepositoryDep, settings: SettingsDep) -> FileResponse:
+    job = await GenerationService(jobs, content, settings).get(job_id)
+    if job.status is not JobStatus.done or not job.result_file:
+        raise NotFound("The file is not ready.")
+    path = LocalStorage(settings.storage_dir).output_path(job.result_file)
+    if not path.exists():
+        raise NotFound("The file has been cleaned up — request it again.")
+    return FileResponse(path, media_type=EXTENSIONS[Format(job.kind)][1], filename=job.result_name)
+
+
+# -- catalogue --------------------------------------------------------------
+def _catalogue_entries(state) -> list[dict[str, Any]]:
+    out = []
+    for collection in sorted(state.collections, key=lambda c: c.data["name"]):
+        if not collection.data.get("published", True):
+            continue
+        lessons = [
+            {"key": lesson["key"], "name": lesson["name"], "kanji": lesson["kanji"], "order": lesson.get("order", 0)}
+            for lesson in sorted(collection.data.get("lessons", []), key=lambda lesson: lesson.get("order", 0))
+            if not lesson.get("hidden")
+        ]
+        out.append(
+            {
+                "id": collection.id,
+                "name": collection.data["name"],
+                "description": collection.data.get("description", ""),
+                "lessons": lessons,
+                "kanji_count": len({c for lesson in lessons for c in lesson["kanji"]}),
+            }
+        )
+    return out
+
+
+@router.get("/catalog")
+async def catalog(content: ContentRepositoryDep) -> dict[str, Any]:
+    releases = await content.releases()
+    revision_id = releases[0].revision_id if releases else None
+    state, revision = await state_for(content, revision_id) if await content.head_revision() else (None, None)
+    return {
+        "release": releases[0].tag if releases else None,
+        "revision_id": revision,
+        "collections": _catalogue_entries(state) if state else [],
+        "formats": FORMATS,
+        "attribution": ATTRIBUTION,
+    }
+
+
+@router.post("/catalog/{collection_id}/build", status_code=202)
+async def catalogue_build(
+    collection_id: str,
+    format: Format,
+    background: BackgroundTasks,
+    user: OptionalUserDep,
+    session: SessionDep,
+    jobs: JobRepositoryDep,
+    content: ContentRepositoryDep,
+    settings: SettingsDep,
+    lesson: str | None = None,
+) -> dict[str, Any]:
+    """The standard pack for a collection or lesson (default options, latest release)."""
+    releases = await content.releases()
+    options = GenerateOptions(
+        format=format,
+        selection=Selection(collection_id=collection_id, lesson_keys=[lesson] if lesson else None),
+        language=settings.primary_language,
+        furigana=FuriganaMode.show if format is Format.pdf else FuriganaMode.hide,
+    )
+    revision_id = releases[0].revision_id if releases else None
+    return await _queue(options, revision_id, user, session, jobs, content, settings, background)
+
+
+@router.get("/catalog/decks/{collection_id}/{lesson_key}.json")
+async def mobile_deck(collection_id: str, lesson_key: str, content: ContentRepositoryDep, settings: SettingsDep) -> JSONResponse:
+    """A lesson in the mobile app's deck format — the integration point that
+    replaces ``data/decks/*.json`` for the mobile backend."""
+    state, _ = await state_for(content, None)
+    options = GenerateOptions(
+        format=Format.json,
+        selection=Selection(collection_id=collection_id, lesson_keys=[lesson_key]),
+        language=settings.primary_language,
+    )
+    try:
+        material = build_material(state, options)
+    except ValueError as exc:
+        raise NotFound(str(exc)) from exc
+    return JSONResponse(deck_document(material))
+
+
+@router.get("/export")
+async def export(content: ContentRepositoryDep) -> dict[str, Any]:
+    """Canonical, stably ordered dump of all content — for backups and the git mirror."""
+    state, revision = await state_for(content, None)
+    by_type: dict[str, list[dict[str, Any]]] = {}
+    for entity_type in EntityType:
+        items = sorted(state.of_type(entity_type), key=lambda i: i.id)
+        by_type[entity_type.value] = [{"id": i.id, **i.data} for i in items]
+    return {"revision_id": revision, "attribution": ATTRIBUTION, **by_type}
