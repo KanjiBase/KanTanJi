@@ -1,0 +1,224 @@
+"""Generators: selection rules, file formats, and the job API."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from conftest import DATA_DIR, kanji_doc, seed, vocab_doc
+from test_checks import C, K, V
+
+from kanjibase.domain.state import ContentState
+from kanjibase.generators import json_deck, sheet
+from kanjibase.generators.material import Format, FuriganaMode, GenerateOptions, Selection, build_material
+
+MOBILE_DECK = Path(__file__).resolve().parents[3] / "data" / "decks" / "Elementary_1-80.json"
+
+
+def course():
+    lessons = [
+        {"key": "1", "name": "L1", "order": 1, "kanji": ["一", "二"]},
+        {"key": "2", "name": "L2", "order": 2, "kanji": ["三"]},
+    ]
+    items = [
+        K("一"),
+        K("二", "dva"),
+        K("三", "tři"),
+        K("犬", "pes", significance=1),  # hidden kanji
+        V("一", "一<いち>", "jedna"),
+        V("一", "一<いち>二<に>", "jedna dva"),  # 二 later in the same lesson
+        V("一", "一<いち>三<さん>", "jedna tři"),  # 三 in a later lesson
+        V("一", "一<いち>万<まん>", "deset tisíc"),  # 万 not in the course
+        V("二", "二<に>", "dva", significance=1),  # manual dash
+    ]
+    collection = C(lessons)
+    return ContentState([*items, collection]), collection.id
+
+
+def options(collection_id, **kw):
+    return GenerateOptions(format=kw.pop("format", Format.json), selection=Selection(collection_id=collection_id, **kw.pop("selection", {})), **kw)
+
+
+def test_word_importance_follows_lesson_order():
+    state, cid = course()
+    material = build_material(state, options(cid))
+    first = material.kanji[0]
+    levels = {w.data["tango"]: w.significance for w in first.words}
+    assert levels == {"一<いち>": 0, "一<いち>二<に>": 1, "一<いち>三<さん>": 2, "一<いち>万<まん>": 2}
+    assert material.kanji[1].words[0].significance == 1  # manual dash only
+
+
+def test_cut_off_lessons_and_hidden_kanji():
+    state, cid = course()
+    material = build_material(state, options(cid, max_significance=0))
+    assert [w.data["tango"] for w in material.kanji[0].words] == ["一<いち>"]
+    assert [k.char for k in material.kanji] == ["一", "二", "三"]
+    only_second = build_material(state, options(cid, selection={"lesson_keys": ["2"]}))
+    assert [k.char for k in only_second.kanji] == ["三"] and only_second.title.endswith("L2")
+    picked = build_material(state, GenerateOptions(format=Format.json, selection=Selection(kanji=["二", "犬", "龍"])))
+    assert [k.char for k in picked.kanji] == ["二"] and picked.missing == ["龍"]
+
+
+def test_selection_requires_something():
+    with pytest.raises(ValueError):
+        Selection()
+
+
+def test_json_deck_matches_mobile_app_format():
+    state, cid = course()
+    deck = json.loads(json_deck.render(build_material(state, options(cid))))
+    sample = json.loads(MOBILE_DECK.read_text(encoding="utf-8"))[0]
+    assert set(deck[0]) == set(sample)
+    assert set(deck[0]["vocab"][0]) == set(sample["vocab"][0])
+    assert deck[0]["kunyomi"] == "ひと・つ" and deck[0]["vocab"][0] == {"tango": "一<いち>", "imi": "jedna"}
+
+
+def test_html_sheet_furigana_modes():
+    state, cid = course()
+    shown = sheet.render_html(build_material(state, options(cid, furigana=FuriganaMode.show)))
+    assert "<ruby>一<rt>いち</rt></ruby>" in shown and "hidden-rt" not in shown.split("<body")[1].split(">")[0]
+    hidden = sheet.render_html(build_material(state, options(cid, furigana=FuriganaMode.hide)))
+    assert 'class="hidden-rt"' in hidden and "classList.toggle" in hidden
+    paper = sheet.render_html(build_material(state, options(cid, furigana=FuriganaMode.hide)), paper=True)
+    assert "<ruby>" not in paper
+    plain = sheet.render_html(build_material(state, options(cid, furigana=FuriganaMode.none)))
+    assert "<ruby>" not in plain and "EDRDG" in plain
+
+
+def test_anki_package_keeps_legacy_ids(tmp_path):
+    pytest.importorskip("anki")
+    from kanjibase.generators import anki
+
+    state, cid = course()
+    out = tmp_path / "deck.apkg"
+    data_dir = DATA_DIR
+    count = anki.render(build_material(state, options(cid, format=Format.anki)), data_dir, out)
+    # 3 kanji + 5 words, each forward and reverse
+    assert count == 16
+    # Import the package into a fresh collection, as a user would.
+    from anki.collection import Collection, ImportAnkiPackageOptions, ImportAnkiPackageRequest
+
+    collection = Collection(str(tmp_path / "user.anki2"))
+    try:
+        collection.import_anki_package(ImportAnkiPackageRequest(package_path=str(out), options=ImportAnkiPackageOptions()))
+        guids = {collection.get_note(nid).guid for nid in collection.find_notes("")}
+        model = collection.models.get(anki.MODEL_ID)
+        tags = set(collection.tags.all())
+    finally:
+        collection.close()
+    assert {"一kanji", "一kanji-rev", "一.一tango", "一.一tango-rev"} <= guids
+    assert model is not None and [f["name"] for f in model["flds"]] == ["UID", "Q", "A"]
+    assert {"KanTanJi_Kanji", "KanTanJi_Tango", "KanTanJi_Learn_Now", "KanTanJi_Learn_Future"} <= tags
+
+
+def test_anki_rows_and_options():
+    from kanjibase.generators.anki import CardBuilder
+
+    state, cid = course()
+    data_dir = DATA_DIR
+    rows = CardBuilder(build_material(state, options(cid, format=Format.anki)), data_dir).rows()
+    guids = [r[2] for r in rows]
+    # Old order: per kanji, the forward cards first, then the reverse cards.
+    assert guids[:2] == ["一kanji", "一.一tango"] and "一kanji-rev" in guids
+    tags = {r[2]: r[4] for r in rows}
+    assert tags["一.一二tango"] == 1 and tags["一.一三tango"] == 2
+
+    lean = CardBuilder(
+        build_material(state, options(cid, format=Format.anki, reverse_cards=False, include_kanji=False, furigana=FuriganaMode.none)),
+        data_dir,
+    )
+    lean_rows = lean.rows()
+    assert all(not r[2].endswith("-rev") and r[3] == "tango" for r in lean_rows)
+    assert "<ruby>" not in lean_rows[0][0]
+    front, _ = lean.templates()
+    assert "HanziWriter" in front  # stroke order still on by default
+
+
+def test_kanji_cards_carry_bundled_stroke_data():
+    from kanjibase.generators.anki import CardBuilder
+
+    state, cid = course()
+    rows = CardBuilder(build_material(state, options(cid, format=Format.anki)), DATA_DIR).rows()
+    front = next(r[0] for r in rows if r[2] == "一kanji")
+    assert '"strokes"' in front and "hw-data" in front
+
+
+def test_pdf_render():
+    pytest.importorskip("weasyprint", exc_type=OSError)
+    state, cid = course()
+    pdf = sheet.render_pdf(build_material(state, options(cid, format=Format.pdf)))
+    assert pdf.startswith(b"%PDF")
+
+
+# -- API --------------------------------------------------------------------
+async def _course_via_api(client, reviewer_headers) -> str:
+    await seed(
+        client,
+        reviewer_headers,
+        [
+            {"op": "create", "entity_type": "kanji", "data": kanji_doc()},
+            {"op": "create", "entity_type": "kanji", "data": kanji_doc("二", "dva", onyomi=["ニ"], kunyomi=["ふた"])},
+            {"op": "create", "entity_type": "vocab", "data": vocab_doc()},
+            {"op": "create", "entity_type": "vocab", "data": vocab_doc("二", "二<に>", "dva")},
+            {
+                "op": "create",
+                "entity_type": "collection",
+                "data": {"name": "Course", "lessons": [{"key": "1", "name": "L1", "order": 1, "kanji": ["一", "二"]}]},
+            },
+        ],
+    )
+    return (await client.get("/entities", params={"type": "collection"})).json()["items"][0]["id"]
+
+
+async def test_generate_job_is_cached_and_downloadable(client, reviewer_headers):
+    cid = await _course_via_api(client, reviewer_headers)
+    body = {"options": {"format": "json", "selection": {"collection_id": cid}}}
+    preview = (await client.post("/generate/preview", json=body)).json()
+    assert preview["kanji"] == ["一", "二"] and preview["word_count"] == 2
+
+    job = (await client.post("/generate", json=body)).json()
+    status = (await client.get(f"/jobs/{job['id']}")).json()
+    assert status["status"] == "done", status
+    assert status["info"] == {"kanji": 2, "words": 2}
+    file = await client.get(status["download"].removeprefix("/api/v1"))
+    assert file.status_code == 200 and json.loads(file.content)[1]["kanji"] == "二"
+
+    again = (await client.post("/generate", json=body)).json()
+    assert again["id"] == job["id"]
+
+
+async def test_failed_job_reports_reason(client, reviewer_headers):
+    await _course_via_api(client, reviewer_headers)
+    body = {"options": {"format": "html", "selection": {"kanji": ["龍"]}}}
+    job = (await client.post("/generate", json=body)).json()
+    status = (await client.get(f"/jobs/{job['id']}")).json()
+    assert status["status"] == "failed" and "no publishable kanji" in status["error"]
+
+
+async def test_catalog_release_and_mobile_deck(client, reviewer_headers, admin_headers):
+    cid = await _course_via_api(client, reviewer_headers)
+    catalogue = (await client.get("/catalog")).json()
+    assert catalogue["release"] is None and catalogue["collections"][0]["kanji_count"] == 2
+    assert (await client.post("/releases", json={"tag": "2026.10"}, headers=admin_headers)).status_code == 201
+
+    # Data changed after the release; the catalogue still serves the release.
+    kanji = (await client.get("/kanji/一")).json()["kanji"]
+    await seed(
+        client,
+        reviewer_headers,
+        [{"op": "update", "entity_type": "kanji", "entity_id": kanji["id"], "data": {**kanji["data"], "meaning": {"cs": "JEDNA"}}}],
+    )
+    job = (await client.post(f"/catalog/{cid}/build", params={"format": "json", "lesson": "1"})).json()
+    status = (await client.get(f"/jobs/{job['id']}")).json()
+    assert status["status"] == "done"
+    assert status["revision_id"] < (await client.get("/stats")).json()["head_revision"]
+
+    deck = (await client.get(f"/catalog/decks/{cid}/1.json")).json()
+    assert deck[0]["kanji"] == "一" and deck[0]["vocab"][0]["imi"] == "jedna"
+
+
+async def test_export(client, reviewer_headers):
+    await _course_via_api(client, reviewer_headers)
+    dump = (await client.get("/export")).json()
+    assert len(dump["kanji"]) == 2 and len(dump["vocab"]) == 2 and dump["revision_id"] == 1

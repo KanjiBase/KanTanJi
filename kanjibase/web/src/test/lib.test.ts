@@ -1,0 +1,80 @@
+import { parse, reading, surface } from "../lib/furigana";
+import { diffChars } from "../lib/textdiff";
+import { docDiff } from "../lib/docdiff";
+import { computeChanges, emptyKanji, type WordRow } from "../components/editor";
+import type { Entity, KanjiData, VocabData } from "../api/types";
+
+describe("furigana", () => {
+  it("parses per-character and group readings like the server", () => {
+    expect(surface("一<いち>年<ねん>生<せい>")).toBe("一年生");
+    expect(reading("一<いち>年<ねん>生<せい>")).toBe("いちねんせい");
+    const group = parse("<大人><おとな>");
+    expect(group.segments).toEqual([{ base: "大人", ruby: "おとな", group: true }]);
+    expect(reading("大＜だい＞学<がく>")).toBe("だいがく");
+  });
+  it("reports broken markup", () => {
+    expect(parse("一<いち").errors).toHaveLength(1);
+    expect(parse("<いち>").errors).toHaveLength(1);
+    expect(parse("一>").errors).toHaveLength(1);
+  });
+});
+
+describe("diffs", () => {
+  it("diffs characters", () => {
+    expect(diffChars("vlak", "vlaky")).toEqual([
+      { kind: "same", text: "vlak" },
+      { kind: "add", text: "y" },
+    ]);
+  });
+  it("diffs documents field by field", () => {
+    const d = docDiff({ meaning: { cs: "a" }, onyomi: ["イチ"] }, { meaning: { cs: "b", en: "one" }, onyomi: ["イチ", "イツ"] });
+    expect(d.map((x) => x.field)).toEqual(["meaning.cs", "meaning.en", "onyomi"]);
+    expect(d[2].added).toEqual(["イツ"]);
+  });
+});
+
+describe("editor change set", () => {
+  const kanji: Entity<KanjiData> = {
+    id: "k1",
+    type: "kanji",
+    key: "一",
+    data: { ...emptyKanji("一"), meaning: { cs: "jedna" } },
+    revision_id: 1,
+    created_revision_id: 1,
+  };
+  const word = (id: string, tango: string, position: number): Entity<VocabData> => ({
+    id,
+    type: "vocab",
+    key: tango,
+    data: { kanji: "一", tango, meaning: { cs: "x" }, labels: [], examples: [], significance: 0, position, notes: [], anki_guid: "g" },
+    revision_id: 1,
+    created_revision_id: 1,
+  });
+  const words = [word("w1", "一<いち>", 0), word("w2", "一<ひと>つ", 1)];
+  const rows = (): WordRow[] => words.map((w) => ({ id: w.id, isNew: false, removed: false, data: structuredClone(w.data) }));
+
+  it("is empty when nothing changed", () => {
+    expect(computeChanges(kanji, kanji.data, words, rows(), [], "k1")).toEqual([]);
+  });
+
+  it("creates, updates, deletes and renumbers", () => {
+    const r = rows();
+    r[0].removed = true;
+    r.push({ id: "w3", isNew: true, removed: false, data: { ...words[0].data, tango: "一<いっ>回<かい>", anki_guid: null } });
+    r.push({ id: "w4", isNew: true, removed: false, data: { ...words[0].data, tango: "  " } });
+    const changes = computeChanges(kanji, { ...kanji.data, meaning: { cs: "jedna, první" } }, words, r, [], "k1");
+    expect(changes.map((c) => `${c.op}:${c.entity_type}:${c.entity_id}`)).toEqual([
+      "update:kanji:k1",
+      "delete:vocab:w1",
+      "update:vocab:w2",
+      "create:vocab:w3",
+    ]);
+    // w2 moved to position 0 after w1 was removed; blank rows are ignored.
+    expect((changes[2].data as unknown as VocabData).position).toBe(0);
+  });
+
+  it("creates the kanji when there is no original", () => {
+    const changes = computeChanges(null, { ...emptyKanji("二") }, [], [], [], "new-id");
+    expect(changes).toEqual([{ op: "create", entity_type: "kanji", entity_id: "new-id", data: emptyKanji("二") }]);
+  });
+});

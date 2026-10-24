@@ -209,10 +209,10 @@ the app draws.
 ## Quick start (Docker — recommended)
 
 ```bash
-docker compose up --build
+docker compose --profile app up --build
 ```
 
-Then open **http://localhost:3000**. The backend waits for Postgres, runs `alembic upgrade head`,
+(Set `COMPOSE_PROFILES=app` in your shell to drop the flag.) Then open **http://localhost:3000**. The backend waits for Postgres, runs `alembic upgrade head`,
 imports `data/` into the empty database, and starts serving.
 
 | Service  | URL                        | Notes                                   |
@@ -224,6 +224,19 @@ imports `data/` into the empty database, and starts serving.
 
 nginx proxies `/api/` to the backend container, so the browser talks to a single origin and no CORS
 configuration is needed.
+
+The same backend also runs the **KanjiBase data server** (the kanji/vocabulary database that
+replaces the old KanTanJi sheets generator) at **http://localhost:8000/db/** (also proxied at
+http://localhost:3000/db/). For the data server alone use `docker compose --profile data up --build`.
+Underneath, the profiles set these switches on the server container:
+
+| Variable | Default | Effect |
+| -------- | ------- | ------ |
+| `KANTANJI_SERVE_APP` | `true` | mobile app API at `/api/v1` |
+| `KANTANJI_SERVE_DATA` | `true` | data server at `KANTANJI_DATA_ROOT` |
+| `KANTANJI_DATA_ROOT` | `/db` | mount point of the data server (API `/db/api/v1`) |
+
+Details in [kanjibase/README.md](kanjibase/README.md).
 
 One account per role is seeded, so every feature is reachable on a fresh database:
 
@@ -238,8 +251,9 @@ than left to `python -m app.cli set-role`, because otherwise the admin-only feat
 at all without reading the docs first — registration still refuses to grant admin to anyone asking
 for it. **Change these passwords before exposing the app beyond localhost.**
 
-Stop with `Ctrl+C`, or `docker compose down`. Data survives restarts in the `kantanji-pgdata`
-volume; use `docker compose down -v` to start from scratch.
+Stop with `Ctrl+C`, or `docker compose --profile "*" down` (without a profile, `down` leaves the
+profiled services running). Data survives restarts in the `kantanji-pgdata` volume; add `-v` to start
+from scratch.
 
 ---
 
@@ -267,6 +281,10 @@ alembic upgrade head              # create the schema
 python -m app.cli seed            # import data/ (also happens on start-up)
 uvicorn app.main:app --reload --port 8000
 ```
+
+`app.main:app` is the mobile API alone. To run it together with the data server use
+`uvicorn server:app` (after `alembic -n kanjibase upgrade head`); see
+[kanjibase/README.md](kanjibase/README.md).
 
 Check it: http://localhost:8000/docs
 
