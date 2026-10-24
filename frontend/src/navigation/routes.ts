@@ -130,7 +130,7 @@ const MENU_GROUPS: MenuGroup[] = [
     titleKey: 'nav.groupCreate',
     items: [
       { route: 'builder', labelKey: 'nav.builder' },
-      { route: 'import', labelKey: 'nav.import' },
+      // { route: 'import', labelKey: 'nav.import' },
     ],
   },
   {
