@@ -1,0 +1,664 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { api, apiUrl, get, getGuestName, post, query, setGuestName } from "../api/client";
+import type {
+  AssetData,
+  ChangeInput,
+  Delta,
+  Entity,
+  Example,
+  Finding,
+  KanjiData,
+  KanjidicEntry,
+  Meta,
+  ProposalSummary,
+  VocabData,
+  WordReading,
+} from "../api/types";
+import { useI18n } from "../i18n";
+import { useAuth } from "../lib/auth";
+import { parse, surface } from "../lib/furigana";
+import { Cell, ErrorBox, Ruby, SeverityPills, useToast } from "./ui";
+import { FindingRow } from "./findings";
+
+export interface WordRow {
+  /** Entity id: existing words keep theirs, new words get one now so checks
+   * and fixes can point at them before they exist. */
+  id: string;
+  isNew: boolean;
+  removed: boolean;
+  data: VocabData;
+}
+
+export interface PendingAsset {
+  id: string;
+  data: AssetData;
+  previewUrl: string;
+}
+
+const LANGS = ["cs", "en"];
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+export function emptyKanji(char = ""): KanjiData {
+  return { char, meaning: {}, onyomi: [], kunyomi: [], radical: null, significance: 0, notes: [], tags: [] };
+}
+
+function emptyWord(char: string, position: number): VocabData {
+  return { kanji: char, tango: "", meaning: {}, labels: [], examples: [], significance: 0, position, notes: [], anki_guid: null };
+}
+
+function splitReadings(text: string): string[] {
+  return text
+    .split(/[,、]+/)
+    .map((r) => r.trim().replace(/\./g, "・"))
+    .filter(Boolean);
+}
+
+function useDebounced<T>(value: T, ms: number): T {
+  const [out, setOut] = useState(value);
+  useEffect(() => {
+    const id = setTimeout(() => setOut(value), ms);
+    return () => clearTimeout(id);
+  }, [value, ms]);
+  return out;
+}
+
+/** Text field that shows a list joined by "、" and splits it back on blur. */
+function ReadingsInput({ value, onChange, label, placeholder }: { value: string[]; onChange: (v: string[]) => void; label: string; placeholder: string }) {
+  const [text, setText] = useState(value.join("、"));
+  useEffect(() => setText(value.join("、")), [value]);
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <input
+        className="input jp"
+        value={text}
+        placeholder={placeholder}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => onChange(splitReadings(text))}
+      />
+    </label>
+  );
+}
+
+function DictionarySuggestions({ tango, onPick }: { tango: string; onPick: (markup: string, irregular: boolean) => void }) {
+  const { t } = useI18n();
+  const word = useDebounced(surface(tango), 400);
+  const suggestions = useQuery({
+    queryKey: ["reference", "word", word],
+    queryFn: () => get<{ readings: WordReading[] }>(`/reference/word${query({ surface: word })}`),
+    enabled: word.length > 0 && /[一-龯㐀-䶿々]/u.test(word),
+    staleTime: Infinity,
+  });
+  const readings = suggestions.data?.readings ?? [];
+  if (!readings.length) return null;
+  const current = tango.replace(/＜/g, "<").replace(/＞/g, ">");
+  return (
+    <div className="suggest" aria-label={t("Dictionary readings")}>
+      <span className="faint">{t("Dictionary")}:</span>
+      {readings.slice(0, 5).map((r) => (
+        <button
+          key={r.reading}
+          type="button"
+          className={`btn small ${r.furigana === current ? "primary" : ""}`}
+          onClick={() => onPick(r.furigana, r.irregular)}
+          title={r.irregular ? t("Irregular reading (whole word)") : undefined}
+        >
+          <Ruby text={r.furigana} />
+          {r.irregular && <span className="label-chip fukisokuna">!</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function WordEditor({
+  row,
+  index,
+  count,
+  meta,
+  issues,
+  onChange,
+  onMove,
+}: {
+  row: WordRow;
+  index: number;
+  count: number;
+  meta?: Meta;
+  issues: Finding[];
+  onChange: (row: WordRow) => void;
+  onMove: (delta: number) => void;
+}) {
+  const { t } = useI18n();
+  const d = row.data;
+  const set = (patch: Partial<VocabData>) => onChange({ ...row, data: { ...d, ...patch } });
+  const parsed = parse(d.tango);
+  const [open, setOpen] = useState(row.isNew || d.examples.length > 0);
+
+  return (
+    <div className={`word-row ${row.removed ? "removed" : ""}`} id={`w-${row.id}`}>
+      <div className="stack" style={{ gap: 2 }}>
+        <button type="button" className="btn small ghost" disabled={index === 0} onClick={() => onMove(-1)} aria-label={t("Move up")}>
+          ↑
+        </button>
+        <button type="button" className="btn small ghost" disabled={index === count - 1} onClick={() => onMove(1)} aria-label={t("Move down")}>
+          ↓
+        </button>
+      </div>
+      <div className="stack" style={{ gap: 6 }}>
+        <div className="preview">{d.tango ? <Ruby text={d.tango} /> : <span className="faint">{t("New word")}</span>}</div>
+        <input
+          className="input jp"
+          value={d.tango}
+          onChange={(e) => set({ tango: e.target.value })}
+          placeholder="一<いち>年<ねん>生<せい>"
+          aria-label={t("Word with furigana")}
+          disabled={row.removed}
+          aria-invalid={parsed.errors.length > 0}
+        />
+        {!row.removed && <DictionarySuggestions tango={d.tango} onPick={(markup, irregular) => set({ tango: markup, labels: irregular && !d.labels.includes("fukisokuna") ? [...d.labels, "fukisokuna"] : d.labels })} />}
+        {parsed.errors.length > 0 && <span className="faint" style={{ color: "var(--del)" }}>{parsed.errors[0]}</span>}
+      </div>
+      <div className="stack" style={{ gap: 6 }}>
+        {LANGS.map((lang) => (
+          <input
+            key={lang}
+            className="input"
+            value={d.meaning[lang] ?? ""}
+            placeholder={lang === "cs" ? t("Meaning (Czech)") : t("Meaning (English, optional)")}
+            aria-label={`${t("Meaning")} ${lang}`}
+            disabled={row.removed}
+            onChange={(e) => {
+              const meaning = { ...d.meaning, [lang]: e.target.value };
+              if (!e.target.value) delete meaning[lang];
+              set({ meaning });
+            }}
+          />
+        ))}
+        <div className="row" style={{ gap: 4 }}>
+          {(meta?.labels ?? []).map((label) => (
+            <button
+              key={label}
+              type="button"
+              className={`btn small ${d.labels.includes(label) ? "primary" : "ghost"}`}
+              aria-pressed={d.labels.includes(label)}
+              disabled={row.removed}
+              onClick={() => set({ labels: d.labels.includes(label) ? d.labels.filter((l) => l !== label) : [...d.labels, label] })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {open && !row.removed && (
+          <div className="stack" style={{ gap: 6 }}>
+            {d.examples.map((ex, i) => (
+              <div key={i} className="row" style={{ alignItems: "flex-start" }}>
+                <input
+                  className="input jp"
+                  style={{ flex: 2, width: "auto" }}
+                  value={ex.text}
+                  placeholder={t("Example sentence")}
+                  onChange={(e) => set({ examples: d.examples.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })}
+                />
+                <input
+                  className="input"
+                  style={{ flex: 2, width: "auto" }}
+                  value={ex.translation}
+                  placeholder={t("Translation")}
+                  onChange={(e) => set({ examples: d.examples.map((x, j) => (j === i ? { ...x, translation: e.target.value } : x)) })}
+                />
+                <button type="button" className="btn small ghost danger" onClick={() => set({ examples: d.examples.filter((_, j) => j !== i) })} aria-label={t("Remove example")}>
+                  ✕
+                </button>
+              </div>
+            ))}
+            <div className="row">
+              <button type="button" className="btn small" onClick={() => set({ examples: [...d.examples, { text: "", translation: "" } as Example] })}>
+                {t("Add example")}
+              </button>
+              <label className="row faint">
+                {t("Importance")}
+                <select className="select" style={{ width: "auto" }} value={d.significance} onChange={(e) => set({ significance: Number(e.target.value) })}>
+                  <option value={0}>{t("normal")}</option>
+                  <option value={1}>{t("advanced (−)")}</option>
+                  <option value={2}>{t("rare (−−)")}</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        )}
+        {issues.length > 0 && (
+          <div className="stack" style={{ gap: 2 }}>
+            {issues.map((f) => (
+              <span key={f.id} className="row faint" style={{ gap: 6 }}>
+                <span className={`dot ${f.severity}`} /> {f.message}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="stack" style={{ gap: 6 }}>
+        {!row.removed && (
+          <button type="button" className="btn small ghost" onClick={() => setOpen(!open)} aria-expanded={open}>
+            {open ? t("Less") : t("More")}
+          </button>
+        )}
+        <button type="button" className={`btn small ${row.removed ? "" : "danger"}`} onClick={() => onChange({ ...row, removed: !row.removed })}>
+          {row.removed ? t("Keep") : t("Remove")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AssetAttach({ onAdd, targets }: { onAdd: (a: PendingAsset) => void; targets: { id: string; label: string; type: "kanji" | "vocab" }[] }) {
+  const { t } = useI18n();
+  const meta = useQuery({ queryKey: ["meta"], queryFn: () => get<Meta>("/meta"), staleTime: Infinity });
+  const [file, setFile] = useState<File | null>(null);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [license, setLicense] = useState("unknown");
+  const [attribution, setAttribution] = useState("");
+  const [target, setTarget] = useState(targets[0]?.id ?? "");
+  const [role, setRole] = useState("illustration");
+  const upload = useMutation({
+    mutationFn: async () => {
+      const form = new FormData();
+      form.append("file", file!);
+      return api<{ file: string; mime: string; size: number }>("/files", { method: "POST", body: form });
+    },
+    onSuccess: (stored) => {
+      const link = targets.find((x) => x.id === target)!;
+      onAdd({
+        id: crypto.randomUUID(),
+        previewUrl: apiUrl(`/files/${stored.file}`),
+        data: {
+          title: title || file!.name,
+          description,
+          license,
+          attribution,
+          source_url: "",
+          file: stored.file,
+          mime: stored.mime,
+          size: stored.size,
+          links: [{ entity_type: link.type, entity_id: link.id, role }],
+        },
+      });
+      setFile(null);
+      setTitle("");
+      setDescription("");
+    },
+  });
+  return (
+    <div className="stack">
+      <label className="field">
+        <span>{t("File (image, audio or PDF, up to 10 MB)")}</span>
+        <input type="file" accept="image/*,audio/*,application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+      </label>
+      <div className="row">
+        <label className="field" style={{ flex: 2 }}>
+          <span>{t("Title")}</span>
+          <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} />
+        </label>
+        <label className="field" style={{ flex: 1 }}>
+          <span>{t("Attach to")}</span>
+          <select className="select" value={target} onChange={(e) => setTarget(e.target.value)}>
+            {targets.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field" style={{ flex: 1 }}>
+          <span>{t("Use")}</span>
+          <select className="select" value={role} onChange={(e) => setRole(e.target.value)}>
+            {["illustration", "stroke-order", "mnemonic", "audio", "worksheet"].map((r) => (
+              <option key={r} value={r}>
+                {t(r)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <label className="field">
+        <span>{t("Description")}</span>
+        <input className="input" value={description} onChange={(e) => setDescription(e.target.value)} />
+      </label>
+      <div className="row">
+        <label className="field" style={{ flex: 1 }}>
+          <span>{t("Licence")}</span>
+          <select className="select" value={license} onChange={(e) => setLicense(e.target.value)}>
+            {(meta.data?.licenses ?? ["unknown"]).map((l) => (
+              <option key={l} value={l}>
+                {t(`license.${l}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field" style={{ flex: 2 }}>
+          <span>{t("Author / source")}</span>
+          <input className="input" value={attribution} onChange={(e) => setAttribution(e.target.value)} />
+        </label>
+      </div>
+      <span className="hint faint">{t("Assets with an unknown licence are kept but left out of downloads until the licence is cleared.")}</span>
+      <ErrorBox error={upload.error} />
+      <div>
+        <button type="button" className="btn" disabled={!file || upload.isPending} onClick={() => upload.mutate()}>
+          {upload.isPending ? t("Uploading…") : t("Add to proposal")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Build the proposed changes from the edited state. */
+export function computeChanges(
+  original: Entity<KanjiData> | null,
+  kanji: KanjiData,
+  originalWords: Entity<VocabData>[],
+  rows: WordRow[],
+  assets: PendingAsset[],
+  kanjiId: string,
+): ChangeInput[] {
+  const changes: ChangeInput[] = [];
+  if (!original) changes.push({ op: "create", entity_type: "kanji", entity_id: kanjiId, data: kanji as unknown as Record<string, unknown> });
+  else if (!same(original.data, kanji)) changes.push({ op: "update", entity_type: "kanji", entity_id: original.id, data: kanji as unknown as Record<string, unknown> });
+  const byId = new Map(originalWords.map((w) => [w.id, w]));
+  let position = 0;
+  for (const row of rows) {
+    if (row.removed) {
+      if (!row.isNew) changes.push({ op: "delete", entity_type: "vocab", entity_id: row.id });
+      continue;
+    }
+    if (!row.data.tango.trim()) continue;
+    const data = { ...row.data, kanji: kanji.char, position: position++ };
+    const before = byId.get(row.id);
+    if (row.isNew || !before) changes.push({ op: "create", entity_type: "vocab", entity_id: row.id, data: data as unknown as Record<string, unknown> });
+    else if (!same(before.data, data)) changes.push({ op: "update", entity_type: "vocab", entity_id: row.id, data: data as unknown as Record<string, unknown> });
+  }
+  for (const asset of assets) changes.push({ op: "create", entity_type: "asset", entity_id: asset.id, data: asset.data as unknown as Record<string, unknown> });
+  return changes;
+}
+
+export function KanjiEditor({
+  original,
+  words,
+  kanjidic,
+  onCancel,
+  initialChar = "",
+}: {
+  initialChar?: string;
+  original: Entity<KanjiData> | null;
+  words: Entity<VocabData>[];
+  kanjidic?: KanjidicEntry | null;
+  onCancel: () => void;
+}) {
+  const { t } = useI18n();
+  const { user, isReviewer } = useAuth();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const meta = useQuery({ queryKey: ["meta"], queryFn: () => get<Meta>("/meta"), staleTime: Infinity });
+  const kanjiId = useRef(original?.id ?? crypto.randomUUID()).current;
+
+  const [kanji, setKanji] = useState<KanjiData>(() => structuredClone(original?.data ?? emptyKanji(initialChar)));
+  const [rows, setRows] = useState<WordRow[]>(() => words.map((w) => ({ id: w.id, isNew: false, removed: false, data: structuredClone(w.data) })));
+  const [assets, setAssets] = useState<PendingAsset[]>([]);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [guestName, setGuest] = useState(getGuestName());
+  const [showAssets, setShowAssets] = useState(false);
+
+  const changes = useMemo(() => computeChanges(original, kanji, words, rows, assets, kanjiId), [original, kanji, words, rows, assets, kanjiId]);
+  const validChar = [...kanji.char].length === 1;
+
+  // Live quality feedback while editing.
+  const debounced = useDebounced(changes, 700);
+  const preview = useQuery({
+    queryKey: ["preview", debounced],
+    queryFn: () => post<Delta>("/checks/preview", { changes: debounced }),
+    enabled: debounced.length > 0 && validChar,
+    placeholderData: (prev) => prev,
+  });
+  const introduced = preview.data?.introduced ?? [];
+  const resolved = preview.data?.resolved ?? [];
+  const issuesFor = (id: string) => introduced.filter((f) => f.entity_id === id);
+
+  const applyFix = (f: Finding) => {
+    if (!f.fix) return;
+    const data = f.fix.data;
+    if (f.entity_type === "kanji") setKanji(data as unknown as KanjiData);
+    else setRows((rs) => rs.map((r) => (r.id === f.entity_id ? { ...r, data: data as unknown as VocabData } : r)));
+  };
+
+  const submit = useMutation({
+    mutationFn: async (mergeNow: boolean) => {
+      if (!user) setGuestName(guestName);
+      const proposal = await post<ProposalSummary>("/proposals", {
+        title,
+        description,
+        changes,
+        author_name: user ? undefined : guestName || undefined,
+      });
+      if (mergeNow) await post(`/proposals/${proposal.id}/merge`, {});
+      return { proposal, mergeNow };
+    },
+    onSuccess: ({ proposal, mergeNow }) => {
+      toast(mergeNow ? t("Merged.") : t("Proposal #{id} opened. A reviewer will look at it.", { id: proposal.id }));
+      navigate(mergeNow ? `/kanji/${encodeURIComponent(kanji.char)}` : `/proposals/${proposal.id}`);
+      if (mergeNow) onCancel();
+    },
+  });
+
+  const setMeaning = (lang: string, value: string) => {
+    const meaning = { ...kanji.meaning, [lang]: value };
+    if (!value) delete meaning[lang];
+    setKanji({ ...kanji, meaning });
+  };
+  const move = (index: number, delta: number) =>
+    setRows((rs) => {
+      const next = [...rs];
+      const [row] = next.splice(index, 1);
+      next.splice(index + delta, 0, row);
+      return next;
+    });
+
+  const targets = [
+    { id: kanjiId, label: `${kanji.char || "?"} (${t("kanji")})`, type: "kanji" as const },
+    ...rows.filter((r) => !r.removed && r.data.tango).map((r) => ({ id: r.id, label: surface(r.data.tango), type: "vocab" as const })),
+  ];
+
+  return (
+    <div className="grid2">
+      <div className="stack" style={{ gap: 16 }}>
+        <section className="panel">
+          <div className="row" style={{ alignItems: "flex-start", gap: 18 }}>
+            {original ? (
+              <Cell char={kanji.char} size="l" />
+            ) : (
+              <label className="field" style={{ width: 110 }}>
+                <span>{t("Kanji")}</span>
+                <input
+                  className="input jp"
+                  style={{ fontSize: 40, textAlign: "center", fontFamily: "var(--font-glyph)" }}
+                  value={kanji.char}
+                  maxLength={2}
+                  onChange={(e) => {
+                    const char = [...e.target.value].slice(-1).join("");
+                    setKanji({ ...kanji, char });
+                    setRows((rs) => rs.map((r) => ({ ...r, data: { ...r.data, kanji: char } })));
+                  }}
+                  autoFocus
+                  aria-invalid={!!kanji.char && !validChar}
+                />
+              </label>
+            )}
+            <div className="stack" style={{ flex: 1, gap: 10 }}>
+              <div className="row">
+                {LANGS.map((lang) => (
+                  <label key={lang} className="field" style={{ flex: 1, minWidth: 180 }}>
+                    <span>{lang === "cs" ? t("Meaning (Czech)") : t("Meaning (English, optional)")}</span>
+                    <input className="input" value={kanji.meaning[lang] ?? ""} onChange={(e) => setMeaning(lang, e.target.value)} />
+                  </label>
+                ))}
+              </div>
+              <div className="row">
+                <div style={{ flex: 1, minWidth: 180 }}>
+                  <ReadingsInput label={t("On'yomi (katakana)")} placeholder="イチ、イツ" value={kanji.onyomi} onChange={(onyomi) => setKanji({ ...kanji, onyomi })} />
+                </div>
+                <div style={{ flex: 1, minWidth: 180 }}>
+                  <ReadingsInput label={t("Kun'yomi (hiragana, ・ before okurigana)")} placeholder="ひと・つ" value={kanji.kunyomi} onChange={(kunyomi) => setKanji({ ...kanji, kunyomi })} />
+                </div>
+              </div>
+              {kanjidic && (kanjidic.on.length > 0 || kanjidic.kun.length > 0) && (
+                <div className="row faint">
+                  {t("KANJIDIC2")}: <span className="jp">{[...kanjidic.on, ...kanjidic.kun.map((k) => k.replace("-", "～"))].join("、")}</span>
+                  <button
+                    type="button"
+                    className="btn small"
+                    onClick={() => setKanji({ ...kanji, onyomi: [...kanjidic.on], kunyomi: kanjidic.kun.map((k) => k.replace("-", "～")) })}
+                  >
+                    {t("Use these")}
+                  </button>
+                </div>
+              )}
+              <label className="check">
+                <input type="checkbox" checked={kanji.significance > 0} onChange={(e) => setKanji({ ...kanji, significance: e.target.checked ? 1 : 0 })} />
+                <span>
+                  {t("Keep out of generated material")}
+                  <div className="faint">{t("The kanji stays in the data but is not put into packs (the sheets' “kanji-”).")}</div>
+                </span>
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <section className="panel">
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <h3 style={{ margin: 0 }}>{t("Words")}</h3>
+            <button type="button" className="btn small" onClick={() => setRows([...rows, { id: crypto.randomUUID(), isNew: true, removed: false, data: emptyWord(kanji.char, rows.length) }])}>
+              {t("Add a word")}
+            </button>
+          </div>
+          <p className="faint" style={{ margin: "6px 0 0" }}>
+            {t("Write furigana after each kanji: 一<いち>年<ねん>. For readings of the whole word use <大人><おとな>.")}
+          </p>
+          {rows.map((row, i) => (
+            <WordEditor
+              key={row.id}
+              row={row}
+              index={i}
+              count={rows.length}
+              meta={meta.data}
+              issues={issuesFor(row.id)}
+              onChange={(next) => setRows(rows.map((r) => (r.id === row.id ? next : r)))}
+              onMove={(delta) => move(i, delta)}
+            />
+          ))}
+          {!rows.length && <p className="faint">{t("No words yet.")}</p>}
+        </section>
+
+        <section className="panel">
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <h3 style={{ margin: 0 }}>{t("Attachments")}</h3>
+            <button type="button" className="btn small" onClick={() => setShowAssets(!showAssets)} aria-expanded={showAssets}>
+              {showAssets ? t("Close") : t("Attach a file")}
+            </button>
+          </div>
+          {assets.map((a) => (
+            <div key={a.id} className="row" style={{ marginTop: 10 }}>
+              {a.data.mime.startsWith("image/") && <img src={a.previewUrl} alt="" style={{ width: 48, height: 48, objectFit: "cover", borderRadius: 4 }} />}
+              <span>{a.data.title}</span>
+              <span className="pill">{t(`license.${a.data.license}`)}</span>
+              <button type="button" className="btn small ghost danger" onClick={() => setAssets(assets.filter((x) => x.id !== a.id))}>
+                {t("Remove")}
+              </button>
+            </div>
+          ))}
+          {showAssets && (
+            <div style={{ marginTop: 12 }}>
+              <AssetAttach targets={targets} onAdd={(a) => setAssets([...assets, a])} />
+            </div>
+          )}
+        </section>
+      </div>
+
+      <aside className="stack sticky">
+        <section className="panel flush">
+          <div style={{ padding: "12px 14px", borderBottom: "1px solid var(--rule)" }} className="row">
+            <b style={{ flex: 1 }}>{t("Checks")}</b>
+            {preview.isFetching && <span className="faint">{t("checking…")}</span>}
+            {preview.data && <SeverityPills counts={preview.data.summary.introduced} />}
+          </div>
+          {!changes.length ? (
+            <div className="faint" style={{ padding: "10px 14px" }}>
+              {t("Edit something — problems show up here as you type.")}
+            </div>
+          ) : (
+            <>
+              {introduced.map((f) => (
+                <FindingRow
+                  key={`${f.id}${f.entity_id}`}
+                  finding={f}
+                  actions={
+                    f.fix && (
+                      <button type="button" className="btn small" onClick={() => applyFix(f)} title={f.fix.label}>
+                        {t("Fix")}
+                      </button>
+                    )
+                  }
+                />
+              ))}
+              {resolved.length > 0 && (
+                <div className="ok-box" style={{ margin: 10 }}>
+                  {t("This edit fixes {n} existing issue(s).", { n: resolved.length })}
+                </div>
+              )}
+              {!introduced.length && preview.data && <div className="ok-box" style={{ margin: 10 }}>{t("No new issues.")}</div>}
+            </>
+          )}
+        </section>
+
+        <section className="panel stack">
+          <b>{t("Propose")}</b>
+          <div className="row">
+            <span className="pill add">+{changes.filter((c) => c.op === "create").length}</span>
+            <span className="pill indigo">~{changes.filter((c) => c.op === "update").length}</span>
+            <span className="pill del">−{changes.filter((c) => c.op === "delete").length}</span>
+            <span className="faint">{t("changes")}</span>
+          </div>
+          <label className="field">
+            <span>{t("Summary")}</span>
+            <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("e.g. Fix reading of 三日")} />
+          </label>
+          <label className="field">
+            <span>{t("Note for the reviewer (optional)")}</span>
+            <textarea className="textarea" value={description} onChange={(e) => setDescription(e.target.value)} />
+          </label>
+          {!user && (
+            <label className="field">
+              <span>{t("Your name (optional)")}</span>
+              <input className="input" value={guestName} onChange={(e) => setGuest(e.target.value)} />
+              <span className="hint">{t("You are not signed in. A reviewer will check your proposal before it is used.")}</span>
+            </label>
+          )}
+          <ErrorBox error={submit.error} />
+          <div className="row">
+            <button className="btn primary" disabled={!changes.length || !validChar || submit.isPending} onClick={() => submit.mutate(false)}>
+              {t("Propose changes")}
+            </button>
+            {isReviewer && (
+              <button className="btn" disabled={!changes.length || !validChar || submit.isPending} onClick={() => submit.mutate(true)} title={t("Open the proposal and merge it right away")}>
+                {t("Propose and merge")}
+              </button>
+            )}
+            <button className="btn ghost" onClick={onCancel}>
+              {t("Cancel")}
+            </button>
+          </div>
+        </section>
+      </aside>
+    </div>
+  );
+}

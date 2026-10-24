@@ -1,0 +1,124 @@
+"""KanjiBase configuration.
+
+Every value can be overridden with an environment variable prefixed with
+``KANJIBASE_`` (for example ``KANJIBASE_DATABASE_URL=...``). The prefix is
+deliberately different from the mobile API's ``KANTANJI_`` so both parts of the
+server can share one environment without stepping on each other. Without its
+own database URL, KanjiBase uses the mobile API's (``KANTANJI_DATABASE_URL``),
+in its own ``kb`` schema.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+import os
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# .../backend/kanjibase/core/config.py -> parents[3] == repository root
+REPO_ROOT = Path(__file__).resolve().parents[3]
+#: Non-Python parts of KanjiBase: reference data and the web UI.
+KANJIBASE_ROOT = REPO_ROOT / "kanjibase"
+DEFAULT_DATABASE_URL = "postgresql+asyncpg://kantanji:kantanji@localhost:5432/kantanji"
+
+#: Postgres schema that owns every KanjiBase table. The mobile backend lives in
+#: ``public``; nothing here reads or writes it.
+DB_SCHEMA = "kb"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="KANJIBASE_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_name: str = "KanjiBase"
+    version: str = "0.1.0"
+    api_v1_prefix: str = "/api/v1"
+    #: Path the data server is mounted under in the combined server ("/db");
+    #: used for links handed to clients. Set by ``server.py``.
+    public_root: str = ""
+
+    # --- database --------------------------------------------------------
+    database_url: str = Field(
+        default="",
+        description="SQLAlchemy async URL (postgresql+asyncpg, or sqlite+aiosqlite for tests). "
+        "Empty: the mobile API's KANTANJI_DATABASE_URL.",
+    )
+    db_echo: bool = False
+
+    # --- files -----------------------------------------------------------
+    #: Bundled reference data (KANJIDIC2, JMdict extracts, radicals, fonts).
+    data_dir: Path = KANJIBASE_ROOT / "data"
+    #: Uploaded asset files and generated packs.
+    storage_dir: Path = KANJIBASE_ROOT / "storage"
+    #: Built web UI. Served at ``/`` when the directory exists.
+    web_dist_dir: Path = KANJIBASE_ROOT / "web" / "dist"
+    max_upload_bytes: int = 10 * 1024 * 1024
+
+    # --- auth ------------------------------------------------------------
+    secret_key: str = "dev-only-kanjibase-secret-change-me"
+    jwt_algorithm: str = "HS256"
+    jwt_issuer: str = "kanjibase"
+    jwt_audience: str = "kanjibase-web"
+    access_token_ttl_seconds: int = 7 * 24 * 60 * 60
+    #: Bootstrap admin, like Keycloak's ``KEYCLOAK_ADMIN``: created on start-up
+    #: when no account with this username exists. The password is only the
+    #: initial one — change it in the UI; later starts never overwrite it.
+    #: Without a password no admin is created.
+    admin_username: str = "admin"
+    admin_password: str = ""
+
+    #: Anyone may create a contributor account. Contributors can propose (like
+    #: anonymous visitors) but their proposals are attributed and listed first.
+    open_registration: bool = True
+
+    # --- proposals -------------------------------------------------------
+    #: Anonymous proposals allowed per client per hour.
+    anonymous_proposals_per_hour: int = 20
+
+    # --- generation ------------------------------------------------------
+    #: Build packs inside the web process. Turn off when running ``kanjibase worker``.
+    inline_jobs: bool = True
+
+    # --- content ---------------------------------------------------------
+    #: Language every entry must have a meaning in; others are optional.
+    primary_language: str = "cs"
+    languages: list[str] = ["cs", "en"]
+
+    # --- http ------------------------------------------------------------
+    cors_origins: list[str] = ["*"]
+
+    @model_validator(mode="after")
+    def _shared_database(self) -> "Settings":
+        if not self.database_url:
+            self.database_url = os.environ.get("KANTANJI_DATABASE_URL") or DEFAULT_DATABASE_URL
+        return self
+
+    @property
+    def api_root(self) -> str:
+        """Public path of the API, e.g. ``/db/api/v1``."""
+        return f"{self.public_root}{self.api_v1_prefix}"
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.database_url.startswith("sqlite")
+
+    @property
+    def sync_database_url(self) -> str:
+        """Alembic runs migrations synchronously."""
+        return self.database_url.replace("+asyncpg", "").replace("+aiosqlite", "")
+
+    @property
+    def external_dir(self) -> Path:
+        return self.data_dir / "external"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

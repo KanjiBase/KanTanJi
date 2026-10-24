@@ -1,0 +1,9 @@
+# Build context is the repository root (backend image); keep it small.
+**/.venv
+**/node_modules
+**/__pycache__
+**/.expo
+kanjibase/web/dist
+kanjibase/storage
+frontend/android
+frontend/ios

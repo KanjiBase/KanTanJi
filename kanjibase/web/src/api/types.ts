@@ -1,0 +1,354 @@
+// Shapes returned by the KanjiBase API (see backend/kanjibase/api).
+
+export type EntityType = "kanji" | "vocab" | "collection" | "asset";
+export type Severity = "error" | "warning" | "info";
+export type Role = "contributor" | "reviewer" | "admin";
+
+export interface Note {
+  label: string;
+  text: string;
+  format: "plain" | "markdown";
+}
+
+export interface KanjiData {
+  char: string;
+  meaning: Record<string, string>;
+  onyomi: string[];
+  kunyomi: string[];
+  radical: number | null;
+  significance: number;
+  notes: Note[];
+  tags: string[];
+}
+
+export interface Example {
+  text: string;
+  translation: string;
+}
+
+export interface VocabData {
+  kanji: string;
+  tango: string;
+  meaning: Record<string, string>;
+  labels: string[];
+  examples: Example[];
+  significance: number;
+  position: number;
+  notes: Note[];
+  anki_guid: string | null;
+}
+
+export interface Lesson {
+  key: string;
+  name: string;
+  order: number;
+  kanji: string[];
+  hidden: boolean;
+}
+
+export interface CollectionData {
+  name: string;
+  description: string;
+  legacy_id: string | null;
+  lessons: Lesson[];
+  published: boolean;
+}
+
+export interface AssetLink {
+  entity_type: "kanji" | "vocab";
+  entity_id: string;
+  role: string;
+}
+
+export interface AssetData {
+  title: string;
+  description: string;
+  license: string;
+  attribution: string;
+  source_url: string;
+  file: string;
+  mime: string;
+  size: number;
+  links: AssetLink[];
+}
+
+export interface Entity<D = Record<string, unknown>> {
+  id: string;
+  type: EntityType;
+  key: string;
+  data: D;
+  revision_id: number;
+  created_revision_id: number;
+}
+
+export interface Radical {
+  number: number;
+  radical: string;
+  variants: string[];
+  strokes: number;
+  meaning: Record<string, string>;
+}
+
+export interface KanjidicEntry {
+  on: string[];
+  kun: string[];
+  rad: number | null;
+  strokes: number | null;
+  grade: number | null;
+  jlpt: number | null;
+  freq: number | null;
+  en: string[];
+}
+
+export interface KanjiDetail {
+  kanji: Entity<KanjiData>;
+  vocab: Entity<VocabData>[];
+  reference: { kanjidic: KanjidicEntry | null; radical: Radical | null; radical_source: string | null };
+  open_proposals: number[];
+}
+
+export interface Fix {
+  label: string;
+  entity_type: EntityType;
+  entity_id: string;
+  data: Record<string, unknown>;
+}
+
+export interface Finding {
+  id: string;
+  rule: string;
+  severity: Severity;
+  entity_type: EntityType;
+  entity_id: string;
+  key: string;
+  field: string | null;
+  message: string;
+  fix: Fix | null;
+  related: string[];
+  /** Kanji page the finding belongs to (health dashboard only). */
+  kanji?: string | null;
+}
+
+export type SeverityCount = Record<Severity, number>;
+
+export interface Delta {
+  summary: { introduced: SeverityCount; resolved: SeverityCount; remaining: SeverityCount };
+  introduced: Finding[];
+  resolved: Finding[];
+  remaining: Finding[];
+}
+
+export interface Rule {
+  code: string;
+  title: string;
+  description: string;
+  severity: Severity;
+  category: string;
+  needs_reference: boolean;
+}
+
+export interface Health {
+  summary: SeverityCount;
+  by_rule: Record<string, number>;
+  suppressed: number;
+  skipped_rules: string[];
+  findings: Finding[];
+}
+
+export interface FieldChange {
+  field: string;
+  before: unknown;
+  after: unknown;
+  added?: unknown[];
+  removed?: unknown[];
+}
+
+export type ChangeOp = "create" | "update" | "delete";
+export type ChangeState = "clean" | "rebased" | "conflict" | "gone" | "exists";
+
+export interface ProposalChange {
+  id: number;
+  op: ChangeOp;
+  entity_type: EntityType;
+  entity_id: string;
+  key: string;
+  status: "pending" | "accepted" | "rejected";
+  state: ChangeState | null;
+  conflicts: string[];
+  base: Record<string, unknown> | null;
+  data: Record<string, unknown> | null;
+  head: Record<string, unknown> | null;
+  result: Record<string, unknown> | null;
+  diff: FieldChange[];
+  diff_from_head: FieldChange[] | null;
+}
+
+export type ProposalStatus = "open" | "changes_requested" | "merged" | "rejected" | "withdrawn";
+
+export interface ProposalAuthor {
+  name: string;
+  user_id: string | null;
+  username: string | null;
+  role: Role | null;
+  client: string | null;
+  anonymous: boolean;
+  email: string | null;
+}
+
+export interface ProposalSummary {
+  id: number;
+  title: string;
+  description: string;
+  status: ProposalStatus;
+  source: "web" | "csv" | "sheets" | "autofix" | "api";
+  author: ProposalAuthor;
+  trusted: boolean;
+  base_revision_id: number | null;
+  merged_revision_id: number | null;
+  resolved_by: string | null;
+  resolved_at: string | null;
+  created_at: string;
+  updated_at: string;
+  counts: Record<ChangeOp, number>;
+  change_status: Record<"pending" | "accepted" | "rejected", number>;
+  keys: string[];
+  check_summary: Partial<SeverityCount>;
+  comment_count: number;
+}
+
+export interface Comment {
+  id: number;
+  author: string;
+  author_id: string | null;
+  change_id: number | null;
+  body: string;
+  created_at: string;
+}
+
+export interface ProposalDetail extends ProposalSummary {
+  changes: ProposalChange[];
+  change_total: number;
+  states: Record<string, number>;
+  checks: Delta | null;
+  comments: Comment[];
+  overlapping_proposals: number[];
+  permissions: { edit: boolean; review: boolean; withdraw: boolean };
+}
+
+export interface AuthorGroup {
+  author_id: string | null;
+  client: string | null;
+  name: string;
+  open: number;
+  last: string;
+}
+
+export interface User {
+  id: string;
+  username: string;
+  display_name: string;
+  email: string | null;
+  role: Role;
+  active: boolean;
+}
+
+export interface Page<T> {
+  total: number;
+  items: T[];
+}
+
+export interface Revision {
+  id: number;
+  message: string;
+  proposal_id: number | null;
+  proposer: string;
+  merged_by: string | null;
+  change_count: number;
+  created_at: string;
+}
+
+export interface HistoryEntry {
+  revision_id: number;
+  message: string;
+  proposal_id: number | null;
+  proposer: string;
+  merged_by: string | null;
+  created_at: string;
+  op: ChangeOp;
+  data: Record<string, unknown> | null;
+  diff: FieldChange[];
+}
+
+export interface Meta {
+  labels: string[];
+  licenses: string[];
+  attribution: string;
+  reference: { kanjidic: boolean; words: boolean };
+}
+
+export interface WordReading {
+  reading: string;
+  furigana: string;
+  irregular: boolean;
+}
+
+export type Format = "anki" | "pdf" | "html" | "json" | "lively";
+
+export interface GenerateOptions {
+  format: Format;
+  selection: { collection_id?: string | null; lesson_keys?: string[] | null; kanji?: string[] | null };
+  language: string;
+  furigana: "show" | "hide" | "none";
+  max_significance: number;
+  include_kanji: boolean;
+  include_vocab: boolean;
+  include_examples: boolean;
+  include_notes: boolean;
+  include_assets: boolean;
+  reverse_cards: boolean;
+  stroke_order: boolean;
+  columns: 1 | 2;
+  title?: string | null;
+}
+
+export interface Job {
+  id: string;
+  format: Format;
+  status: "queued" | "running" | "done" | "failed";
+  revision_id: number;
+  error: string | null;
+  name: string | null;
+  info: { kanji?: number; words?: number; notes?: number; missing?: string[] };
+  download: string | null;
+}
+
+export interface CatalogCollection {
+  id: string;
+  name: string;
+  description: string;
+  lessons: { key: string; name: string; kanji: string[]; order: number }[];
+  kanji_count: number;
+}
+
+export interface Catalog {
+  release: string | null;
+  revision_id: number | null;
+  collections: CatalogCollection[];
+  formats: { format: Format; title: string; description: string }[];
+  attribution: string;
+}
+
+export interface ImportPreview {
+  stats: { changes: Record<string, Record<ChangeOp, number>>; unchanged: { total: number } };
+  issues: { sheet: string; row: number; severity: Severity; message: string; cells: string[] }[];
+  changes: { op: ChangeOp; entity_type: EntityType; key: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null }[];
+  change_total: number;
+  checks: Delta | null;
+}
+
+export interface ChangeInput {
+  op: ChangeOp;
+  entity_type: EntityType;
+  entity_id?: string | null;
+  data?: Record<string, unknown> | null;
+}

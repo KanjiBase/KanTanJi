@@ -25,3 +25,7 @@ frontend/ios/
 *.claude*
 *CLAUDE.md
 *AGENTS.md
+
+# kanjibase
+kanjibase/storage/
+kanjibase/web/dist/
