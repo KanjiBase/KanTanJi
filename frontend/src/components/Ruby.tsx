@@ -13,7 +13,10 @@ type Props = {
 
 /**
  * Renders a Japanese word with its furigana above the kanji, the way a textbook
- * prints it. Falls back to plain text when readings are hidden.
+ * prints it.
+ *
+ * Hidden furigana keeps its line — it is only made transparent — so showing or
+ * hiding it never moves the word, or anything below it, on the screen.
  */
 export default function Ruby({ segments, size = 44, showRuby = true }: Props) {
   const { palette } = useTheme();
@@ -23,17 +26,29 @@ export default function Ruby({ segments, size = 44, showRuby = true }: Props) {
     <View style={styles.row}>
       {segments.map((segment, index) => (
         <View key={`${segment.text}-${index}`} style={styles.segment}>
-          {showRuby ? (
-            <Text
-              style={[styles.ruby, { fontSize: rubySize, lineHeight: rubySize + 4, color: palette.textMuted }]}
-              numberOfLines={1}
-            >
-              {segment.ruby ?? ' '}
-            </Text>
-          ) : null}
+          <Text
+            style={[
+              styles.ruby,
+              {
+                fontSize: rubySize,
+                lineHeight: rubySize + 4,
+                color: palette.textMuted,
+                opacity: showRuby ? 1 : 0,
+              },
+            ]}
+            numberOfLines={1}
+            testID="ruby-reading"
+            // Invisible text must not be read out either.
+            accessibilityElementsHidden={!showRuby}
+            importantForAccessibility={showRuby ? 'auto' : 'no-hide-descendants'}
+            aria-hidden={!showRuby}
+          >
+            {segment.ruby ?? ' '}
+          </Text>
           <Text
             style={[styles.base, { fontSize: size, lineHeight: size * 1.2, color: palette.text }]}
             selectable
+            testID="ruby-base"
           >
             {segment.text}
           </Text>

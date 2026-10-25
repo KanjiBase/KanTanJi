@@ -113,7 +113,7 @@ export const cs: Dictionary = {
   'practice.pickFirst': 'Nejdřív si výše vyberte balíček.',
   'practice.offlineOnlySaved':
     'Offline — procvičovat lze balíčky stažené do tohoto zařízení; výsledky se synchronizují později.',
-  'practice.notAvailableOffline': 'nestaženo',
+  'practice.notAvailableOffline': 'Zatím není v zařízení',
   'practice.loadFailed': 'Balíčky se nepodařilo načíst.',
 
   'quiz.preparing': 'Připravujeme test…',
@@ -492,7 +492,6 @@ export const cs: Dictionary = {
   'homework.doneOffline': 'offline',
   'homework.queuedAttempts': 'Dokončené pokusy čekající na odeslání učiteli: {count}.',
   'homework.testNeedsConnection': 'Test vyžaduje připojení — jeho odpovědi zůstávají na serveru.',
-  'offline.downloadedTag': 'v zařízení',
   'offline.downloadedDecks': 'Stažené balíčky',
   'offline.noDownloadedDecks':
     'Zatím nic staženého. Balíčky se stáhnou samy při příští synchronizaci.',
@@ -568,4 +567,9 @@ export const cs: Dictionary = {
   'settings.deletePassword': 'Vaše heslo pro potvrzení',
   'settings.deleteConfirm': 'Smazat můj účet',
   'settings.deleteNeedsConnection': 'Smazání účtu vyžaduje připojení.',
+
+  // --- small UI changes ---
+  'quiz.tapToShowFurigana': 'Klepněte kamkoli pro zobrazení furigany',
+  'quiz.tapToHideFurigana': 'Klepněte kamkoli pro skrytí furigany',
+  'reader.exampleHint': 'Vyzkoušet příklad: vloží ukázkový text a rozebere ho',
 };

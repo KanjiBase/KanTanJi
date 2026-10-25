@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import AnswerOption, { type AnswerState } from '../components/AnswerOption';
 import BambooBadge from '../components/Bamboo';
@@ -52,7 +52,7 @@ export default function QuizScreen({
   const { palette } = useTheme();
   const { t } = useI18n();
   const { navigate } = useNavigation();
-  const { isWide, optionColumns } = useResponsive();
+  const { isWide, isCompact, optionColumns } = useResponsive();
   const { isAuthenticated } = useAuth();
   const { status: syncStatus, pendingCount, autoAllowed } = useSync();
   const { isOnline } = useNetwork();
@@ -227,8 +227,15 @@ export default function QuizScreen({
         ? 'info'
         : 'error';
 
-  return (
-    <Screen>
+  // On a phone the toggle is the whole screen: a tap anywhere that is not a
+  // button shows or hides the furigana. Buttons (the answers, Next) still take
+  // their own taps — the innermost pressable wins. Only where furigana exists:
+  // a reading exercise hides it on purpose.
+  const tapAnywhere = (isCompact || Platform.OS !== 'web') && !isTyped;
+  const toggleRuby = () => setShowRuby((current) => !current);
+
+  const page = (
+    <>
       <View style={styles.progressBlock}>
         <View style={styles.progressHeader}>
           <Text style={[styles.muted, { color: palette.textMuted }]}>
@@ -257,9 +264,15 @@ export default function QuizScreen({
           </View>
 
           {isTyped ? null : (
-            <Pressable onPress={() => setShowRuby((current) => !current)} accessibilityRole="button">
+            <Pressable onPress={toggleRuby} accessibilityRole="button">
               <Text style={[styles.toggle, { color: palette.primary }]}>
-                {showRuby ? t('quiz.hideFurigana') : t('quiz.showFurigana')}
+                {tapAnywhere
+                  ? showRuby
+                    ? t('quiz.tapToHideFurigana')
+                    : t('quiz.tapToShowFurigana')
+                  : showRuby
+                    ? t('quiz.hideFurigana')
+                    : t('quiz.showFurigana')}
               </Text>
             </Pressable>
           )}
@@ -404,11 +417,31 @@ export default function QuizScreen({
           void quiz.submitPaper();
         }}
       />
+    </>
+  );
+
+  return (
+    <Screen>
+      {tapAnywhere ? (
+        <Pressable
+          onPress={toggleRuby}
+          // Not announced as one giant button; the visible link stays the
+          // accessible way to toggle.
+          accessible={false}
+          style={styles.tapArea}
+        >
+          {page}
+        </Pressable>
+      ) : (
+        page
+      )}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  // Stands in for the page column, so the sections keep their spacing.
+  tapArea: { gap: spacing.xl },
   centered: {
     alignItems: 'center',
     gap: spacing.lg,

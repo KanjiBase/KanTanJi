@@ -229,11 +229,12 @@ export default function DeckLibraryScreen() {
                       {deck.is_custom && !deck.is_owner ? (
                         <Tag label={t('decks.sharedTag')} tone="muted" />
                       ) : null}
-                      {savedIds.has(deck.id) ? (
-                        <Tag label={t('offline.downloadedTag')} tone="success" />
-                      ) : !isOnline ? (
-                        <Tag label={t('practice.notAvailableOffline')} tone="muted" />
-                      ) : null}
+                      {/* Being on the device is the normal case and goes
+                          unsaid; only a deck the device does not have yet —
+                          not synced, so not practisable offline — is flagged. */}
+                      {savedIds.has(deck.id) ? null : (
+                        <Tag label={t('practice.notAvailableOffline')} tone="warning" />
+                      )}
                     </View>
                   </Pressable>
 
@@ -386,17 +387,19 @@ export default function DeckLibraryScreen() {
   );
 }
 
-function Tag({ label, tone }: { label: string; tone: 'primary' | 'success' | 'muted' }) {
+function Tag({ label, tone }: { label: string; tone: 'primary' | 'success' | 'muted' | 'warning' }) {
   const { palette } = useTheme();
   const backgrounds = {
     primary: palette.primarySoft,
     success: palette.successSoft,
     muted: palette.surfaceAlt,
+    warning: palette.warningSoft,
   } as const;
   const colors = {
     primary: palette.primary,
     success: palette.success,
     muted: palette.textMuted,
+    warning: palette.warning,
   } as const;
 
   return (

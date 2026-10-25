@@ -114,7 +114,7 @@ export const en = {
   'practice.pickFirst': 'Choose a deck above to get started.',
   'practice.offlineOnlySaved':
     'Offline — decks downloaded to this device can be practised; your results sync later.',
-  'practice.notAvailableOffline': 'not downloaded',
+  'practice.notAvailableOffline': 'Not on this device yet',
   'practice.loadFailed': 'Could not load your decks.',
 
   'quiz.preparing': 'Preparing your test…',
@@ -490,7 +490,6 @@ export const en = {
   'homework.doneOffline': 'done offline',
   'homework.queuedAttempts': '{count} finished attempt(s) waiting to sync to your teacher.',
   'homework.testNeedsConnection': 'A test needs a connection — its answers are kept on the server.',
-  'offline.downloadedTag': 'on this device',
   'offline.downloadedDecks': 'Downloaded decks',
   'offline.noDownloadedDecks':
     'Nothing downloaded yet. Decks download by themselves at the next sync.',
@@ -566,6 +565,11 @@ export const en = {
   'settings.deletePassword': 'Your password, to confirm',
   'settings.deleteConfirm': 'Delete my account',
   'settings.deleteNeedsConnection': 'Deleting your account needs a connection.',
+
+  // --- small UI changes ---
+  'quiz.tapToShowFurigana': 'Tap anywhere to show furigana',
+  'quiz.tapToHideFurigana': 'Tap anywhere to hide furigana',
+  'reader.exampleHint': 'Try an example: fills in a sample text and analyses it',
 } as const;
 
 export type TranslationKey = keyof typeof en;
