@@ -10,9 +10,13 @@ import Screen from '../components/Screen';
 import TextField from '../components/TextField';
 import { ApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useNavigation } from '../navigation/NavigationContext';
 import { useNetwork } from '../context/NetworkContext';
-import { LANGUAGES, useI18n, type Language } from '../i18n';
-import { listSavedDecks, removeOfflineDeck, type SavedDeck } from '../offline/cache';
+import { useSync, type SyncPolicy, type SyncProblem } from '../context/SyncContext';
+import { LANGUAGES, useI18n, type Language, type MeaningPreference, type TranslationKey } from '../i18n';
+import { listSavedDecks, type SavedDeck } from '../offline/cache';
+import { localStore, requestPersistence, storageEstimate } from '../offline/db';
+import { totalBytes } from '../offline/storage';
 import {
   THEMES,
   THEME_NAMES,
@@ -29,23 +33,66 @@ const MODES: { value: ColorMode; labelKey: 'settings.mode.system' | 'settings.mo
   { value: 'dark', labelKey: 'settings.mode.dark' },
 ];
 
-/** Bytes as a rough KB/MB figure — the exact number is not interesting here. */
+/** Bytes as a rough KB/MB/GB figure — the exact number is not interesting here. */
 function formatSize(bytes: number): string {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
+function formatWhen(ms: number, language: string): string {
+  return new Date(ms).toLocaleString(language === 'cs' ? 'cs-CZ' : 'en-GB', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+const POLICY_HINTS: Record<SyncPolicy, TranslationKey> = {
+  wifi: 'sync.policyWifiHint',
+  any: 'sync.policyAnyHint',
+  manual: 'sync.policyManualHint',
+};
+
+const PROBLEM_KEYS: Record<Exclude<SyncProblem, null>, TranslationKey> = {
+  auth: 'sync.problemAuth',
+  network: 'sync.problemNetwork',
+  server: 'sync.problemServer',
+};
+
+const ENGINE_KEYS = {
+  sqlite: 'sync.engineSqlite',
+  indexeddb: 'sync.engineIndexedDb',
+  memory: 'sync.engineMemory',
+} as const satisfies Record<string, TranslationKey>;
+
+type StorageInfo = {
+  bytes: number;
+  quota: number | null;
+  engine: keyof typeof ENGINE_KEYS;
+  persisted: boolean | null;
+};
+
 export default function SettingsScreen() {
   const { palette } = useTheme();
-  const { t, language, setLanguage } = useI18n();
+  const { t, language, setLanguage, meaningPreference, setMeaningPreference } = useI18n();
   const { mode, setMode, themeName, setThemeName } = useAppTheme();
-  const { user, setDisplayName, changePassword } = useAuth();
-  const { isForcedOffline, setForcedOffline } = useNetwork();
+  const { user, setDisplayName, changePassword, deleteAccount } = useAuth();
+  const { reset } = useNavigation();
+  const { isOnline, isForcedOffline, setForcedOffline } = useNetwork();
+  const sync = useSync();
 
   const [saved, setSaved] = useState<SavedDeck[]>([]);
+  const [storage, setStorage] = useState<StorageInfo>({
+    bytes: 0,
+    quota: null,
+    engine: 'sqlite',
+    persisted: null,
+  });
 
   //-- Which account dialog is open, and the fields it is editing.
-  const [editing, setEditing] = useState<'name' | 'password' | null>(null);
+  const [editing, setEditing] = useState<'name' | 'password' | 'delete' | null>(null);
   const [name, setName] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -54,7 +101,7 @@ export default function SettingsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const openDialog = (which: 'name' | 'password') => {
+  const openDialog = (which: 'name' | 'password' | 'delete') => {
     setError(null);
     setNotice(null);
     setName(user?.display_name ?? '');
@@ -71,6 +118,21 @@ export default function SettingsScreen() {
       await setDisplayName(name.trim());
       setEditing(null);
       setNotice(t('settings.nameChanged', { name: name.trim() }));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('common.unknownError'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      await deleteAccount(currentPassword);
+      setEditing(null);
+      // `reset`, as on sign-out: every screen behind this one needed the account.
+      reset('home');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('common.unknownError'));
     } finally {
@@ -98,15 +160,20 @@ export default function SettingsScreen() {
     }
   };
 
-  const refresh = useCallback(async () => setSaved(await listSavedDecks()), []);
+  const refresh = useCallback(async () => {
+    setSaved(await listSavedDecks());
+    const [bytes, estimate, store, persisted] = await Promise.all([
+      totalBytes(),
+      storageEstimate(),
+      localStore(),
+      requestPersistence(),
+    ]);
+    setStorage({ bytes, quota: estimate?.quota ?? null, engine: store.engine, persisted });
+  }, []);
+  // Re-read after every sync: that is when the downloaded decks change.
   useEffect(() => {
     void refresh();
-  }, [refresh]);
-
-  const remove = async (deckId: string) => {
-    await removeOfflineDeck(deckId);
-    await refresh();
-  };
+  }, [refresh, sync.version]);
 
   return (
     <Screen>
@@ -125,6 +192,23 @@ export default function SettingsScreen() {
             onSelect={setLanguage}
             choices={LANGUAGES.map((item) => ({ value: item.code, label: t(item.labelKey) }))}
           />
+
+          {/* Separate from the interface language: the app in English with
+              Czech meanings (or the reverse) is a real way to learn. */}
+          <Text style={[styles.subheading, { color: palette.textMuted }]}>
+            {t('settings.meaningLanguage')}
+          </Text>
+          <OptionRow<MeaningPreference>
+            selected={meaningPreference}
+            onSelect={setMeaningPreference}
+            choices={[
+              { value: 'auto', label: t('settings.meaningAuto') },
+              ...LANGUAGES.map((item) => ({ value: item.code, label: t(item.labelKey) })),
+            ]}
+          />
+          <Text style={[styles.savedMeta, { color: palette.textMuted }]}>
+            {t('settings.meaningHint')}
+          </Text>
         </View>
       </Card>
 
@@ -154,13 +238,94 @@ export default function SettingsScreen() {
         </View>
       </Card>
 
+      {/* Offline and sync. The app works from what is on the device; this is
+          where you see what is there, what is waiting to be handed in, and
+          when the device is allowed to sync by itself. */}
       <Card>
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: palette.text }]}>
-            {t('offline.savedDecks')}
+            {t('sync.title')}
+          </Text>
+
+          <Text style={[styles.muted, { color: palette.textMuted }]}>
+            {sync.pendingCount > 0
+              ? t('sync.pendingCount', { count: sync.pendingCount })
+              : t('sync.nothingPending')}
+            {' '}
+            {sync.lastSyncedAt
+              ? t('sync.lastSynced', { when: formatWhen(sync.lastSyncedAt, language) })
+              : t('sync.neverSynced')}
+          </Text>
+          {sync.problem ? (
+            <Banner tone="error">{t(PROBLEM_KEYS[sync.problem])}</Banner>
+          ) : null}
+          {sync.notices.length > 0 ? (
+            <View style={styles.notices}>
+              <Banner tone="error">
+                {t('sync.rejectedIntro', { count: sync.notices.length })}
+              </Banner>
+              {sync.notices.map((notice) => (
+                <Text key={notice.opId} style={[styles.savedMeta, { color: palette.textMuted }]}>
+                  • {notice.reason}
+                </Text>
+              ))}
+              <Button label={t('common.dismiss')} variant="ghost" onPress={sync.dismissNotices} />
+            </View>
+          ) : null}
+
+          <View style={styles.accountActions}>
+            <Button
+              label={sync.status === 'syncing' ? t('sync.syncing') : t('sync.syncNow')}
+              loading={sync.status === 'syncing'}
+              disabled={!isOnline || sync.status === 'syncing'}
+              onPress={() => void sync.syncNow()}
+            />
+          </View>
+          {!isOnline ? (
+            <Text style={[styles.savedMeta, { color: palette.textMuted }]}>
+              {t('sync.needsConnection')}
+            </Text>
+          ) : null}
+
+          <Text style={[styles.subheading, { color: palette.textMuted }]}>
+            {t('sync.policyTitle')}
+          </Text>
+          <OptionRow<SyncPolicy>
+            selected={sync.policy}
+            onSelect={sync.setPolicy}
+            choices={[
+              { value: 'wifi', label: t('sync.policyWifi') },
+              { value: 'any', label: t('sync.policyAny') },
+              { value: 'manual', label: t('sync.policyManual') },
+            ]}
+          />
+          <Text style={[styles.savedMeta, { color: palette.textMuted }]}>
+            {t(POLICY_HINTS[sync.policy])}
+          </Text>
+
+          <Text style={[styles.subheading, { color: palette.textMuted }]}>
+            {t('sync.storageTitle')}
+          </Text>
+          <Text style={[styles.muted, { color: palette.textMuted }]}>
+            {t('sync.storageUsed', {
+              size: formatSize(storage.bytes),
+              engine: t(ENGINE_KEYS[storage.engine]),
+            })}
+            {storage.quota
+              ? ` ${t('sync.storageQuota', { quota: formatSize(storage.quota) })}`
+              : ''}
+          </Text>
+          {storage.persisted === false ? (
+            <Text style={[styles.savedMeta, { color: palette.warning }]}>
+              {t('sync.notPersisted')}
+            </Text>
+          ) : null}
+
+          <Text style={[styles.subheading, { color: palette.textMuted }]}>
+            {t('offline.downloadedDecks')}
           </Text>
           {saved.length === 0 ? (
-            <Banner>{t('offline.noSavedDecks')}</Banner>
+            <Banner>{t('offline.noDownloadedDecks')}</Banner>
           ) : (
             saved.map((deck) => (
               <View key={deck.id} style={styles.savedRow}>
@@ -175,11 +340,6 @@ export default function SettingsScreen() {
                     })}
                   </Text>
                 </View>
-                <Button
-                  label={t('offline.remove')}
-                  variant="ghost"
-                  onPress={() => remove(deck.id)}
-                />
               </View>
             ))
           )}
@@ -235,6 +395,22 @@ export default function SettingsScreen() {
                   onPress={() => openDialog('password')}
                 />
               </View>
+
+              {/* Set apart and worded plainly: this is the one action in
+                  Settings that cannot be undone. */}
+              <View style={[styles.dangerZone, { borderTopColor: palette.border }]}>
+                <Text style={[styles.subheading, { color: palette.danger }]}>
+                  {t('settings.deleteAccount')}
+                </Text>
+                <Text style={[styles.savedMeta, { color: palette.textMuted }]}>
+                  {t('settings.deleteAccountHint')}
+                </Text>
+                <Button
+                  label={t('settings.deleteAccount')}
+                  variant="ghost"
+                  onPress={() => openDialog('delete')}
+                />
+              </View>
             </>
           ) : (
             <Banner>{t('settings.notSignedIn')}</Banner>
@@ -273,6 +449,41 @@ export default function SettingsScreen() {
           placeholder={t('login.displayNamePlaceholder')}
           editable={!busy}
           onSubmitEditing={saveName}
+        />
+      </Dialog>
+
+      <Dialog
+        visible={editing === 'delete'}
+        title={t('settings.deleteTitle')}
+        subtitle={user?.role === 'student' ? t('settings.deleteBody') : t('settings.deleteBodyTeacher')}
+        onClose={() => setEditing(null)}
+        footer={
+          <>
+            <Button
+              label={t('common.cancel')}
+              variant="secondary"
+              onPress={() => setEditing(null)}
+              style={styles.dialogAction}
+            />
+            <Button
+              label={t('settings.deleteConfirm')}
+              onPress={confirmDelete}
+              loading={busy}
+              disabled={!currentPassword}
+              style={{ ...styles.dialogAction, backgroundColor: palette.danger, borderColor: palette.danger }}
+            />
+          </>
+        }
+      >
+        {error ? <Banner tone="error">{error}</Banner> : null}
+        {!isOnline ? <Banner>{t('settings.deleteNeedsConnection')}</Banner> : null}
+        <TextField
+          label={t('settings.deletePassword')}
+          value={currentPassword}
+          onChangeText={setCurrentPassword}
+          secureTextEntry
+          autoCapitalize="none"
+          editable={!busy}
         />
       </Dialog>
 
@@ -331,6 +542,8 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
+  dangerZone: { borderTopWidth: 1, paddingTop: 12, marginTop: 8, gap: 6 },
+  notices: { gap: spacing.xs },
   titleBlock: { gap: spacing.xs },
   pageTitle: { fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
   section: { gap: spacing.lg },

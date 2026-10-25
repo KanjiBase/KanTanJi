@@ -1,0 +1,192 @@
+"""Keeping the shared library in step with KanjiBase.
+
+KanjiBase (``backend/kanjibase``, mounted at ``/db`` by ``server.py``) is
+where the kanji and vocabulary are edited, reviewed and released. This
+service mirrors each of its published courses into one library deck here,
+with the course's lessons as sections, every language's meaning, and each
+word's importance level:
+
+1. Read ``/catalog``: which courses are published, and the current release.
+2. For each course whose release changed, fetch its app document
+   (``/catalog/collections/{id}/app.json``, conditional on the revision we
+   have) and apply it in one transaction (``LibraryRepository.apply_course``).
+3. Archive library decks whose course left the catalogue.
+
+It talks to KanjiBase over HTTP even when both run in the same process. That
+keeps the two parts coupled only by a documented API — KanjiBase can move to
+its own server by changing one URL — at the price of having to wait until the
+server is up before syncing (see ``run_periodically``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from typing import Any
+
+import httpx
+from sqlalchemy import text
+
+from app.core.config import Settings
+from app.db.session import session_scope
+from app.repositories.library_repository import CourseResult, LibraryRepository
+
+logger = logging.getLogger(__name__)
+
+#: Postgres advisory lock key: one sync at a time, across workers and servers.
+_LOCK_KEY = 0x6B616E6A  # "kanj"
+
+
+class LibrarySyncError(Exception):
+    """KanjiBase could not be reached, or answered with something unusable."""
+
+
+class KanjiBaseClient:
+    """The two KanjiBase endpoints the library needs."""
+
+    def __init__(self, base_url: str, client: httpx.AsyncClient | None = None) -> None:
+        self._base = base_url.rstrip("/")
+        self._client = client
+        self._owns_client = client is None
+
+    async def __aenter__(self) -> KanjiBaseClient:
+        if self._client is None:
+            self._client = httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0))
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        if self._owns_client and self._client is not None:
+            await self._client.aclose()
+            self._client = None
+
+    async def _get(self, path: str, headers: dict[str, str] | None = None) -> httpx.Response:
+        assert self._client is not None, "use KanjiBaseClient as an async context manager"
+        try:
+            response = await self._client.get(f"{self._base}{path}", headers=headers or {})
+        except httpx.HTTPError as exc:
+            raise LibrarySyncError(f"KanjiBase is unreachable at {self._base}: {exc}") from exc
+        if response.status_code not in (200, 304):
+            raise LibrarySyncError(f"KanjiBase answered {response.status_code} for {path}")
+        return response
+
+    async def catalog(self) -> dict[str, Any]:
+        return (await self._get("/catalog")).json()
+
+    async def course(self, collection_id: str, *, revision_id: int | None) -> dict[str, Any] | None:
+        """The course's app document, or ``None`` if it is unchanged since ``revision_id``."""
+        headers = {"If-None-Match": f'W/"kb-{revision_id}"'} if revision_id is not None else {}
+        response = await self._get(f"/catalog/collections/{collection_id}/app.json", headers)
+        return None if response.status_code == 304 else response.json()
+
+
+@dataclass
+class SyncSummary:
+    started_at: str
+    release: str | None = None
+    revision_id: int | None = None
+    #: Why nothing was done, when nothing was.
+    skipped: str | None = None
+    courses: list[dict[str, Any]] = field(default_factory=list)
+    unchanged: list[str] = field(default_factory=list)
+    archived: list[str] = field(default_factory=list)
+    error: str | None = None
+
+
+#: The most recent summary, for ``GET /admin/library``. Process-local: each
+#: worker reports what it did itself, which is what is useful when debugging.
+LAST_SUMMARY: SyncSummary | None = None
+
+
+class LibrarySync:
+    def __init__(self, settings: Settings, client: KanjiBaseClient | None = None) -> None:
+        self._settings = settings
+        self._client = client or KanjiBaseClient(settings.kanjibase_url)
+
+    async def run(self, *, force: bool = False) -> SyncSummary:
+        """One sync. ``force`` re-applies every course even if its release is unchanged."""
+        global LAST_SUMMARY
+        summary = SyncSummary(started_at=datetime.now(timezone.utc).isoformat())
+        try:
+            async with self._client as client:
+                await self._run(client, summary, force=force)
+        except LibrarySyncError as exc:
+            summary.error = str(exc)
+            logger.warning("Library sync failed: %s", exc)
+        LAST_SUMMARY = summary
+        return summary
+
+    async def _run(self, client: KanjiBaseClient, summary: SyncSummary, *, force: bool) -> None:
+        catalog = await client.catalog()
+        summary.release = catalog.get("release")
+        summary.revision_id = catalog.get("revision_id")
+        if summary.revision_id is None:
+            summary.skipped = "KanjiBase has no content yet."
+            return
+        if summary.release is None and self._settings.kanjibase_require_release:
+            summary.skipped = "KanjiBase has not tagged a release yet."
+            return
+
+        async with session_scope() as session:
+            if not await _try_lock(session):
+                summary.skipped = "Another sync is running."
+                return
+            library = LibraryRepository(session)
+            published = {entry["id"]: entry for entry in catalog.get("collections", [])}
+
+            for collection_id, entry in published.items():
+                deck = await library.by_collection(collection_id)
+                have = None if force or deck is None or deck.archived_at else deck.kb_revision_id
+                if have is not None and have == summary.revision_id:
+                    summary.unchanged.append(entry.get("name", collection_id))
+                    continue
+                document = await client.course(collection_id, revision_id=have)
+                if document is None:
+                    summary.unchanged.append(entry.get("name", collection_id))
+                    continue
+                # One savepoint per course: a malformed course is reported and
+                # skipped, and the others still sync.
+                try:
+                    async with session.begin_nested():
+                        result = await library.apply_course(
+                            document, primary_language=self._settings.library_primary_language
+                        )
+                except (KeyError, TypeError, ValueError) as exc:
+                    result = CourseResult(title=entry.get("name", collection_id), notes=[f"skipped: {exc}"])
+                    logger.exception("Could not apply course %s", collection_id)
+                summary.courses.append(asdict(result))
+
+            summary.archived = await library.archive_missing(set(published))
+
+        logger.info(
+            "Library synced from KanjiBase release %s: %d course(s) updated, %d unchanged, %d archived",
+            summary.release,
+            len(summary.courses),
+            len(summary.unchanged),
+            len(summary.archived),
+        )
+
+
+async def _try_lock(session) -> bool:
+    """Transaction-scoped advisory lock; released when the transaction ends."""
+    if session.bind.dialect.name != "postgresql":
+        return True
+    return bool(await session.scalar(text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": _LOCK_KEY}))
+
+
+async def run_periodically(settings: Settings) -> None:
+    """The background loop started by ``app.main`` when the library is KanjiBase's.
+
+    Waits a little first: in the combined server KanjiBase is served by this
+    very process, which is not answering requests until start-up finishes.
+    A failed sync is logged and retried at the next interval — the library
+    simply stays as it was.
+    """
+    await asyncio.sleep(settings.kanjibase_start_delay_seconds)
+    while True:
+        try:
+            await LibrarySync(settings).run()
+        except Exception:  # never let the loop die
+            logger.exception("Library sync crashed")
+        await asyncio.sleep(max(60, settings.kanjibase_poll_seconds))

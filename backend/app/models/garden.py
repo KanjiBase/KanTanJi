@@ -58,6 +58,8 @@ class GardenItem(BaseModel):
     #: Paint order. Higher is nearer the viewer.
     z: int = 0
     planted_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    #: Set when the item was placed offline: the id the device knows it by.
+    client_id: str | None = None
 
 
 class GardenCare(BaseModel):
@@ -81,3 +83,21 @@ class Garden(BaseModel):
     items: list[GardenItem] = []
     care: GardenCare
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class GardenRules(BaseModel):
+    """The garden's numbers, handed to the client.
+
+    A device running the garden offline has to price, refund and age things the
+    same way the server will when it replays them. Sending the numbers, rather
+    than copying them into the client, means changing a setting here changes
+    both sides at once.
+    """
+
+    bamboo_per_point: int
+    refund_ratio: float
+    max_items: int
+    min_scale: float
+    max_scale: float
+    idle_hours: int
+    recovery_sessions: int

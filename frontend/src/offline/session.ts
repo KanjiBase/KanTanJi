@@ -1,26 +1,50 @@
 import type { AnswerInput } from '../api/quiz';
 import type { AnswerResult, DeckDetail, QuizSession, SessionProgress } from '../types';
-import { tangoToImi, tangoToReading, type AnswerKey } from './generators';
+import { tangoToImi, tangoToReading, type AnswerKey, type PoolOptions } from './generators';
 import { creditFor, diffReadings, normaliseReading } from './kana';
 
 /**
- * Running a quiz entirely on the device.
+ * Running a practice session on the device.
  *
- * Produces the exact shapes the API returns (`QuizSession`, `AnswerResult`), so
- * `useQuizSession` — and therefore `QuizScreen` — does not care whether a
- * session came from the server or from here.
+ * Practice always runs here now — online or not — so a connection dropping
+ * mid-quiz changes nothing, and there is one code path to get right. Produces
+ * the exact shapes the API returns (`QuizSession`, `AnswerResult`), so
+ * `useQuizSession` and `QuizScreen` do not care where a session came from.
  *
- * Offline sessions are pure practice: `bamboo_awarded` is always 0 and
- * `submission` always null. Nothing is queued, so there is nothing to reconcile
- * when the connection comes back.
+ * Grading here is a **preview**: it is what the learner sees straight away. The
+ * finished session is queued for sync as raw answers (`finishedOperation`) and
+ * graded again by the server, which alone decides what bamboo is paid and what
+ * the teacher sees. The bamboo shown here is the same calculation, so the two
+ * agree unless the deck changed in between.
+ *
+ * Teacher tests never run here: their answer key stays on the server.
  */
 
-type OfflineState = {
+/** One answer exactly as given — what is sent to the server to re-grade. */
+export type RawAnswer = {
+  vocab_id: string;
+  chosen_meaning?: string;
+  text?: string;
+};
+
+type LocalState = {
+  deckId: string;
+  mode: string;
+  assignmentId: string | null;
+  pool: PoolOptions;
+  bambooPerPoint: number;
+  startedAt: string;
   keys: Map<string, AnswerKey>;
+  /** Option text by option id, per question — a choice is sent as its text. */
+  optionText: Map<string, Map<string, string>>;
+  /** Question ids in the order they were asked. */
+  order: string[];
   /** Credit earned per question, for the running progress figure. */
   answered: Map<string, number>;
+  raw: Map<string, RawAnswer>;
   total: number;
   maxScore: number;
+  completedAt: string | null;
 };
 
 /**
@@ -28,20 +52,33 @@ type OfflineState = {
  * keeping a map of every session ever built would leak the answer keys of
  * abandoned ones for the lifetime of the app.
  */
-let current: { sessionId: string; state: OfflineState } | null = null;
+let current: { sessionId: string; state: LocalState } | null = null;
 
 export class OfflineQuizError extends Error {}
+
+export type LocalSessionOptions = PoolOptions & {
+  /** Set for an attempt at homework: the result is filed when it syncs. */
+  assignmentId?: string | null;
+  /** From the server's garden rules; 0 shows no bamboo estimate. */
+  bambooPerPoint?: number;
+};
 
 export function buildOfflineSession(
   deck: DeckDetail,
   mode: string,
   questionCount: number,
   choiceCount: number,
+  options: LocalSessionOptions = {},
 ): QuizSession {
+  const pool: PoolOptions = {
+    lessonKeys: options.lessonKeys && options.lessonKeys.length > 0 ? options.lessonKeys : null,
+    maxLevel: options.maxLevel ?? null,
+    language: options.language ?? null,
+  };
   const generated =
     mode === 'tango_to_reading'
-      ? tangoToReading(deck, questionCount)
-      : tangoToImi(deck, questionCount, choiceCount);
+      ? tangoToReading(deck, questionCount, pool)
+      : tangoToImi(deck, questionCount, choiceCount, pool);
 
   if (generated.questions.length === 0) {
     throw new OfflineQuizError('offline.notEnoughData');
@@ -53,10 +90,22 @@ export function buildOfflineSession(
   current = {
     sessionId,
     state: {
+      deckId: deck.id,
+      mode,
+      assignmentId: options.assignmentId ?? null,
+      pool,
+      bambooPerPoint: options.bambooPerPoint ?? 0,
+      startedAt: new Date().toISOString(),
       keys: generated.keys,
+      optionText: new Map(
+        generated.questions.map((q) => [q.id, new Map(q.options.map((o) => [o.id, o.text]))]),
+      ),
+      order: generated.questions.map((q) => q.id),
       answered: new Map(),
+      raw: new Map(),
       total: generated.questions.length,
       maxScore,
+      completedAt: null,
     },
   };
 
@@ -66,7 +115,7 @@ export function buildOfflineSession(
     deck_title: deck.title,
     mode,
     answer_type: generated.questions[0].answer_type,
-    assignment_id: null,
+    assignment_id: options.assignmentId ?? null,
     questions: generated.questions,
     progress: {
       answered: 0,
@@ -83,7 +132,7 @@ export function isOfflineSession(sessionId: string): boolean {
   return sessionId.startsWith('offline-');
 }
 
-function progressOf(state: OfflineState): SessionProgress {
+function progressOf(state: LocalState): SessionProgress {
   const credits = [...state.answered.values()];
   let score = 0;
   let correct = 0;
@@ -101,6 +150,11 @@ function progressOf(state: OfflineState): SessionProgress {
   };
 }
 
+/** Bamboo for one answer — floored per answer, exactly as the server pays it. */
+export function bambooFor(credit: number, perPoint: number): number {
+  return Math.floor(Math.max(0, credit) * perPoint);
+}
+
 export function gradeOffline(
   sessionId: string,
   questionId: string,
@@ -112,6 +166,7 @@ export function gradeOffline(
   const { state } = current;
   const key = state.keys.get(questionId);
   if (!key) throw new OfflineQuizError('offline.sessionExpired');
+  if (state.answered.has(questionId)) throw new OfflineQuizError('offline.sessionExpired');
 
   let credit = 0;
   let selectedOptionId: string | null = null;
@@ -122,15 +177,24 @@ export function gradeOffline(
     if (!('optionId' in input)) throw new OfflineQuizError('offline.sessionExpired');
     selectedOptionId = input.optionId;
     credit = input.optionId === key.correctOptionId ? 1 : 0;
+    state.raw.set(questionId, {
+      vocab_id: key.vocabId,
+      chosen_meaning: state.optionText.get(questionId)?.get(input.optionId) ?? '',
+    });
   } else {
     const typed = normaliseReading('text' in input ? input.text : '');
     submittedText = typed;
     const { distance, cells } = diffReadings(typed, key.expectedText ?? '');
     diff = cells;
-    credit = creditFor(distance);
+    // Nothing typed is no answer, whatever the distance: for a one-kana word
+    // the empty string is "one edit away" and would otherwise earn half a
+    // point. The server scores it 0, and the preview must agree.
+    credit = typed ? creditFor(distance) : 0;
+    state.raw.set(questionId, { vocab_id: key.vocabId, text: 'text' in input ? input.text : '' });
   }
 
   state.answered.set(questionId, credit);
+  if (state.answered.size === state.total) state.completedAt = new Date().toISOString();
 
   return {
     question_id: questionId,
@@ -144,9 +208,42 @@ export function gradeOffline(
     expected_text: key.expectedText,
     diff,
     progress: progressOf(state),
-    // Offline practice does not count: no bamboo, nothing filed.
-    bamboo_awarded: 0,
+    // A preview of what the server will pay when this syncs.
+    bamboo_awarded: bambooFor(credit, state.bambooPerPoint),
     bamboo_balance: null,
     submission: null,
+  };
+}
+
+/**
+ * The finished session as a `practice.finished` operation for the outbox, or
+ * `null` while it is still being played. Raw answers in the order asked; no
+ * score — the server works that out for itself.
+ */
+export function finishedOperation(sessionId: string): Record<string, unknown> | null {
+  if (!current || current.sessionId !== sessionId) return null;
+  const { state } = current;
+  if (state.completedAt === null) return null;
+
+  let estimate = 0;
+  for (const credit of state.answered.values()) estimate += bambooFor(credit, state.bambooPerPoint);
+
+  return {
+    deck_id: state.deckId,
+    mode: state.mode,
+    assignment_id: state.assignmentId,
+    // What the session drew from, so the server re-grades against the same
+    // pool — and, for homework, checks it is the part the teacher set.
+    lesson_keys: state.pool.lessonKeys,
+    max_level: state.pool.maxLevel,
+    meaning_language: state.pool.language,
+    started_at: state.startedAt,
+    completed_at: state.completedAt,
+    answers: state.order.map((id) => state.raw.get(id)).filter(Boolean),
+    // Device-only: what the learner was shown, so the garden can count it
+    // before the server has confirmed it.
+    local_bamboo: estimate,
+    local_score: progressOf(state).score,
+    local_max_score: state.maxScore,
   };
 }

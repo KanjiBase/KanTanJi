@@ -324,6 +324,8 @@ class AssessmentRepository:
         min_pass_rate: float,
         due_at: datetime | None,
         submitted_at: datetime,
+        completed_offline: bool = False,
+        synced_at: datetime | None = None,
     ) -> models.AssignmentSubmission:
         pass_rate = (score / max_score) if max_score > 0 else 0.0
         submission = models.AssignmentSubmission(
@@ -336,6 +338,8 @@ class AssessmentRepository:
             # Stamped now, because the deadline may be moved afterwards.
             late=due_at is not None and submitted_at > due_at,
             submitted_at=submitted_at,
+            completed_offline=completed_offline,
+            synced_at=synced_at,
         )
         self._session.add(submission)
         await self._session.flush()
@@ -382,6 +386,7 @@ class AssessmentRepository:
             if current.last_submitted_at is None or row.submitted_at > current.last_submitted_at:
                 current.last_submitted_at = row.submitted_at
                 current.late = row.late
+                current.offline = row.completed_offline
 
         return {
             assignment_id: sorted(students.values(), key=lambda s: s.display_name.lower())
@@ -405,6 +410,7 @@ class AssessmentRepository:
         assignment: models.Assignment,
         *,
         deck_title: str | None = None,
+        deck_public_id: str | None = None,
         my_submission: SubmissionSummary | None = None,
         submissions: list[SubmissionSummary] | None = None,
         class_size: int | None = None,
@@ -416,10 +422,15 @@ class AssessmentRepository:
             title=assignment.title,
             instructions=assignment.instructions,
             kind=AssignmentKind(assignment.kind.value),
-            deck_id=str(assignment.deck_id) if assignment.deck_id else None,
+            # The deck's *public* id — the slug for a library deck — so it is the
+            # same id the deck list and the device's offline copies use.
+            deck_id=deck_public_id
+            or (str(assignment.deck_id) if assignment.deck_id else None),
             deck_title=deck_title,
             mode=assignment.mode,
             question_count=assignment.question_count,
+            lesson_keys=list(assignment.lesson_keys) if assignment.lesson_keys else None,
+            max_level=assignment.max_level,
             test_id=str(assignment.test_id) if assignment.test_id else None,
             test_title=assignment.test.title if assignment.test else None,
             due_at=assignment.due_at,

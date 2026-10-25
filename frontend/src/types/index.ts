@@ -27,6 +27,10 @@ export type DeckMeta = {
   can_be_source: boolean;
   /** For custom decks, the deck their selections point into. */
   source_deck_id: string | null;
+  /** Course decks synced from KanjiBase: how many lessons it has (0 otherwise). */
+  lesson_count?: number;
+  /** The KanjiBase release the course was last synced from. */
+  release?: string | null;
 };
 
 export type VocabItem = {
@@ -37,18 +41,39 @@ export type VocabItem = {
   surface: string;
   reading: string;
   segments: RubySegment[];
+  /** Meaning in the library's primary language. */
   imi: string;
+  /** Meaning per language, from KanjiBase. Missing for decks from JSON files. */
+  meanings?: Record<string, string>;
+  labels?: string[];
+  /**
+   * Importance in its course: 0 = every kanji in it is already taught,
+   * 1 = one comes later in the lesson, 2 = in a later lesson or not in the course.
+   */
+  level?: number;
 };
 
 export type KanjiEntry = {
   kanji: string;
   kunyomi: string[];
   onyomi: string[];
+  meanings?: Record<string, string>;
+  /** Key of the lesson that teaches it, in a course deck. */
+  lesson?: string | null;
   vocab: VocabItem[];
+};
+
+/** A section of a course deck. */
+export type Lesson = {
+  key: string;
+  name: string;
+  kanji: string[];
 };
 
 export type DeckDetail = DeckMeta & {
   entries: KanjiEntry[];
+  /** The course's lessons, in order. Empty or missing for decks without any. */
+  lessons?: Lesson[];
 };
 
 /** A saved custom deck, together with the selections that produced it. */
@@ -296,6 +321,8 @@ export type SubmissionSummary = {
   passed: boolean;
   last_submitted_at: string | null;
   late: boolean;
+  /** The latest attempt was done offline; its time comes from the device. */
+  offline?: boolean;
 };
 
 export type Assignment = {
@@ -309,6 +336,9 @@ export type Assignment = {
   deck_title: string | null;
   mode: string | null;
   question_count: number | null;
+  /** Course decks: the lessons it covers (null = all) and the word level in play. */
+  lesson_keys?: string[] | null;
+  max_level?: number | null;
   test_id: string | null;
   test_title: string | null;
   due_at: string | null;
@@ -392,6 +422,8 @@ export type GardenItem = {
   /** Paint order. Higher is nearer the viewer. */
   z: number;
   planted_at: string;
+  /** Set when it was placed offline: the id the device gave it. */
+  client_id?: string | null;
 };
 
 export type GardenCare = {
@@ -402,6 +434,20 @@ export type GardenCare = {
   /** Finished sessions still needed to bring the garden back. 0 when well. */
   sessions_to_recover: number;
   last_practised_at: string | null;
+};
+
+/**
+ * The garden's numbers, from the server, so the device can run the shop and
+ * the care clock offline exactly the way the server will replay them.
+ */
+export type GardenRules = {
+  bamboo_per_point: number;
+  refund_ratio: number;
+  max_items: number;
+  min_scale: number;
+  max_scale: number;
+  idle_hours: number;
+  recovery_sessions: number;
 };
 
 export type GardenState = {

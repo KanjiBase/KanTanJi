@@ -150,7 +150,7 @@ class TextAnalyzer:
     def __init__(self, decks: DeckRepository) -> None:
         self._decks = decks
 
-    async def analyze(self, text: str) -> AnalysisResult:
+    async def analyze(self, text: str, language: str | None = None) -> AnalysisResult:
         dictionary = self._build_dictionary(await self._decks.library_vocab())
         readings = await self._decks.kanji_readings()
         longest = max((len(surface) for surface in dictionary), default=0)
@@ -171,7 +171,7 @@ class TextAnalyzer:
             if match is not None:
                 surface, entries = match
                 flush_text()
-                tokens.append(self._word_token(surface, entries))
+                tokens.append(self._word_token(surface, entries, language))
                 matched_words += 1
                 for char in surface:
                     if is_kanji(char):
@@ -240,18 +240,20 @@ class TextAnalyzer:
         return None
 
     @staticmethod
-    def _word_token(surface: str, entries: list[DictionaryEntry]) -> AnalyzedToken:
+    def _word_token(
+        surface: str, entries: list[DictionaryEntry], language: str | None = None
+    ) -> AnalyzedToken:
         primary = entries[0]
         return AnalyzedToken(
             kind="word",
             surface=surface,
             reading=primary.reading,
             segments=primary.segments,
-            imi=primary.item.imi,
+            imi=primary.item.meaning_in(language),
             candidates=[
                 ReadingCandidate(
                     reading=entry.reading,
-                    imi=entry.item.imi,
+                    imi=entry.item.meaning_in(language),
                     vocab_id=entry.item.id,
                     deck_id=entry.item.deck_id,
                 )

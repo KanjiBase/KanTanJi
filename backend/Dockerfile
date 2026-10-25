@@ -41,7 +41,9 @@ COPY data ./data
 COPY kanjibase/data ./kanjibase-data
 COPY --from=web /web/dist ./web
 
-RUN chmod +x ./entrypoint.sh \
+# Strip CRLF in case a Windows checkout converted it (see .gitattributes).
+RUN sed -i 's/\r$//' ./entrypoint.sh \
+    && chmod +x ./entrypoint.sh \
     && useradd --create-home --uid 1000 kantanji \
     && mkdir -p /app/storage \
     && chown -R kantanji:kantanji /app

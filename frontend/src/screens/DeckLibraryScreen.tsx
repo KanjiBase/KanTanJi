@@ -2,20 +2,22 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../api/client';
-import { listDecks } from '../api/decks';
+import { fetchDeck, listDecks } from '../api/decks';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
 import Checkbox from '../components/Checkbox';
+import OptionRow from '../components/OptionRow';
 import Screen from '../components/Screen';
 import { useAuth } from '../context/AuthContext';
 import { useNetwork } from '../context/NetworkContext';
+import { useSync } from '../context/SyncContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n, type TranslationKey } from '../i18n';
-import { listSavedDecks, saveDeckOffline } from '../offline/cache';
+import { cachedDeckList, downloadedDeckIds, getOfflineDeck } from '../offline/cache';
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
-import type { DeckMeta } from '../types';
+import type { DeckMeta, Lesson } from '../types';
 
 /**
  * The two exercises, as the learner picks between them.
@@ -43,26 +45,42 @@ export default function DeckLibraryScreen() {
   const { navigate } = useNavigation();
   const { isAuthenticated, isGuest } = useAuth();
   const { isOnline } = useNetwork();
+  const { version } = useSync();
 
   const [decks, setDecks] = useState<DeckMeta[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const [selected, setSelected] = useState<string | null>(null);
   const [mode, setMode] = useState<string>(MODES[0].key);
 
-  //-- Which decks are available offline, and which one is downloading.
+  //-- A course deck's lessons, and which of them to practise. Empty = all.
+  const [lessons, setLessons] = useState<Lesson[]>([]);
+  const [chosenLessons, setChosenLessons] = useState<string[]>([]);
+  //-- `readable`: only words whose every kanji is already taught at that point.
+  const [words, setWords] = useState<'all' | 'readable'>('all');
+
+  //-- Which decks have a copy on this device. Every sync downloads every deck
+  //-- in the list, so this is "all of them" once the first sync has run.
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
-  const [saving, setSaving] = useState<string | null>(null);
 
   const refreshSaved = useCallback(async () => {
-    setSavedIds(new Set((await listSavedDecks()).map((deck) => deck.id)));
+    setSavedIds(await downloadedDeckIds());
   }, []);
 
   useEffect(() => {
     void refreshSaved();
-  }, [refreshSaved]);
+  }, [refreshSaved, version]);
 
+  // The list on the device first, so the page renders at once, offline or not…
+  useEffect(() => {
+    void cachedDeckList().then((list) => {
+      if (!list) return;
+      setDecks((current) => current ?? list);
+      setSelected((current) => current ?? list[0]?.id ?? null);
+    });
+  }, []);
+
+  // …then the server's, which also writes it through for next time.
   useEffect(() => {
     const controller = new AbortController();
     listDecks(controller.signal)
@@ -77,7 +95,7 @@ export default function DeckLibraryScreen() {
         setError(err instanceof ApiError ? err.message : t('practice.loadFailed'));
       });
     return () => controller.abort();
-  }, [t]);
+  }, [t, version]);
 
   // Offline, only decks saved to the device can be practised, so the pre-selected
   // deck may not be a usable one.
@@ -89,20 +107,32 @@ export default function DeckLibraryScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOnline, savedIds, decks, selected]);
 
-  const saveForOffline = async (deckId: string, title: string) => {
-    setSaving(deckId);
-    setError(null);
-    setNotice(null);
-    try {
-      await saveDeckOffline(deckId);
-      await refreshSaved();
-      setNotice(t('offline.deckSaved', { title }));
-    } catch {
-      setError(t('offline.saveFailed'));
-    } finally {
-      setSaving(null);
-    }
-  };
+  const selectedDeck = decks?.find((deck) => deck.id === selected) ?? null;
+
+  // A course deck's lessons come with the deck itself — from the device's
+  // copy when there is one, so this works offline too.
+  useEffect(() => {
+    setChosenLessons([]);
+    setLessons([]);
+    if (!selected || !selectedDeck?.lesson_count) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const deck = (await getOfflineDeck(selected)) ?? (await fetchDeck(selected));
+        if (!cancelled) setLessons(deck.lessons ?? []);
+      } catch {
+        // No lessons to offer; the whole deck can still be practised.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selected, selectedDeck?.lesson_count]);
+
+  const toggleLesson = (key: string) =>
+    setChosenLessons((current) =>
+      current.includes(key) ? current.filter((value) => value !== key) : [...current, key],
+    );
 
   const start = () => {
     if (selected === null) return;
@@ -111,10 +141,14 @@ export default function DeckLibraryScreen() {
       navigate('login', { redirectTo: 'decks' });
       return;
     }
-    navigate('quiz', { deckId: selected, mode });
+    navigate('quiz', {
+      deckId: selected,
+      mode,
+      lessonKeys: chosenLessons.length > 0 ? chosenLessons : undefined,
+      maxLevel: words === 'readable' ? 0 : undefined,
+    });
   };
 
-  const selectedDeck = decks?.find((deck) => deck.id === selected) ?? null;
   const selectedMode = MODES.find((item) => item.key === mode) ?? MODES[0];
 
   return (
@@ -125,7 +159,6 @@ export default function DeckLibraryScreen() {
       </View>
 
       {error ? <Banner tone="error">{error}</Banner> : null}
-      {notice ? <Banner tone="success">{notice}</Banner> : null}
       {!isOnline ? <Banner>{t('practice.offlineOnlySaved')}</Banner> : null}
 
       {/* 1 — the deck */}
@@ -190,11 +223,14 @@ export default function DeckLibraryScreen() {
 
                     <View style={styles.tags}>
                       {deck.is_owner ? <Tag label={t('home.yours')} tone="primary" /> : null}
+                      {deck.lesson_count ? (
+                        <Tag label={t('decks.lessonCount', { count: deck.lesson_count })} tone="muted" />
+                      ) : null}
                       {deck.is_custom && !deck.is_owner ? (
                         <Tag label={t('decks.sharedTag')} tone="muted" />
                       ) : null}
                       {savedIds.has(deck.id) ? (
-                        <Tag label={t('offline.savedDeck')} tone="success" />
+                        <Tag label={t('offline.downloadedTag')} tone="success" />
                       ) : !isOnline ? (
                         <Tag label={t('practice.notAvailableOffline')} tone="muted" />
                       ) : null}
@@ -203,26 +239,19 @@ export default function DeckLibraryScreen() {
 
                   {/* Per-deck upkeep. Starting practice is the one button at the
                       bottom of the page, so these stay quiet secondary actions. */}
-                  {isOnline ? (
+                  {/* Editing writes to the server as you go, so it is the one
+                      per-deck action that needs a connection. Downloading needs
+                      no button any more: every sync does it. */}
+                  {isOnline && deck.can_edit ? (
                     <View style={styles.deckActions}>
                       {/* `can_edit` comes from the server: it is a custom
                           selection *and* it is yours. A deck a teacher shared
                           with your class is neither. */}
-                      {deck.can_edit ? (
-                        <Button
-                          label={t('common.edit')}
-                          variant="ghost"
-                          onPress={() => navigate('builder', { editDeckId: deck.id })}
-                        />
-                      ) : null}
-                      {savedIds.has(deck.id) ? null : (
-                        <Button
-                          label={saving === deck.id ? t('offline.saving') : t('offline.saveDeck')}
-                          variant="ghost"
-                          loading={saving === deck.id}
-                          onPress={() => saveForOffline(deck.id, deck.title)}
-                        />
-                      )}
+                      <Button
+                        label={t('common.edit')}
+                        variant="ghost"
+                        onPress={() => navigate('builder', { editDeckId: deck.id })}
+                      />
                     </View>
                   ) : null}
                 </View>
@@ -273,6 +302,66 @@ export default function DeckLibraryScreen() {
           })}
         </View>
       </View>
+
+      {/* 2b — a course deck's lessons, and how strict to be about kanji not
+          taught yet. Only shown for decks that have lessons. */}
+      {lessons.length > 0 ? (
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>
+            {t('practice.chooseLessons')}
+          </Text>
+          <View style={styles.chips}>
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: chosenLessons.length === 0 }}
+              onPress={() => setChosenLessons([])}
+              style={[
+                styles.chip,
+                {
+                  backgroundColor: chosenLessons.length === 0 ? palette.primarySoft : palette.surface,
+                  borderColor: chosenLessons.length === 0 ? palette.primary : palette.border,
+                },
+              ]}
+            >
+              <Text style={[styles.chipText, { color: palette.text }]}>{t('practice.allLessons')}</Text>
+            </Pressable>
+            {lessons.map((lesson) => {
+              const active = chosenLessons.includes(lesson.key);
+              return (
+                <Pressable
+                  key={lesson.key}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: active }}
+                  onPress={() => toggleLesson(lesson.key)}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: active ? palette.primarySoft : palette.surface,
+                      borderColor: active ? palette.primary : palette.border,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.chipText, { color: palette.text }]}>{lesson.name}</Text>
+                  <Text style={[styles.chipMeta, { color: palette.textMuted }]}>
+                    {lesson.kanji.join('')}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <OptionRow<'all' | 'readable'>
+            selected={words}
+            onSelect={setWords}
+            choices={[
+              { value: 'all', label: t('practice.wordsAll') },
+              { value: 'readable', label: t('practice.wordsReadable') },
+            ]}
+          />
+          <Text style={[styles.deckMeta, { color: palette.textMuted }]}>
+            {words === 'readable' ? t('practice.wordsReadableHint') : t('practice.wordsAllHint')}
+          </Text>
+        </View>
+      ) : null}
 
       {/* 3 — go */}
       <Card>
@@ -331,6 +420,18 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   list: { gap: spacing.md },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  chip: {
+    borderWidth: 1.5,
+    borderRadius: radius.pill,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  chipText: { fontSize: 14, fontWeight: '600' },
+  chipMeta: { fontSize: 13 },
   rowWrap: { flexDirection: 'row', flexWrap: 'wrap' },
   deckCard: {
     borderWidth: 1.5,

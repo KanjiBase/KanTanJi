@@ -28,7 +28,8 @@ class TangoToImiGenerator:
 
     def generate(self, deck: Deck, context: GeneratorContext) -> list[GeneratedQuestion]:
         rng = context.rng
-        pool = usable_vocab(deck)
+        pool = usable_vocab(deck, context)
+        language = context.language
         if len(pool) < 2:
             return []
 
@@ -36,12 +37,14 @@ class TangoToImiGenerator:
         # a second correct answer.
         by_meaning: dict[str, list[VocabItem]] = {}
         for item in pool:
-            by_meaning.setdefault(_normalise(item.imi), []).append(item)
+            by_meaning.setdefault(_normalise(item.meaning_in(language)), []).append(item)
 
         choice_count = max(2, min(context.choice_count, len(by_meaning)))
         prompts = rng.sample(pool, k=min(context.question_count, len(pool)))
 
-        return [self._build_question(prompt, by_meaning, choice_count, rng) for prompt in prompts]
+        return [
+            self._build_question(prompt, by_meaning, choice_count, rng, language) for prompt in prompts
+        ]
 
     def _build_question(
         self,
@@ -49,15 +52,18 @@ class TangoToImiGenerator:
         by_meaning: dict[str, list[VocabItem]],
         choice_count: int,
         rng,
+        language: str | None = None,
     ) -> GeneratedQuestion:
-        correct_key = _normalise(prompt.imi)
+        correct_key = _normalise(prompt.meaning_in(language))
         distractor_keys = [key for key in by_meaning if key != correct_key]
         picked = rng.sample(distractor_keys, k=min(choice_count - 1, len(distractor_keys)))
 
-        options = [QuestionOption(id=new_question_id(), text=prompt.imi)]
+        options = [QuestionOption(id=new_question_id(), text=prompt.meaning_in(language))]
         correct_option_id = options[0].id
         for key in picked:
-            options.append(QuestionOption(id=new_question_id(), text=by_meaning[key][0].imi))
+            options.append(
+                QuestionOption(id=new_question_id(), text=by_meaning[key][0].meaning_in(language))
+            )
 
         rng.shuffle(options)
         return GeneratedQuestion(

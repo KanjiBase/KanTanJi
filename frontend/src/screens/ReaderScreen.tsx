@@ -20,7 +20,7 @@ const SAMPLE = '山田先生は大学で日本文学を教えます。一年生�
 
 export default function ReaderScreen() {
   const { palette } = useTheme();
-  const { t } = useI18n();
+  const { t, meaningLanguage } = useI18n();
   const { isOnline } = useNetwork();
   const { isWide } = useResponsive();
 
@@ -50,11 +50,11 @@ export default function ReaderScreen() {
       // Offline the dictionary is whatever decks were saved to the device.
       let analysis: AnalyzeResult;
       if (isOnline) {
-        analysis = await analyzeText(source);
+        analysis = await analyzeText(source, undefined, meaningLanguage);
       } else {
         const decks = await offlineDecks();
         if (decks.length === 0) throw new ApiError(t('offline.noSavedDeck'), 0);
-        analysis = analyzeOffline(source, decks);
+        analysis = analyzeOffline(source, decks, meaningLanguage);
       }
       setResult(analysis);
       setRevealed(new Set());

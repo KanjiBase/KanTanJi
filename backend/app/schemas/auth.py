@@ -36,6 +36,12 @@ class UpdateProfileRequest(BaseModel):
     display_name: str = Field(min_length=1, max_length=64)
 
 
+class DeleteAccountRequest(BaseModel):
+    #: The account's password, as confirmation. Required even though the caller
+    #: is authenticated: deleting is not reversible.
+    password: str
+
+
 class ChangePasswordRequest(BaseModel):
     #: Required even though the caller is already authenticated: a borrowed
     #: unlocked session should not be enough to lock the owner out.

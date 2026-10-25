@@ -98,6 +98,10 @@ class CreateAssignmentRequest(BaseModel):
     deck_id: str | None = None
     mode: str | None = None
     question_count: int | None = Field(default=None, ge=1, le=50)
+    #: Course decks: the lessons to practise (omit for all of them) and the
+    #: highest word importance level (omit for every word).
+    lesson_keys: list[str] | None = Field(default=None, max_length=200)
+    max_level: int | None = Field(default=None, ge=0, le=2)
     #: test
     test_id: str | None = None
     due_at: datetime | None = None

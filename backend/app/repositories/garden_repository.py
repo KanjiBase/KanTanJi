@@ -99,6 +99,7 @@ class GardenRepository:
                     scale=item.scale,
                     z=item.z,
                     planted_at=item.planted_at,
+                    client_id=str(item.client_id) if item.client_id else None,
                 )
                 # Back to front, so the client can paint them in order.
                 for item in sorted(garden.items, key=lambda i: (i.z, i.id))
@@ -108,14 +109,33 @@ class GardenRepository:
     def item_by_id(self, garden: models.Garden, item_id: int) -> models.GardenItem | None:
         return next((item for item in garden.items if item.id == item_id), None)
 
+    def item_by_client_id(
+        self, garden: models.Garden, client_id: uuid.UUID
+    ) -> models.GardenItem | None:
+        return next((item for item in garden.items if item.client_id == client_id), None)
+
     def top_z(self, garden: models.Garden) -> int:
         return max((item.z for item in garden.items), default=0)
 
     async def place(
-        self, garden: models.Garden, *, plant_id: str, x: float, y: float, scale: float, z: int
+        self,
+        garden: models.Garden,
+        *,
+        plant_id: str,
+        x: float,
+        y: float,
+        scale: float,
+        z: int,
+        client_id: uuid.UUID | None = None,
     ) -> models.GardenItem:
         item = models.GardenItem(
-            user_id=garden.user_id, plant_id=plant_id, x=x, y=y, scale=scale, z=z
+            user_id=garden.user_id,
+            plant_id=plant_id,
+            x=x,
+            y=y,
+            scale=scale,
+            z=z,
+            client_id=client_id,
         )
         garden.items.append(item)
         await self._session.flush()

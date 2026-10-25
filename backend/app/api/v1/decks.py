@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from app.api.deps import CurrentUserDep, DeckCatalogDep, OptionalUserDep, SessionDep
 from app.schemas.deck import (
@@ -64,22 +65,22 @@ async def import_deck(
 ) -> ImportDeckResponse:
     """Load a deck document into the database as a deck of your own.
 
-    Imports are personal by default, so an ordinary account can never overwrite
-    the shared library. An administrator may ask for a library deck instead with
-    ``as_library`` — the same thing ``python -m app.cli import`` does.
+    Imports are always personal. The shared library comes from KanjiBase,
+    where content is reviewed and released (``app.services.library_sync``), so
+    ``as_library`` is refused for everyone — administrators included — rather
+    than letting a second, unreviewed way into the library survive.
     """
-    if payload.as_library and not user.role.is_admin:
+    if payload.as_library:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only an administrator can add a deck to the shared library.",
+            detail="The shared library comes from KanjiBase. Import this as your own deck instead.",
         )
     try:
         deck = await catalog.import_document(
             payload.entries,
             slug=payload.slug,
             title=payload.title,
-            # No owner means a shared library deck, addressed by its slug.
-            owner_id=None if payload.as_library else user.id,
+            owner_id=user.id,
         )
     except DeckCatalogError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -157,12 +158,38 @@ async def get_custom_deck(
 # Declared last so "/custom/..." and "/import" are never swallowed by {deck_id}.
 @router.get("/{deck_id}", response_model=DeckDetailResponse)
 async def get_deck(
-    deck_id: str, catalog: DeckCatalogDep, user: OptionalUserDep
-) -> DeckDetailResponse:
+    deck_id: str,
+    request: Request,
+    response: Response,
+    catalog: DeckCatalogDep,
+    user: OptionalUserDep,
+) -> DeckDetailResponse | Response:
+    """One deck in full.
+
+    Carries an ``ETag``, so a device refreshing its offline copy can ask "has
+    this changed?" with ``If-None-Match`` and get an empty 304 when it has not.
+    That is what makes re-checking every saved deck on each sync cheap enough to
+    do over mobile data. The tag is a hash of the body rather than a timestamp,
+    because a custom deck changes when its *source* deck is edited, and no
+    timestamp on the custom deck would notice.
+    """
     deck = await catalog.resolve(deck_id, user.id if user else None)
     if deck is None:
         raise _not_found(deck_id)
-    return DeckDetailResponse.from_deck(deck)
+    body = DeckDetailResponse.from_deck(deck)
+    etag = 'W/"' + hashlib.sha1(body.model_dump_json().encode("utf-8")).hexdigest()[:24] + '"'
+    # Per user (ownership flags are in the body), and always revalidated.
+    headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
+    if etag in _etags(request.headers.get("if-none-match")):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    response.headers.update(headers)
+    return body
+
+
+def _etags(header: str | None) -> set[str]:
+    if not header:
+        return set()
+    return {part.strip() for part in header.split(",") if part.strip()}
 
 
 @router.delete("/{deck_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -183,27 +183,22 @@ class DeckCatalog:
         *,
         slug: str,
         title: str | None = None,
-        owner_id: str | None = None,
+        owner_id: str,
     ) -> Deck:
-        """Import a JSON deck document.
-
-        With an owner the result is that user's own deck; without one it becomes
-        part of the shared library. Passing no owner is privileged: the callers
-        that do are the CLI and the import route, which first checks for admin.
-        """
+        """Import a JSON deck document as the owner's personal deck."""
         try:
             parsed = parse_deck_document(raw, slug=slug, title=title)
         except DeckDocumentError as exc:
             raise DeckCatalogError(str(exc)) from exc
         return await self.import_parsed(parsed, owner_id=owner_id)
 
-    async def import_parsed(self, parsed: ParsedDeck, *, owner_id: str | None = None) -> Deck:
-        owner = await self._check_quota(owner_id) if owner_id is not None else None
+    async def import_parsed(self, parsed: ParsedDeck, *, owner_id: str) -> Deck:
+        owner = await self._check_quota(owner_id)
         row = await self._decks.write_deck_content(parsed, owner_id=owner)
         logger.info(
-            "Imported deck %s (%s): %d kanji, %d words",
+            "Imported personal deck %s (%s): %d kanji, %d words",
             parsed.slug,
-            "personal" if owner else "library",
+            owner,
             len(parsed.entries),
             parsed.vocab_count,
         )

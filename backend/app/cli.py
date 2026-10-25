@@ -24,7 +24,8 @@ from app.db.session import dispose_engine, session_scope
 from app.repositories.deck_repository import DeckRepository
 from app.repositories.user_repository import UserRepository
 from app.services.deck_catalog import DeckCatalog, DeckCatalogError
-from app.services.deck_io import DeckDocumentError, deck_to_json, parse_deck_file
+from app.services.library_sync import LibrarySync
+from app.services.deck_io import deck_to_json
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -33,30 +34,7 @@ async def _seed(args: argparse.Namespace) -> int:
     settings = get_settings()
     async with session_scope() as session:
         result = await seed_all(session, settings, force=args.force)
-    print(
-        f"decks imported: {result['decks']}, plants: {result['plants']}, "
-        f"demo user created: {result['demo_user']}"
-    )
-    return 0
-
-
-async def _import(args: argparse.Namespace) -> int:
-    path = Path(args.path)
-    if not path.is_file():
-        print(f"No such file: {path}", file=sys.stderr)
-        return 1
-    try:
-        parsed = parse_deck_file(path)
-    except DeckDocumentError as exc:
-        print(f"Cannot import {path.name}: {exc}", file=sys.stderr)
-        return 1
-    if args.slug:
-        parsed.slug = args.slug
-
-    async with session_scope() as session:
-        catalog = DeckCatalog(session, DeckRepository(session))
-        deck = await catalog.import_parsed(parsed)
-    print(f"imported '{deck.id}': {len(deck.entries)} kanji, {len(deck.vocab)} words")
+    print(f"plants: {result['plants']}, demo users created: {result['demo_user']}")
     return 0
 
 
@@ -88,6 +66,30 @@ async def _list_decks(args: argparse.Namespace) -> int:
     return 0
 
 
+async def _sync_library(args: argparse.Namespace) -> int:
+    summary = await LibrarySync(get_settings()).run(force=args.force)
+    if summary.error:
+        print(f"Sync failed: {summary.error}", file=sys.stderr)
+        return 1
+    if summary.skipped:
+        print(f"Nothing synced: {summary.skipped}")
+        return 0
+    print(f"KanjiBase release {summary.release} (revision {summary.revision_id})")
+    for course in summary.courses:
+        status = "new" if course["created"] else "updated"
+        print(
+            f"  {status:<8} {course['title']}: {course['lessons']} lessons, {course['kanji']} kanji, "
+            f"+{course['words_added']} ~{course['words_updated']} -{course['words_removed']} words"
+        )
+        for note in course["notes"]:
+            print(f"           ! {note}")
+    for title in summary.unchanged:
+        print(f"  unchanged {title}")
+    for title in summary.archived:
+        print(f"  archived {title}")
+    return 0
+
+
 async def _set_role(args: argparse.Namespace) -> int:
     async with session_scope() as session:
         users = UserRepository(session)
@@ -113,14 +115,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="app.cli", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    seed = sub.add_parser("seed", help="import data/ into the database")
-    seed.add_argument("--force", action="store_true", help="re-import decks that already exist")
+    seed = sub.add_parser("seed", help="seed the garden catalogue and the demo accounts")
+    seed.add_argument("--force", action="store_true", help="kept for compatibility; has no effect")
     seed.set_defaults(handler=_seed)
 
-    importer = sub.add_parser("import", help="import one deck JSON file")
-    importer.add_argument("path")
-    importer.add_argument("--slug", help="deck id to import as (defaults to the file name)")
-    importer.set_defaults(handler=_import)
+    syncer = sub.add_parser("sync-library", help="update the library from KanjiBase's latest release")
+    syncer.add_argument("--force", action="store_true", help="re-apply courses whose release is unchanged")
+    syncer.set_defaults(handler=_sync_library)
 
     exporter = sub.add_parser("export", help="write a deck out as JSON")
     exporter.add_argument("deck", help="deck id or slug")

@@ -2,11 +2,14 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.models.garden import Garden, GardenCare, GardenItem, Ground, Plant
+from app.models.garden import Garden, GardenCare, GardenItem, GardenRules, Ground, Plant
 
 
 class ShopResponse(BaseModel):
     plants: list[Plant]
+    #: How the shop and the care mechanic count, for a device that runs them
+    #: offline. Optional only so an older client ignoring it stays valid.
+    rules: GardenRules | None = None
 
 
 class GardenResponse(BaseModel):

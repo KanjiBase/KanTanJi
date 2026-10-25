@@ -11,6 +11,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
@@ -25,7 +26,7 @@ from app.models.classroom import (
 from app.models.user import User
 from app.repositories.assessment_repository import AssessmentRepository
 from app.repositories.classroom_repository import ClassroomRepository, as_uuid
-from app.repositories.deck_repository import DeckRepository
+from app.repositories.deck_repository import DeckRepository, public_id
 from app.services.generators import get_generator
 
 logger = logging.getLogger(__name__)
@@ -270,6 +271,8 @@ class AssessmentService:
         deck_id: str | None = None,
         mode: str | None = None,
         question_count: int | None = None,
+        lesson_keys: list[str] | None = None,
+        max_level: int | None = None,
         test_id: str | None = None,
         due_at: datetime | None = None,
         min_pass_rate: float = 0.6,
@@ -297,7 +300,11 @@ class AssessmentService:
             if get_generator(mode or "") is None:
                 raise AssessmentError(f"Unknown exercise type '{mode}'.")
             fields.update(
-                deck_id=deck.id, mode=mode, question_count=max(1, int(question_count or 10))
+                deck_id=deck.id,
+                mode=mode,
+                question_count=max(1, int(question_count or 10)),
+                lesson_keys=await self._lesson_keys(deck, lesson_keys),
+                max_level=max_level,
             )
         else:
             test = await self._owned_test(test_id or "", teacher)
@@ -393,7 +400,7 @@ class AssessmentService:
             )
             class_sizes = {key: value[0] for key, value in counts.items()}
 
-        deck_titles = await self._deck_titles(assignments)
+        decks = await self._deck_names(assignments)
 
         result: list[Assignment] = []
         for item in assignments:
@@ -402,7 +409,8 @@ class AssessmentService:
             result.append(
                 AssessmentRepository.assignment_to_domain(
                     item,
-                    deck_title=deck_titles.get(item.deck_id),
+                    deck_title=decks[item.deck_id][0] if item.deck_id in decks else None,
+                    deck_public_id=decks[item.deck_id][1] if item.deck_id in decks else None,
                     my_submission=None if is_teacher else mine,
                     submissions=rows if is_teacher else None,
                     class_size=class_sizes.get(item.classroom_id) if is_teacher else None,
@@ -410,16 +418,33 @@ class AssessmentService:
             )
         return result
 
-    async def _deck_titles(self, assignments: list[models.Assignment]) -> dict[uuid.UUID, str]:
+    async def _deck_names(
+        self, assignments: list[models.Assignment]
+    ) -> dict[uuid.UUID, tuple[str, str]]:
+        """Title and public id of every deck these assignments practise."""
         deck_ids = {item.deck_id for item in assignments if item.deck_id}
-        titles: dict[uuid.UUID, str] = {}
+        names: dict[uuid.UUID, tuple[str, str]] = {}
         for deck_id in deck_ids:
             row = await self._session.get(models.Deck, deck_id)
             if row is not None:
-                titles[deck_id] = row.title
-        return titles
+                names[deck_id] = (row.title, public_id(row))
+        return names
 
     # -- helpers ---------------------------------------------------------
+    async def _lesson_keys(self, deck: models.Deck, keys: list[str] | None) -> list[str] | None:
+        """Check the chosen lessons exist in the deck. Empty means "all"."""
+        if not keys:
+            return None
+        known = set(
+            await self._session.scalars(
+                select(models.DeckLesson.key).where(models.DeckLesson.deck_id == deck.id)
+            )
+        )
+        unknown = [key for key in keys if key not in known]
+        if unknown:
+            raise AssessmentError("Some of the chosen lessons are not in that deck.")
+        return list(dict.fromkeys(keys))
+
     async def _is_member(self, classroom_id: uuid.UUID | None, user: User) -> bool:
         student_id = as_uuid(user.id)
         if classroom_id is None or student_id is None:
@@ -489,8 +514,22 @@ class AssessmentService:
         return test
 
     async def record_attempt(
-        self, assignment: models.Assignment, student: User, *, score: float, max_score: float
+        self,
+        assignment: models.Assignment,
+        student: User,
+        *,
+        score: float,
+        max_score: float,
+        completed_at: datetime | None = None,
     ) -> SubmissionSummary:
+        """File one attempt.
+
+        ``completed_at`` is given for homework done offline: lateness is then
+        judged by when the work was finished, not by when the phone next found
+        a connection. The attempt is marked as offline so the teacher can see
+        which timestamps came from a device rather than from the server.
+        """
+        now = datetime.now(timezone.utc)
         submission = await self._assessments.record_submission(
             assignment_id=assignment.id,
             student_id=_require_uuid(student.id),
@@ -498,7 +537,9 @@ class AssessmentService:
             max_score=max_score,
             min_pass_rate=assignment.min_pass_rate,
             due_at=assignment.due_at,
-            submitted_at=datetime.now(timezone.utc),
+            submitted_at=completed_at or now,
+            completed_offline=completed_at is not None,
+            synced_at=now if completed_at is not None else None,
         )
         attempts = await self._assessments.attempt_count(
             assignment.id, _require_uuid(student.id)
@@ -513,6 +554,7 @@ class AssessmentService:
             passed=submission.passed,
             last_submitted_at=submission.submitted_at,
             late=submission.late,
+            offline=submission.completed_offline,
         )
 
 

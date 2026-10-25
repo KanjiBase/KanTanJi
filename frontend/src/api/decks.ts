@@ -1,32 +1,8 @@
 import { DECK_LIST_KEY, deckKey } from '../offline/cache';
+import { cached } from '../offline/cached';
 import * as storage from '../offline/storage';
 import type { CustomDeck, DeckDetail, DeckMeta } from '../types';
-import { ApiError, apiRequest } from './client';
-
-/**
- * Network first, cache second.
- *
- * Reads go to the server and the result is written through to the cache; if the
- * server cannot be reached at all, the last copy is returned instead. Doing this
- * inside the API module means every existing caller — the home screen, the deck
- * builder, the classroom screen — gets offline behaviour without changing.
- *
- * Only a *network* failure falls back. A 404 or a 403 is a real answer from the
- * server and must be reported, not papered over with stale data.
- */
-async function cached<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
-  try {
-    const fresh = await fetcher();
-    await storage.write(key, fresh);
-    return fresh;
-  } catch (error) {
-    if (error instanceof ApiError && error.isNetworkError) {
-      const fallback = await storage.readData<T>(key);
-      if (fallback !== null) return fallback;
-    }
-    throw error;
-  }
-}
+import { ApiError, apiConditionalGet, apiRequest } from './client';
 
 export async function listDecks(signal?: AbortSignal): Promise<DeckMeta[]> {
   return cached(DECK_LIST_KEY, async () => {
@@ -35,10 +11,35 @@ export async function listDecks(signal?: AbortSignal): Promise<DeckMeta[]> {
   });
 }
 
-export function fetchDeck(deckId: string, signal?: AbortSignal): Promise<DeckDetail> {
-  return cached(deckKey(deckId), () =>
-    apiRequest<DeckDetail>(`/decks/${encodeURIComponent(deckId)}`, { signal }),
-  );
+/**
+ * One deck in full, refreshing the copy on the device.
+ *
+ * Asks with the ETag of the local copy, so an unchanged deck costs an empty 304
+ * instead of the whole thing again. Falls back to the local copy when the
+ * server cannot be reached at all, like every other read.
+ */
+export async function fetchDeck(deckId: string, signal?: AbortSignal): Promise<DeckDetail> {
+  const key = deckKey(deckId);
+  const local = await storage.read<DeckDetail>(key);
+  try {
+    const answer = await apiConditionalGet<DeckDetail>(
+      `/decks/${encodeURIComponent(deckId)}`,
+      local?.etag ?? null,
+      signal,
+    );
+    if (!answer.changed && local) return local.data;
+    if (answer.changed) {
+      await storage.write(key, answer.data, answer.etag);
+      return answer.data;
+    }
+    // A 304 for a copy we no longer have: ask again, unconditionally.
+    const fresh = await apiRequest<DeckDetail>(`/decks/${encodeURIComponent(deckId)}`, { signal });
+    await storage.write(key, fresh);
+    return fresh;
+  } catch (error) {
+    if (error instanceof ApiError && error.isNetworkError && local) return local.data;
+    throw error;
+  }
 }
 
 export type DeckSelectionInput = {

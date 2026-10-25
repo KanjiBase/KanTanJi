@@ -95,6 +95,47 @@ export function useDeckSelection(entries: KanjiEntry[]) {
     [kanji, vocabIds],
   );
 
+  /**
+   * How much of a lesson is in the deck: every kanji whole (`checked`),
+   * nothing at all (`unchecked`), or anything in between (`partial`).
+   */
+  const lessonState = useCallback(
+    (lessonEntries: KanjiEntry[]): 'checked' | 'partial' | 'unchecked' => {
+      if (lessonEntries.length === 0) return 'unchecked';
+      if (lessonEntries.every((entry) => kanji.has(entry.kanji))) return 'checked';
+      const touched = lessonEntries.some(
+        (entry) => kanji.has(entry.kanji) || entry.vocab.some((item) => vocabIds.has(item.id)),
+      );
+      return touched ? 'partial' : 'unchecked';
+    },
+    [kanji, vocabIds],
+  );
+
+  /**
+   * Tick or untick a whole lesson. A lesson that is entirely in goes out;
+   * anything less comes all the way in, as whole kanji — the same
+   * "collapse into whole kanji" rule ticking word by word follows.
+   */
+  const toggleLesson = useCallback(
+    (lessonEntries: KanjiEntry[]) => {
+      const removing = lessonEntries.length > 0 && lessonEntries.every((entry) => kanji.has(entry.kanji));
+      setKanji((current) => {
+        const next = new Set(current);
+        for (const entry of lessonEntries) {
+          if (removing) next.delete(entry.kanji);
+          else next.add(entry.kanji);
+        }
+        return next;
+      });
+      setVocabIds((current) => {
+        const next = new Set(current);
+        for (const entry of lessonEntries) for (const item of entry.vocab) next.delete(item.id);
+        return next;
+      });
+    },
+    [kanji],
+  );
+
   const selectAll = useCallback(() => {
     setKanji(new Set(entries.map((entry) => entry.kanji)));
     setVocabIds(new Set());
@@ -132,6 +173,8 @@ export function useDeckSelection(entries: KanjiEntry[]) {
     selectedCountFor,
     toggleKanji,
     toggleVocab,
+    lessonState,
+    toggleLesson,
     selectAll,
     clear,
     reset,

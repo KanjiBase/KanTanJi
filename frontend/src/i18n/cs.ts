@@ -39,7 +39,7 @@ export const cs: Dictionary = {
 
   'signOut.title': 'Odhlásit se?',
   'signOut.body':
-    'Budete odhlášeni na tomto zařízení a balíčky uložené pro offline použití se odeberou.',
+    'Budete odhlášeni a vše, co tento účet uchovává na tomto zařízení — stažené balíčky, zahrada, úkoly — bude odstraněno.',
 
   'home.eyebrow': 'Trenažér japonské slovní zásoby',
   'home.welcomeBack': 'Vítejte zpět, {name}',
@@ -51,7 +51,7 @@ export const cs: Dictionary = {
   'home.openGarden': 'Otevřít zahradu',
   'home.bambooBalance': 'Váš bambus',
   'home.yours': 'vaše',
-  'home.noDecks': 'Žádné balíčky. Přidejte JSON balíček do složky data/decks na backendu.',
+  'home.noDecks': 'Zatím žádné balíčky. Knihovna pochází z KanjiBase: kurz se tu objeví, jakmile ho tam vydají.',
   'home.pickMeanings': 'Vybírat významy',
   'home.typeReadings': 'Psát čtení',
   'home.readerTitle': 'Čtěte cokoliv',
@@ -112,8 +112,8 @@ export const cs: Dictionary = {
   'practice.startOn': 'Připraveno: {deck} · {mode}',
   'practice.pickFirst': 'Nejdřív si výše vyberte balíček.',
   'practice.offlineOnlySaved':
-    'Offline — procvičovat lze jen balíčky uložené na tomto zařízení.',
-  'practice.notAvailableOffline': 'neuloženo',
+    'Offline — procvičovat lze balíčky stažené do tohoto zařízení; výsledky se synchronizují později.',
+  'practice.notAvailableOffline': 'nestaženo',
   'practice.loadFailed': 'Balíčky se nepodařilo načíst.',
 
   'quiz.preparing': 'Připravujeme test…',
@@ -466,26 +466,106 @@ export const cs: Dictionary = {
   'settings.passwordChanged': 'Heslo bylo změněno.',
 
   'offline.banner':
-    'Offline — procvičování a čtečka fungují z uložených balíčků. Výsledky se nezaznamenávají.',
+    'Offline — vše, co uděláte, se uloží v zařízení a synchronizuje se po připojení.',
   'offline.pinnedBanner': 'Offline režim je připnutý. Vypněte ho v Nastavení pro připojení.',
-  'offline.noSavedDeck': 'Není uložen žádný balíček pro offline. Připojte se a nejdřív nějaký uložte.',
+  'offline.noSavedDeck': 'Tento balíček ještě není stažený. Stačí se jednou připojit.',
   'offline.notEnoughData': 'Tento balíček nemá dost slov pro toto cvičení.',
   'offline.sessionExpired': 'Tato offline relace už není dostupná. Začněte novou.',
   'offline.needsConnection': 'Toto vyžaduje připojení.',
-  'offline.resultsNotRecorded':
-    'Procvičováno offline — nic se nezaznamenalo a nezískali jste žádný bambus.',
-  'offline.saveDeck': 'Uložit offline',
-  'offline.saving': 'Ukládání…',
-  'offline.savedDeck': 'Uloženo offline',
-  'offline.savedDecks': 'Uloženo pro offline',
-  'offline.noSavedDecks': 'Zatím nejsou uloženy žádné balíčky. Otevřete balíček a zvolte „Uložit offline“.',
   'offline.savedOn': 'Uloženo {date} · {size}',
-  'offline.remove': 'Odebrat',
-  'offline.saveFailed': 'Balíček se nepodařilo uložit pro offline použití.',
-  'offline.deckSaved': 'Balíček „{title}“ uložen pro offline použití.',
   'offline.pinTitle': 'Offline režim',
   'offline.pinDescription':
-    'Připněte aplikaci offline a vyzkoušejte offline procvičování bez vypínání připojení.',
+    'Připněte aplikaci offline a vyzkoušejte ji bez připojení, aniž byste ho vypínali. Během připnutí se nic nesynchronizuje.',
   'offline.pinOn': 'Připnuto offline',
   'offline.pinOff': 'Normální',
+
+  // --- offline-first sync ---
+  'common.dismiss': 'Zavřít',
+  'signOut.bodyPending':
+    '{count} změn z tohoto zařízení ještě není synchronizováno. Odhlášením se smažou spolu se vším ostatním, co tu tento účet uchovává.',
+  'signOut.syncFirst': 'Synchronizovat a odhlásit',
+  'signOut.discard': 'Odhlásit a zahodit',
+  'garden.refusedNotInShop': 'Tohle už v obchodě není.',
+  'garden.refusedTooPoor': 'Na to zatím nemáte dost bambusu — procvičujte a získáte víc.',
+  'garden.refusedFull': 'Zahrada je plná. Něco vykopejte, ať je místo.',
+  'garden.refusedMissing': 'Tato věc už ve vaší zahradě není.',
+  'homework.doneOffline': 'offline',
+  'homework.queuedAttempts': 'Dokončené pokusy čekající na odeslání učiteli: {count}.',
+  'homework.testNeedsConnection': 'Test vyžaduje připojení — jeho odpovědi zůstávají na serveru.',
+  'offline.downloadedTag': 'v zařízení',
+  'offline.downloadedDecks': 'Stažené balíčky',
+  'offline.noDownloadedDecks':
+    'Zatím nic staženého. Balíčky se stáhnou samy při příští synchronizaci.',
+  'sync.title': 'Offline a synchronizace',
+  'sync.pendingCount': 'Změny čekající na synchronizaci: {count}.',
+  'sync.nothingPending': 'Vše je synchronizováno.',
+  'sync.lastSynced': 'Naposledy {when}.',
+  'sync.neverSynced': 'Zatím nesynchronizováno.',
+  'sync.syncNow': 'Synchronizovat',
+  'sync.syncing': 'Synchronizace…',
+  'sync.needsConnection': 'Synchronizace vyžaduje připojení.',
+  'sync.policyTitle': 'Automatická synchronizace',
+  'sync.policyWifi': 'Na Wi-Fi',
+  'sync.policyAny': 'Na jakémkoli připojení',
+  'sync.policyManual': 'Jen na požádání',
+  'sync.policyWifiHint':
+    'Synchronizuje se sama na Wi-Fi. Na mobilních datech počká, až klepnete na Synchronizovat. (Většina prohlížečů je nerozliší, takže v prohlížeči se jakékoli připojení počítá jako Wi-Fi.)',
+  'sync.policyAnyHint': 'Synchronizuje se sama při jakémkoli připojení, i na mobilních datech.',
+  'sync.policyManualHint': 'Nikdy sama — klepněte na Synchronizovat, když budete chtít.',
+  'sync.storageTitle': 'Úložiště v tomto zařízení',
+  'sync.storageUsed': 'Využito {size} ({engine}).',
+  'sync.storageQuota': 'Tento prohlížeč povoluje až {quota}.',
+  'sync.notPersisted':
+    'Tento prohlížeč může data smazat, když dojde místo. Instalace aplikace nebo pravidelné návštěvy to činí méně pravděpodobným.',
+  'sync.engineSqlite': 'SQLite',
+  'sync.engineIndexedDb': 'IndexedDB',
+  'sync.engineMemory': 'jen v paměti — úložiště je blokované, nic nepřežije restart',
+  'sync.problemAuth': 'Přihlášení vypršelo. Přihlaste se znovu — nic čekajícího se neztratí.',
+  'sync.problemNetwork': 'Poslední synchronizace se nedostala k serveru. Zkusí to znovu.',
+  'sync.problemServer': 'Poslední synchronizace selhala na serveru. Zkusí to znovu.',
+  'sync.rejectedIntro': 'Změny, které nešlo použít ({count}):',
+  'sync.rejectedBanner':
+    'Změny, které se nepodařilo synchronizovat: {count} — klepněte pro podrobnosti.',
+  'sync.badgePending': '☁ {count} k odeslání',
+  'sync.badgeSyncing': '⟳ Synchronizace',
+  'sync.badgeSignIn': '☁ Přihlaste se',
+  'sync.resultSynced': 'Synchronizováno — bambus i zahrada jsou aktuální.',
+  'sync.homeworkSynced': 'Synchronizováno — učitel tento pokus vidí.',
+  'sync.resultSyncing': 'Uloženo v zařízení — právě se synchronizuje.',
+  'sync.resultQueuedOffline':
+    'Uloženo v zařízení. Započítá se — bambus i zahrada — hned, jak budete online.',
+  'sync.homeworkQueuedOffline':
+    'Uloženo v zařízení. Učiteli se odešle při příští synchronizaci, s časem dokončení.',
+  'sync.resultQueuedManual':
+    'Uloženo v zařízení. Jste na mobilních datech, takže to počká — klepněte nahoře na synchronizaci a odešlete to hned.',
+
+  // --- KanjiBase courses: lessons, meaning language ---
+  'decks.lessonCount': 'Lekcí: {count}',
+  'decks.lessonKanji': 'Kandži: {count}',
+  'practice.chooseLessons': 'Které lekce?',
+  'practice.allLessons': 'Všechny lekce',
+  'practice.wordsAll': 'Všechna slova',
+  'practice.wordsReadable': 'Jen slova, která přečtu',
+  'practice.wordsAllHint':
+    'Všechna slova vybraných kandži, i ta psaná kandži, která kurz učí až později.',
+  'practice.wordsReadableHint': 'Jen slova, jejichž všechna kandži už kurz do té doby naučil.',
+  'homework.chooseLessons': 'Lekce',
+  'homework.allLessons': 'Žádná lekce nevybrána: celý kurz.',
+  'homework.someLessons': 'Vybráno lekcí: {count}.',
+  'settings.meaningLanguage': 'Významy zobrazovat v jazyce',
+  'settings.meaningAuto': 'Stejně jako aplikace',
+  'settings.meaningHint':
+    'Jazyk, ve kterém se zobrazují a zkoušejí významy slov. Zvolte ho, chcete-li se učit s českými významy v anglické aplikaci, nebo naopak.',
+
+  // --- account deletion ---
+  'settings.deleteAccount': 'Smazat účet',
+  'settings.deleteAccountHint': 'Trvale odstraní váš účet a vše, co obsahuje.',
+  'settings.deleteTitle': 'Smazat účet?',
+  'settings.deleteBody':
+    'Tento krok nelze vrátit. Smažou se vaše balíčky, zahrada a bambus, výsledky úkolů i vše, co ještě nebylo synchronizováno, a budete odhlášeni.',
+  'settings.deleteBodyTeacher':
+    'Tento krok nelze vrátit. Smažou se vaše balíčky, zahrada, testy — a každá třída, kterou učíte, i s jejími úkoly a výsledky studentů — a budete odhlášeni.',
+  'settings.deletePassword': 'Vaše heslo pro potvrzení',
+  'settings.deleteConfirm': 'Smazat můj účet',
+  'settings.deleteNeedsConnection': 'Smazání účtu vyžaduje připojení.',
 };

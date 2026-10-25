@@ -6,8 +6,17 @@ import { cs } from './cs';
 import { en, type Dictionary, type TranslationKey } from './en';
 
 const STORAGE_KEY = '@kantanji/language';
+const MEANING_KEY = '@kantanji/meaningLanguage';
 
 export type Language = 'en' | 'cs';
+
+/**
+ * Which language the vocabulary's meanings are shown in. Independent of the
+ * interface language, so a Czech speaker can run the app in English and still
+ * learn with Czech meanings, or the other way round. ``auto`` follows the
+ * interface.
+ */
+export type MeaningPreference = 'auto' | Language;
 
 export const LANGUAGES: { code: Language; labelKey: TranslationKey }[] = [
   { code: 'en', labelKey: 'settings.language.en' },
@@ -22,6 +31,10 @@ export type I18nValue = {
   language: Language;
   setLanguage: (language: Language) => void;
   t: (key: TranslationKey, vars?: TranslateVars) => string;
+  /** The language meanings are actually shown in, after resolving ``auto``. */
+  meaningLanguage: Language;
+  meaningPreference: MeaningPreference;
+  setMeaningPreference: (preference: MeaningPreference) => void;
 };
 
 const I18nContext = createContext<I18nValue | null>(null);
@@ -56,13 +69,19 @@ function format(template: string, vars?: TranslateVars): string {
 
 export function I18nProvider({ children }: { children: React.ReactNode }) {
   const [language, setLanguageState] = useState<Language>(detectLanguage);
+  const [meaningPreference, setMeaningPreferenceState] = useState<MeaningPreference>('auto');
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const stored = await AsyncStorage.getItem(STORAGE_KEY);
-        if (!cancelled && (stored === 'en' || stored === 'cs')) setLanguageState(stored);
+        const [stored, meaning] = await Promise.all([
+          AsyncStorage.getItem(STORAGE_KEY),
+          AsyncStorage.getItem(MEANING_KEY),
+        ]);
+        if (cancelled) return;
+        if (stored === 'en' || stored === 'cs') setLanguageState(stored);
+        if (meaning === 'auto' || meaning === 'en' || meaning === 'cs') setMeaningPreferenceState(meaning);
       } catch {
         // Keep the detected language.
       }
@@ -77,14 +96,22 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     void AsyncStorage.setItem(STORAGE_KEY, next).catch(() => undefined);
   }, []);
 
+  const setMeaningPreference = useCallback((next: MeaningPreference) => {
+    setMeaningPreferenceState(next);
+    void AsyncStorage.setItem(MEANING_KEY, next).catch(() => undefined);
+  }, []);
+
   const value = useMemo<I18nValue>(() => {
     const dictionary = DICTIONARIES[language] ?? en;
     return {
       language,
       setLanguage,
       t: (key, vars) => format(dictionary[key] ?? en[key] ?? key, vars),
+      meaningLanguage: meaningPreference === 'auto' ? language : meaningPreference,
+      meaningPreference,
+      setMeaningPreference,
     };
-  }, [language, setLanguage]);
+  }, [language, setLanguage, meaningPreference, setMeaningPreference]);
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
@@ -97,6 +124,9 @@ export function useI18n(): I18nValue {
     language: 'en',
     setLanguage: () => undefined,
     t: (key, vars) => format(en[key] ?? key, vars),
+    meaningLanguage: 'en',
+    meaningPreference: 'auto',
+    setMeaningPreference: () => undefined,
   };
 }
 

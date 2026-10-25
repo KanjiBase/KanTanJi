@@ -1,8 +1,9 @@
-"""Populate a database from the JSON that ships with the app.
+"""Populate a database with what ships with the app.
 
 Run automatically on start-up (see ``app.main``) and on demand through the CLI.
-Seeding is idempotent: decks are replaced by slug, plants upserted by id, and
-the demo user only created when missing.
+Seeding is idempotent: plants are upserted by id, and the demo accounts only
+created when missing. Library decks are not seeded: they come from KanjiBase
+(``app.services.library_sync``).
 """
 
 from __future__ import annotations
@@ -15,41 +16,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.models.garden import Plant
 from app.models.user import UserRole
-from app.repositories.deck_repository import DeckRepository
 from app.repositories.garden_repository import GardenRepository
 from app.repositories.user_repository import UserRepository
 from app.services.auth_service import AuthError, AuthService
-from app.services.deck_catalog import DeckCatalog
-from app.services.deck_io import DeckDocumentError, parse_deck_file
 
 logger = logging.getLogger(__name__)
-
-
-async def seed_decks(session: AsyncSession, settings: Settings, *, force: bool = False) -> int:
-    """Import every ``data/decks/*.json`` file. Skips decks that already exist."""
-    decks_dir = settings.decks_dir
-    if not decks_dir.is_dir():
-        logger.warning("Deck directory %s does not exist", decks_dir)
-        return 0
-
-    repository = DeckRepository(session)
-    catalog = DeckCatalog(session, repository)
-    imported = 0
-
-    for path in sorted(decks_dir.glob("*.json")):
-        if not force and await repository.get_by_slug(path.stem) is not None:
-            logger.info("Deck %s already present, skipping", path.stem)
-            continue
-        try:
-            parsed = parse_deck_file(path)
-        except DeckDocumentError as exc:
-            logger.error("Skipping %s: %s", path.name, exc)
-            continue
-        # No owner: seeded decks belong to the shared library.
-        await catalog.import_parsed(parsed, owner_id=None)
-        imported += 1
-
-    return imported
 
 
 async def seed_plants(session: AsyncSession, settings: Settings) -> int:
@@ -114,7 +85,6 @@ async def seed_demo_user(session: AsyncSession, settings: Settings) -> bool:
 
 async def seed_all(session: AsyncSession, settings: Settings, *, force: bool = False) -> dict:
     return {
-        "decks": await seed_decks(session, settings, force=force),
         "plants": await seed_plants(session, settings),
         "demo_user": await seed_demo_user(session, settings),
     }

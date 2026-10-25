@@ -1,4 +1,6 @@
-import type { GardenState, Ground, Plant } from '../types';
+import { GARDEN_KEY, SHOP_KEY, type Shop } from '../offline/cache';
+import { cached } from '../offline/cached';
+import type { GardenRules, GardenState, Ground, Plant } from '../types';
 import { apiRequest } from './client';
 
 /**
@@ -20,13 +22,23 @@ function optionalNumber(value: number | undefined, field: string): number | null
   return value === undefined ? null : number(value, field);
 }
 
+/** The garden as the server last saw it. Written through to the local copy. */
 export function fetchGarden(signal?: AbortSignal): Promise<GardenState> {
-  return apiRequest<GardenState>('/garden', { signal });
+  return cached(GARDEN_KEY, () => apiRequest<GardenState>('/garden', { signal }));
 }
 
-export async function fetchShop(signal?: AbortSignal): Promise<Plant[]> {
-  const response = await apiRequest<{ plants: Plant[] }>('/garden/shop', { signal });
-  return response.plants;
+/**
+ * The catalogue and the rules it is sold under — prices, refunds and the care
+ * clock — which the device needs to run the garden offline.
+ */
+export function fetchShop(signal?: AbortSignal): Promise<Shop> {
+  return cached(SHOP_KEY, async () => {
+    const response = await apiRequest<{ plants: Plant[]; rules?: GardenRules | null }>(
+      '/garden/shop',
+      { signal },
+    );
+    return { plants: response.plants, rules: response.rules ?? null };
+  });
 }
 
 /** Buy something and drop it at a point in the scene. `x`/`y` are 0–1. */

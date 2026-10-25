@@ -21,10 +21,10 @@ from app.services.deck_catalog import DeckCatalog
 from app.services.generators import (
     DEFAULT_MODE,
     FULL_CREDIT,
-    PARTIAL_CREDIT,
     GeneratedQuestion,
     GeneratorContext,
     QuestionOption,
+    credit_for,
     get_generator,
 )
 from app.services.kana import diff_readings, normalise_reading
@@ -150,7 +150,7 @@ class QuizService:
         # Custom decks belong to their owner, so resolution needs the user.
         deck = await self._decks.resolve(deck_id, owner_id)
         if deck is None:
-            raise QuizError(f"Deck '{deck_id}' was not found.")
+            raise QuizError("That deck was not found.")
 
         generator = get_generator(mode)
         if generator is None:
@@ -166,7 +166,7 @@ class QuizService:
         )
         questions = generator.generate(deck, context)
         if not questions:
-            raise QuizError(f"Deck '{deck_id}' does not contain enough data for this quiz.")
+            raise QuizError("That deck does not contain enough words for this exercise.")
 
         session = QuizSession(
             id=uuid.uuid4().hex,
@@ -357,11 +357,7 @@ class QuizService:
         distance, cells = diff_readings(answer, expected)
         question.answered_text = answer
         question.diff = cells
-        # Exactly one character off -- a substitution, a missing kana or one too
-        # many -- still earns half a point.
-        question.credit = (
-            FULL_CREDIT if distance == 0 else PARTIAL_CREDIT if distance == 1 else 0.0
-        )
+        question.credit = credit_for(distance)
 
     # -- rewards ---------------------------------------------------------
     async def _reward(self, session: QuizSession, score: float) -> tuple[int, int | None]:

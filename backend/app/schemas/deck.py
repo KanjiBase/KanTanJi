@@ -4,7 +4,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from app.models.deck import Deck, DeckMeta, KanjiEntry
+from app.models.deck import Deck, DeckMeta, KanjiEntry, Lesson
 
 
 class DeckSummary(BaseModel):
@@ -27,6 +27,9 @@ class DeckSummary(BaseModel):
     #: build a custom deck out of.
     can_be_source: bool
     source_deck_id: str | None
+    #: Course decks synced from KanjiBase: lesson count and release tag.
+    lesson_count: int = 0
+    release: str | None = None
 
     @classmethod
     def from_meta(cls, meta: DeckMeta) -> "DeckSummary":
@@ -43,13 +46,19 @@ class DeckListResponse(BaseModel):
 
 class DeckDetailResponse(DeckSummary):
     entries: list[KanjiEntry]
+    #: The course's lessons, in order. Empty for decks that have none.
+    lessons: list[Lesson] = []
 
     @classmethod
     def from_deck(cls, deck: Deck) -> "DeckDetailResponse":
         # Built from the summary rather than from the meta directly, so the
         # computed fields are worked out in exactly one place. Dumping the meta
         # here instead is how `can_edit` went missing from this response.
-        return cls(**DeckSummary.from_meta(deck.meta).model_dump(), entries=deck.entries)
+        return cls(
+            **DeckSummary.from_meta(deck.meta).model_dump(),
+            entries=deck.entries,
+            lessons=deck.lessons,
+        )
 
 
 class CreateCustomDeckRequest(BaseModel):

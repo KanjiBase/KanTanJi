@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../api/client';
-import { listDecks } from '../api/decks';
+import { fetchDeck, listDecks } from '../api/decks';
 import * as teaching from '../api/teaching';
 import AssignmentCard from '../components/AssignmentCard';
 import Banner from '../components/Banner';
@@ -59,11 +59,32 @@ export default function ClassroomScreen({ classroomId }: Props) {
   const [deckId, setDeckId] = useState<string | null>(null);
   const [mode, setMode] = useState('tango_to_imi');
   const [questionCount, setQuestionCount] = useState('10');
+  //-- Course decks: the lessons the homework covers (none chosen = all) and
+  //-- whether only words the class can already read are asked.
+  const [deckLessons, setDeckLessons] = useState<{ key: string; name: string }[]>([]);
+  const [lessonKeys, setLessonKeys] = useState<string[]>([]);
+  const [readableOnly, setReadableOnly] = useState(false);
   const [testId, setTestId] = useState<string | null>(null);
   const [dueAt, setDueAt] = useState('');
   const [passMark, setPassMark] = useState('60');
 
   const isTeacher = canTeach(user) && classroom?.teacher_id === user?.id;
+
+  // The chosen deck's lessons, if it is a course.
+  useEffect(() => {
+    setLessonKeys([]);
+    setDeckLessons([]);
+    if (!deckId) return;
+    let cancelled = false;
+    fetchDeck(deckId)
+      .then((deck) => {
+        if (!cancelled) setDeckLessons((deck.lessons ?? []).map(({ key, name }) => ({ key, name })));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [deckId]);
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -140,6 +161,8 @@ export default function ClassroomScreen({ classroomId }: Props) {
         deck_id: kind === 'deck_practice' ? deckId : null,
         mode: kind === 'deck_practice' ? mode : null,
         question_count: kind === 'deck_practice' ? Number(questionCount) || 10 : null,
+        lesson_keys: kind === 'deck_practice' && lessonKeys.length > 0 ? lessonKeys : null,
+        max_level: kind === 'deck_practice' && readableOnly ? 0 : null,
         test_id: kind === 'test' ? testId : null,
         due_at: parseDeadline(dueAt),
         min_pass_rate: rate,
@@ -302,6 +325,50 @@ export default function ClassroomScreen({ classroomId }: Props) {
                     ]}
                   />
                 </View>
+                {deckLessons.length > 0 ? (
+                  <View style={styles.field}>
+                    <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>
+                      {t('homework.chooseLessons')}
+                    </Text>
+                    <View style={styles.lessonChips}>
+                      {deckLessons.map((lesson) => {
+                        const active = lessonKeys.includes(lesson.key);
+                        return (
+                          <Pressable
+                            key={lesson.key}
+                            accessibilityRole="checkbox"
+                            accessibilityState={{ checked: active }}
+                            onPress={() =>
+                              setLessonKeys((current) =>
+                                active ? current.filter((key) => key !== lesson.key) : [...current, lesson.key],
+                              )
+                            }
+                            style={[
+                              styles.lessonChip,
+                              {
+                                backgroundColor: active ? palette.primarySoft : palette.surface,
+                                borderColor: active ? palette.primary : palette.border,
+                              },
+                            ]}
+                          >
+                            <Text style={{ color: palette.text, fontWeight: '600' }}>{lesson.name}</Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>
+                      {lessonKeys.length === 0 ? t('homework.allLessons') : t('homework.someLessons', { count: lessonKeys.length })}
+                    </Text>
+                    <OptionRow<'all' | 'readable'>
+                      selected={readableOnly ? 'readable' : 'all'}
+                      onSelect={(value) => setReadableOnly(value === 'readable')}
+                      choices={[
+                        { value: 'all', label: t('practice.wordsAll') },
+                        { value: 'readable', label: t('practice.wordsReadable') },
+                      ]}
+                    />
+                  </View>
+                ) : null}
                 <TextField
                   label={t('homework.questionCount')}
                   value={questionCount}
@@ -532,6 +599,13 @@ export default function ClassroomScreen({ classroomId }: Props) {
 }
 
 const styles = StyleSheet.create({
+  lessonChips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  lessonChip: {
+    borderWidth: 1.5,
+    borderRadius: radius.pill,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.md,
+  },
   centered: { alignItems: 'center', gap: spacing.lg },
   titleBlock: { gap: spacing.xs },
   pageTitle: { fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },

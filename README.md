@@ -7,7 +7,7 @@ A Japanese vocabulary trainer with a reader, a deck builder and a garden to grow
   same source
 - **Auth** — JSON Web Tokens (HS256), with student / teacher / admin roles
 - **Languages** — English and Czech; four colour themes, light and dark
-- **Offline** — practice and the reader run on-device from saved decks
+- **Offline-first** — decks download by themselves; practice, homework, the garden and the reader work with no connection and sync later (SQLite on a phone; IndexedDB and a service worker in a browser)
 - **Deployment** — Docker Compose, ready for localhost
 
 ---
@@ -23,7 +23,7 @@ More so a teacher's ten entries stay readable.
 Practice is deliberately **not** in the menu. You reach it from the **Decks** page, which lists
 every deck you can study and asks for two things before starting: *which deck* and *which exercise*.
 That way you always know what you are about to practise, and the deck list is also where you edit a
-deck or save one for offline use.
+deck. Every deck in it is downloaded to the device by the next sync, marked *on this device*.
 
 `src/navigation/routes.ts` is the only file that knows the menu: labels live with the menu entries
 rather than on the routes, so "is it in the menu" and "what is it called" are one decision instead
@@ -91,6 +91,58 @@ Appearance has two independent axes, both saved on the device:
   and dark palette, with the greys tinted towards the accent rather than shared, so switching
   changes the whole feel of the page rather than just recolouring the buttons.
 
+### The library comes from KanjiBase
+
+The shared library is **synced from KanjiBase**, the reviewed kanji database that runs in the same
+server at `/db/` (see [kanjibase/README.md](kanjibase/README.md)). Each published **course**
+becomes one library deck, with its **lessons as sections**:
+
+- On the deck page you choose lessons (or all of them) and, optionally, **"Only words I can read"**,
+  meaning only words whose every kanji the course has already taught by that point. That is
+  KanjiBase's importance level 0.
+- Homework can be set for chosen lessons and that same level; the server checks a student's attempt
+  practised exactly those.
+- In the deck builder, a whole lesson can be ticked in one go.
+- Every word carries **Czech and English** meanings. Settings → *Meanings shown in* picks the
+  language: by default the app's own, but English UI with Czech meanings (or the reverse) works too.
+  Practice is graded in the language it was shown in.
+
+**Only releases reach students.** The app polls KanjiBase's catalogue (every 15 minutes by default)
+and applies a course only when a new release has been tagged there. Content edits therefore arrive
+in deliberate, reviewed batches.
+
+**Nothing built on the library breaks when it changes.** A KanjiBase word maps to the same row id on
+every sync (derived from its KanjiBase id), so an edit updates it **in place**. Learners' custom
+decks, homework and practice queued offline keep pointing at it. Only a word KanjiBase actually
+deleted leaves a custom deck. A course taken off the catalogue is archived: hidden from the list,
+but still resolvable for everything that refers to it.
+
+```bash
+python -m app.cli sync-library [--force]     # sync now instead of waiting for the next poll
+python dev_seed_kanjibase.py --password …    # development: load the sample course into KanjiBase
+```
+
+`GET /api/v1/admin/library` shows each library deck's release and what the last sync did, and
+`POST /api/v1/admin/library/sync` syncs on demand (admins only).
+
+There is **no other source**: the old `data/decks/*.json` deck is gone, and the library decks it
+once seeded were removed by a migration. For development and the test suites a sample course ships in
+**KanjiBase's own document format**, `kanjibase/data/samples/elementary-1-80.json` (80 kanji, 8
+lessons, 486 words). `dev_seed_kanjibase.py` proposes, merges and releases it through KanjiBase's
+public API. The test suites do the same against an in-process KanjiBase (`backend/testlib.py`).
+
+### Deleting your account
+
+Settings → *Delete account* deletes the account and everything in it, for good:
+
+- decks, the garden and bamboo, homework results, and whatever was still waiting to sync;
+- for a teacher, also the classes they run, with those classes' homework and tests.
+
+It asks for the password first, the way changing it does, so a borrowed unlocked session is not
+enough. The dialog says plainly what will be lost (more for a teacher). The device's local copy is
+deleted too, as on sign-out, and the account's token stops working at once. The only administrator
+cannot delete themselves; making someone else an administrator comes first.
+
 ### Custom decks
 
 Assemble a deck out of an existing one by picking **whole kanji**, **individual words**, or any mix
@@ -99,38 +151,50 @@ cannot drift from its source.
 
 ### Importing a deck file
 
-**Create → Import JSON** turns a deck file into a deck you can practise. Choose a `.json` file (in
-the browser) or paste the JSON (anywhere), and the page counts the kanji and words before you commit
-so a wrong file is obvious without a round trip.
+`POST /api/v1/decks/import` turns a deck file into a **personal** deck you can practise. The page
+for it (*Create → Import JSON*) is currently hidden from the menu.
 
-An import is **personal** by default: visible only to you, and unable to overwrite the shared
-library. An **administrator** additionally gets a destination choice, and may publish into the
-**shared library**, where every user sees the deck. The server enforces this — `as_library` from a
-student or teacher is refused with 403 rather than quietly downgraded — so hiding the control for
-other roles is only tidiness.
+The shared library is no longer reachable this way: it comes only from KanjiBase, where content is
+reviewed and released. `as_library` is refused with 403 for everyone, administrators included,
+rather than leaving a second, unreviewed way into the library.
 
-### Offline
+### Offline-first
 
-Save a deck for offline use and **practice and the Reader keep working with no connection** — the
-questions are generated and graded on the device, and the furigana engine runs against the saved
-deck's vocabulary.
+The learner's side of the app works **from the device first**, on a phone and in a browser alike.
+The server is where things are kept and shared; the device holds a working copy of everything a
+student needs and syncs it.
 
-Offline sessions are pure practice: **nothing is recorded and no bamboo is earned**, so there is no
-sync queue and nothing to reconcile when you reconnect. The results screen says so plainly.
+| Works offline | Needs a connection |
+| --- | --- |
+| Every deck in your list — downloaded automatically, no "save" button | Teacher tests (the answer key never leaves the server) |
+| Practice, both exercises — and **it counts**: bamboo and garden care are paid when it syncs | Deck builder, JSON import |
+| Deck homework — filed with the teacher on sync, **dated when you finished it** | Classes, the teacher's Tests page |
+| The garden — buy, place, move, change the ground; it wilts and recovers on the device | Signing in for the first time |
+| The Reader, from the downloaded decks | |
 
-Everything that reads or writes server state — classes, homework, tests, the garden, the deck
-builder, signing in — is marked `requiresOnline` in the route table and is unavailable offline. An
-existing sign-in survives, because the start-up token check only clears the session on a 401, never
-on a network failure.
+**How it fits together**
 
-> **Native only.** This is designed for a built app, where the JS bundle is already on the device.
-> The code is platform-agnostic so it also keeps working in a browser tab that is already open, but
-> there is no service worker — a cold load with no network will not work on web. Expo's own docs
-> [warn against](https://docs.expo.dev/guides/progressive-web-apps/) service workers for exactly the
-> stale-cache reasons you would expect.
+- **Two kinds of local data.** *Snapshots* are copies of server data (decks, garden, homework list);
+  a sync overwrites them. The *outbox* is what you did on the device — a finished practice, a
+  lantern placed — in order, each with an id generated on the device.
+- **Sync = push, then pull.** The outbox goes to `POST /api/v1/sync` in batches; the server keeps a
+  receipt per id, so resending is harmless, and it **re-grades** practice from the raw answers rather
+  than trusting a score. Then every deck is re-checked with `If-None-Match` — an unchanged deck
+  costs an empty `304`.
+- **When it syncs.** Settings → *Sync automatically*: **On Wi-Fi** (default), **On any connection**,
+  or **Only when I ask**. On mobile data with the default, changes wait and the header shows
+  *☁ N to sync* — tap it to sync now. Automatic syncs happen on reconnecting, on returning to the
+  app, at start-up, and a couple of seconds after each change.
+- **Where it is stored.** One database per account: **SQLite** (`expo-sqlite`) on a phone,
+  **IndexedDB** in a browser. A student's whole working set is well under 1 MB (the 486-word
+  library deck is 139 KB). Signing out deletes it — after warning if anything has not synced.
+- **The web app is a PWA.** A Workbox service worker caches the app itself, so the browser can start
+  Kantanji with no connection, and the site can be installed. Service workers need a secure
+  context, so this works on `https://` or `http://localhost` — not over a plain-http LAN address.
 
-To try it without a device, Settings has an **offline pin** that forces the app offline while your
-connection stays up.
+Settings has an **offline pin** that forces the app offline while your connection stays up, for
+trying all this without a flight-mode switch. The full design, with the reasoning, is in
+`expl.md` §23.
 
 ### Tests
 
@@ -212,8 +276,17 @@ the app draws.
 docker compose --profile app up --build
 ```
 
-(Set `COMPOSE_PROFILES=app` in your shell to drop the flag.) Then open **http://localhost:3000**. The backend waits for Postgres, runs `alembic upgrade head`,
-imports `data/` into the empty database, and starts serving.
+(Set `COMPOSE_PROFILES=app` in your shell to drop the flag.) Then open **http://localhost:3000**. The backend waits for Postgres, runs both parts' migrations,
+seeds the garden catalogue and the demo accounts, and starts serving.
+
+**The library starts empty**: it comes from KanjiBase releases. On a fresh development stack, give
+KanjiBase an admin on first start and load the sample course:
+
+```bash
+KANJIBASE_ADMIN_PASSWORD=<something long> docker compose --profile app up -d --build
+cd backend && python dev_seed_kanjibase.py --password <that password>
+docker compose --profile app exec backend python -m app.cli sync-library   # or wait for the poll
+```
 
 | Service  | URL                        | Notes                                   |
 | -------- | -------------------------- | --------------------------------------- |
@@ -320,7 +393,9 @@ backend with `--host 0.0.0.0` and allow port 8000 through your firewall.
 ### Building a real Android app
 
 Expo Go fetches the JS bundle from the Metro dev server, so **offline mode cannot be demonstrated
-there** — you need a build with the bundle embedded.
+there** — you need a build with the bundle embedded. The local database is `expo-sqlite`, a native
+module, so a build made before it was added must be rebuilt (`npx expo prebuild -p android` picks
+up its config plugin first).
 
 ```bash
 cd frontend
@@ -337,10 +412,16 @@ shims for `node_modules/.bin`.
 
 ```powershell
 setx ANDROID_HOME "$env:LOCALAPPDATA\Android\Sdk"
-setx JAVA_HOME    "C:\Program Files\Android\Android Studio\jbr"
+setx JAVA_HOME    "C:\Program Files\Java\jdk-21"   # not Android Studio's jbr: see below
 # then, in a new shell:
 $env:PATH = "$env:ANDROID_HOME\platform-tools;$env:ANDROID_HOME\emulator;$env:PATH"
 ```
+
+**Build with JDK 21, not the JDK Android Studio bundles.** Recent Android Studio ships JetBrains
+Runtime 25, and React Native's CMake step fails under it with a `restricted method` error. Install
+a JDK 21 and point `JAVA_HOME` at it. Never run two Gradle builds at once on the same project —
+they share `android/build` and corrupt each other (`gradlew --stop` and delete the build
+folders to recover).
 
 **A release build must be told where the backend is.** On native, `src/config/env.ts` derives the
 API host from the Metro bundle URL — and a release build has no Metro, so it falls back to
@@ -396,7 +477,7 @@ A deck is one of three kinds:
 
 | Kind | Owns rows | Visible to | Created by |
 | ---- | --------- | ---------- | ---------- |
-| `library` | yes | everyone | seeding, or `python -m app.cli import` |
+| `library` | yes | everyone | the KanjiBase sync, one deck per released course |
 | `personal` | yes | its owner | `POST /decks/import` |
 | `custom` | no — references another deck | its owner | the deck builder |
 
@@ -404,8 +485,8 @@ The deck list tells the client what it may do with each one — `is_owner`, `can
 (a custom selection *and* yours) and `can_be_source` (owns its own rows). Re-deriving those
 from `is_custom` is what once put an Edit button on a deck a teacher had shared with the class.
 
-Deck ids in URLs are the **slug** for library decks (`Elementary_1-80`) and the **UUID** for
-personal and custom ones, so library URLs stay readable and survive a re-seed.
+Deck ids in URLs are `kb-<course id>` for library decks (stable across every sync) and the
+**UUID** for personal and custom ones.
 
 ### Migrations
 
@@ -427,12 +508,12 @@ The JSON files in `data/` are the *interchange format*, not the store. They seed
 and can be round-tripped at any time. Because the original `tango` markup is stored verbatim, export
 is lossless — exporting and re-importing reproduces the same rows.
 
-### CLI (manages the shared library)
+### CLI
 
 ```bash
 cd backend
-python -m app.cli seed [--force]          # import everything in data/
-python -m app.cli import <file.json>      # import one deck, replacing it if the slug exists
+python -m app.cli sync-library [--force]  # update the library from KanjiBase's latest release
+python -m app.cli seed                    # the garden catalogue and the demo accounts
 python -m app.cli export <deck> -o out.json
 python -m app.cli decks [--json]          # list what is in the database
 python -m app.cli users                   # list accounts and roles
@@ -443,15 +524,12 @@ python -m app.cli set-role <user> admin   # the only way to make an administrato
 
 ```
 POST /api/v1/decks/import        -> creates a deck of your own
-POST /api/v1/decks/import        -> …or a library deck, with "as_library": true (admin only)
-GET  /api/v1/decks/{id}/export   -> the same JSON format the deck files use
+GET  /api/v1/decks/{id}/export   -> the same JSON format personal imports use
 ```
 
-An API import is **personal** unless you ask otherwise: it is visible only to you and gets a UUID,
-so it can never collide with or overwrite a library deck. `"as_library": true` publishes to the
-shared library instead — addressed by `slug`, visible to everyone, and **refused with 403 for
-anybody who is not an administrator**. That is the same operation as `python -m app.cli import`,
-exposed to the one role that is already trusted with the library.
+An API import is always **personal**: visible only to you, with a UUID, so it can never collide
+with or overwrite a library deck. `"as_library": true` is refused with 403 for everyone, because
+the library comes only from KanjiBase.
 
 To grant yourself an admin account (there is no self-service route — registration rejects
 `role: "admin"` outright):
@@ -493,9 +571,10 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | POST | `/auth/login` | | Sign in, returns a JWT |
 | GET | `/auth/me` | ✔ | Current user |
 | PATCH | `/auth/me` | ✔ | Change your display name — the username is fixed |
+| DELETE | `/auth/me` | ✔ | Delete your account and everything it owns, confirmed with `{password}`; the last admin cannot |
 | POST | `/auth/password` | ✔ | Change your password, proving the current one |
 | GET | `/decks` | opt. | Library decks, plus your own when signed in |
-| GET | `/decks/{id}` | opt. | Full deck, parsed |
+| GET | `/decks/{id}` | opt. | Full deck, parsed. Sends an `ETag`; answers `If-None-Match` with `304` |
 | GET | `/decks/{id}/export` | opt. | Deck as an importable JSON document |
 | POST | `/decks/import` | ✔ | Import a JSON document as a deck of your own — or, with `as_library` and an admin token, into the shared library |
 | POST | `/decks/custom` | ✔ | Build a deck from selected kanji / words |
@@ -506,7 +585,7 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | POST | `/quiz/sessions` | opt. | Start a quiz (signed in ⇒ earns bamboo) |
 | POST | `/quiz/sessions/{id}/answers` | | Submit one answer, get feedback + reward |
 | GET | `/garden` | ✔ | Bamboo balance, ground, placed items, and how the garden is doing |
-| GET | `/garden/shop` | ✔ | The catalogue |
+| GET | `/garden/shop` | ✔ | The catalogue, and the `rules` (prices, refunds, the care clock) a device needs to run the garden offline |
 | POST | `/garden/items` | ✔ | Buy something and drop it at `{x, y}` (scene fractions, 0–1) |
 | PATCH | `/garden/items/{id}` | ✔ | Move, resize or restack — rearranging is free |
 | DELETE | `/garden/items/{id}` | ✔ | Remove one, refunding half the price |
@@ -531,7 +610,8 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | GET | `/assignments` | ✔ | Your homework, or your classes' progress |
 | POST | `/classrooms/{id}/assignments` | teacher | Set homework |
 | PATCH/DELETE | `/assignments/{id}` | teacher | Edit or withdraw |
-| POST | `/assignments/{id}/attempts` | ✔ | Start an attempt |
+| POST | `/assignments/{id}/attempts` | ✔ | Start an attempt at test homework (deck homework is played on the device) |
+| POST | `/sync` | ✔ | Hand in what a device queued offline: finished practice and homework, garden changes. One result per operation; safe to resend |
 
 The answer key never ships with a question: choice questions hide which option is right, and reading
 questions send neither the reading nor the furigana. Both are revealed only in the response to an
@@ -551,10 +631,12 @@ pair means changing that one module.
 
 ```
 kantanji/
-├── data/                             # interchange JSON, seeds an empty database
-│   ├── decks/Elementary_1-80.json
+├── data/                             # the garden catalogue and shared test fixtures
 │   ├── plants.json
+│   ├── grading-fixtures.json, care-fixtures.json
 │   └── bamboo.png
+├── kanjibase/                        # the KanjiBase data server's web UI and reference data
+│   └── data/samples/elementary-1-80.json   # sample course, in KanjiBase's format
 ├── backend/
 │   ├── alembic/                      # migrations
 │   ├── app/
@@ -587,12 +669,13 @@ kantanji/
 │       ├── components/               # AppHeader, AppSidebar, ConfirmDialog, Button,
 │       │   │                         # Ruby, KanaDiff, FuriganaToken, ...
 │       │   └── art/                  # the garden drawings + the field texture
-│       ├── context/                  # AuthContext, GardenContext, NetworkContext
+│       ├── context/                  # Auth, Network, Sync, Garden contexts
 │       ├── hooks/                    # useResponsive, useQuizSession, useDeckSelection
 │       ├── lib/                      # romaji → hiragana, the web file picker
 │       ├── navigation/               # tiny dependency-free router + the menu
 │       ├── i18n/                     # en.ts (source of truth), cs.ts, provider
-│       ├── offline/                  # on-device cache, generators, grading, analyser
+│       ├── offline/                  # local store (SQLite / IndexedDB), outbox, sync engine,
+│       │                             # and the on-device quiz, garden and reader engines
 │       ├── screens/                  # Home, Login, DeckLibrary, Quiz, Reader,
 │       │                             # DeckBuilder, DeckImport, Garden, Classes,
 │       │                             # Classroom, TestBuilder, Homework, Settings
@@ -621,12 +704,17 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
 | `KANTANJI_BAMBOO_PER_POINT` | `10` | Reward rate |
 | `KANTANJI_GARDEN_SIZE` | `8` | Grid is `size × size` |
 | `KANTANJI_MAX_ANALYZE_LENGTH` | `5000` | Reader input limit |
+| `KANTANJI_LIBRARY_SYNC_ENABLED` | `true` | The background library sync (off only in the test suites, which sync themselves) |
+| `KANTANJI_KANJIBASE_URL` | `http://localhost:8000/db/api/v1` | KanjiBase's API; the default is the same server |
+| `KANTANJI_KANJIBASE_POLL_SECONDS` | `900` | How often to look for a new release |
+| `KANTANJI_KANJIBASE_REQUIRE_RELEASE` | `true` | Only sync tagged releases (`false`: latest data while nothing is released) |
+| `KANTANJI_LIBRARY_PRIMARY_LANGUAGE` | `cs` | Which meaning fills the single `imi` field older clients read |
 
 ---
 
 ## Extending the app
 
-- **New deck** — drop a JSON file in `data/decks/` and restart, or `python -m app.cli import`.
+- **New deck** — create and release the course in KanjiBase; the next sync brings it in.
 - **New plant or animal** — add an entry to `data/plants.json` and reseed, then draw it in
   `frontend/src/components/art/` and register it in `art/index.tsx`. The drawing is optional: an
   item with none falls back to the emoji the API already sends.
@@ -641,9 +729,10 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
   register it in `LANGUAGES`. TypeScript then lists any key you missed.
 - **New colour theme** — add a `ThemeDefinition` (light and dark palettes) to
   `frontend/src/theme/palettes.ts`; it appears in Settings automatically.
-- **New exercise type that works offline** — after adding the Python generator, port it to
-  `frontend/src/offline/generators.ts` and branch on it in `offline/session.ts`. Skip this and the
-  mode simply stays online-only, which is a fine choice.
+- **New exercise type** — practice always runs on the device, so after adding the Python
+  generator, port it to `frontend/src/offline/generators.ts`, branch on it in `offline/session.ts`,
+  add it to `OFFLINE_MODES` in `backend/app/services/sync_service.py` (and teach `_grade` there
+  how to re-grade it), and to `MODES` on the deck page. Then add a case to `check:sync`.
 - **Marking a screen online-only** — set `requiresOnline: true` in
   `frontend/src/navigation/routes.ts`. `Navigator.tsx` and the header menu both honour it.
 - **Schema change** — edit `app/db/models.py`, run `alembic revision --autogenerate`, review the
@@ -668,17 +757,22 @@ Deliberate for this stage of the project:
   `app/core/security.py` behind `hash_password`/`verify_password`.
 - The deck builder loads a whole deck and renders every kanji as a plain list. Fine for 80; a
   `FlatList` would be wanted for several hundred.
-- **Grading and the furigana engine now exist in Python *and* TypeScript**, because practice runs
-  offline. The shared fixtures and the analyser cross-check catch drift, but the duplication is
-  real. The alternative — a server-generated "offline pack" endpoint — keeps one implementation at
-  the cost of only being able to practise a finite, pre-downloaded set.
-- **Offline decks are stored in AsyncStorage.** One deck is ~200–400 KB of JSON; Android's default
-  AsyncStorage database has a 6 MB ceiling, so a large library would want `expo-file-system`
-  instead. Settings shows each saved deck's size, so this is visible before it bites.
-- **A saved deck does not auto-update.** If the deck changes on the server the saved copy stays as
-  it was until you save it again; Settings shows when each was saved.
-- **Offline is for native.** There is no service worker, so a cold load with no network will not
-  work in a browser. An already-open tab keeps working.
+- **Grading, the furigana engine and the garden rules exist in Python *and* TypeScript**, because
+  the device runs them offline. The server stays the judge — it re-grades every synced session and
+  replays every garden change — and four checks compare the two sides (see Tests). The duplication
+  is still real.
+- **Offline homework is dated by the device's clock.** Lateness is judged by when the work was
+  finished, which the server cannot measure. It bounds the claim (not in the future, not before the
+  homework was set, at most 30 days old) and shows the teacher an *offline* marker, but a student
+  who sets their clock back could still hand in "on time".
+- **Garden edits on two offline devices can collide.** The server replays them in the order they
+  arrive and refuses what no longer fits (bamboo already spent, an item already removed); the
+  device shows why. Nothing is merged.
+- **Sync runs while the app is open.** There is no background task, so a phone left closed does not
+  sync until it is opened again (iOS and Android both ration background work heavily).
+- **A new web version takes over on the next launch**, not mid-session — the service worker
+  installs it in the background. That is Workbox's default and the safe one for an app holding a
+  quiz in progress.
 - **The garden art is hand-drawn vector, not generated images.** It scales and themes for free, but
   the style ceiling is flat cartoon illustration and each drawing is coordinates tuned by eye. To
   switch to painted or AI-generated raster art, `src/components/art/index.tsx` is the one place to
@@ -715,8 +809,15 @@ Deliberate for this stage of the project:
 
 ## Tests
 
+The in-process suites get their library deck the way production does: `backend/testlib.py` loads the
+sample course into an in-process KanjiBase (on a scratch SQLite file), tags a release and runs the
+real sync. Give them **a database of their own**: the development stack syncs its own KanjiBase into
+its database, and archives library decks it does not recognise.
+
 ```bash
 cd backend
+# once: docker compose exec db psql -U kantanji -c "CREATE DATABASE kantanji_test;"
+export KANTANJI_DATABASE_URL=postgresql+asyncpg://kantanji:kantanji@localhost:5432/kantanji_test
 pip install httpx                                   # only needed for smoke_test.py
 
 # End to end against a real database (creates and deletes its own rows).
@@ -734,20 +835,33 @@ python live_teaching_check.py http://localhost:3000
 ```
 
 ```bash
-# Offline engine. `check:grading` needs nothing; the other two need the stack up.
-cd frontend
-npm run check:offline      # all three
-npm run check:grading      # TS grading vs the shared fixtures
-npm run check:quiz         # generators + grading invariants, against a real deck
-npm run check:analyzer     # offline furigana vs the server's own analyser
+# Offline sync: receipts, re-grading, garden replay, offline homework, the deck ETag.
+python sync_test.py
+# The library from KanjiBase: stable ids across releases, lessons, both languages, archiving.
+python library_sync_test.py
+# KanjiBase itself (and the combined server), on SQLite by default.
+python -m pytest
 ```
 
-The offline engine duplicates grading and furigana logic in TypeScript so it can run on-device, so
-it is checked two ways: `data/grading-fixtures.json` is read by **both** `smoke_test.py` and
-`check:grading`, and `check:analyzer` compares the port's output against the live backend
-sample-by-sample. `check:quiz` asserts the invariants the UI relies on — four distinct options, one
-correct, the reading and furigana withheld from typed questions, no bamboo awarded, and that a
-superseded session leaves no answer key in memory.
+```bash
+# The device side. check:grading and check:garden need nothing; the rest need the stack up.
+cd frontend
+npm run check:offline      # all five below
+npm run check:grading      # TS grading vs the shared fixtures
+npm run check:quiz         # generators + grading invariants, and the outbox payload
+npm run check:analyzer     # offline furigana vs the server's own analyser
+npm run check:garden       # TS garden rules vs data/care-fixtures.json, and queue replay
+npm run check:sync         # sessions played by the TS engine, re-graded by the real server
+npm run check:pwa          # headless Chrome: install, stop the server, practise, recover
+```
+
+The device runs TypeScript ports of the grading, furigana and garden rules, so they are checked
+from both sides: `data/grading-fixtures.json` and `data/care-fixtures.json` are read by
+`smoke_test.py` *and* by the TS checks, and `check:analyzer` / `check:sync` compare the ports
+against the live backend. `check:sync` earned its place on its first run: it caught the device
+previewing half a point for an empty answer to a one-kana word, which the server scores zero.
+`check:pwa` stops the `frontend` container mid-test, so do not run it against a stack someone
+else is using.
 
 `smoke_test.py` covers the furigana parser, the ½-point grading rules, JWT signing and every way a
 token can be rejected, deck import/export round-tripping, custom decks and their privacy, the

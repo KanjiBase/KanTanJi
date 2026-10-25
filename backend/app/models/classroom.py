@@ -142,6 +142,9 @@ class SubmissionSummary(BaseModel):
     passed: bool = False
     last_submitted_at: datetime | None = None
     late: bool = False
+    #: The latest attempt was done offline and synced later, so its time — and
+    #: therefore ``late`` — rests on the device's clock.
+    offline: bool = False
 
 
 class Assignment(BaseModel):
@@ -155,6 +158,10 @@ class Assignment(BaseModel):
     deck_title: str | None = None
     mode: str | None = None
     question_count: int | None = None
+    #: Course decks: the lessons it covers (``None`` = all) and the highest
+    #: word importance level in play (``None`` = every word).
+    lesson_keys: list[str] | None = None
+    max_level: int | None = None
     test_id: str | None = None
     test_title: str | None = None
     due_at: datetime | None = None

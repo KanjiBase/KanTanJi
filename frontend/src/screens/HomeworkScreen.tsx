@@ -10,7 +10,11 @@ import Card from '../components/Card';
 import OptionRow from '../components/OptionRow';
 import Screen from '../components/Screen';
 import { useAuth } from '../context/AuthContext';
+import { useNetwork } from '../context/NetworkContext';
+import { useSync } from '../context/SyncContext';
 import { useI18n } from '../i18n';
+import { cachedAssignments, cachedTests } from '../offline/cache';
+import { pending } from '../offline/outbox';
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
 import { canTeach, type Assignment, type TestForStudent } from '../types';
@@ -35,13 +39,22 @@ function formatWhen(iso: string, language: string): string {
  * They are separate because they behave differently — homework has a deadline
  * and a pass mark and is chased, a test simply opens at a time and is sat.
  * Folding them into one list meant every card had to explain which kind it was.
+ *
+ * Offline-first: both lists come from the device straight away and are
+ * refreshed when a sync brings new copies. Deck homework is played on the
+ * device and handed in by the next sync; a teacher's test needs a connection,
+ * because its answer key never leaves the server.
  */
 export default function HomeworkScreen({ tab }: Props) {
   const { palette } = useTheme();
   const { t, language } = useI18n();
   const { navigate } = useNavigation();
   const { user } = useAuth();
+  const { isOnline } = useNetwork();
+  const { version } = useSync();
   const teacher = canTeach(user);
+  //-- Finished attempts per assignment that are still waiting in the outbox.
+  const [queued, setQueued] = useState<Record<string, number>>({});
 
   const [active, setActive] = useState<Tab>(tab ?? 'homework');
   const [assignments, setAssignments] = useState<Assignment[] | null>(null);
@@ -49,6 +62,32 @@ export default function HomeworkScreen({ tab }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
 
+  // The device's copies first, so the page is never empty offline…
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const [homework, available, queue] = await Promise.all([
+        cachedAssignments(),
+        cachedTests(),
+        pending(),
+      ]);
+      if (cancelled) return;
+      if (homework) setAssignments((current) => current ?? homework);
+      if (available && !teacher) setTests((current) => current ?? available);
+      const counts: Record<string, number> = {};
+      for (const op of queue) {
+        const id = op.kind === 'practice.finished' ? (op.assignment_id as string | null) : null;
+        if (id) counts[id] = (counts[id] ?? 0) + 1;
+      }
+      setQueued(counts);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [teacher, version]);
+
+  // …then the server's, when it can be reached (each call falls back to the
+  // device's copy on its own when it cannot).
   const load = useCallback(
     async (signal?: AbortSignal) => {
       try {
@@ -72,10 +111,23 @@ export default function HomeworkScreen({ tab }: Props) {
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
-  }, [load]);
+  }, [load, version]);
 
   const startAssignment = async (assignment: Assignment) => {
     setError(null);
+    // Deck homework is played on the device, connection or not.
+    if (assignment.kind === 'deck_practice' && assignment.deck_id) {
+      navigate('quiz', {
+        deckId: assignment.deck_id,
+        mode: assignment.mode ?? 'tango_to_imi',
+        assignmentId: assignment.id,
+        questionCount: assignment.question_count ?? 10,
+        // The part of the course the teacher set; the server checks it.
+        lessonKeys: assignment.lesson_keys ?? undefined,
+        maxLevel: assignment.max_level ?? undefined,
+      });
+      return;
+    }
     setStarting(assignment.id);
     try {
       const session = await teaching.startAttempt(assignment.id);
@@ -140,7 +192,17 @@ export default function HomeworkScreen({ tab }: Props) {
                 <AssignmentCard
                   assignment={item}
                   isTeacher={teacher}
-                  onStart={teacher || starting ? undefined : () => startAssignment(item)}
+                  queued={queued[item.id] ?? 0}
+                  unavailableReason={
+                    !teacher && !isOnline && item.kind === 'test'
+                      ? t('homework.testNeedsConnection')
+                      : null
+                  }
+                  onStart={
+                    teacher || starting || (!isOnline && item.kind === 'test')
+                      ? undefined
+                      : () => startAssignment(item)
+                  }
                 />
               </View>
             ))}
@@ -207,7 +269,9 @@ export default function HomeworkScreen({ tab }: Props) {
                   </Text>
                 ) : null}
 
-                {test.is_open ? (
+                {test.is_open && !isOnline ? (
+                  <Banner>{t('homework.testNeedsConnection')}</Banner>
+                ) : test.is_open ? (
                   <Button
                     label={test.attempts > 0 ? t('homework.retake') : t('homework.start')}
                     onPress={() => startTest(test)}

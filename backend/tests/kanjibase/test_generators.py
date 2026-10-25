@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 from conftest import DATA_DIR, kanji_doc, seed, vocab_doc
@@ -13,7 +12,6 @@ from kanjibase.domain.state import ContentState
 from kanjibase.generators import json_deck, sheet
 from kanjibase.generators.material import Format, FuriganaMode, GenerateOptions, Selection, build_material
 
-MOBILE_DECK = Path(__file__).resolve().parents[3] / "data" / "decks" / "Elementary_1-80.json"
 
 
 def course():
@@ -68,9 +66,14 @@ def test_selection_requires_something():
 def test_json_deck_matches_mobile_app_format():
     state, cid = course()
     deck = json.loads(json_deck.render(build_material(state, options(cid))))
-    sample = json.loads(MOBILE_DECK.read_text(encoding="utf-8"))[0]
-    assert set(deck[0]) == set(sample)
-    assert set(deck[0]["vocab"][0]) == set(sample["vocab"][0])
+    # The mobile app's deck format (its personal-deck import); the app's own
+    # parser must accept what this generator writes.
+    from app.services.deck_io import parse_deck_document
+
+    assert set(deck[0]) == {"kanji", "kunyomi", "onyomi", "vocab"}
+    assert set(deck[0]["vocab"][0]) == {"tango", "imi"}
+    parsed = parse_deck_document(deck, slug="from-kanjibase")
+    assert parsed.entries[0].character == "一" and parsed.entries[0].vocab[0].tango_raw == "一<いち>"
     assert deck[0]["kunyomi"] == "ひと・つ" and deck[0]["vocab"][0] == {"tango": "一<いち>", "imi": "jedna"}
 
 
@@ -216,6 +219,66 @@ async def test_catalog_release_and_mobile_deck(client, reviewer_headers, admin_h
 
     deck = (await client.get(f"/catalog/decks/{cid}/1.json")).json()
     assert deck[0]["kanji"] == "一" and deck[0]["vocab"][0]["imi"] == "jedna"
+
+
+async def test_app_library_document(client, reviewer_headers, admin_headers):
+    """The course document the KanTanJi app syncs its library from."""
+    await seed(
+        client,
+        reviewer_headers,
+        [
+            {"op": "create", "entity_type": "kanji", "data": kanji_doc(meaning="jedna")},
+            {"op": "create", "entity_type": "kanji", "data": kanji_doc("二", "dva", onyomi=["ニ"], kunyomi=["ふた"])},
+            {"op": "create", "entity_type": "kanji", "data": kanji_doc("三", "tři", onyomi=["サン"], kunyomi=["みっ・つ"])},
+            {"op": "create", "entity_type": "vocab", "data": vocab_doc(meaning="jedna") | {"meaning": {"cs": "jedna", "en": "one"}}},
+            {"op": "create", "entity_type": "vocab", "data": vocab_doc("一", "一<いち>三<さん>", "jedna tři")},
+            {"op": "create", "entity_type": "vocab", "data": vocab_doc("二", "二<に>", "dva")},
+            {
+                "op": "create",
+                "entity_type": "collection",
+                "data": {
+                    "name": "Course",
+                    "lessons": [
+                        {"key": "1", "name": "L1", "order": 1, "kanji": ["一", "二"]},
+                        {"key": "2", "name": "L2", "order": 2, "kanji": ["三"]},
+                        {"key": "x", "name": "Hidden", "order": 3, "kanji": ["三"], "hidden": True},
+                    ],
+                },
+            },
+        ],
+    )
+    cid = (await client.get("/entities", params={"type": "collection"})).json()["items"][0]["id"]
+    assert (await client.post("/releases", json={"tag": "2026.11"}, headers=admin_headers)).status_code == 201
+
+    response = await client.get(f"/catalog/collections/{cid}/app.json")
+    assert response.status_code == 200
+    doc = response.json()
+    assert doc["release"] == "2026.11" and doc["collection"]["name"] == "Course"
+    assert [lesson["key"] for lesson in doc["lessons"]] == ["1", "2"], "hidden lessons are not published"
+    by_char = {k["char"]: k for k in doc["kanji"]}
+    assert by_char["一"]["lesson"] == "1" and by_char["三"]["lesson"] == "2"
+    words = {w["tango"]: w for w in by_char["一"]["words"]}
+    # Every language's meaning, and the stable id the app keys its rows on.
+    assert words["一<いち>"]["meaning"] == {"cs": "jedna", "en": "one"} and words["一<いち>"]["id"]
+    # Importance comes from the course order: 三 is taught in a later lesson.
+    assert words["一<いち>"]["level"] == 0 and words["一<いち>三<さん>"]["level"] == 2
+
+    # Unchanged since the copy the app holds: an empty 304.
+    etag = response.headers["etag"]
+    again = await client.get(f"/catalog/collections/{cid}/app.json", headers={"If-None-Match": etag})
+    assert again.status_code == 304
+
+    # Edits after the release do not reach the app until the next release.
+    kanji = (await client.get("/kanji/一")).json()["kanji"]
+    await seed(
+        client,
+        reviewer_headers,
+        [{"op": "update", "entity_type": "kanji", "entity_id": kanji["id"], "data": {**kanji["data"], "meaning": {"cs": "JEDNA"}}}],
+    )
+    still = (await client.get(f"/catalog/collections/{cid}/app.json")).json()
+    assert {k["char"]: k for k in still["kanji"]}["一"]["meaning"] == {"cs": "jedna"}
+
+    assert (await client.get("/catalog/collections/no-such-course/app.json")).status_code == 404
 
 
 async def test_export(client, reviewer_headers):

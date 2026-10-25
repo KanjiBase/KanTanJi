@@ -8,6 +8,7 @@
     "@react-native-community/netinfo": "12.0.1",
     "expo": "~57.0.30",
     "expo-build-properties": "~57.0.22",
+    "expo-sqlite": "~57.0.4",
     "expo-status-bar": "~57.0.1",
     "expo-system-ui": "~57.0.4",
     "react": "19.2.3",
@@ -18,20 +19,25 @@
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "workbox-cli": "7.3.0"
   },
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "build:web": "expo export --platform web --output-dir dist",
+    "build:web": "expo export --platform web --output-dir dist && workbox generateSW workbox-config.js",
     "typecheck": "tsc --noEmit",
     "check:grading": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-grading.mts",
     "check:analyzer": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-analyzer.mts",
     "check:quiz": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-offline-quiz.mts",
-    "check:offline": "npm run check:grading && npm run check:quiz && npm run check:analyzer",
-    "art:preview": "node scripts/render-art.cjs"
+    "check:garden": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-garden.mts",
+    "check:sync": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-sync.mts",
+    "check:pwa": "node scripts/check-pwa.cjs",
+    "check:offline": "npm run check:grading && npm run check:quiz && npm run check:analyzer && npm run check:garden && npm run check:sync",
+    "art:preview": "node scripts/render-art.cjs",
+    "pwa:icons": "node scripts/make-pwa-icons.cjs"
   },
   "private": true
 }

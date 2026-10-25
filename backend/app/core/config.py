@@ -38,10 +38,32 @@ class Settings(BaseSettings):
     db_max_overflow: int = 10
 
     # --- seed data -------------------------------------------------------
-    #: JSON that ships with the app. Imported into an empty database on start-up
-    #: and usable at any time through the import/export endpoints and CLI.
+    #: Data that ships with the app: the garden catalogue (``plants.json``) and
+    #: the shared test fixtures. The *library* is not here — it comes from
+    #: KanjiBase.
     data_dir: Path = PROJECT_ROOT / "data"
     seed_on_startup: bool = True
+
+    # --- the library ------------------------------------------------------
+    #: The shared library is synced from KanjiBase's releases, and only from
+    #: there (``app.services.library_sync``). Off only for the test suites,
+    #: which run a sync of their own against an in-process KanjiBase.
+    library_sync_enabled: bool = True
+    #: KanjiBase's API. The default is the same server process, where the
+    #: combined ``server.py`` mounts it at ``/db``.
+    kanjibase_url: str = "http://localhost:8000/db/api/v1"
+    #: How often to look for a new KanjiBase release, in seconds.
+    kanjibase_poll_seconds: int = 900
+    #: Wait this long after start-up before the first sync, so the server is
+    #: already answering when it calls KanjiBase in the same process.
+    kanjibase_start_delay_seconds: float = 10.0
+    #: Only take content from a tagged release. Off, unreleased data is synced
+    #: while nothing has been released yet (handy for a fresh development
+    #: setup, wrong for production).
+    kanjibase_require_release: bool = True
+    #: Which language's meaning fills the single ``imi`` column that older
+    #: clients, the export and the Reader read. KanjiBase's primary language.
+    library_primary_language: str = "cs"
 
     # --- auth ------------------------------------------------------------
     secret_key: str = "dev-only-secret-change-me"
@@ -96,10 +118,6 @@ class Settings(BaseSettings):
                 f"got {value.scheme!r}"
             )
         return value
-
-    @property
-    def decks_dir(self) -> Path:
-        return self.data_dir / "decks"
 
     @property
     def plants_path(self) -> Path:

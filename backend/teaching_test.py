@@ -5,6 +5,10 @@
 
 from __future__ import annotations
 
+# First: sets up the scratch KanjiBase and switches off the background sync
+# before anything reads the settings.
+from testlib import library_deck  # isort: skip
+
 import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -18,7 +22,8 @@ from app.db.session import dispose_engine, session_scope
 from app.main import app
 from app.repositories.deck_repository import DeckRepository
 
-DECK = "Elementary_1-80"
+#: The sample course's library deck, synced from KanjiBase (see testlib.py).
+DECK = library_deck()
 
 #: Fixed rather than random: re-importing a slug replaces that deck, so even a
 #: run that dies mid-way leaves at most this one deck for the next run to clear.
@@ -641,10 +646,11 @@ try:
         admin = {"Authorization": f"Bearer {signed_in.json()['access_token']}"}
         document = client.get(f"/api/v1/decks/{DECK}/export").json()[:3]
 
-        # Publishing to the library is the one thing only an admin can do. For
-        # anyone else the flag is refused outright rather than quietly downgraded
-        # to a personal import, so a mistaken request is obvious.
-        for actor in (student, teacher):
+        # The shared library comes from KanjiBase now (library_sync_test.py
+        # covers it), so there is no JSON way into it — for an admin either. The
+        # flag is refused outright rather than quietly downgraded to a personal
+        # import, so a mistaken request is obvious.
+        for actor in (student, teacher, {"role": "admin", "auth": admin}):
             denied = client.post(
                 "/api/v1/decks/import",
                 json={"slug": LIBRARY_SLUG, "as_library": True, "entries": document},
@@ -654,41 +660,6 @@ try:
             assert denied.status_code == 403, denied.text
         public = {d["id"] for d in client.get("/api/v1/decks").json()["decks"]}
         assert LIBRARY_SLUG not in public, "a refused import must not have written anything"
-
-        # The same request from an admin lands in the library, where guests see it.
-        shared = client.post(
-            "/api/v1/decks/import",
-            json={
-                "slug": LIBRARY_SLUG,
-                "title": "Teaching test library deck",
-                "as_library": True,
-                "entries": document,
-            },
-            headers=admin,
-        )
-        assert shared.status_code == 201, shared.text
-        assert shared.json()["deck"]["id"] == LIBRARY_SLUG, "library decks are addressed by slug"
-        assert shared.json()["deck"]["is_custom"] is False
-        public = {d["id"] for d in client.get("/api/v1/decks").json()["decks"]}
-        print(f"admin import is public to guests: {sorted(public)}")
-        assert LIBRARY_SLUG in public
-
-        # Re-importing the slug replaces that deck instead of making a second one.
-        again = client.post(
-            "/api/v1/decks/import",
-            json={
-                "slug": LIBRARY_SLUG,
-                "title": "Teaching test library deck",
-                "as_library": True,
-                "entries": document[:2],
-            },
-            headers=admin,
-        )
-        assert again.status_code == 201, again.text
-        assert again.json()["imported_kanji"] == 2
-        listed = [d["id"] for d in client.get("/api/v1/decks").json()["decks"]]
-        assert listed.count(LIBRARY_SLUG) == 1
-        print("re-importing the same slug replaced the deck rather than duplicating it")
 
         # Without the flag an admin's import is personal, exactly like anyone else's.
         personal = client.post(

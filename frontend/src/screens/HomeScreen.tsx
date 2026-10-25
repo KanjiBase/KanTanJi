@@ -100,13 +100,13 @@ export default function HomeScreen() {
           actionKey="home.openBuilder"
           needsAccount
         />
-        <Feature
+        {/* <Feature
           route="import"
           titleKey="home.importTitle"
           bodyKey="home.importBody"
           actionKey="home.openImport"
           needsAccount
-        />
+        /> */}
         <Feature
           route="classes"
           titleKey="home.classesTitle"
