@@ -7,6 +7,10 @@ Everything runs against throwaway accounts, so the demo users are untouched.
 
 from __future__ import annotations
 
+# First: sets up the scratch KanjiBase and switches off the background sync
+# before anything reads the settings.
+from testlib import library_deck  # isort: skip
+
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -16,7 +20,8 @@ from fastapi.testclient import TestClient
 from app.core.config import get_settings
 from app.main import app
 
-DECK = "Elementary_1-80"
+#: The sample course's library deck, synced from KanjiBase (see testlib.py).
+DECK = library_deck()
 settings = get_settings()
 PER_POINT = settings.bamboo_per_point
 

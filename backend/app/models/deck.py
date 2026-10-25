@@ -27,14 +27,41 @@ class VocabItem(BaseModel):
     surface: str = Field(description="The word without furigana markup, e.g. '一年生'.")
     reading: str = Field(description="Full kana reading, e.g. 'いちねんせい'.")
     segments: list[RubySegment]
-    imi: str = Field(description="Meaning / translation.")
+    imi: str = Field(description="Meaning in the library's primary language.")
+    meanings: dict[str, str] = Field(
+        default_factory=dict,
+        description="Meaning per language, e.g. {'cs': ..., 'en': ...}. Empty for decks from JSON files.",
+    )
+    labels: list[str] = []
+    level: int = Field(
+        0,
+        description=(
+            "Importance in its course: 0 = every kanji in it is already taught, "
+            "1 = one comes later in the lesson, 2 = in a later lesson or not in the course."
+        ),
+    )
+
+    def meaning_in(self, language: str | None) -> str:
+        """The meaning in ``language``, falling back to the primary one."""
+        return (self.meanings.get(language) if language else None) or self.imi
 
 
 class KanjiEntry(BaseModel):
     kanji: str
     kunyomi: list[str] = []
     onyomi: list[str] = []
+    meanings: dict[str, str] = {}
+    #: Key of the lesson that teaches it, in a course deck.
+    lesson: str | None = None
     vocab: list[VocabItem] = []
+
+
+class Lesson(BaseModel):
+    """A section of a course deck."""
+
+    key: str
+    name: str
+    kanji: list[str] = []
 
 
 class DeckMeta(BaseModel):
@@ -56,6 +83,9 @@ class DeckMeta(BaseModel):
     is_owner: bool = False
     #: For custom decks, the public id of the deck their selections point into.
     source_deck_id: str | None = None
+    #: Course decks synced from KanjiBase: how many lessons, and which release.
+    lesson_count: int = 0
+    release: str | None = None
 
     @property
     def can_edit(self) -> bool:
@@ -78,10 +108,29 @@ class Deck(BaseModel):
     kind: str = "library"
     is_owner: bool = False
     source_deck_id: str | None = None
+    lessons: list[Lesson] = []
+    release: str | None = None
 
     @property
     def vocab(self) -> list[VocabItem]:
         return [item for entry in self.entries for item in entry.vocab]
+
+    def vocab_in(self, lesson_keys: list[str] | None = None, max_level: int | None = None) -> list[VocabItem]:
+        """The words in play for a choice of lessons and importance level.
+
+        The one definition of "which words does this exercise draw from",
+        shared by the generators and by the re-grading of synced sessions —
+        and mirrored by ``deckVocab`` in ``frontend/src/offline/generators.ts``.
+        ``None`` means "all lessons" and "every level".
+        """
+        wanted = set(lesson_keys) if lesson_keys else None
+        return [
+            item
+            for entry in self.entries
+            if wanted is None or entry.lesson in wanted
+            for item in entry.vocab
+            if max_level is None or item.level <= max_level
+        ]
 
     @property
     def meta(self) -> DeckMeta:
@@ -95,4 +144,6 @@ class Deck(BaseModel):
             kind=self.kind,
             is_owner=self.is_owner,
             source_deck_id=self.source_deck_id,
+            lesson_count=len(self.lessons),
+            release=self.release,
         )

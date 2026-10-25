@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n } from '../i18n';
+import { meaningOf } from '../lib/meaning';
 import { radius, spacing, useTheme } from '../theme';
 import type { KanjiEntry, VocabItem } from '../types';
 import Checkbox, { type CheckState } from './Checkbox';
@@ -29,7 +30,7 @@ export default function KanjiPicker({
   onToggleVocab,
 }: Props) {
   const { palette } = useTheme();
-  const { t } = useI18n();
+  const { t, meaningLanguage } = useI18n();
 
   const state: CheckState = wholeSelected
     ? 'checked'
@@ -94,7 +95,7 @@ export default function KanjiPicker({
                 key={item.id}
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked }}
-                accessibilityLabel={`${item.surface}, ${item.imi}`}
+                accessibilityLabel={`${item.surface}, ${meaningOf(item, meaningLanguage)}`}
                 onPress={() => onToggleVocab(item)}
                 style={({ hovered }: any) => [
                   styles.vocabRow,
@@ -110,7 +111,9 @@ export default function KanjiPicker({
                       {item.reading}
                     </Text>
                   </Text>
-                  <Text style={[styles.imi, { color: palette.textMuted }]}>{item.imi}</Text>
+                  <Text style={[styles.imi, { color: palette.textMuted }]}>
+                    {meaningOf(item, meaningLanguage)}
+                  </Text>
                 </View>
               </Pressable>
             );

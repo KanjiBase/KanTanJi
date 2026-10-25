@@ -1,3 +1,4 @@
+import { meaningOf } from '../lib/meaning';
 import type { DeckDetail, QuizOption, QuizQuestion, VocabItem } from '../types';
 import { containsKanji, isTypableReading } from './kana';
 
@@ -45,8 +46,30 @@ function sample<T>(items: T[], k: number): T[] {
   return shuffle(items).slice(0, Math.max(0, Math.min(k, items.length)));
 }
 
-export function deckVocab(deck: DeckDetail): VocabItem[] {
-  return deck.entries.flatMap((entry) => entry.vocab).filter((item) => item.imi && item.surface);
+/** Which part of a deck an exercise draws from, and in which language. */
+export type PoolOptions = {
+  /** Course decks: only these lessons. Empty or missing = all of them. */
+  lessonKeys?: string[] | null;
+  /** Only words up to this importance level. Missing = every word. */
+  maxLevel?: number | null;
+  /** The language meanings are shown (and distinguished) in. */
+  language?: string | null;
+};
+
+/**
+ * The words an exercise may ask about.
+ *
+ * Mirrors `Deck.vocab_in` + `usable_vocab` on the server exactly, because the
+ * server re-grades a synced session against the same pool: a word outside it
+ * makes the whole session unacceptable.
+ */
+export function deckVocab(deck: DeckDetail, pool: PoolOptions = {}): VocabItem[] {
+  const wanted = pool.lessonKeys && pool.lessonKeys.length > 0 ? new Set(pool.lessonKeys) : null;
+  return deck.entries
+    .filter((entry) => wanted === null || (entry.lesson != null && wanted.has(entry.lesson)))
+    .flatMap((entry) => entry.vocab)
+    .filter((item) => pool.maxLevel == null || (item.level ?? 0) <= pool.maxLevel)
+    .filter((item) => meaningOf(item, pool.language) && item.surface);
 }
 
 /** Key used to detect meanings that would make an option indistinguishable. */
@@ -70,8 +93,10 @@ export function tangoToImi(
   deck: DeckDetail,
   questionCount: number,
   choiceCount: number,
+  poolOptions: PoolOptions = {},
 ): GeneratedOffline {
-  const pool = deckVocab(deck);
+  const pool = deckVocab(deck, poolOptions);
+  const meaning = (item: VocabItem) => meaningOf(item, poolOptions.language);
   const keys = new Map<string, AnswerKey>();
   if (pool.length < 2) return { questions: [], keys };
 
@@ -79,7 +104,7 @@ export function tangoToImi(
   // second correct answer.
   const byMeaning = new Map<string, VocabItem>();
   for (const item of pool) {
-    const key = normaliseMeaning(item.imi);
+    const key = normaliseMeaning(meaning(item));
     if (!byMeaning.has(key)) byMeaning.set(key, item);
   }
 
@@ -87,16 +112,16 @@ export function tangoToImi(
   const prompts = sample(pool, questionCount);
 
   const questions = prompts.map((prompt, index) => {
-    const correctKey = normaliseMeaning(prompt.imi);
+    const correctKey = normaliseMeaning(meaning(prompt));
     const distractors = sample(
       [...byMeaning.keys()].filter((key) => key !== correctKey),
       options - 1,
     );
 
-    const correct: QuizOption = { id: newId(), text: prompt.imi };
+    const correct: QuizOption = { id: newId(), text: meaning(prompt) };
     const all = shuffle([
       correct,
-      ...distractors.map((key) => ({ id: newId(), text: byMeaning.get(key)!.imi })),
+      ...distractors.map((key) => ({ id: newId(), text: meaning(byMeaning.get(key)!) })),
     ]);
 
     const id = newId();
@@ -122,10 +147,14 @@ export function tangoToImi(
   return { questions, keys };
 }
 
-export function tangoToReading(deck: DeckDetail, questionCount: number): GeneratedOffline {
+export function tangoToReading(
+  deck: DeckDetail,
+  questionCount: number,
+  options: PoolOptions = {},
+): GeneratedOffline {
   // Only words that have kanji to decode and whose reading is pure kana — some
   // entries mix in katakana loanwords or punctuation, which would be unfair.
-  const pool = deckVocab(deck).filter(
+  const pool = deckVocab(deck, options).filter(
     (item) => containsKanji(item.surface) && isTypableReading(item.reading),
   );
   const keys = new Map<string, AnswerKey>();

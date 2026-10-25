@@ -11,6 +11,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
@@ -270,6 +271,8 @@ class AssessmentService:
         deck_id: str | None = None,
         mode: str | None = None,
         question_count: int | None = None,
+        lesson_keys: list[str] | None = None,
+        max_level: int | None = None,
         test_id: str | None = None,
         due_at: datetime | None = None,
         min_pass_rate: float = 0.6,
@@ -297,7 +300,11 @@ class AssessmentService:
             if get_generator(mode or "") is None:
                 raise AssessmentError(f"Unknown exercise type '{mode}'.")
             fields.update(
-                deck_id=deck.id, mode=mode, question_count=max(1, int(question_count or 10))
+                deck_id=deck.id,
+                mode=mode,
+                question_count=max(1, int(question_count or 10)),
+                lesson_keys=await self._lesson_keys(deck, lesson_keys),
+                max_level=max_level,
             )
         else:
             test = await self._owned_test(test_id or "", teacher)
@@ -424,6 +431,20 @@ class AssessmentService:
         return names
 
     # -- helpers ---------------------------------------------------------
+    async def _lesson_keys(self, deck: models.Deck, keys: list[str] | None) -> list[str] | None:
+        """Check the chosen lessons exist in the deck. Empty means "all"."""
+        if not keys:
+            return None
+        known = set(
+            await self._session.scalars(
+                select(models.DeckLesson.key).where(models.DeckLesson.deck_id == deck.id)
+            )
+        )
+        unknown = [key for key in keys if key not in known]
+        if unknown:
+            raise AssessmentError("Some of the chosen lessons are not in that deck.")
+        return list(dict.fromkeys(keys))
+
     async def _is_member(self, classroom_id: uuid.UUID | None, user: User) -> bool:
         student_id = as_uuid(user.id)
         if classroom_id is None or student_id is None:

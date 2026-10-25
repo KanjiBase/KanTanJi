@@ -1,3 +1,4 @@
+import { meaningOf } from '../lib/meaning';
 import type {
   AnalyzedToken,
   AnalyzeResult,
@@ -139,8 +140,14 @@ function kanjiReadings(decks: DeckDetail[]): Map<string, { kunyomi: string[]; on
   return readings;
 }
 
-export function analyzeOffline(text: string, decks: DeckDetail[]): AnalyzeResult {
-  const dictionary = buildDictionary(decks.flatMap(deckVocab));
+export function analyzeOffline(
+  text: string,
+  decks: DeckDetail[],
+  language?: string | null,
+): AnalyzeResult {
+  // Explicit: handing `deckVocab` straight to flatMap would pass the array
+  // index as its options.
+  const dictionary = buildDictionary(decks.flatMap((deck) => deckVocab(deck)));
   const readings = kanjiReadings(decks);
   const longest = Math.max(0, ...[...dictionary.keys()].map((surface) => surface.length));
 
@@ -190,12 +197,12 @@ export function analyzeOffline(text: string, decks: DeckDetail[]): AnalyzeResult
         candidates: matched.entries.map(
           (entry): ReadingCandidate => ({
             reading: entry.reading,
-            imi: entry.item.imi,
+            imi: meaningOf(entry.item, language),
             vocab_id: entry.item.id,
             deck_id: entry.item.deck_id,
           }),
         ),
-        imi: primary.item.imi,
+        imi: meaningOf(primary.item, language),
         known: true,
       });
       matchedWords += 1;

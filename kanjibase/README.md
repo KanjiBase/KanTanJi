@@ -211,13 +211,24 @@ GTK the PDF format fails with a clear error.
 Stroke-order data for the Anki cards is bundled (see *Reference data*), so
 local and Docker builds work offline.
 
-## Integrating the mobile app later
+## The mobile app's library
 
-The mobile backend still imports `data/decks/*.json`. The new endpoint
-`GET /db/api/v1/catalog/decks/{collection_id}/{lesson_key}.json` returns exactly that
-deck format from live data, so the mobile seed step can switch to it without
-changing its parser. For direct database access, the `kb.entity` table holds the
-current documents (filter on `type = 'kanji' | 'vocab'`).
+The mobile backend syncs its shared library from here
+(`backend/app/services/library_sync.py`, `python -m app.cli sync-library`):
+
+* `GET /db/api/v1/catalog` — which courses are published, and the latest release;
+* `GET /db/api/v1/catalog/collections/{collection_id}/app.json` — one course for the
+  app, **from the latest release**: lessons, every kanji and word **with its id**,
+  every language's meaning, labels and each word's importance level. It carries an
+  `ETag` per revision, so an unchanged course costs a 304.
+
+The ids are what matter to the app. It keys its own word rows on them, so editing a
+word here updates it in place there, rather than replacing it, which would drop it
+from every learner's custom deck. Only releases reach the app, so tag one when a
+batch of changes is ready.
+
+`GET /db/api/v1/catalog/decks/{collection_id}/{lesson_key}.json` still returns the
+older id-less deck format, for anything that imports deck files.
 
 ## Tests
 

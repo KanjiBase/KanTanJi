@@ -39,6 +39,9 @@ x-server-env: &server-env
   KANJIBASE_ADMIN_USERNAME: ${KANJIBASE_ADMIN_USERNAME:-admin}
   KANJIBASE_ADMIN_PASSWORD: ${KANJIBASE_ADMIN_PASSWORD:-}
   KANTANJI_SERVE_DATA: "true"
+  # The shared library is synced from KanjiBase's releases (app/services/library_sync.py).
+  # The URL is this same container: server.py serves KanjiBase at /db.
+  KANTANJI_KANJIBASE_URL: http://localhost:8000/db/api/v1
 
 services:
   db:

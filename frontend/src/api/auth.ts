@@ -37,6 +37,14 @@ export function updateDisplayName(displayName: string): Promise<User> {
  * (these are stateless JWTs), but the caller should not keep using a token
  * older than the credential it was issued against.
  */
+/**
+ * Delete your own account, confirmed with your password. Irreversible:
+ * everything the account owns goes with it, and its token stops working.
+ */
+export function deleteAccount(password: string): Promise<void> {
+  return apiRequest<void>('/auth/me', { method: 'DELETE', body: { password } });
+}
+
 export function changePassword(
   currentPassword: string,
   newPassword: string,

@@ -1,6 +1,6 @@
 import type { AnswerInput } from '../api/quiz';
 import type { AnswerResult, DeckDetail, QuizSession, SessionProgress } from '../types';
-import { tangoToImi, tangoToReading, type AnswerKey } from './generators';
+import { tangoToImi, tangoToReading, type AnswerKey, type PoolOptions } from './generators';
 import { creditFor, diffReadings, normaliseReading } from './kana';
 
 /**
@@ -31,6 +31,7 @@ type LocalState = {
   deckId: string;
   mode: string;
   assignmentId: string | null;
+  pool: PoolOptions;
   bambooPerPoint: number;
   startedAt: string;
   keys: Map<string, AnswerKey>;
@@ -55,7 +56,7 @@ let current: { sessionId: string; state: LocalState } | null = null;
 
 export class OfflineQuizError extends Error {}
 
-export type LocalSessionOptions = {
+export type LocalSessionOptions = PoolOptions & {
   /** Set for an attempt at homework: the result is filed when it syncs. */
   assignmentId?: string | null;
   /** From the server's garden rules; 0 shows no bamboo estimate. */
@@ -69,10 +70,15 @@ export function buildOfflineSession(
   choiceCount: number,
   options: LocalSessionOptions = {},
 ): QuizSession {
+  const pool: PoolOptions = {
+    lessonKeys: options.lessonKeys && options.lessonKeys.length > 0 ? options.lessonKeys : null,
+    maxLevel: options.maxLevel ?? null,
+    language: options.language ?? null,
+  };
   const generated =
     mode === 'tango_to_reading'
-      ? tangoToReading(deck, questionCount)
-      : tangoToImi(deck, questionCount, choiceCount);
+      ? tangoToReading(deck, questionCount, pool)
+      : tangoToImi(deck, questionCount, choiceCount, pool);
 
   if (generated.questions.length === 0) {
     throw new OfflineQuizError('offline.notEnoughData');
@@ -87,6 +93,7 @@ export function buildOfflineSession(
       deckId: deck.id,
       mode,
       assignmentId: options.assignmentId ?? null,
+      pool,
       bambooPerPoint: options.bambooPerPoint ?? 0,
       startedAt: new Date().toISOString(),
       keys: generated.keys,
@@ -225,6 +232,11 @@ export function finishedOperation(sessionId: string): Record<string, unknown> | 
     deck_id: state.deckId,
     mode: state.mode,
     assignment_id: state.assignmentId,
+    // What the session drew from, so the server re-grades against the same
+    // pool — and, for homework, checks it is the part the teacher set.
+    lesson_keys: state.pool.lessonKeys,
+    max_level: state.pool.maxLevel,
+    meaning_language: state.pool.language,
     started_at: state.startedAt,
     completed_at: state.completedAt,
     answers: state.order.map((id) => state.raw.get(id)).filter(Boolean),

@@ -51,7 +51,7 @@ export const cs: Dictionary = {
   'home.openGarden': 'Otevřít zahradu',
   'home.bambooBalance': 'Váš bambus',
   'home.yours': 'vaše',
-  'home.noDecks': 'Žádné balíčky. Přidejte JSON balíček do složky data/decks na backendu.',
+  'home.noDecks': 'Zatím žádné balíčky. Knihovna pochází z KanjiBase: kurz se tu objeví, jakmile ho tam vydají.',
   'home.pickMeanings': 'Vybírat významy',
   'home.typeReadings': 'Psát čtení',
   'home.readerTitle': 'Čtěte cokoliv',
@@ -538,4 +538,34 @@ export const cs: Dictionary = {
     'Uloženo v zařízení. Učiteli se odešle při příští synchronizaci, s časem dokončení.',
   'sync.resultQueuedManual':
     'Uloženo v zařízení. Jste na mobilních datech, takže to počká — klepněte nahoře na synchronizaci a odešlete to hned.',
+
+  // --- KanjiBase courses: lessons, meaning language ---
+  'decks.lessonCount': 'Lekcí: {count}',
+  'decks.lessonKanji': 'Kandži: {count}',
+  'practice.chooseLessons': 'Které lekce?',
+  'practice.allLessons': 'Všechny lekce',
+  'practice.wordsAll': 'Všechna slova',
+  'practice.wordsReadable': 'Jen slova, která přečtu',
+  'practice.wordsAllHint':
+    'Všechna slova vybraných kandži, i ta psaná kandži, která kurz učí až později.',
+  'practice.wordsReadableHint': 'Jen slova, jejichž všechna kandži už kurz do té doby naučil.',
+  'homework.chooseLessons': 'Lekce',
+  'homework.allLessons': 'Žádná lekce nevybrána: celý kurz.',
+  'homework.someLessons': 'Vybráno lekcí: {count}.',
+  'settings.meaningLanguage': 'Významy zobrazovat v jazyce',
+  'settings.meaningAuto': 'Stejně jako aplikace',
+  'settings.meaningHint':
+    'Jazyk, ve kterém se zobrazují a zkoušejí významy slov. Zvolte ho, chcete-li se učit s českými významy v anglické aplikaci, nebo naopak.',
+
+  // --- account deletion ---
+  'settings.deleteAccount': 'Smazat účet',
+  'settings.deleteAccountHint': 'Trvale odstraní váš účet a vše, co obsahuje.',
+  'settings.deleteTitle': 'Smazat účet?',
+  'settings.deleteBody':
+    'Tento krok nelze vrátit. Smažou se vaše balíčky, zahrada a bambus, výsledky úkolů i vše, co ještě nebylo synchronizováno, a budete odhlášeni.',
+  'settings.deleteBodyTeacher':
+    'Tento krok nelze vrátit. Smažou se vaše balíčky, zahrada, testy — a každá třída, kterou učíte, i s jejími úkoly a výsledky studentů — a budete odhlášeni.',
+  'settings.deletePassword': 'Vaše heslo pro potvrzení',
+  'settings.deleteConfirm': 'Smazat můj účet',
+  'settings.deleteNeedsConnection': 'Smazání účtu vyžaduje připojení.',
 };

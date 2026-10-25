@@ -27,7 +27,7 @@ class TangoToReadingGenerator:
         # which would be unfair to type.
         pool = [
             item
-            for item in usable_vocab(deck)
+            for item in usable_vocab(deck, context)
             if contains_kanji(item.surface) and is_typable_reading(item.reading)
         ]
         if not pool:

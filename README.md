@@ -91,6 +91,58 @@ Appearance has two independent axes, both saved on the device:
   and dark palette, with the greys tinted towards the accent rather than shared, so switching
   changes the whole feel of the page rather than just recolouring the buttons.
 
+### The library comes from KanjiBase
+
+The shared library is **synced from KanjiBase**, the reviewed kanji database that runs in the same
+server at `/db/` (see [kanjibase/README.md](kanjibase/README.md)). Each published **course**
+becomes one library deck, with its **lessons as sections**:
+
+- On the deck page you choose lessons (or all of them) and, optionally, **"Only words I can read"**,
+  meaning only words whose every kanji the course has already taught by that point. That is
+  KanjiBase's importance level 0.
+- Homework can be set for chosen lessons and that same level; the server checks a student's attempt
+  practised exactly those.
+- In the deck builder, a whole lesson can be ticked in one go.
+- Every word carries **Czech and English** meanings. Settings → *Meanings shown in* picks the
+  language: by default the app's own, but English UI with Czech meanings (or the reverse) works too.
+  Practice is graded in the language it was shown in.
+
+**Only releases reach students.** The app polls KanjiBase's catalogue (every 15 minutes by default)
+and applies a course only when a new release has been tagged there. Content edits therefore arrive
+in deliberate, reviewed batches.
+
+**Nothing built on the library breaks when it changes.** A KanjiBase word maps to the same row id on
+every sync (derived from its KanjiBase id), so an edit updates it **in place**. Learners' custom
+decks, homework and practice queued offline keep pointing at it. Only a word KanjiBase actually
+deleted leaves a custom deck. A course taken off the catalogue is archived: hidden from the list,
+but still resolvable for everything that refers to it.
+
+```bash
+python -m app.cli sync-library [--force]     # sync now instead of waiting for the next poll
+python dev_seed_kanjibase.py --password …    # development: load the sample course into KanjiBase
+```
+
+`GET /api/v1/admin/library` shows each library deck's release and what the last sync did, and
+`POST /api/v1/admin/library/sync` syncs on demand (admins only).
+
+There is **no other source**: the old `data/decks/*.json` deck is gone, and the library decks it
+once seeded were removed by a migration. For development and the test suites a sample course ships in
+**KanjiBase's own document format**, `kanjibase/data/samples/elementary-1-80.json` (80 kanji, 8
+lessons, 486 words). `dev_seed_kanjibase.py` proposes, merges and releases it through KanjiBase's
+public API. The test suites do the same against an in-process KanjiBase (`backend/testlib.py`).
+
+### Deleting your account
+
+Settings → *Delete account* deletes the account and everything in it, for good:
+
+- decks, the garden and bamboo, homework results, and whatever was still waiting to sync;
+- for a teacher, also the classes they run, with those classes' homework and tests.
+
+It asks for the password first, the way changing it does, so a borrowed unlocked session is not
+enough. The dialog says plainly what will be lost (more for a teacher). The device's local copy is
+deleted too, as on sign-out, and the account's token stops working at once. The only administrator
+cannot delete themselves; making someone else an administrator comes first.
+
 ### Custom decks
 
 Assemble a deck out of an existing one by picking **whole kanji**, **individual words**, or any mix
@@ -99,15 +151,12 @@ cannot drift from its source.
 
 ### Importing a deck file
 
-**Create → Import JSON** turns a deck file into a deck you can practise. Choose a `.json` file (in
-the browser) or paste the JSON (anywhere), and the page counts the kanji and words before you commit
-so a wrong file is obvious without a round trip.
+`POST /api/v1/decks/import` turns a deck file into a **personal** deck you can practise. The page
+for it (*Create → Import JSON*) is currently hidden from the menu.
 
-An import is **personal** by default: visible only to you, and unable to overwrite the shared
-library. An **administrator** additionally gets a destination choice, and may publish into the
-**shared library**, where every user sees the deck. The server enforces this — `as_library` from a
-student or teacher is refused with 403 rather than quietly downgraded — so hiding the control for
-other roles is only tidiness.
+The shared library is no longer reachable this way: it comes only from KanjiBase, where content is
+reviewed and released. `as_library` is refused with 403 for everyone, administrators included,
+rather than leaving a second, unreviewed way into the library.
 
 ### Offline-first
 
@@ -227,8 +276,17 @@ the app draws.
 docker compose --profile app up --build
 ```
 
-(Set `COMPOSE_PROFILES=app` in your shell to drop the flag.) Then open **http://localhost:3000**. The backend waits for Postgres, runs `alembic upgrade head`,
-imports `data/` into the empty database, and starts serving.
+(Set `COMPOSE_PROFILES=app` in your shell to drop the flag.) Then open **http://localhost:3000**. The backend waits for Postgres, runs both parts' migrations,
+seeds the garden catalogue and the demo accounts, and starts serving.
+
+**The library starts empty**: it comes from KanjiBase releases. On a fresh development stack, give
+KanjiBase an admin on first start and load the sample course:
+
+```bash
+KANJIBASE_ADMIN_PASSWORD=<something long> docker compose --profile app up -d --build
+cd backend && python dev_seed_kanjibase.py --password <that password>
+docker compose --profile app exec backend python -m app.cli sync-library   # or wait for the poll
+```
 
 | Service  | URL                        | Notes                                   |
 | -------- | -------------------------- | --------------------------------------- |
@@ -419,7 +477,7 @@ A deck is one of three kinds:
 
 | Kind | Owns rows | Visible to | Created by |
 | ---- | --------- | ---------- | ---------- |
-| `library` | yes | everyone | seeding, or `python -m app.cli import` |
+| `library` | yes | everyone | the KanjiBase sync, one deck per released course |
 | `personal` | yes | its owner | `POST /decks/import` |
 | `custom` | no — references another deck | its owner | the deck builder |
 
@@ -427,8 +485,8 @@ The deck list tells the client what it may do with each one — `is_owner`, `can
 (a custom selection *and* yours) and `can_be_source` (owns its own rows). Re-deriving those
 from `is_custom` is what once put an Edit button on a deck a teacher had shared with the class.
 
-Deck ids in URLs are the **slug** for library decks (`Elementary_1-80`) and the **UUID** for
-personal and custom ones, so library URLs stay readable and survive a re-seed.
+Deck ids in URLs are `kb-<course id>` for library decks (stable across every sync) and the
+**UUID** for personal and custom ones.
 
 ### Migrations
 
@@ -450,12 +508,12 @@ The JSON files in `data/` are the *interchange format*, not the store. They seed
 and can be round-tripped at any time. Because the original `tango` markup is stored verbatim, export
 is lossless — exporting and re-importing reproduces the same rows.
 
-### CLI (manages the shared library)
+### CLI
 
 ```bash
 cd backend
-python -m app.cli seed [--force]          # import everything in data/
-python -m app.cli import <file.json>      # import one deck, replacing it if the slug exists
+python -m app.cli sync-library [--force]  # update the library from KanjiBase's latest release
+python -m app.cli seed                    # the garden catalogue and the demo accounts
 python -m app.cli export <deck> -o out.json
 python -m app.cli decks [--json]          # list what is in the database
 python -m app.cli users                   # list accounts and roles
@@ -466,15 +524,12 @@ python -m app.cli set-role <user> admin   # the only way to make an administrato
 
 ```
 POST /api/v1/decks/import        -> creates a deck of your own
-POST /api/v1/decks/import        -> …or a library deck, with "as_library": true (admin only)
-GET  /api/v1/decks/{id}/export   -> the same JSON format the deck files use
+GET  /api/v1/decks/{id}/export   -> the same JSON format personal imports use
 ```
 
-An API import is **personal** unless you ask otherwise: it is visible only to you and gets a UUID,
-so it can never collide with or overwrite a library deck. `"as_library": true` publishes to the
-shared library instead — addressed by `slug`, visible to everyone, and **refused with 403 for
-anybody who is not an administrator**. That is the same operation as `python -m app.cli import`,
-exposed to the one role that is already trusted with the library.
+An API import is always **personal**: visible only to you, with a UUID, so it can never collide
+with or overwrite a library deck. `"as_library": true` is refused with 403 for everyone, because
+the library comes only from KanjiBase.
 
 To grant yourself an admin account (there is no self-service route — registration rejects
 `role: "admin"` outright):
@@ -516,6 +571,7 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | POST | `/auth/login` | | Sign in, returns a JWT |
 | GET | `/auth/me` | ✔ | Current user |
 | PATCH | `/auth/me` | ✔ | Change your display name — the username is fixed |
+| DELETE | `/auth/me` | ✔ | Delete your account and everything it owns, confirmed with `{password}`; the last admin cannot |
 | POST | `/auth/password` | ✔ | Change your password, proving the current one |
 | GET | `/decks` | opt. | Library decks, plus your own when signed in |
 | GET | `/decks/{id}` | opt. | Full deck, parsed. Sends an `ETag`; answers `If-None-Match` with `304` |
@@ -575,10 +631,12 @@ pair means changing that one module.
 
 ```
 kantanji/
-├── data/                             # interchange JSON, seeds an empty database
-│   ├── decks/Elementary_1-80.json
+├── data/                             # the garden catalogue and shared test fixtures
 │   ├── plants.json
+│   ├── grading-fixtures.json, care-fixtures.json
 │   └── bamboo.png
+├── kanjibase/                        # the KanjiBase data server's web UI and reference data
+│   └── data/samples/elementary-1-80.json   # sample course, in KanjiBase's format
 ├── backend/
 │   ├── alembic/                      # migrations
 │   ├── app/
@@ -646,12 +704,17 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
 | `KANTANJI_BAMBOO_PER_POINT` | `10` | Reward rate |
 | `KANTANJI_GARDEN_SIZE` | `8` | Grid is `size × size` |
 | `KANTANJI_MAX_ANALYZE_LENGTH` | `5000` | Reader input limit |
+| `KANTANJI_LIBRARY_SYNC_ENABLED` | `true` | The background library sync (off only in the test suites, which sync themselves) |
+| `KANTANJI_KANJIBASE_URL` | `http://localhost:8000/db/api/v1` | KanjiBase's API; the default is the same server |
+| `KANTANJI_KANJIBASE_POLL_SECONDS` | `900` | How often to look for a new release |
+| `KANTANJI_KANJIBASE_REQUIRE_RELEASE` | `true` | Only sync tagged releases (`false`: latest data while nothing is released) |
+| `KANTANJI_LIBRARY_PRIMARY_LANGUAGE` | `cs` | Which meaning fills the single `imi` field older clients read |
 
 ---
 
 ## Extending the app
 
-- **New deck** — drop a JSON file in `data/decks/` and restart, or `python -m app.cli import`.
+- **New deck** — create and release the course in KanjiBase; the next sync brings it in.
 - **New plant or animal** — add an entry to `data/plants.json` and reseed, then draw it in
   `frontend/src/components/art/` and register it in `art/index.tsx`. The drawing is optional: an
   item with none falls back to the emoji the API already sends.
@@ -746,8 +809,15 @@ Deliberate for this stage of the project:
 
 ## Tests
 
+The in-process suites get their library deck the way production does: `backend/testlib.py` loads the
+sample course into an in-process KanjiBase (on a scratch SQLite file), tags a release and runs the
+real sync. Give them **a database of their own**: the development stack syncs its own KanjiBase into
+its database, and archives library decks it does not recognise.
+
 ```bash
 cd backend
+# once: docker compose exec db psql -U kantanji -c "CREATE DATABASE kantanji_test;"
+export KANTANJI_DATABASE_URL=postgresql+asyncpg://kantanji:kantanji@localhost:5432/kantanji_test
 pip install httpx                                   # only needed for smoke_test.py
 
 # End to end against a real database (creates and deletes its own rows).
@@ -764,12 +834,16 @@ python teaching_test.py
 python live_teaching_check.py http://localhost:3000
 ```
 
-``bash
+```bash
 # Offline sync: receipts, re-grading, garden replay, offline homework, the deck ETag.
 python sync_test.py
-``
+# The library from KanjiBase: stable ids across releases, lessons, both languages, archiving.
+python library_sync_test.py
+# KanjiBase itself (and the combined server), on SQLite by default.
+python -m pytest
+```
 
-``bash
+```bash
 # The device side. check:grading and check:garden need nothing; the rest need the stack up.
 cd frontend
 npm run check:offline      # all five below
@@ -779,7 +853,7 @@ npm run check:analyzer     # offline furigana vs the server's own analyser
 npm run check:garden       # TS garden rules vs data/care-fixtures.json, and queue replay
 npm run check:sync         # sessions played by the TS engine, re-graded by the real server
 npm run check:pwa          # headless Chrome: install, stop the server, practise, recover
-``
+```
 
 The device runs TypeScript ports of the grading, furigana and garden rules, so they are checked
 from both sides: `data/grading-fixtures.json` and `data/care-fixtures.json` are read by

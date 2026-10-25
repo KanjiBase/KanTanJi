@@ -13,6 +13,7 @@ import {
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
+import Checkbox from '../components/Checkbox';
 import ConfirmDialog from '../components/ConfirmDialog';
 import KanjiPicker from '../components/KanjiPicker';
 import Screen from '../components/Screen';
@@ -20,6 +21,7 @@ import TextField from '../components/TextField';
 import { useDeckSelection } from '../hooks/useDeckSelection';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
+import { meaningOf } from '../lib/meaning';
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
 import type { DeckDetail, DeckMeta, KanjiEntry } from '../types';
@@ -31,7 +33,7 @@ type Props = {
 
 export default function DeckBuilderScreen({ editDeckId }: Props) {
   const { palette } = useTheme();
-  const { t } = useI18n();
+  const { t, meaningLanguage } = useI18n();
   const { isWide } = useResponsive();
   const { navigate } = useNavigation();
 
@@ -120,10 +122,27 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
           (item) =>
             item.surface.includes(needle) ||
             item.reading.includes(needle) ||
-            item.imi.toLowerCase().includes(needle),
+            meaningOf(item, meaningLanguage).toLowerCase().includes(needle),
         ),
     );
-  }, [entries, query]);
+  }, [entries, query, meaningLanguage]);
+
+  // Lesson by lesson for a course deck. A lesson's checkbox acts on the whole
+  // lesson even while a search narrows what is shown under it.
+  const sections = useMemo(() => {
+    const lessons = source?.lessons ?? [];
+    if (lessons.length === 0) {
+      return [{ key: 'all', lesson: null, entries: visibleEntries, lessonEntries: entries }];
+    }
+    return lessons
+      .map((lesson) => ({
+        key: lesson.key,
+        lesson,
+        entries: visibleEntries.filter((entry) => entry.lesson === lesson.key),
+        lessonEntries: entries.filter((entry) => entry.lesson === lesson.key),
+      }))
+      .filter((section) => section.entries.length > 0);
+  }, [source, visibleEntries, entries]);
 
   const toggleExpanded = (kanji: string) =>
     setExpanded((current) => {
@@ -339,18 +358,38 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
         </Text>
 
         <View style={styles.deckList}>
-          {visibleEntries.map((entry) => (
-            <KanjiPicker
-              key={entry.kanji}
-              entry={entry}
-              expanded={expanded.has(entry.kanji)}
-              onToggleExpanded={() => toggleExpanded(entry.kanji)}
-              selectedCount={selection.selectedCountFor(entry)}
-              wholeSelected={selection.isKanjiSelected(entry.kanji)}
-              isVocabSelected={selection.isVocabSelected}
-              onToggleKanji={() => selection.toggleKanji(entry)}
-              onToggleVocab={(item) => selection.toggleVocab(entry, item)}
-            />
+          {/* A course deck is shown lesson by lesson, each with a checkbox for
+              the whole lesson; any other deck is one plain list. */}
+          {sections.map((section) => (
+            <View key={section.key} style={styles.lessonSection}>
+              {section.lesson ? (
+                <Pressable
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: selection.lessonState(section.lessonEntries) === 'checked' }}
+                  onPress={() => selection.toggleLesson(section.lessonEntries)}
+                  style={[styles.lessonHeader, { borderBottomColor: palette.border }]}
+                >
+                  <Checkbox state={selection.lessonState(section.lessonEntries)} />
+                  <Text style={[styles.lessonTitle, { color: palette.text }]}>{section.lesson.name}</Text>
+                  <Text style={[styles.muted, { color: palette.textMuted }]}>
+                    {t('decks.lessonKanji', { count: section.lessonEntries.length })}
+                  </Text>
+                </Pressable>
+              ) : null}
+              {section.entries.map((entry) => (
+                <KanjiPicker
+                  key={entry.kanji}
+                  entry={entry}
+                  expanded={expanded.has(entry.kanji)}
+                  onToggleExpanded={() => toggleExpanded(entry.kanji)}
+                  selectedCount={selection.selectedCountFor(entry)}
+                  wholeSelected={selection.isKanjiSelected(entry.kanji)}
+                  isVocabSelected={selection.isVocabSelected}
+                  onToggleKanji={() => selection.toggleKanji(entry)}
+                  onToggleVocab={(item) => selection.toggleVocab(entry, item)}
+                />
+              ))}
+            </View>
           ))}
           {visibleEntries.length === 0 ? (
             <Banner>{t('decks.noMatch', { query })}</Banner>
@@ -394,6 +433,15 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '700',
   },
+  lessonSection: { gap: spacing.sm },
+  lessonHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.sm,
+    borderBottomWidth: 1,
+  },
+  lessonTitle: { fontSize: 16, fontWeight: '700', flexShrink: 1 },
   deckList: {
     gap: spacing.md,
   },

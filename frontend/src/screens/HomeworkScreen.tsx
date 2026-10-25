@@ -122,6 +122,9 @@ export default function HomeworkScreen({ tab }: Props) {
         mode: assignment.mode ?? 'tango_to_imi',
         assignmentId: assignment.id,
         questionCount: assignment.question_count ?? 10,
+        // The part of the course the teacher set; the server checks it.
+        lessonKeys: assignment.lesson_keys ?? undefined,
+        maxLevel: assignment.max_level ?? undefined,
       });
       return;
     }

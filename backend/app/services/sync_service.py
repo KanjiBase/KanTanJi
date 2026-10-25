@@ -52,7 +52,7 @@ from app.services.assessment_service import AssessmentError, AssessmentService
 from app.services.deck_catalog import DeckCatalog
 from app.services.garden_service import GardenError, GardenService
 from app.services.generators import FULL_CREDIT, credit_for
-from app.services.generators.base import usable_vocab
+from app.services.generators.base import GeneratorContext, usable_vocab
 from app.services.kana import contains_kanji, diff_readings, is_typable_reading, normalise_reading
 
 logger = logging.getLogger(__name__)
@@ -193,7 +193,7 @@ class SyncService:
         if len(ids) > self._settings.max_question_count:
             raise Rejected("This practice had more questions than allowed.")
 
-        pool = _eligible(deck, op.mode)
+        pool = _eligible(deck, op.mode, op.lesson_keys, op.max_level, op.meaning_language)
         credits: list[float] = []
         for answer in op.answers:
             item = pool.get(answer.vocab_id)
@@ -201,7 +201,9 @@ class SyncService:
                 # Either it was never in this deck, or the deck has changed since.
                 # Both mean the session can no longer be checked honestly.
                 raise Rejected("The deck has changed since this practice, so it was not counted.")
-            credits.append(_grade(item, op.mode, answer.chosen_meaning, answer.text))
+            credits.append(
+                _grade(item, op.mode, answer.chosen_meaning, answer.text, op.meaning_language)
+            )
 
         score = float(sum(credits))
         max_score = float(len(credits))
@@ -251,6 +253,13 @@ class SyncService:
             raise Rejected("This homework needs a connection.")
         if assignment.deck_id != deck.db_id or (assignment.mode or "tango_to_imi") != op.mode:
             raise Rejected("This homework has changed since it was done, so it was not filed.")
+        # The lessons and level the teacher set, not a friendlier choice of the
+        # student's. Compared as sets: the order the device lists them in is
+        # not part of the homework.
+        if set(assignment.lesson_keys or []) != set(op.lesson_keys or []) or (
+            assignment.max_level != op.max_level
+        ):
+            raise Rejected("This attempt practised different lessons than the homework set.")
         if completed_at < _as_utc(assignment.created_at):
             raise Rejected("This attempt is dated before the homework was set.")
 
@@ -266,9 +275,18 @@ class SyncService:
         return assignment
 
 
-def _eligible(deck: Deck, mode: str) -> dict[str, VocabItem]:
-    """The words this exercise could have asked — mirrors the generators."""
-    pool = usable_vocab(deck)
+def _eligible(
+    deck: Deck,
+    mode: str,
+    lesson_keys: list[str] | None = None,
+    max_level: int | None = None,
+    language: str | None = None,
+) -> dict[str, VocabItem]:
+    """The words this exercise could have asked — the generators' own rule."""
+    context = GeneratorContext(
+        question_count=0, choice_count=0, lesson_keys=lesson_keys, max_level=max_level, language=language
+    )
+    pool = usable_vocab(deck, context)
     if mode == "tango_to_reading":
         pool = [
             item
@@ -278,11 +296,19 @@ def _eligible(deck: Deck, mode: str) -> dict[str, VocabItem]:
     return {item.id: item for item in pool}
 
 
-def _grade(item: VocabItem, mode: str, chosen: str | None, typed: str | None) -> float:
+def _grade(
+    item: VocabItem,
+    mode: str,
+    chosen: str | None,
+    typed: str | None,
+    language: str | None = None,
+) -> float:
     if mode == "tango_to_imi":
-        # The options were meanings; one is right exactly when it means the
-        # same as the word. Compared the way the generator keeps them distinct.
-        return FULL_CREDIT if chosen and _meaning(chosen) == _meaning(item.imi) else 0.0
+        # The options were meanings, in the language the learner chose; one is
+        # right exactly when it means the same as the word. Compared the way
+        # the generator keeps them distinct.
+        expected = item.meaning_in(language)
+        return FULL_CREDIT if chosen and _meaning(chosen) == _meaning(expected) else 0.0
 
     answer = normalise_reading(typed or "")
     if not answer:

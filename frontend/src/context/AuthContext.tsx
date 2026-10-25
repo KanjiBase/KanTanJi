@@ -34,6 +34,8 @@ type AuthValue = {
   setDisplayName: (displayName: string) => Promise<void>;
   /** Replace the password, proving you know the current one. */
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  /** Delete the account for good, proving you know the password; then sign out. */
+  deleteAccount: (password: string) => Promise<void>;
 };
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -150,6 +152,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [persist],
   );
 
+  const deleteAccount = useCallback(
+    async (password: string) => {
+      // The server goes first: if it refuses (wrong password), nothing here
+      // changes. Once it has deleted the account there is nothing left to sync
+      // to, so the device's copy goes the same way as on sign-out.
+      await authApi.deleteAccount(password);
+      setIsGuest(false);
+      await destroyActive();
+      await persist(null);
+    },
+    [persist],
+  );
+
   const logout = useCallback(async () => {
     setIsGuest(false);
     // Everything on the device belongs to the account that put it there — a
@@ -173,6 +188,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       logout,
       setDisplayName,
       changePassword,
+      deleteAccount,
     }),
     [
       session,
@@ -184,6 +200,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       logout,
       setDisplayName,
       changePassword,
+      deleteAccount,
     ],
   );
 

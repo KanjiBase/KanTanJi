@@ -109,6 +109,54 @@ async function main(): Promise<void> {
     }
   }
 
+  // A KanjiBase course, when the server has one: a session limited to one
+  // lesson and to words readable at that point, with meanings asked in
+  // English. The server must agree on the pool (a word outside it would be
+  // rejected) and on the grading in that language.
+  const course = (await json<{ decks: { id: string; lesson_count?: number }[] }>('/decks', { token })).decks.find(
+    (item) => (item.lesson_count ?? 0) > 0,
+  );
+  if (course) {
+    console.log('--- a KanjiBase course, one lesson, English meanings ---');
+    const courseDeck = await json<DeckDetail>(`/decks/${encodeURIComponent(course.id)}`, { token });
+    const firstLesson = courseDeck.lessons?.[0]?.key;
+    const courseVocab = new Map(
+      courseDeck.entries.flatMap((entry) => entry.vocab).map((item) => [item.id, item]),
+    );
+    for (const mode of ['tango_to_imi', 'tango_to_reading']) {
+      const session = buildOfflineSession(courseDeck, mode, 8, 4, {
+        bambooPerPoint: perPoint,
+        lessonKeys: firstLesson ? [firstLesson] : null,
+        maxLevel: 0,
+        language: 'en',
+      });
+      let shownScore = 0;
+      session.questions.forEach((question, index) => {
+        const item = courseVocab.get(question.prompt.vocab_id)!;
+        const result =
+          mode === 'tango_to_imi'
+            ? gradeOffline(session.id, question.id, { optionId: question.options[index % question.options.length].id })
+            : gradeOffline(session.id, question.id, { text: index % 2 ? item.reading : item.reading.slice(0, -1) });
+        shownScore += result.score;
+      });
+      const op = finishedOperation(session.id)!;
+      const payload = Object.fromEntries(Object.entries(op).filter(([key]) => !key.startsWith('local_')));
+      const response = await json<{ results: { status: string; score: number; reason: string | null }[] }>('/sync', {
+        method: 'POST',
+        token,
+        body: JSON.stringify({
+          operations: [{ ...payload, op_id: uuid(), kind: 'practice.finished', created_at: new Date().toISOString() }],
+        }),
+      });
+      const outcome = response.results[0];
+      check(
+        outcome.status === 'applied' && outcome.score === shownScore,
+        `${mode}, lesson ${firstLesson}: device ${shownScore}, server ${outcome.score}${outcome.reason ? ` (${outcome.reason})` : ''}`,
+      );
+      rounds += 1;
+    }
+  }
+
   // The credit rule itself, from the same table both sides use.
   check(creditFor(0) === 1 && creditFor(1) === 0.5 && creditFor(2) === 0, 'credit rule: 1 / 0.5 / 0');
 

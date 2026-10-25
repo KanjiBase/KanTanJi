@@ -8,6 +8,8 @@ from app.services.text_analyzer import AnalysisResult, AnalyzedToken, KanjiSumma
 
 class AnalyzeRequest(BaseModel):
     text: str = Field(min_length=1, description="Japanese text to annotate.")
+    #: Which language's meanings to show; the library's primary one if omitted.
+    language: str | None = Field(default=None, max_length=8)
 
 
 class ReadingCandidatePublic(BaseModel):

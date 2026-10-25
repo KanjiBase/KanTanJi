@@ -98,6 +98,12 @@ class GeneratorContext:
     question_count: int
     choice_count: int
     rng: random.Random = field(default_factory=random.Random)
+    #: Course decks: draw only from these lessons (``None`` = all of them)...
+    lesson_keys: list[str] | None = None
+    #: ...and only words up to this importance level (``None`` = every word).
+    max_level: int | None = None
+    #: Which language's meaning to ask with. ``None`` = the primary one.
+    language: str | None = None
 
 
 @runtime_checkable
@@ -114,5 +120,14 @@ def new_question_id() -> str:
     return uuid.uuid4().hex[:12]
 
 
-def usable_vocab(deck: Deck) -> list[VocabItem]:
-    return [item for item in deck.vocab if item.imi and item.surface]
+def usable_vocab(deck: Deck, context: GeneratorContext | None = None) -> list[VocabItem]:
+    """The words an exercise may ask about.
+
+    The same rule the device applies (``deckVocab`` in
+    ``frontend/src/offline/generators.ts``) and the one synced sessions are
+    re-graded against (``sync_service._eligible``): within the chosen lessons
+    and importance level, and with a meaning in the chosen language.
+    """
+    language = context.language if context else None
+    pool = deck.vocab_in(context.lesson_keys, context.max_level) if context else deck.vocab
+    return [item for item in pool if item.meaning_in(language) and item.surface]

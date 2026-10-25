@@ -18,9 +18,12 @@ module.exports = {
   maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
   swDest: 'dist/sw.js',
   // A single-page app: any navigation offline is answered with the shell,
-  // except the API, which must reach the network or fail honestly.
+  // except the API, which must reach the network or fail honestly, and the
+  // KanjiBase data server, whose own web UI lives under /db/ on the same
+  // origin. Without that exception an installed Kantanji would answer every
+  // visit to /db/ with its own app instead.
   navigateFallback: '/index.html',
-  navigateFallbackDenylist: [/^\/api\//],
+  navigateFallbackDenylist: [/^\/api\//, /^\/db(\/|$)/],
   ignoreURLParametersMatching: [/^utm_/, /^fbclid$/],
   cleanupOutdatedCaches: true,
 };

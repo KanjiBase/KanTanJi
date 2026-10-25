@@ -38,6 +38,10 @@ export type UseQuizSessionOptions = {
   sessionId?: string;
   /** Deck homework, played on the device and filed with the teacher on sync. */
   assignmentId?: string;
+  /** Course decks: only these lessons (missing = all of them). */
+  lessonKeys?: string[];
+  /** Only words up to this importance level (missing = every word). */
+  maxLevel?: number;
 };
 
 /**
@@ -82,11 +86,16 @@ export function useQuizSession({
   choiceCount = 4,
   sessionId,
   assignmentId,
+  lessonKeys,
+  maxLevel,
 }: UseQuizSessionOptions) {
   const { syncBalance, rules } = useGarden();
   const { isAuthenticated } = useAuth();
   const { requestSync } = useSync();
-  const { t } = useI18n();
+  const { t, meaningLanguage } = useI18n();
+  //-- A stable key for the lesson choice, so a new array with the same lessons
+  //-- does not rebuild the session.
+  const lessonKey = lessonKeys && lessonKeys.length > 0 ? [...lessonKeys].sort().join('|') : '';
   //-- Read when a session is built, so the live estimate cannot jump mid-quiz
   //-- when a sync brings new rules.
   const perPoint = useRef(rules.bamboo_per_point);
@@ -137,6 +146,9 @@ export function useQuizSession({
           assignmentId: assignmentId ?? null,
           // Guests have no wallet, so there is nothing to estimate.
           bambooPerPoint: isAuthenticated ? perPoint.current : 0,
+          lessonKeys: lessonKey ? lessonKey.split('|') : null,
+          maxLevel: maxLevel ?? null,
+          language: meaningLanguage,
         });
         setSession(built);
         setStatus('ready');
@@ -153,7 +165,20 @@ export function useQuizSession({
     return () => controller.abort();
     // Deliberately not keyed on the connection: losing it mid-quiz changes
     // nothing, because nothing here needs it.
-  }, [deckId, mode, questionCount, choiceCount, sessionId, assignmentId, attempt, isAuthenticated, t]);
+  }, [
+    deckId,
+    mode,
+    questionCount,
+    choiceCount,
+    sessionId,
+    assignmentId,
+    lessonKey,
+    maxLevel,
+    meaningLanguage,
+    attempt,
+    isAuthenticated,
+    t,
+  ]);
 
   const questions: QuizQuestion[] = session?.questions ?? [];
   const question: QuizQuestion | null = questions[index] ?? null;

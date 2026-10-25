@@ -8,6 +8,10 @@ decks, the garden and the text analyser.
 
 from __future__ import annotations
 
+# First: sets up the scratch KanjiBase and switches off the background sync
+# before anything reads the settings.
+from testlib import library_deck  # isort: skip
+
 import asyncio
 import json
 import sys
@@ -16,6 +20,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import jwt
+from sqlalchemy import func, select
 from fastapi.testclient import TestClient
 
 from app.core.config import get_settings
@@ -34,7 +39,8 @@ from app.services.kana import diff_readings, normalise_reading
 from app.services.quiz_service import QuizService
 
 settings = get_settings()
-DECK = "Elementary_1-80"
+#: The sample course's library deck, synced from KanjiBase (see testlib.py).
+DECK = library_deck()
 
 # ---------------------------------------------------------------- furigana --
 CASES = [
@@ -362,16 +368,23 @@ with TestClient(app) as client:
     document = exported.json()
     print(f"exported {len(document)} kanji entries, {sum(len(e['vocab']) for e in document)} words")
 
-    # The export must be re-importable and produce identical rows.
+    # The export must be re-importable and produce identical rows: same kanji,
+    # same words, same markup, in the same order as the deck itself.
     reparsed = parse_deck_document(document, slug="roundtrip")
     assert len(reparsed.entries) == len(document)
-    original = json.loads((settings.decks_dir / f"{DECK}.json").read_text(encoding="utf-8"))
-    assert [e["kanji"] for e in document] == [e["kanji"] for e in original]
+    source = client.get(f"/api/v1/decks/{DECK}").json()
+    assert [e["kanji"] for e in document] == [e["kanji"] for e in source["entries"]]
     assert [v["tango"] for e in document for v in e["vocab"]] == [
-        v["tango"] for e in original for v in e["vocab"] if v.get("tango") and v.get("imi")
+        v["tango_raw"] for e in source["entries"] for v in e["vocab"]
     ]
-    print("export matches the source file exactly (lossless round trip)")
+    assert [item.tango_raw for entry in reparsed.entries for item in entry.vocab] == [
+        v["tango"] for e in document for v in e["vocab"]
+    ]
+    print("export matches the deck exactly (lossless round trip)")
 
+    # Whatever the library holds (JSON decks, KanjiBase courses, or both), an
+    # import of one's own must leave it exactly as it was.
+    library_before = {d["id"] for d in client.get("/api/v1/decks").json()["decks"]}
     imported = client.post(
         "/api/v1/decks/import",
         json={"slug": "smoke-import", "title": "Smoke import", "entries": document[:3]},
@@ -389,7 +402,7 @@ with TestClient(app) as client:
     mine = {d["id"] for d in client.get("/api/v1/decks", headers=auth).json()["decks"]}
     public = {d["id"] for d in client.get("/api/v1/decks").json()["decks"]}
     assert imported_deck["id"] in mine and imported_deck["id"] not in public
-    assert public == {DECK}, f"the library must be untouched, got {public}"
+    assert public == library_before and DECK in public, f"the library must be untouched, got {public}"
     print("import stayed personal; library still just:", public)
 
     # It is a real deck: practisable, exportable, deletable.
@@ -681,6 +694,50 @@ with TestClient(app) as client:
     too_long = client.post("/api/v1/analyze", json={"text": "字" * 6000})
     assert too_long.status_code == 413, too_long.status_code
     print("rejected empty and over-long input")
+
+    # -- deleting the account ------------------------------------------------
+    # Last, because it removes the throwaway account everything above used.
+    print("\n--- account deletion ---")
+    first_kanji = client.get(f"/api/v1/decks/{DECK}").json()["entries"][0]["kanji"]
+    kept = client.post(
+        "/api/v1/decks/custom",
+        json={"title": "Doomed", "source_deck_id": DECK, "kanji": [first_kanji], "vocab_ids": []},
+        headers=auth,
+    )
+    assert kept.status_code == 201, kept.text
+    owned = {d["id"] for d in client.get("/api/v1/decks", headers=auth).json()["decks"] if d["is_owner"]}
+    assert owned, "the account should own a deck before it is deleted"
+    wrong = client.request("DELETE", "/api/v1/auth/me", json={"password": "not-my-password"}, headers=auth)
+    assert wrong.status_code == 400, wrong.text
+    assert client.get("/api/v1/auth/me", headers=auth).status_code == 200, "a wrong password deletes nothing"
+    print("a wrong password is refused and deletes nothing")
+
+    gone = client.request("DELETE", "/api/v1/auth/me", json={"password": "a-better-password"}, headers=auth)
+    assert gone.status_code == 204, gone.text
+    assert client.get("/api/v1/auth/me", headers=auth).status_code == 401, "the token dies with the account"
+    assert client.post(
+        "/api/v1/auth/login", json={"username": account, "password": "a-better-password"}
+    ).status_code == 401
+    assert client.get("/api/v1/garden", headers=auth).status_code == 401
+
+    async def leftovers() -> tuple[int, int]:
+        async with session_scope() as session:
+            users = await session.scalar(
+                select(func.count()).select_from(models.User).where(models.User.username == account)
+            )
+            decks = await session.scalar(
+                select(func.count()).select_from(models.Deck).where(
+                    models.Deck.id.in_([uuid.UUID(d) for d in owned if len(d) == 36])
+                )
+            )
+        await dispose_engine()
+        return int(users or 0), int(decks or 0)
+
+# Checked once the client has closed: its event loop owned the connection pool,
+# so the database is only reachable from a fresh loop now.
+users_left, decks_left = asyncio.run(leftovers())
+assert (users_left, decks_left) == (0, 0), (users_left, decks_left)
+print(f"deleted: the account, its token, its garden and its {len(owned)} deck(s)")
 
 print("\nOK")
 sys.exit(0)

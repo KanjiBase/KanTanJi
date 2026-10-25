@@ -54,7 +54,7 @@ export const en = {
   'home.openGarden': 'Open garden',
   'home.bambooBalance': 'Your bamboo balance',
   'home.yours': 'yours',
-  'home.noDecks': 'No decks found. Add a JSON deck to the backend’s data/decks folder.',
+  'home.noDecks': 'No decks yet. The library comes from KanjiBase: a course appears here once it is released there.',
   'home.pickMeanings': 'Pick the meanings',
   'home.typeReadings': 'Type the readings',
   'home.readerTitle': 'Read anything',
@@ -535,6 +535,37 @@ export const en = {
     'Saved on this device. It reaches your teacher at the next sync, dated when you finished it.',
   'sync.resultQueuedManual':
     'Saved on this device. You are on mobile data, so it waits — tap the sync button above to send it now.',
+
+  // --- KanjiBase courses: lessons, meaning language ---
+  'decks.lessonCount': '{count} lessons',
+  'decks.lessonKanji': '{count} kanji',
+  'practice.chooseLessons': 'Which lessons?',
+  'practice.allLessons': 'All lessons',
+  'practice.wordsAll': 'All words',
+  'practice.wordsReadable': 'Only words I can read',
+  'practice.wordsAllHint':
+    'Every word of the chosen kanji, including ones written with kanji the course teaches later.',
+  'practice.wordsReadableHint':
+    'Only words whose every kanji has already been taught by that point in the course.',
+  'homework.chooseLessons': 'Lessons',
+  'homework.allLessons': 'No lesson chosen: the whole course.',
+  'homework.someLessons': '{count} lesson(s) chosen.',
+  'settings.meaningLanguage': 'Meanings shown in',
+  'settings.meaningAuto': 'Same as the app',
+  'settings.meaningHint':
+    'The language word meanings are shown and asked in. Choose one to learn with Czech meanings in an English app, or the other way round.',
+
+  // --- account deletion ---
+  'settings.deleteAccount': 'Delete account',
+  'settings.deleteAccountHint': 'Removes your account and everything in it, for good.',
+  'settings.deleteTitle': 'Delete your account?',
+  'settings.deleteBody':
+    'This cannot be undone. Your decks, your garden and bamboo, your homework results and anything not yet synced will be deleted, and you will be signed out.',
+  'settings.deleteBodyTeacher':
+    'This cannot be undone. Your decks, your garden, your tests — and every class you teach, with its homework and the students\' results in it — will be deleted, and you will be signed out.',
+  'settings.deletePassword': 'Your password, to confirm',
+  'settings.deleteConfirm': 'Delete my account',
+  'settings.deleteNeedsConnection': 'Deleting your account needs a connection.',
 } as const;
 
 export type TranslationKey = keyof typeof en;

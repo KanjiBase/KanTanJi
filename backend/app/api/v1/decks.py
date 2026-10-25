@@ -65,22 +65,22 @@ async def import_deck(
 ) -> ImportDeckResponse:
     """Load a deck document into the database as a deck of your own.
 
-    Imports are personal by default, so an ordinary account can never overwrite
-    the shared library. An administrator may ask for a library deck instead with
-    ``as_library`` — the same thing ``python -m app.cli import`` does.
+    Imports are always personal. The shared library comes from KanjiBase,
+    where content is reviewed and released (``app.services.library_sync``), so
+    ``as_library`` is refused for everyone — administrators included — rather
+    than letting a second, unreviewed way into the library survive.
     """
-    if payload.as_library and not user.role.is_admin:
+    if payload.as_library:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only an administrator can add a deck to the shared library.",
+            detail="The shared library comes from KanjiBase. Import this as your own deck instead.",
         )
     try:
         deck = await catalog.import_document(
             payload.entries,
             slug=payload.slug,
             title=payload.title,
-            # No owner means a shared library deck, addressed by its slug.
-            owner_id=None if payload.as_library else user.id,
+            owner_id=user.id,
         )
     except DeckCatalogError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

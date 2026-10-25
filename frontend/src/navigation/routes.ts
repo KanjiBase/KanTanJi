@@ -27,7 +27,17 @@ export type RouteParamList = {
   /** The deck list: where practice is started from. */
   decks: undefined;
   quiz:
-    | { deckId?: string; mode?: string; sessionId?: string; assignmentId?: string; questionCount?: number }
+    | {
+        deckId?: string;
+        mode?: string;
+        sessionId?: string;
+        assignmentId?: string;
+        questionCount?: number;
+        /** Course decks: only these lessons (missing = all). */
+        lessonKeys?: string[];
+        /** Only words up to this importance level (missing = all). */
+        maxLevel?: number;
+      }
     | undefined;
   reader: undefined;
   builder: { editDeckId?: string } | undefined;

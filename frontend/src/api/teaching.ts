@@ -160,6 +160,9 @@ export type AssignmentDraft = {
   deck_id?: string | null;
   mode?: string | null;
   question_count?: number | null;
+  /** Course decks: lessons to cover (null = all) and the word level (null = all). */
+  lesson_keys?: string[] | null;
+  max_level?: number | null;
   test_id?: string | null;
   due_at?: string | null;
   min_pass_rate: number;

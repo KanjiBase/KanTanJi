@@ -91,7 +91,7 @@ async function main() {
   const click = async (pattern) => {
     const box = await evaluate(`(() => {
       const re = new RegExp(${JSON.stringify(pattern)});
-      const all = [...document.querySelectorAll('[role="button"],button,[tabindex="0"]')]
+      const all = [...document.querySelectorAll('[role="button"],[role="radio"],[role="checkbox"],button,[tabindex="0"]')]
         .filter((el) => re.test(el.innerText.trim()) && el.offsetParent !== null);
       all.sort((a, b) => a.innerText.length - b.innerText.length);
       const el = all[0];
@@ -115,7 +115,7 @@ async function main() {
       const cache = await all('cache');
       const outbox = await all('outbox');
       db.close();
-      return { keys: cache.map((row) => row.key), bytes: cache.reduce((t, row) => t + row.bytes, 0), outbox: outbox.map((row) => row.op.kind) };
+      return { keys: cache.map((row) => row.key), bytes: cache.reduce((t, row) => t + row.bytes, 0), outbox: outbox.map((row) => row.op.kind), ops: outbox.map((row) => row.op) };
     })()`);
 
   await send('Page.enable');
@@ -143,6 +143,14 @@ async function main() {
   const bambooBefore = await evaluate(`fetch('/api/v1/garden', { headers: { Authorization: 'Bearer ' + JSON.parse(localStorage.getItem('@kantanji/session')).token } }).then((r) => r.json()).then((g) => g.bamboo)`);
   console.log(`  (server bamboo before: ${bambooBefore}; page controlled by SW on first load: ${controlled})`);
 
+  // KanjiBase's own UI lives under /db/ on the same origin. With Kantanji's
+  // service worker installed, a visit there must still reach KanjiBase — the
+  // worker's navigation fallback must not answer it with the Kantanji shell.
+  await send('Page.navigate', { url: `${BASE}/db/` });
+  await sleep(3500);
+  const dbTitle = await evaluate('document.title');
+  check(dbTitle === 'KanjiBase', `/db/ shows KanjiBase, not Kantanji (title: ${dbTitle})`);
+
   console.log('\n--- server down: cold start from the service worker ---');
   execSync('docker compose stop frontend', { cwd: ROOT, stdio: 'ignore' });
   await go('#/decks');
@@ -153,6 +161,14 @@ async function main() {
   check(body.includes('Start practice'), 'the deck page renders from the device');
 
   console.log('\n--- practice offline ---');
+  // A KanjiBase course, when there is one: pick it and only its first lesson.
+  // The tag is uppercased by CSS, so innerText reads '8 LESSONS'.
+  const hasCourse = await click('[0-9]+ (LESSONS|lessons)');
+  if (hasCourse) {
+    await sleep(1200);
+    check(/Which lessons\?/.test(await text()), 'a course deck offers its lessons, offline');
+    check(await click('^Lekce 1'), 'chose lesson 1');
+  }
   check(await click('^Start practice$'), 'start practice');
   await sleep(1500);
   let answered = 0;
@@ -169,6 +185,10 @@ async function main() {
   check(/Saved on this device/.test(body), `results say it is saved for later (${answered} answered)`);
   const queued = await idb(userId);
   check(queued.outbox.length === 1 && queued.outbox[0] === 'practice.finished', `the session is in the outbox: [${queued.outbox}]`);
+  if (hasCourse) {
+    const lessons = JSON.stringify(queued.ops[0]?.lesson_keys);
+    check(lessons === '["1"]', `the queued session records the lesson it practised (${lessons})`);
+  }
 
   await go('#/garden');
   body = await text();
@@ -183,7 +203,42 @@ async function main() {
   }
   check(drained, 'the app noticed the server was back and emptied the outbox');
   const bambooAfter = await evaluate(`fetch('/api/v1/garden', { headers: { Authorization: 'Bearer ' + JSON.parse(localStorage.getItem('@kantanji/session')).token } }).then((r) => r.json()).then((g) => g.bamboo)`);
-  check(bambooAfter > bambooBefore, `the server paid for the offline session (${bambooBefore} -> ${bambooAfter})`);
+  // Exactly what the device previewed — not merely "more than before": the
+  // test answers blindly, so a session can legitimately score nothing.
+  const previewed = Number(queued.ops[0]?.local_bamboo ?? NaN);
+  check(
+    bambooAfter - bambooBefore === previewed,
+    `the server paid what the device previewed (${bambooBefore} -> ${bambooAfter}, previewed +${previewed})`,
+  );
+
+  // ------------------------------------------------- deleting an account --
+  console.log('\n--- deleting an account, through Settings ---');
+  const doomed = await evaluate(`(async () => {
+    const name = 'pwa_' + Math.random().toString(36).slice(2, 10);
+    const r = await fetch('/api/v1/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: name, password: 'password123' }) });
+    const b = await r.json();
+    localStorage.setItem('@kantanji/session', JSON.stringify({ token: b.access_token, user: b.user }));
+    return { id: b.user.id, token: b.access_token };
+  })()`);
+  await go('#/settings');
+  await sleep(2500);
+  check(await click('^Delete account$'), 'Settings offers account deletion');
+  await sleep(600);
+  check(/Delete your account\?/.test(await text()), 'it asks first, and says what will be lost');
+  await evaluate(`document.querySelector('input[type="password"]').focus()`);
+  await send('Input.insertText', { text: 'password123' });
+  await sleep(300);
+  check(await click('^Delete my account$'), 'confirmed with the password');
+  await sleep(2500);
+  const after = await evaluate(`(async () => ({
+    session: localStorage.getItem('@kantanji/session'),
+    me: (await fetch('/api/v1/auth/me', { headers: { Authorization: 'Bearer ${doomed.token}' } })).status,
+    stores: (await indexedDB.databases()).map((db) => db.name),
+  }))()`);
+  check(after.session === null, 'signed out on the device');
+  check(after.me === 401, `the account is gone on the server (/auth/me -> ${after.me})`);
+  check(!after.stores.includes(`kantanji-u-${doomed.id}`), "the account's local store was deleted");
 
   if (logs.length) console.log('\nbrowser errors/warnings:\n  ' + [...new Set(logs)].slice(0, 12).join('\n  '));
   ws.close();

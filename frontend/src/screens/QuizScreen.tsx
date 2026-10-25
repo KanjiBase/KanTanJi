@@ -36,6 +36,8 @@ type Props = {
   /** Deck homework: played here, filed with the teacher when it syncs. */
   assignmentId?: string;
   questionCount?: number;
+  lessonKeys?: string[];
+  maxLevel?: number;
 };
 
 export default function QuizScreen({
@@ -44,6 +46,8 @@ export default function QuizScreen({
   sessionId,
   assignmentId,
   questionCount,
+  lessonKeys,
+  maxLevel,
 }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
@@ -54,7 +58,15 @@ export default function QuizScreen({
   const { isOnline } = useNetwork();
   const [showRuby, setShowRuby] = useState(true);
 
-  const quiz = useQuizSession({ deckId, mode, sessionId, assignmentId, questionCount });
+  const quiz = useQuizSession({
+    deckId,
+    mode,
+    sessionId,
+    assignmentId,
+    questionCount,
+    lessonKeys,
+    maxLevel,
+  });
   const isHomework = Boolean(assignmentId ?? quiz.session?.assignment_id);
   const [confirmingSubmit, setConfirmingSubmit] = useState(false);
 

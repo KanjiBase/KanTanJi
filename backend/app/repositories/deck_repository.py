@@ -17,7 +17,7 @@ from sqlalchemy.orm import selectinload
 
 from app.db import models
 from app.db.models import DeckKind
-from app.models.deck import Deck, DeckMeta, KanjiEntry, RubySegment, VocabItem
+from app.models.deck import Deck, DeckMeta, KanjiEntry, Lesson, RubySegment, VocabItem
 from app.services.deck_io import ParsedDeck
 
 logger = logging.getLogger(__name__)
@@ -52,7 +52,9 @@ class DeckRepository:
 
     async def visible_decks(self, owner_id: uuid.UUID | None) -> list[models.Deck]:
         """The shared library, the user's own decks, and their classes' decks."""
-        condition = models.Deck.kind == DeckKind.library
+        # An archived course stays resolvable (custom decks and homework point
+        # into it) but is no longer offered.
+        condition = (models.Deck.kind == DeckKind.library) & models.Deck.archived_at.is_(None)
         if owner_id is not None:
             # Classes you are enrolled in, plus classes you teach.
             enrolled = select(models.ClassroomMember.classroom_id).where(
@@ -136,6 +138,8 @@ class DeckRepository:
                     kanji=row.kanji.character,
                     kunyomi=list(row.kanji.kunyomi or []),
                     onyomi=list(row.kanji.onyomi or []),
+                    meanings=dict(row.kanji.meanings or {}),
+                    lesson=row.lesson.key if row.lesson is not None else None,
                     vocab=[
                         self._to_domain_vocab(item, row.kanji.character, source_public or "")
                         for item in items
@@ -143,11 +147,32 @@ class DeckRepository:
                 )
             )
 
+        # Lessons belong to the course. A custom deck built from a course keeps
+        # its words' lesson keys (so it can still be filtered) but is itself
+        # one list, so it reports no lessons of its own.
+        lessons: list[Lesson] = []
+        if owns_content:
+            by_lesson: dict[str, list[str]] = defaultdict(list)
+            for row in rows:
+                if row.lesson is not None:
+                    by_lesson[row.lesson.key].append(row.kanji.character)
+            lesson_rows = await self._session.scalars(
+                select(models.DeckLesson)
+                .where(models.DeckLesson.deck_id == deck.id)
+                .order_by(models.DeckLesson.position)
+            )
+            lessons = [
+                Lesson(key=row.key, name=row.name, kanji=by_lesson.get(row.key, []))
+                for row in lesson_rows
+            ]
+
         return Deck(
             id=public_id(deck),
             db_id=deck.id,
             title=deck.title,
             entries=entries,
+            lessons=lessons,
+            release=deck.kb_release,
             is_custom=deck.kind is not DeckKind.library,
             kind=deck.kind.value,
             # `load` has no caller identity, so ownership is filled in by the
@@ -166,6 +191,9 @@ class DeckRepository:
             reading=item.reading,
             segments=[RubySegment.model_validate(segment) for segment in item.segments or []],
             imi=item.imi,
+            meanings=dict(item.meanings or {}),
+            labels=list(item.labels or []),
+            level=item.level or 0,
         )
 
     # -- listing ---------------------------------------------------------
@@ -198,6 +226,16 @@ class DeckRepository:
 
         source_slugs = await self._public_ids({d.source_deck_id for d in custom if d.source_deck_id})
 
+        lesson_counts: dict[uuid.UUID, int] = {}
+        library_ids = [d.id for d in decks if d.kb_collection_id]
+        if library_ids:
+            stmt = (
+                select(models.DeckLesson.deck_id, func.count(models.DeckLesson.id))
+                .where(models.DeckLesson.deck_id.in_(library_ids))
+                .group_by(models.DeckLesson.deck_id)
+            )
+            lesson_counts = dict((row[0], row[1]) for row in await self._session.execute(stmt))
+
         metas: list[DeckMeta] = []
         for deck in decks:
             kanji_count, vocab_count = counts.get(deck.id, (0, 0))
@@ -212,6 +250,8 @@ class DeckRepository:
                     kind=deck.kind.value,
                     is_owner=owner_id is not None and deck.owner_id == owner_id,
                     source_deck_id=source_slugs.get(deck.source_deck_id),
+                    lesson_count=lesson_counts.get(deck.id, 0),
+                    release=deck.kb_release,
                 )
             )
         return metas
@@ -277,33 +317,21 @@ class DeckRepository:
         await self._session.flush()
         return {character: row.id for character, row in existing.items()}
 
-    async def write_deck_content(
-        self, parsed: ParsedDeck, *, owner_id: uuid.UUID | None = None
-    ) -> models.Deck:
-        """Create or overwrite a content-owning deck from a parsed document.
+    async def write_deck_content(self, parsed: ParsedDeck, *, owner_id: uuid.UUID) -> models.Deck:
+        """Create a user's personal deck from a parsed document.
 
-        With no owner this is a shared library deck addressed by slug, and
-        re-importing the same slug replaces it. With an owner it is that user's
-        personal deck, created fresh each time so imports never collide between
-        accounts.
+        A new deck every time, so imports never collide between accounts or
+        overwrite one another. Library decks are not written here: they are
+        synced from KanjiBase by ``LibraryRepository``, in place.
         """
-        deck = None if owner_id is not None else await self.get_by_slug(parsed.slug)
-        if deck is None:
-            deck = models.Deck(
-                slug=None if owner_id is not None else parsed.slug,
-                title=parsed.title,
-                kind=DeckKind.personal if owner_id is not None else DeckKind.library,
-                owner_id=owner_id,
-            )
-            self._session.add(deck)
-            await self._session.flush()
-        else:
-            deck.title = parsed.title
-            # Wipe the old contents; cascades remove the vocabulary with them.
-            await self._session.execute(
-                delete(models.DeckKanji).where(models.DeckKanji.deck_id == deck.id)
-            )
-            await self._session.flush()
+        deck = models.Deck(
+            slug=None,
+            title=parsed.title,
+            kind=DeckKind.personal,
+            owner_id=owner_id,
+        )
+        self._session.add(deck)
+        await self._session.flush()
 
         kanji_ids = await self.upsert_kanji(
             {entry.character: (entry.kunyomi, entry.onyomi) for entry in parsed.entries}

@@ -33,6 +33,17 @@ def call(method: str, path: str, body: object | None = None, token: str | None =
         return exc.code, json.loads(exc.read().decode("utf-8") or "null")
 
 
+# The library comes from KanjiBase, so its deck ids are not known in advance:
+# use the first course (a library deck with lessons) the server offers.
+_, _catalog = call("GET", "/decks")
+DECK = next(
+    (d["id"] for d in _catalog["decks"] if d["kind"] == "library" and d.get("lesson_count")),
+    None,
+)
+assert DECK, "no KanjiBase course in the library: load one (backend/dev_seed_kanjibase.py) and sync"
+print(f"library deck under test: {DECK}")
+
+
 def register(role: str) -> dict:
     name = f"{role}_{uuid.uuid4().hex[:8]}"
     status, body = call(
@@ -78,12 +89,12 @@ print(f"student creating a class -> {denied.get('detail') if status == 403 else 
 assert status == 403
 
 # -- deck sharing ------------------------------------------------------------
-status, deck = call("GET", "/decks/Elementary_1-80")
+status, deck = call("GET", f"/decks/{DECK}")
 kanji = [deck["entries"][0]["kanji"], deck["entries"][1]["kanji"]]
 status, made = call(
     "POST",
     "/decks/custom",
-    {"title": "Week 1", "source_deck_id": "Elementary_1-80", "kanji": kanji, "vocab_ids": []},
+    {"title": "Week 1", "source_deck_id": DECK, "kanji": kanji, "vocab_ids": []},
     teacher["token"],
 )
 assert status == 201, made

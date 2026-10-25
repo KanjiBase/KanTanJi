@@ -9,6 +9,8 @@ Run locally with::
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -21,6 +23,7 @@ from app.api.v1 import api_router
 from app.core.config import Settings, get_settings
 from app.db.seed import seed_all
 from app.db.session import dispose_engine, get_engine, session_scope
+from app.services.library_sync import run_periodically
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -40,7 +43,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             result = await seed_all(session, settings)
         logger.info("Seeding complete: %s", result)
 
+    # The library follows KanjiBase's releases: look for a new one now and then.
+    syncing = None
+    if settings.library_sync_enabled:
+        syncing = asyncio.create_task(run_periodically(settings), name="library-sync")
+        logger.info("Library source: KanjiBase at %s", settings.kanjibase_url)
+
     yield
+    if syncing is not None:
+        syncing.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await syncing
     await dispose_engine()
 
 

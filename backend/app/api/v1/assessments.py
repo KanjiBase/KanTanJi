@@ -201,6 +201,8 @@ async def create_assignment(
             deck_id=payload.deck_id,
             mode=payload.mode,
             question_count=payload.question_count,
+            lesson_keys=payload.lesson_keys,
+            max_level=payload.max_level,
             test_id=payload.test_id,
             due_at=payload.due_at,
             min_pass_rate=payload.min_pass_rate,

@@ -2,21 +2,22 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../api/client';
-import { listDecks } from '../api/decks';
+import { fetchDeck, listDecks } from '../api/decks';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
 import Checkbox from '../components/Checkbox';
+import OptionRow from '../components/OptionRow';
 import Screen from '../components/Screen';
 import { useAuth } from '../context/AuthContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n, type TranslationKey } from '../i18n';
-import { cachedDeckList, downloadedDeckIds } from '../offline/cache';
+import { cachedDeckList, downloadedDeckIds, getOfflineDeck } from '../offline/cache';
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
-import type { DeckMeta } from '../types';
+import type { DeckMeta, Lesson } from '../types';
 
 /**
  * The two exercises, as the learner picks between them.
@@ -51,6 +52,12 @@ export default function DeckLibraryScreen() {
 
   const [selected, setSelected] = useState<string | null>(null);
   const [mode, setMode] = useState<string>(MODES[0].key);
+
+  //-- A course deck's lessons, and which of them to practise. Empty = all.
+  const [lessons, setLessons] = useState<Lesson[]>([]);
+  const [chosenLessons, setChosenLessons] = useState<string[]>([]);
+  //-- `readable`: only words whose every kanji is already taught at that point.
+  const [words, setWords] = useState<'all' | 'readable'>('all');
 
   //-- Which decks have a copy on this device. Every sync downloads every deck
   //-- in the list, so this is "all of them" once the first sync has run.
@@ -100,6 +107,33 @@ export default function DeckLibraryScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOnline, savedIds, decks, selected]);
 
+  const selectedDeck = decks?.find((deck) => deck.id === selected) ?? null;
+
+  // A course deck's lessons come with the deck itself — from the device's
+  // copy when there is one, so this works offline too.
+  useEffect(() => {
+    setChosenLessons([]);
+    setLessons([]);
+    if (!selected || !selectedDeck?.lesson_count) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const deck = (await getOfflineDeck(selected)) ?? (await fetchDeck(selected));
+        if (!cancelled) setLessons(deck.lessons ?? []);
+      } catch {
+        // No lessons to offer; the whole deck can still be practised.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selected, selectedDeck?.lesson_count]);
+
+  const toggleLesson = (key: string) =>
+    setChosenLessons((current) =>
+      current.includes(key) ? current.filter((value) => value !== key) : [...current, key],
+    );
+
   const start = () => {
     if (selected === null) return;
     // Guests may practise; only saving progress needs an account.
@@ -107,10 +141,14 @@ export default function DeckLibraryScreen() {
       navigate('login', { redirectTo: 'decks' });
       return;
     }
-    navigate('quiz', { deckId: selected, mode });
+    navigate('quiz', {
+      deckId: selected,
+      mode,
+      lessonKeys: chosenLessons.length > 0 ? chosenLessons : undefined,
+      maxLevel: words === 'readable' ? 0 : undefined,
+    });
   };
 
-  const selectedDeck = decks?.find((deck) => deck.id === selected) ?? null;
   const selectedMode = MODES.find((item) => item.key === mode) ?? MODES[0];
 
   return (
@@ -185,6 +223,9 @@ export default function DeckLibraryScreen() {
 
                     <View style={styles.tags}>
                       {deck.is_owner ? <Tag label={t('home.yours')} tone="primary" /> : null}
+                      {deck.lesson_count ? (
+                        <Tag label={t('decks.lessonCount', { count: deck.lesson_count })} tone="muted" />
+                      ) : null}
                       {deck.is_custom && !deck.is_owner ? (
                         <Tag label={t('decks.sharedTag')} tone="muted" />
                       ) : null}
@@ -262,6 +303,66 @@ export default function DeckLibraryScreen() {
         </View>
       </View>
 
+      {/* 2b — a course deck's lessons, and how strict to be about kanji not
+          taught yet. Only shown for decks that have lessons. */}
+      {lessons.length > 0 ? (
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>
+            {t('practice.chooseLessons')}
+          </Text>
+          <View style={styles.chips}>
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: chosenLessons.length === 0 }}
+              onPress={() => setChosenLessons([])}
+              style={[
+                styles.chip,
+                {
+                  backgroundColor: chosenLessons.length === 0 ? palette.primarySoft : palette.surface,
+                  borderColor: chosenLessons.length === 0 ? palette.primary : palette.border,
+                },
+              ]}
+            >
+              <Text style={[styles.chipText, { color: palette.text }]}>{t('practice.allLessons')}</Text>
+            </Pressable>
+            {lessons.map((lesson) => {
+              const active = chosenLessons.includes(lesson.key);
+              return (
+                <Pressable
+                  key={lesson.key}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: active }}
+                  onPress={() => toggleLesson(lesson.key)}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: active ? palette.primarySoft : palette.surface,
+                      borderColor: active ? palette.primary : palette.border,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.chipText, { color: palette.text }]}>{lesson.name}</Text>
+                  <Text style={[styles.chipMeta, { color: palette.textMuted }]}>
+                    {lesson.kanji.join('')}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <OptionRow<'all' | 'readable'>
+            selected={words}
+            onSelect={setWords}
+            choices={[
+              { value: 'all', label: t('practice.wordsAll') },
+              { value: 'readable', label: t('practice.wordsReadable') },
+            ]}
+          />
+          <Text style={[styles.deckMeta, { color: palette.textMuted }]}>
+            {words === 'readable' ? t('practice.wordsReadableHint') : t('practice.wordsAllHint')}
+          </Text>
+        </View>
+      ) : null}
+
       {/* 3 — go */}
       <Card>
         <View style={styles.startBlock}>
@@ -319,6 +420,18 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   list: { gap: spacing.md },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  chip: {
+    borderWidth: 1.5,
+    borderRadius: radius.pill,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  chipText: { fontSize: 14, fontWeight: '600' },
+  chipMeta: { fontSize: 13 },
   rowWrap: { flexDirection: 'row', flexWrap: 'wrap' },
   deckCard: {
     borderWidth: 1.5,

@@ -1,6 +1,7 @@
 """Import and export of decks in the project's JSON format.
 
-The on-disk format is the one the deck files ship in::
+Used for personal decks — a learner's own import, and export of any deck.
+The shared library does not use it: it is synced from KanjiBase. The format::
 
     [
       {
@@ -19,7 +20,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 from app.models.deck import Deck
@@ -132,17 +132,6 @@ def parse_deck_document(raw: Any, *, slug: str, title: str | None = None) -> Par
     return parsed
 
 
-def parse_deck_file(path: Path) -> ParsedDeck:
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise DeckDocumentError(f"{path.name} is not valid JSON: {exc}") from exc
-    return parse_deck_document(raw, slug=path.stem)
-
-
-# --------------------------------------------------------------------------
-# Export
-# --------------------------------------------------------------------------
 def deck_to_document(deck: Deck) -> list[dict[str, Any]]:
     """Serialise a deck back into the on-disk JSON format."""
     return [

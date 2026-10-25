@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Response, status
 
 from app.api.deps import AuthServiceDep, CurrentUserDep, SessionDep
 from app.schemas.auth import (
+    DeleteAccountRequest,
     ChangePasswordRequest,
     LoginRequest,
     RegisterRequest,
@@ -64,6 +65,27 @@ async def update_me(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     await session.commit()
     return UserPublic.from_user(updated)
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_me(
+    payload: DeleteAccountRequest,
+    user: CurrentUserDep,
+    auth: AuthServiceDep,
+    session: SessionDep,
+) -> Response:
+    """Delete your own account, confirmed with your password.
+
+    Irreversible, and everything the account owns goes with it (see
+    ``AuthService.delete_account``). Any token already issued for it stops
+    working at once, because a token only counts while its user exists.
+    """
+    try:
+        await auth.delete_account(user.id, payload.password)
+    except AuthError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/password", response_model=TokenResponse)

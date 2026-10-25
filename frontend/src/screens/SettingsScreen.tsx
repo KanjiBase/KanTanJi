@@ -10,9 +10,10 @@ import Screen from '../components/Screen';
 import TextField from '../components/TextField';
 import { ApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useNavigation } from '../navigation/NavigationContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync, type SyncPolicy, type SyncProblem } from '../context/SyncContext';
-import { LANGUAGES, useI18n, type Language, type TranslationKey } from '../i18n';
+import { LANGUAGES, useI18n, type Language, type MeaningPreference, type TranslationKey } from '../i18n';
 import { listSavedDecks, type SavedDeck } from '../offline/cache';
 import { localStore, requestPersistence, storageEstimate } from '../offline/db';
 import { totalBytes } from '../offline/storage';
@@ -75,9 +76,10 @@ type StorageInfo = {
 
 export default function SettingsScreen() {
   const { palette } = useTheme();
-  const { t, language, setLanguage } = useI18n();
+  const { t, language, setLanguage, meaningPreference, setMeaningPreference } = useI18n();
   const { mode, setMode, themeName, setThemeName } = useAppTheme();
-  const { user, setDisplayName, changePassword } = useAuth();
+  const { user, setDisplayName, changePassword, deleteAccount } = useAuth();
+  const { reset } = useNavigation();
   const { isOnline, isForcedOffline, setForcedOffline } = useNetwork();
   const sync = useSync();
 
@@ -90,7 +92,7 @@ export default function SettingsScreen() {
   });
 
   //-- Which account dialog is open, and the fields it is editing.
-  const [editing, setEditing] = useState<'name' | 'password' | null>(null);
+  const [editing, setEditing] = useState<'name' | 'password' | 'delete' | null>(null);
   const [name, setName] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -99,7 +101,7 @@ export default function SettingsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const openDialog = (which: 'name' | 'password') => {
+  const openDialog = (which: 'name' | 'password' | 'delete') => {
     setError(null);
     setNotice(null);
     setName(user?.display_name ?? '');
@@ -116,6 +118,21 @@ export default function SettingsScreen() {
       await setDisplayName(name.trim());
       setEditing(null);
       setNotice(t('settings.nameChanged', { name: name.trim() }));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('common.unknownError'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      await deleteAccount(currentPassword);
+      setEditing(null);
+      // `reset`, as on sign-out: every screen behind this one needed the account.
+      reset('home');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('common.unknownError'));
     } finally {
@@ -175,6 +192,23 @@ export default function SettingsScreen() {
             onSelect={setLanguage}
             choices={LANGUAGES.map((item) => ({ value: item.code, label: t(item.labelKey) }))}
           />
+
+          {/* Separate from the interface language: the app in English with
+              Czech meanings (or the reverse) is a real way to learn. */}
+          <Text style={[styles.subheading, { color: palette.textMuted }]}>
+            {t('settings.meaningLanguage')}
+          </Text>
+          <OptionRow<MeaningPreference>
+            selected={meaningPreference}
+            onSelect={setMeaningPreference}
+            choices={[
+              { value: 'auto', label: t('settings.meaningAuto') },
+              ...LANGUAGES.map((item) => ({ value: item.code, label: t(item.labelKey) })),
+            ]}
+          />
+          <Text style={[styles.savedMeta, { color: palette.textMuted }]}>
+            {t('settings.meaningHint')}
+          </Text>
         </View>
       </Card>
 
@@ -361,6 +395,22 @@ export default function SettingsScreen() {
                   onPress={() => openDialog('password')}
                 />
               </View>
+
+              {/* Set apart and worded plainly: this is the one action in
+                  Settings that cannot be undone. */}
+              <View style={[styles.dangerZone, { borderTopColor: palette.border }]}>
+                <Text style={[styles.subheading, { color: palette.danger }]}>
+                  {t('settings.deleteAccount')}
+                </Text>
+                <Text style={[styles.savedMeta, { color: palette.textMuted }]}>
+                  {t('settings.deleteAccountHint')}
+                </Text>
+                <Button
+                  label={t('settings.deleteAccount')}
+                  variant="ghost"
+                  onPress={() => openDialog('delete')}
+                />
+              </View>
             </>
           ) : (
             <Banner>{t('settings.notSignedIn')}</Banner>
@@ -399,6 +449,41 @@ export default function SettingsScreen() {
           placeholder={t('login.displayNamePlaceholder')}
           editable={!busy}
           onSubmitEditing={saveName}
+        />
+      </Dialog>
+
+      <Dialog
+        visible={editing === 'delete'}
+        title={t('settings.deleteTitle')}
+        subtitle={user?.role === 'student' ? t('settings.deleteBody') : t('settings.deleteBodyTeacher')}
+        onClose={() => setEditing(null)}
+        footer={
+          <>
+            <Button
+              label={t('common.cancel')}
+              variant="secondary"
+              onPress={() => setEditing(null)}
+              style={styles.dialogAction}
+            />
+            <Button
+              label={t('settings.deleteConfirm')}
+              onPress={confirmDelete}
+              loading={busy}
+              disabled={!currentPassword}
+              style={{ ...styles.dialogAction, backgroundColor: palette.danger, borderColor: palette.danger }}
+            />
+          </>
+        }
+      >
+        {error ? <Banner tone="error">{error}</Banner> : null}
+        {!isOnline ? <Banner>{t('settings.deleteNeedsConnection')}</Banner> : null}
+        <TextField
+          label={t('settings.deletePassword')}
+          value={currentPassword}
+          onChangeText={setCurrentPassword}
+          secureTextEntry
+          autoCapitalize="none"
+          editable={!busy}
         />
       </Dialog>
 
@@ -457,6 +542,7 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
+  dangerZone: { borderTopWidth: 1, paddingTop: 12, marginTop: 8, gap: 6 },
   notices: { gap: spacing.xs },
   titleBlock: { gap: spacing.xs },
   pageTitle: { fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },

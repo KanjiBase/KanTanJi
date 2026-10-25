@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks
+from fastapi import APIRouter, BackgroundTasks, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
@@ -13,7 +13,7 @@ from kanjibase.core.errors import InvalidData, NotFound
 from kanjibase.db.models import JobStatus
 from kanjibase.domain.documents import EntityType
 from kanjibase.external.reference import ATTRIBUTION
-from kanjibase.generators.json_deck import deck_document
+from kanjibase.generators.json_deck import app_library_document, deck_document
 from kanjibase.generators.material import Format, FuriganaMode, GenerateOptions, Selection, build_material
 from kanjibase.services.generation import EXTENSIONS, GenerationService, job_out, run_job, state_for
 from kanjibase.services.storage import LocalStorage
@@ -198,6 +198,54 @@ async def mobile_deck(collection_id: str, lesson_key: str, content: ContentRepos
     except ValueError as exc:
         raise NotFound(str(exc)) from exc
     return JSONResponse(deck_document(material))
+
+
+#: Built app documents, keyed by (collection, revision). Revisions never
+#: change, so an entry can only go stale by being evicted.
+_APP_DOCUMENTS: dict[tuple[str, int], dict[str, Any]] = {}
+_APP_DOCUMENTS_MAX = 64
+
+
+@router.get("/catalog/collections/{collection_id}/app.json")
+async def app_library(collection_id: str, request: Request, content: ContentRepositoryDep) -> Response:
+    """A whole course for the KanTanJi app's library, from the latest release.
+
+    The integration point the mobile backend syncs from (see
+    ``app/services/library_sync.py`` there). Carries stable ids, every
+    language's meaning, lessons and word importance levels, and an ETag per
+    revision so an unchanged course costs a 304. Like ``/catalog``, it serves
+    the latest release, or the latest data while nothing has been released yet
+    (``release`` is then ``null``, and the app may choose to wait).
+    """
+    releases = await content.releases()
+    if not await content.head_revision():
+        raise NotFound("There is no data yet.")
+    state, revision = await state_for(content, releases[0].revision_id if releases else None)
+    etag = f'W/"kb-{revision}"'
+    headers = {"ETag": etag, "Cache-Control": "no-cache"}
+    if etag in {part.strip() for part in (request.headers.get("if-none-match") or "").split(",")}:
+        return Response(status_code=304, headers=headers)
+
+    key = (collection_id, revision)
+    document = _APP_DOCUMENTS.get(key)
+    if document is None:
+        collection = state.get(collection_id)
+        if collection is None or collection.type is not EntityType.collection or not collection.data.get("published", True):
+            raise NotFound("Collection not found.")
+        options = GenerateOptions(
+            format=Format.json,
+            selection=Selection(collection_id=collection_id),
+            max_significance=9,
+        )
+        try:
+            material = build_material(state, options)
+        except ValueError as exc:
+            raise NotFound(str(exc)) from exc
+        document = app_library_document(material, collection, release=releases[0].tag if releases else None, revision_id=revision)
+        if len(_APP_DOCUMENTS) >= _APP_DOCUMENTS_MAX:
+            _APP_DOCUMENTS.pop(next(iter(_APP_DOCUMENTS)))
+        _APP_DOCUMENTS[key] = document
+    return JSONResponse(document, headers=headers)
 
 
 @router.get("/export")
