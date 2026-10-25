@@ -29,3 +29,6 @@ frontend/ios/
 # kanjibase
 kanjibase/storage/
 kanjibase/web/dist/
+
+# other
+compares.txt
