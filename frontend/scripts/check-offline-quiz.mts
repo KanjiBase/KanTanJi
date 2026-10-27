@@ -9,8 +9,18 @@
  *   npm run check:quiz -- http://host:3000
  */
 
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { buildOfflineSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
-import type { DeckDetail } from '../src/types/index.ts';
+import {
+  meaningsTooClose,
+  pickDistractors,
+  similarityScore,
+  wordType,
+} from '../src/offline/similarity.ts';
+import type { DeckDetail, VocabItem } from '../src/types/index.ts';
 
 const BASE = (process.argv[2] ?? 'http://localhost:3000').replace(/\/+$/, '');
 const API = `${BASE}/api/v1`;
@@ -21,7 +31,80 @@ function check(ok: boolean, label: string): void {
   console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${label}`);
 }
 
+type FixtureWord = {
+  id: string;
+  surface: string;
+  reading: string;
+  meaning: string;
+  labels: string[];
+  lesson: string | null;
+};
+
+function fixtureItem(word: FixtureWord): VocabItem {
+  return {
+    id: word.id,
+    deck_id: '',
+    kanji: '',
+    tango_raw: word.surface,
+    surface: word.surface,
+    reading: word.reading,
+    segments: [],
+    imi: word.meaning,
+    labels: word.labels,
+  };
+}
+
+const hasKanji = (char: string) => /[\u3400-\u4dbf\u4e00-\u9fff]/.test(char);
+
+/** The distractor rule against the cases `smoke_test.py` checks the Python side with. */
+function checkSharedFixtures(): void {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const fixtures = JSON.parse(
+    readFileSync(join(here, '..', '..', 'data', 'distractor-fixtures.json'), 'utf8'),
+  );
+  console.log('--- distractors (shared fixtures) ---');
+
+  const types = fixtures.word_type as { surface: string; labels: string[]; type: string }[];
+  const typeMisses = types.filter((c) => wordType(c) !== c.type);
+  check(typeMisses.length === 0, `${types.length} word types agree ${JSON.stringify(typeMisses)}`);
+
+  const scores = fixtures.score as { prompt: FixtureWord; candidate: FixtureWord; score: number }[];
+  const scoreMisses = scores.filter((c) => {
+    const lessons = new Map([
+      [c.prompt.id, c.prompt.lesson],
+      [c.candidate.id, c.candidate.lesson],
+    ]);
+    const got = similarityScore(fixtureItem(c.candidate), fixtureItem(c.prompt), (item) =>
+      lessons.get(item.id),
+    );
+    return got !== c.score;
+  });
+  check(scoreMisses.length === 0, `${scores.length} similarity scores agree`);
+
+  const close = fixtures.too_close as { a: string; b: string; close: boolean }[];
+  const closeMisses = close.filter((c) => meaningsTooClose(c.a, c.b) !== c.close);
+  check(closeMisses.length === 0, `${close.length} meaning pairs agree ${JSON.stringify(closeMisses)}`);
+
+  const words = fixtures.words as FixtureWord[];
+  const items = words.map(fixtureItem);
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const lessonOf = new Map(words.map((word) => [word.id, word.lesson]));
+  for (const pick of fixtures.picks as { prompt: string; count: number; expected: string[] }[]) {
+    const prompt = byId.get(pick.prompt)!;
+    const got = pickDistractors(prompt, items, pick.count, (item) => item.imi, null, (item) =>
+      lessonOf.get(item.id),
+    );
+    check(
+      JSON.stringify(got.map((item) => item.id)) === JSON.stringify(pick.expected),
+      `${prompt.surface} -> ${got.map((item) => item.surface).join(', ')}`,
+    );
+  }
+  console.log('');
+}
+
 async function main(): Promise<void> {
+  checkSharedFixtures();
+
   const { decks } = (await (await fetch(`${API}/decks`)).json()) as { decks: { id: string }[] };
   const deck = (await (
     await fetch(`${API}/decks/${encodeURIComponent(decks[0].id)}`)
@@ -53,14 +136,30 @@ async function main(): Promise<void> {
     'choice questions keep their reading (furigana is shown)',
   );
 
+  // Harder options: look-alikes, and never a second right answer.
+  const allVocab = deck.entries.flatMap((e) => e.vocab);
+  const meaningsOf = new Map<string, string[]>();
+  for (const item of allVocab) {
+    meaningsOf.set(item.surface, [...(meaningsOf.get(item.surface) ?? []), item.imi]);
+  }
+  const tuesday = allVocab.find((item) => item.surface === '火曜日');
+  if (tuesday) {
+    const picked = pickDistractors(tuesday, allVocab, 3, (item) => item.imi);
+    const sharing = picked.filter((item) => /[曜日]/.test(item.surface)).length;
+    check(
+      sharing >= 2,
+      `火曜日 gets look-alikes: ${picked.map((i) => `${i.surface} (${i.imi})`).join(', ')}`,
+    );
+  }
+
   // Grading: the correct option is the one whose text is the prompt's meaning.
-  const vocabBySurface = new Map(
-    deck.entries.flatMap((e) => e.vocab).map((item) => [item.surface, item]),
-  );
+  // By id, not surface: a word listed under two kanji (十分 = じゅうぶん / じっぷん)
+  // has two readings, and only its own listing is the answer.
+  const vocabById = new Map(deck.entries.flatMap((e) => e.vocab).map((item) => [item.id, item]));
   let gradedCorrect = 0;
   let gradedWrong = 0;
   for (const question of choice.questions) {
-    const meaning = vocabBySurface.get(question.prompt.surface)?.imi;
+    const meaning = vocabById.get(question.prompt.vocab_id)?.imi;
     const right = question.options.find((o) => o.text === meaning);
     if (!right) continue;
     const result = gradeOffline(choice.id, question.id, { optionId: right.id });
@@ -104,6 +203,24 @@ async function main(): Promise<void> {
   );
   check(typeof op?.completed_at === 'string', 'it carries the time it was finished');
 
+  // Built only now: a new session replaces the one above.
+  const everything = buildOfflineSession(deck, 'tango_to_imi', 500, 4);
+  const clashes = everything.questions.filter((q) => {
+    const answers = meaningsOf.get(q.prompt.surface) ?? [];
+    const texts = q.options.map((o) => o.text);
+    const pairs = texts.flatMap((a, i) => texts.slice(i + 1).map((b) => [a, b]));
+    const wrong = texts.filter((text) => !answers.includes(text));
+    return (
+      wrong.length !== texts.length - 1 ||
+      pairs.some(([a, b]) => meaningsTooClose(a, b)) ||
+      wrong.some((text) => answers.some((answer) => meaningsTooClose(text, answer)))
+    );
+  });
+  check(
+    clashes.length === 0,
+    `across all ${everything.questions.length} words: one right meaning, no two alike`,
+  );
+
   // ----------------------------------------------------------- text mode --
   console.log('\n--- tango_to_reading ---');
   const typed = buildOfflineSession(deck, 'tango_to_reading', 8, 4);
@@ -128,7 +245,7 @@ async function main(): Promise<void> {
 
   // Grading the exact reading, one character off, and nonsense.
   const first = typed.questions[0];
-  const truth = vocabBySurface.get(first.prompt.surface)?.reading ?? '';
+  const truth = vocabById.get(first.prompt.vocab_id)?.reading ?? '';
   const exact = gradeOffline(typed.id, first.id, { text: truth });
   check(exact.score === 1 && exact.is_correct, `exact reading scores 1 (${first.prompt.surface} = ${truth})`);
   check(exact.expected_text === truth, 'expected_text is revealed after answering');
@@ -136,7 +253,7 @@ async function main(): Promise<void> {
   check(exact.submission === null, 'nothing is filed on the device — that happens on sync');
 
   const second = typed.questions[1];
-  const truth2 = vocabBySurface.get(second.prompt.surface)?.reading ?? '';
+  const truth2 = vocabById.get(second.prompt.vocab_id)?.reading ?? '';
   const nearMiss = truth2.slice(0, -1) + (truth2.endsWith('あ') ? 'い' : 'あ');
   const half = gradeOffline(typed.id, second.id, { text: nearMiss });
   check(half.score === 0.5, `one character off scores 0.5 (${nearMiss} vs ${truth2})`);
@@ -158,8 +275,8 @@ async function main(): Promise<void> {
   // floored per answer, so a half-right answer at 10 per point shows 5.
   const paid = buildOfflineSession(deck, 'tango_to_reading', 2, 4, { bambooPerPoint: 10 });
   const [p1, p2] = paid.questions;
-  const r1 = gradeOffline(paid.id, p1.id, { text: vocabBySurface.get(p1.prompt.surface)?.reading ?? '' });
-  const t2 = vocabBySurface.get(p2.prompt.surface)?.reading ?? '';
+  const r1 = gradeOffline(paid.id, p1.id, { text: vocabById.get(p1.prompt.vocab_id)?.reading ?? '' });
+  const t2 = vocabById.get(p2.prompt.vocab_id)?.reading ?? '';
   const r2 = gradeOffline(paid.id, p2.id, { text: t2.slice(0, -1) });
   check(r1.bamboo_awarded === 10, `a right answer previews 10 bamboo (${r1.bamboo_awarded})`);
   check(r2.bamboo_awarded === 5, `a one-off answer previews 5 (${r2.bamboo_awarded})`);
@@ -190,6 +307,56 @@ async function main(): Promise<void> {
   } else {
     check(true, 'no one-kana word in this deck to test the empty answer on');
   }
+
+  // ------------------------------------------------------ meaning -> word --
+  console.log('\n--- imi_to_tango ---');
+  const words = buildOfflineSession(deck, 'imi_to_tango', 10, 4);
+  check(words.questions.length === 10 && words.answer_type === 'choice', '10 choice questions');
+  check(
+    words.questions.every(
+      (q) =>
+        Boolean(q.prompt.meaning) &&
+        q.prompt.surface === '' &&
+        q.prompt.reading === '' &&
+        q.prompt.segments.length === 0,
+    ),
+    'the prompt is the meaning alone — the word and its reading are the answer',
+  );
+  check(
+    words.questions.every(
+      (q) => q.options.length === 4 && q.options.every((o) => (o.segments ?? []).length > 0),
+    ),
+    'four word options, each carrying furigana for after the answer',
+  );
+
+  const fits = (surface: string, meaning: string) =>
+    (meaningsOf.get(surface) ?? []).some((m) => meaningsTooClose(m, meaning));
+  let lookAlike = 0;
+  let rightWord = 0;
+  for (const question of words.questions) {
+    const right = question.options.find((o) => fits(o.text, question.prompt.meaning ?? ''))!;
+    const others = question.options.filter((o) => o !== right);
+    if (others.some((o) => [...o.text].some((c) => hasKanji(c) && right.text.includes(c)))) {
+      lookAlike += 1;
+    }
+    const result = gradeOffline(words.id, question.id, { optionId: right.id });
+    if (result.is_correct && result.correct_option_id === right.id) rightWord += 1;
+  }
+  check(lookAlike >= 6, `most questions offer a word sharing a kanji with the answer (${lookAlike} of 10)`);
+  check(rightWord === 10, `the word that means it is graded right (${rightWord} of 10)`);
+  const wordsOp = finishedOperation(words.id) as Record<string, any> | null;
+  check(wordsOp?.mode === 'imi_to_tango', 'the outbox names the exercise');
+  check(
+    (wordsOp?.answers ?? []).every(
+      (answer: any) => typeof answer.chosen_word === 'string' && answer.chosen_meaning === undefined,
+    ),
+    'each answer is sent as the word picked',
+  );
+
+  const ambiguous = buildOfflineSession(deck, 'imi_to_tango', 500, 4).questions.filter(
+    (q) => q.options.filter((o) => fits(o.text, q.prompt.meaning ?? '')).length !== 1,
+  );
+  check(ambiguous.length === 0, 'across all words: exactly one option means the meaning shown');
 
   // ------------------------------------------------------------ safety ----
   console.log('\n--- safety ---');

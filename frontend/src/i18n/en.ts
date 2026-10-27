@@ -57,6 +57,7 @@ export const en = {
   'home.noDecks': 'No decks yet. The library comes from KanjiBase: a course appears here once it is released there.',
   'home.pickMeanings': 'Pick the meanings',
   'home.typeReadings': 'Type the readings',
+  'home.pickWords': 'Pick the words',
   'home.readerTitle': 'Read anything',
   'home.readerBody':
     'Paste any Japanese text into the reader. Every word it recognises gets furigana — hidden until you tap it, so you can check yourself before you look.',
@@ -106,6 +107,9 @@ export const en = {
   'practice.chooseMode': '2 · Choose an exercise',
   'practice.modeChoice': 'Multiple choice',
   'practice.modeChoiceHint': 'See a word, pick the right meaning out of four. 一年生 → “first-year student”',
+  'practice.modeWord': 'Pick the word',
+  'practice.modeWordHint':
+    'See a meaning, pick the word that says it out of look-alikes. “Tuesday” → 火曜日, not 水曜日',
   'practice.modeWriting': 'Writing',
   'practice.modeWritingHint':
     'See a word, type its reading in hiragana. One character off still earns half a point. 一年生 → いちねんせい',
@@ -133,6 +137,12 @@ export const en = {
   'quiz.pointsScored': '{score} points',
   'quiz.whatMeaning': 'What does this word mean?',
   'quiz.writeReading': 'Write the reading in hiragana',
+  'quiz.showChoiceFurigana': 'Show furigana on the choices',
+  'quiz.hideChoiceFurigana': 'Hide furigana on the choices',
+  'quiz.tapToShowChoiceFurigana': 'Tap anywhere to show furigana on the choices',
+  'quiz.tapToHideChoiceFurigana': 'Tap anywhere to hide furigana on the choices',
+  'quiz.spaceHint': 'or press Space',
+  'quiz.whichWord': 'Which word means this?',
   'quiz.hideFurigana': 'Hide furigana',
   'quiz.showFurigana': 'Show furigana',
   'quiz.correct': 'Correct',
@@ -140,6 +150,7 @@ export const en = {
   'quiz.notQuite': 'Not quite',
   'quiz.correctFeedback': 'Correct — {word} ({reading})',
   'quiz.wrongFeedback': 'Not quite. {word} ({reading}) means “{meaning}”.',
+  'quiz.wrongWordFeedback': 'Not quite. “{meaning}” is {word} ({reading}).',
   'quiz.nextQuestion': 'Next question',
   'quiz.previous': 'Previous',
   'quiz.answeredCount': '{count} of {total} answered',

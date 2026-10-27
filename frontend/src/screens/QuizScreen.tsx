@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import AnswerOption, { type AnswerState } from '../components/AnswerOption';
@@ -57,6 +57,15 @@ export default function QuizScreen({
   const { status: syncStatus, pendingCount, autoAllowed } = useSync();
   const { isOnline } = useNetwork();
   const [showRuby, setShowRuby] = useState(true);
+  //-- Meaning -> word: furigana on the word options. Off by default, since
+  //-- reading the kanji is the point; kept from question to question.
+  const [choiceRubyPreference, setChoiceRubyPreference] = useState(false);
+  //-- Once a question is answered its options show furigana anyway; toggling
+  //-- then changes only that question, not the preference.
+  const [choiceRubyOverride, setChoiceRubyOverride] = useState<{
+    questionId: string;
+    show: boolean;
+  } | null>(null);
 
   const quiz = useQuizSession({
     deckId,
@@ -69,6 +78,33 @@ export default function QuizScreen({
   });
   const isHomework = Boolean(assignmentId ?? quiz.session?.assignment_id);
   const [confirmingSubmit, setConfirmingSubmit] = useState(false);
+
+  // Space moves on once a question is answered — the same as pressing "Next
+  // question" (or "See results" after the last one). Web only: a phone has no
+  // keyboard to press it on.
+  const canAdvance =
+    quiz.status === 'ready' && !quiz.isFinished && !quiz.isTest && quiz.result !== null;
+  const advance = useRef(quiz.next);
+  advance.current = quiz.next;
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !canAdvance || typeof window === 'undefined') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== 'Space' && event.key !== ' ') return;
+      const target = event.target as HTMLElement | null;
+      // Typing a space is still typing.
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) {
+        return;
+      }
+      // Caught before any button sees it, so a focused button cannot act on
+      // the same press, and the page does not scroll.
+      event.preventDefault();
+      event.stopPropagation();
+      // Holding the key down must not race through the questions.
+      if (!event.repeat) advance.current();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [canAdvance]);
 
   if (quiz.status === 'loading') {
     return (
@@ -204,6 +240,12 @@ export default function QuizScreen({
   const { question, result, isTest } = quiz;
   const answered = result !== null;
   const isTyped = question.answer_type === 'text';
+  // Meaning → word: the prompt is a meaning and the options are words.
+  const askedMeaning = question.prompt.meaning ?? null;
+  const showChoiceRuby =
+    choiceRubyOverride?.questionId === question.id
+      ? choiceRubyOverride.show
+      : answered || choiceRubyPreference;
 
   //-- While a test is being sat, the only thing an option knows is whether it
   //-- is the one picked. Correctness arrives with the marks, not before.
@@ -232,7 +274,28 @@ export default function QuizScreen({
   // their own taps — the innermost pressable wins. Only where furigana exists:
   // a reading exercise hides it on purpose.
   const tapAnywhere = (isCompact || Platform.OS !== 'web') && !isTyped;
-  const toggleRuby = () => setShowRuby((current) => !current);
+  const toggleRuby = askedMeaning
+    ? () =>
+        answered
+          ? setChoiceRubyOverride({ questionId: question.id, show: !showChoiceRuby })
+          : setChoiceRubyPreference(!showChoiceRuby)
+    : () => setShowRuby((current) => !current);
+  const rubyShown = askedMeaning ? showChoiceRuby : showRuby;
+  const toggleLabel = askedMeaning
+    ? tapAnywhere
+      ? rubyShown
+        ? t('quiz.tapToHideChoiceFurigana')
+        : t('quiz.tapToShowChoiceFurigana')
+      : rubyShown
+        ? t('quiz.hideChoiceFurigana')
+        : t('quiz.showChoiceFurigana')
+    : tapAnywhere
+      ? rubyShown
+        ? t('quiz.tapToHideFurigana')
+        : t('quiz.tapToShowFurigana')
+      : rubyShown
+        ? t('quiz.hideFurigana')
+        : t('quiz.showFurigana');
 
   const page = (
     <>
@@ -251,29 +314,36 @@ export default function QuizScreen({
       <Card>
         <View style={styles.promptBlock}>
           <Text style={[styles.eyebrow, { color: palette.primary }]}>
-            {isTyped ? t('quiz.writeReading') : t('quiz.whatMeaning')}
+            {isTyped
+              ? t('quiz.writeReading')
+              : askedMeaning
+                ? t('quiz.whichWord')
+                : t('quiz.whatMeaning')}
           </Text>
 
-          <View style={styles.word}>
-            <Ruby
-              segments={question.prompt.segments}
-              size={isWide ? 52 : 40}
-              // A reading exercise would give itself away with furigana on.
-              showRuby={!isTyped && showRuby}
-            />
-          </View>
+          {askedMeaning ? (
+            <Text
+              style={[styles.meaning, { color: palette.text, fontSize: isWide ? 34 : 26 }]}
+              selectable
+            >
+              {askedMeaning}
+            </Text>
+          ) : (
+            <View style={styles.word}>
+              <Ruby
+                segments={question.prompt.segments}
+                size={isWide ? 52 : 40}
+                // A reading exercise would give itself away with furigana on.
+                showRuby={!isTyped && showRuby}
+              />
+            </View>
+          )}
 
+          {/* When the prompt is a meaning, the toggle is for the word options
+              below; their furigana also appears by itself once answered. */}
           {isTyped ? null : (
             <Pressable onPress={toggleRuby} accessibilityRole="button">
-              <Text style={[styles.toggle, { color: palette.primary }]}>
-                {tapAnywhere
-                  ? showRuby
-                    ? t('quiz.tapToHideFurigana')
-                    : t('quiz.tapToShowFurigana')
-                  : showRuby
-                    ? t('quiz.hideFurigana')
-                    : t('quiz.showFurigana')}
-              </Text>
+              <Text style={[styles.toggle, { color: palette.primary }]}>{toggleLabel}</Text>
             </Pressable>
           )}
         </View>
@@ -303,6 +373,8 @@ export default function QuizScreen({
                 label={option.text}
                 badge={OPTION_BADGES[position] ?? String(position + 1)}
                 state={stateFor(option.id)}
+                segments={option.segments}
+                showReading={showChoiceRuby}
                 // A test lets you change your mind right up until you hand in.
                 disabled={(answered && !isTest) || quiz.isSubmitting}
                 onPress={() =>
@@ -370,6 +442,21 @@ export default function QuizScreen({
                 </Text>
               </View>
             </Card>
+          ) : askedMeaning ? (
+            <Banner tone={feedbackTone}>
+              {(() => {
+                const right = question.options.find(
+                  (option) => option.id === result.correct_option_id,
+                );
+                const word = right?.text ?? '';
+                const reading = (right?.segments ?? [])
+                  .map((segment) => segment.ruby ?? segment.text)
+                  .join('');
+                return result.is_correct
+                  ? t('quiz.correctFeedback', { word, reading })
+                  : t('quiz.wrongWordFeedback', { word, reading, meaning: askedMeaning });
+              })()}
+            </Banner>
           ) : (
             <Banner tone={feedbackTone}>
               {result.is_correct
@@ -398,6 +485,11 @@ export default function QuizScreen({
             onPress={quiz.next}
             fullWidth={!isWide}
           />
+          {Platform.OS === 'web' && !isCompact ? (
+            <Text style={[styles.keyHint, { color: palette.textMuted }]}>
+              {t('quiz.spaceHint')}
+            </Text>
+          ) : null}
         </View>
       ) : null}
 
@@ -467,9 +559,19 @@ const styles = StyleSheet.create({
   word: {
     paddingVertical: spacing.md,
   },
+  meaning: {
+    fontWeight: '700',
+    textAlign: 'center',
+    paddingVertical: spacing.md,
+  },
   toggle: {
     fontSize: 14,
     fontWeight: '600',
+  },
+  keyHint: {
+    fontSize: 12,
+    textAlign: 'center',
+    marginTop: -spacing.sm,
   },
   options: {
     gap: spacing.md,

@@ -121,11 +121,18 @@ export type QuestionPrompt = {
   /** Empty for reading exercises — the client must not know the answer. */
   reading: string;
   segments: RubySegment[];
+  /**
+   * Meaning → word: the meaning asked about. Then the word is the answer, so
+   * `kanji`, `surface`, `reading` and `segments` are empty.
+   */
+  meaning?: string | null;
 };
 
 export type QuizOption = {
   id: string;
   text: string;
+  /** An option that is a Japanese word: its furigana, shown after answering. */
+  segments?: RubySegment[] | null;
 };
 
 export type QuizQuestion = {

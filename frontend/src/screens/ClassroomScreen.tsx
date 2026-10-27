@@ -322,6 +322,7 @@ export default function ClassroomScreen({ classroomId }: Props) {
                     choices={[
                       { value: 'tango_to_imi', label: t('home.pickMeanings') },
                       { value: 'tango_to_reading', label: t('home.typeReadings') },
+                      { value: 'imi_to_tango', label: t('home.pickWords') },
                     ]}
                   />
                 </View>

@@ -23,7 +23,8 @@ More so a teacher's ten entries stay readable.
 Practice is deliberately **not** in the menu. You reach it from the **Decks** page, which lists
 every deck you can study and asks for two things before starting: *which deck* and *which exercise*.
 That way you always know what you are about to practise, and the deck list is also where you edit a
-deck. Every deck in it is downloaded to the device by the next sync, marked *on this device*.
+deck. Every deck in it is downloaded to the device by the next sync; one that is not there yet is
+flagged *Not on this device yet*.
 
 `src/navigation/routes.ts` is the only file that knows the menu: labels live with the menu entries
 rather than on the routes, so "is it in the menu" and "what is it called" are one decision instead
@@ -35,6 +36,17 @@ of two that can disagree. `quiz`, `classroom` and `login` are simply absent from
 | ---- | ------- | ---------- | ------- |
 | **Word → meaning** | 一年生 (with furigana) | pick 1 of 4 meanings | 1 point |
 | **Word → reading** | 一年生 (no furigana) | type いちねんせい | 1 point, or **½ point if you are one character off** |
+| **Meaning → word** (*Pick the word*) | “student prvního ročníku, prvák” | pick 1 of 4 words, without furigana until you answer (or switch it on) | 1 point |
+
+The wrong options are **look-alikes**, not random words: words sharing a kanji come first (火曜日
+among 月曜日, 水曜日, 日曜日), then words of the same kind (a verb among verbs). A wrong option never
+means the same as the answer, so there is always exactly one right one. The rule lives in
+`backend/app/services/generators/similarity.py` and its port `frontend/src/offline/similarity.ts`,
+held together by `data/distractor-fixtures.json`.
+
+After each answer the right one is shown, the last question included: the results only open on
+*See results*. On a computer, **Space** does the same as the Next button (except while typing in
+the answer box).
 
 Typed answers are aligned against the correct reading, so the exact characters you got wrong are
 highlighted — and so are the ones you left out. You can type romaji (`ichinensei`) and it is
@@ -633,7 +645,7 @@ pair means changing that one module.
 kantanji/
 ├── data/                             # the garden catalogue and shared test fixtures
 │   ├── plants.json
-│   ├── grading-fixtures.json, care-fixtures.json
+│   ├── grading-fixtures.json, care-fixtures.json, distractor-fixtures.json
 │   └── bamboo.png
 ├── kanjibase/                        # the KanjiBase data server's web UI and reference data
 │   └── data/samples/elementary-1-80.json   # sample course, in KanjiBase's format
@@ -848,15 +860,16 @@ python -m pytest
 cd frontend
 npm run check:offline      # all five below
 npm run check:grading      # TS grading vs the shared fixtures
-npm run check:quiz         # generators + grading invariants, and the outbox payload
+npm run check:quiz         # generators + grading invariants, distractor fixtures, the outbox payload
 npm run check:analyzer     # offline furigana vs the server's own analyser
 npm run check:garden       # TS garden rules vs data/care-fixtures.json, and queue replay
 npm run check:sync         # sessions played by the TS engine, re-graded by the real server
 npm run check:pwa          # headless Chrome: install, stop the server, practise, recover
 ```
 
-The device runs TypeScript ports of the grading, furigana and garden rules, so they are checked
-from both sides: `data/grading-fixtures.json` and `data/care-fixtures.json` are read by
+The device runs TypeScript ports of the grading, distractor, furigana and garden rules, so they are
+checked from both sides: `data/grading-fixtures.json`, `data/distractor-fixtures.json` and
+`data/care-fixtures.json` are read by
 `smoke_test.py` *and* by the TS checks, and `check:analyzer` / `check:sync` compare the ports
 against the live backend. `check:sync` earned its place on its first run: it caught the device
 previewing half a point for an empty answer to a one-kana word, which the server scores zero.

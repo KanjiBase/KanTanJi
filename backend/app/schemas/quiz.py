@@ -35,18 +35,25 @@ class CreateSessionRequest(BaseModel):
 
 
 class QuestionPrompt(BaseModel):
-    """What the learner is shown: the word, with furigana kept separate."""
+    """What the learner is shown: the word, with furigana kept separate.
+
+    Meaning → word shows only ``meaning``: the word is the answer, so
+    ``surface``, ``reading`` and ``segments`` are left empty.
+    """
 
     vocab_id: str
     kanji: str
     surface: str
     reading: str
     segments: list[RubySegment]
+    meaning: str | None = None
 
 
 class OptionPublic(BaseModel):
     id: str
     text: str
+    #: Furigana of an option that is a Japanese word, to show after answering.
+    segments: list[RubySegment] | None = None
 
 
 class QuestionPublic(BaseModel):
@@ -61,14 +68,20 @@ class QuestionPublic(BaseModel):
     @classmethod
     def from_question(cls, question: GeneratedQuestion, index: int) -> "QuestionPublic":
         item = question.prompt
-        # A reading exercise must not leak the reading it is asking for.
-        hide_reading = question.answer_type == "text"
-        return cls(
-            id=question.id,
-            index=index,
-            answer_type=question.answer_type,
-            points=question.points,
-            prompt=QuestionPrompt(
+        if question.prompt_kind == "meaning":
+            # Meaning → word: the word is the answer, so only its meaning shows.
+            prompt = QuestionPrompt(
+                vocab_id=item.id,
+                kanji="",
+                surface="",
+                reading="",
+                segments=[],
+                meaning=question.prompt_meaning,
+            )
+        else:
+            # A reading exercise must not leak the reading it is asking for.
+            hide_reading = question.answer_type == "text"
+            prompt = QuestionPrompt(
                 vocab_id=item.id,
                 kanji=item.kanji,
                 surface=item.surface,
@@ -76,8 +89,16 @@ class QuestionPublic(BaseModel):
                 segments=(
                     [RubySegment(text=item.surface)] if hide_reading else item.segments
                 ),
-            ),
-            options=[OptionPublic(id=o.id, text=o.text) for o in question.options],
+            )
+        return cls(
+            id=question.id,
+            index=index,
+            answer_type=question.answer_type,
+            points=question.points,
+            prompt=prompt,
+            options=[
+                OptionPublic(id=o.id, text=o.text, segments=o.segments) for o in question.options
+            ],
         )
 
 

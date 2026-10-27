@@ -34,8 +34,12 @@ from app.services.deck_io import deck_to_document, parse_deck_document
 from app.services.furigana import parse_tango, reading_of, surface_of
 from app.services.generators import FULL_CREDIT, PARTIAL_CREDIT, GeneratorContext
 from app.services.garden_service import GardenService
+from app.models.deck import VocabItem
+from app.services.generators import similarity
+from app.services.generators.imi_to_tango import ImiToTangoGenerator
+from app.services.generators.tango_to_imi import TangoToImiGenerator
 from app.services.generators.tango_to_reading import TangoToReadingGenerator
-from app.services.kana import diff_readings, normalise_reading
+from app.services.kana import diff_readings, is_kanji, normalise_reading
 from app.services.quiz_service import QuizService
 
 settings = get_settings()
@@ -82,6 +86,60 @@ for case in FIXTURES:
     print(f"{typed:<14} vs {expected:<10} distance={distance:<2} credit={credit:<4} {marks}")
     assert distance == case["distance"], (typed, expected, distance, case["distance"])
     assert credit == case["credit"], (typed, expected, credit, case["credit"])
+
+# ---------------------------------------------------------- distractors ----
+# The rule that picks look-alike wrong options, checked against the same cases
+# as its TypeScript port (`frontend/scripts/check-offline-quiz.mts`).
+DISTRACTORS = json.loads(
+    (settings.data_dir / "distractor-fixtures.json").read_text(encoding="utf-8")
+)
+
+
+def fixture_item(word: dict) -> VocabItem:
+    return VocabItem(
+        id=word["id"],
+        deck_id="",
+        kanji="",
+        tango_raw=word["surface"],
+        surface=word["surface"],
+        reading=word["reading"],
+        segments=[],
+        imi=word["meaning"],
+        labels=word["labels"],
+    )
+
+
+print("\n--- distractors (shared fixtures) ---")
+WORDS = {word["id"]: word for word in DISTRACTORS["words"]}
+ITEMS = [fixture_item(word) for word in DISTRACTORS["words"]]
+BY_ID = {item.id: item for item in ITEMS}
+fixture_lesson = lambda item: WORDS[item.id]["lesson"]  # noqa: E731
+
+for case in DISTRACTORS["word_type"]:
+    got = similarity.word_type(fixture_item({**case, "id": "x", "reading": "", "meaning": ""}))
+    assert got == case["type"], (case, got)
+for case in DISTRACTORS["score"]:
+    got = similarity.score(
+        fixture_item(case["candidate"]), fixture_item(case["prompt"]), lambda item: (
+            case["candidate"]["lesson"] if item.id == case["candidate"]["id"] else case["prompt"]["lesson"]
+        )
+    )
+    assert got == case["score"], (case["prompt"]["surface"], case["candidate"]["surface"], got)
+for case in DISTRACTORS["too_close"]:
+    assert similarity.meanings_too_close(case["a"], case["b"]) == case["close"], case
+for case in DISTRACTORS["picks"]:
+    picked = similarity.pick_distractors(
+        BY_ID[case["prompt"]], ITEMS, case["count"], lambda item: item.imi, None, fixture_lesson
+    )
+    assert [item.id for item in picked] == case["expected"], (case, [i.surface for i in picked])
+    print(
+        f"{BY_ID[case['prompt']].surface:<6} -> "
+        + ", ".join(f"{item.surface} ({item.imi})" for item in picked)
+    )
+print(
+    f"{len(DISTRACTORS['word_type'])} word types, {len(DISTRACTORS['score'])} scores, "
+    f"{len(DISTRACTORS['too_close'])} meaning pairs, {len(DISTRACTORS['picks'])} picks agree"
+)
 
 # ------------------------------------------------------------------- JWT ----
 print("\n--- json web tokens ---")
@@ -164,6 +222,40 @@ async def _check_grading() -> None:
         )
         assert all(question.expected_text for question in pool)
         print(f"{len(pool)} of {len(deck.vocab)} words are usable for the reading exercise")
+
+        # Both multiple-choice exercises: one right answer per question — no
+        # wrong option that means the same as any listing of the word, under
+        # any of its own listings — and mostly look-alikes sharing a kanji.
+        meanings_of: dict[str, list[str]] = {}
+        for item in deck.vocab:
+            meanings_of.setdefault(item.surface, []).append(item.imi)
+        context = GeneratorContext(question_count=500, choice_count=4)
+        for generator in (TangoToImiGenerator(), ImiToTangoGenerator()):
+            questions = generator.generate(deck, context)
+            sharing = 0
+            for question in questions:
+                word = question.prompt.surface
+                texts = [option.text for option in question.options]
+                assert len(texts) == 4 and len(set(texts)) == 4, texts
+                right = next(o for o in question.options if o.id == question.correct_option_id)
+                wrong = [o.text for o in question.options if o is not right]
+                if generator.key == "imi_to_tango":
+                    assert right.text == word and question.prompt_meaning
+                    assert all(option.segments for option in question.options)
+                    wrong_meanings = [m for text in wrong for m in meanings_of[text]]
+                    sharing += any(c in "".join(wrong) for c in word if is_kanji(c))
+                else:
+                    assert right.text == question.prompt.imi
+                    wrong_meanings = wrong
+                assert not any(
+                    similarity.meanings_too_close(m, answer)
+                    for m in wrong_meanings
+                    for answer in meanings_of[word]
+                ), (word, wrong_meanings)
+            print(f"{generator.key}: {len(questions)} questions, each with one right answer")
+            if generator.key == "imi_to_tango":
+                print(f"  {sharing} of {len(questions)} offer a look-alike sharing a kanji")
+                assert sharing > len(questions) * 0.6, sharing
 
 
 asyncio.run(check_grading())
@@ -284,7 +376,7 @@ with TestClient(app) as client:
     assert decks[0]["id"] == DECK
 
     modes = client.get("/api/v1/quiz/modes").json()["modes"]
-    assert {m["key"] for m in modes} == {"tango_to_imi", "tango_to_reading"}
+    assert {m["key"] for m in modes} == {"tango_to_imi", "tango_to_reading", "imi_to_tango"}
 
     # The seeded demo account must work — it is what the login screen advertises.
     login = client.post("/api/v1/auth/login", json={"username": "demo", "password": "demo1234"})
@@ -466,6 +558,26 @@ with TestClient(app) as client:
     ).json()
     print(f"typed answer for {question['prompt']['surface']}: expected {typed['expected_text']}")
     assert typed["diff"]
+
+    # Meaning -> word: the prompt is only the meaning; the word is the answer.
+    words = client.post(
+        "/api/v1/quiz/sessions",
+        json={"deck_id": DECK, "mode": "imi_to_tango", "question_count": 2, "choice_count": 4},
+        headers=auth,
+    )
+    assert words.status_code == 201, words.text
+    question = words.json()["questions"][0]
+    prompt = question["prompt"]
+    assert prompt["meaning"] and prompt["surface"] == prompt["reading"] == "" and prompt["segments"] == []
+    assert len(question["options"]) == 4 and all(o["segments"] for o in question["options"])
+    marked = client.post(
+        f"/api/v1/quiz/sessions/{words.json()['id']}/answers",
+        json={"question_id": question["id"], "option_id": question["options"][0]["id"]},
+        headers=auth,
+    ).json()
+    right = next(o["text"] for o in question["options"] if o["id"] == marked["correct_option_id"])
+    options = [o["text"] for o in question["options"]]
+    print(f"meaning -> word: '{prompt['meaning']}' is {right}; options {options}")
 
     # -- custom decks -------------------------------------------------------
     print("\n--- custom decks ---")

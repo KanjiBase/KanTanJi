@@ -42,6 +42,8 @@ class PracticeAnswer(BaseModel):
     chosen_meaning: str | None = Field(default=None, max_length=500)
     #: Word → reading: what the learner typed. Empty means "left unanswered".
     text: str | None = Field(default=None, max_length=200)
+    #: Meaning → word: the word the learner picked, as it was written.
+    chosen_word: str | None = Field(default=None, max_length=100)
 
 
 class PracticeFinished(_Operation):
@@ -58,7 +60,7 @@ class PracticeFinished(_Operation):
     #: from. Omitted by older clients, which means "the whole deck".
     lesson_keys: list[str] | None = Field(default=None, max_length=200)
     max_level: int | None = Field(default=None, ge=0, le=9)
-    #: The language the meanings were shown in (word -> meaning). Omitted by
+    #: The language the meanings were shown in (word <-> meaning). Omitted by
     #: older clients, which means the library's primary language.
     meaning_language: str | None = Field(default=None, max_length=8)
     answers: list[PracticeAnswer] = Field(min_length=1, max_length=100)

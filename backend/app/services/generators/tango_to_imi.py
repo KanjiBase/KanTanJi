@@ -4,20 +4,17 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from app.models.deck import Deck, VocabItem
+from app.models.deck import Deck
 from app.services.generators.base import (
     AnswerType,
     GeneratedQuestion,
     GeneratorContext,
     QuestionOption,
+    lesson_lookup,
     new_question_id,
     usable_vocab,
 )
-
-
-def _normalise(meaning: str) -> str:
-    """Key used to detect meanings that would make an option indistinguishable."""
-    return " ".join(meaning.lower().split())
+from app.services.generators.similarity import pick_distractors
 
 
 class TangoToImiGenerator:
@@ -33,43 +30,33 @@ class TangoToImiGenerator:
         if len(pool) < 2:
             return []
 
-        # One representative per distinct meaning, so distractors can never be
-        # a second correct answer.
-        by_meaning: dict[str, list[VocabItem]] = {}
-        for item in pool:
-            by_meaning.setdefault(_normalise(item.meaning_in(language)), []).append(item)
+        def meaning(item) -> str:
+            return item.meaning_in(language)
 
-        choice_count = max(2, min(context.choice_count, len(by_meaning)))
+        lesson_of = lesson_lookup(deck)
         prompts = rng.sample(pool, k=min(context.question_count, len(pool)))
 
-        return [
-            self._build_question(prompt, by_meaning, choice_count, rng, language) for prompt in prompts
-        ]
-
-    def _build_question(
-        self,
-        prompt: VocabItem,
-        by_meaning: dict[str, list[VocabItem]],
-        choice_count: int,
-        rng,
-        language: str | None = None,
-    ) -> GeneratedQuestion:
-        correct_key = _normalise(prompt.meaning_in(language))
-        distractor_keys = [key for key in by_meaning if key != correct_key]
-        picked = rng.sample(distractor_keys, k=min(choice_count - 1, len(distractor_keys)))
-
-        options = [QuestionOption(id=new_question_id(), text=prompt.meaning_in(language))]
-        correct_option_id = options[0].id
-        for key in picked:
-            options.append(
-                QuestionOption(id=new_question_id(), text=by_meaning[key][0].meaning_in(language))
+        questions: list[GeneratedQuestion] = []
+        for prompt in prompts:
+            # The words most easily mistaken for this one (see similarity.py);
+            # none of them can mean the same, so there is one right answer.
+            picked = pick_distractors(
+                prompt, pool, max(1, context.choice_count - 1), meaning, rng, lesson_of
             )
+            if not picked:
+                continue
 
-        rng.shuffle(options)
-        return GeneratedQuestion(
-            id=new_question_id(),
-            prompt=prompt,
-            answer_type="choice",
-            options=options,
-            correct_option_id=correct_option_id,
-        )
+            options = [QuestionOption(id=new_question_id(), text=meaning(prompt))]
+            correct_option_id = options[0].id
+            options += [QuestionOption(id=new_question_id(), text=meaning(item)) for item in picked]
+            rng.shuffle(options)
+            questions.append(
+                GeneratedQuestion(
+                    id=new_question_id(),
+                    prompt=prompt,
+                    answer_type="choice",
+                    options=options,
+                    correct_option_id=correct_option_id,
+                )
+            )
+        return questions

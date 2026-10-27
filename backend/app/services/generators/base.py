@@ -18,9 +18,9 @@ from __future__ import annotations
 import random
 import uuid
 from dataclasses import dataclass, field
-from typing import ClassVar, Literal, Protocol, runtime_checkable
+from typing import Callable, ClassVar, Literal, Protocol, runtime_checkable
 
-from app.models.deck import Deck, VocabItem
+from app.models.deck import Deck, RubySegment, VocabItem
 from app.services.kana import DiffCell
 
 AnswerType = Literal["choice", "text"]
@@ -44,6 +44,9 @@ def credit_for(distance: int) -> float:
 class QuestionOption:
     id: str
     text: str
+    #: Furigana for an option that is a Japanese word (meaning → word), shown
+    #: once the question has been answered.
+    segments: list[RubySegment] | None = None
 
 
 @dataclass
@@ -53,6 +56,12 @@ class GeneratedQuestion:
     id: str
     prompt: VocabItem
     answer_type: AnswerType = "choice"
+    #: What the learner is shown: the word (``word``), or only its meaning
+    #: (``meaning``, for meaning → word), in which case the word is the answer
+    #: and must stay hidden.
+    prompt_kind: Literal["word", "meaning"] = "word"
+    #: The meaning shown, for a ``meaning`` prompt.
+    prompt_meaning: str | None = None
 
     # choice questions
     options: list[QuestionOption] = field(default_factory=list)
@@ -131,3 +140,9 @@ def usable_vocab(deck: Deck, context: GeneratorContext | None = None) -> list[Vo
     language = context.language if context else None
     pool = deck.vocab_in(context.lesson_keys, context.max_level) if context else deck.vocab
     return [item for item in pool if item.meaning_in(language) and item.surface]
+
+
+def lesson_lookup(deck: Deck) -> Callable[[VocabItem], str | None]:
+    """Which lesson of a course each word is taught in (``None`` outside courses)."""
+    lessons = {item.id: entry.lesson for entry in deck.entries for item in entry.vocab}
+    return lambda item: lessons.get(item.id)

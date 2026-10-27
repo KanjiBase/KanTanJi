@@ -26,6 +26,8 @@ import type {
 
 export type QuizStatus = 'loading' | 'ready' | 'error';
 
+const isTestMode = (session: QuizSession | null) => session?.mode === 'test';
+
 export type UseQuizSessionOptions = {
   deckId?: string;
   mode?: string;
@@ -114,6 +116,9 @@ export function useQuizSession({
   //-- accumulated one answer at a time.
   const [submissionOverride, setSubmissionOverride] = useState<SubmissionSummary | null>(null);
   const [bambooOverride, setBambooOverride] = useState<number | null>(null);
+  //-- Practice stays on the last question after it is answered, so its right
+  //-- answer can be seen; the results follow on "See results".
+  const [resultsShown, setResultsShown] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -128,6 +133,7 @@ export function useQuizSession({
     setSubmissionOverride(null);
     setBambooOverride(null);
     setIsQueued(false);
+    setResultsShown(false);
 
     (async () => {
       try {
@@ -188,7 +194,10 @@ export function useQuizSession({
   const score = answered.reduce((total, item) => total + item.score, 0);
   const bambooEarned =
     bambooOverride ?? answered.reduce((total, item) => total + item.bamboo_awarded, 0);
-  const isFinished = questions.length > 0 && answered.length === questions.length;
+  const allAnswered = questions.length > 0 && answered.length === questions.length;
+  //-- A handed-in test goes straight to its marks: there is no single "last
+  //-- question" to dwell on.
+  const isFinished = allAnswered && (resultsShown || isTestMode(session));
   const isLastQuestion = index === questions.length - 1;
   //-- Points available. Equals the question count unless a teacher weighted them.
   const maxScore = questions.reduce((total, item) => total + (item.points ?? 1), 0);
@@ -234,7 +243,7 @@ export function useQuizSession({
    * in, so the student can go back and change their mind without the server
    * telling them what was right.
    */
-  const isTest = session?.mode === 'test';
+  const isTest = isTestMode(session);
   const [draft, setDraft] = useState<Record<string, AnswerInput>>({});
   const [isSubmitted, setIsSubmitted] = useState(false);
 
@@ -293,8 +302,13 @@ export function useQuizSession({
   );
 
   const next = useCallback(() => {
-    setIndex((current) => Math.min(current + 1, questions.length - 1));
-  }, [questions.length]);
+    // Past the last question there is nowhere to go but the results.
+    if (index >= questions.length - 1) {
+      if (allAnswered) setResultsShown(true);
+      return;
+    }
+    setIndex(index + 1);
+  }, [index, questions.length, allAnswered]);
 
   const restart = useCallback(() => setAttempt((current) => current + 1), []);
 

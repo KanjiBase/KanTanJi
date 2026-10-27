@@ -1,6 +1,12 @@
 import type { AnswerInput } from '../api/quiz';
 import type { AnswerResult, DeckDetail, QuizSession, SessionProgress } from '../types';
-import { tangoToImi, tangoToReading, type AnswerKey, type PoolOptions } from './generators';
+import {
+  imiToTango,
+  tangoToImi,
+  tangoToReading,
+  type AnswerKey,
+  type PoolOptions,
+} from './generators';
 import { creditFor, diffReadings, normaliseReading } from './kana';
 
 /**
@@ -23,7 +29,11 @@ import { creditFor, diffReadings, normaliseReading } from './kana';
 /** One answer exactly as given — what is sent to the server to re-grade. */
 export type RawAnswer = {
   vocab_id: string;
+  /** Word → meaning: the meaning picked, as shown. */
   chosen_meaning?: string;
+  /** Meaning → word: the word picked, as written. */
+  chosen_word?: string;
+  /** Word → reading: what was typed. */
   text?: string;
 };
 
@@ -78,7 +88,9 @@ export function buildOfflineSession(
   const generated =
     mode === 'tango_to_reading'
       ? tangoToReading(deck, questionCount, pool)
-      : tangoToImi(deck, questionCount, choiceCount, pool);
+      : mode === 'imi_to_tango'
+        ? imiToTango(deck, questionCount, choiceCount, pool)
+        : tangoToImi(deck, questionCount, choiceCount, pool);
 
   if (generated.questions.length === 0) {
     throw new OfflineQuizError('offline.notEnoughData');
@@ -177,10 +189,15 @@ export function gradeOffline(
     if (!('optionId' in input)) throw new OfflineQuizError('offline.sessionExpired');
     selectedOptionId = input.optionId;
     credit = input.optionId === key.correctOptionId ? 1 : 0;
-    state.raw.set(questionId, {
-      vocab_id: key.vocabId,
-      chosen_meaning: state.optionText.get(questionId)?.get(input.optionId) ?? '',
-    });
+    // Sent as what was shown, not as an id the server never saw: a meaning,
+    // or for meaning → word the word itself.
+    const chosen = state.optionText.get(questionId)?.get(input.optionId) ?? '';
+    state.raw.set(
+      questionId,
+      state.mode === 'imi_to_tango'
+        ? { vocab_id: key.vocabId, chosen_word: chosen }
+        : { vocab_id: key.vocabId, chosen_meaning: chosen },
+    );
   } else {
     const typed = normaliseReading('text' in input ? input.text : '');
     submittedText = typed;

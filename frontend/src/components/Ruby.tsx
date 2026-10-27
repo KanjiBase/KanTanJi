@@ -9,6 +9,10 @@ type Props = {
   /** Font size of the word itself; furigana scales with it. */
   size?: number;
   showRuby?: boolean;
+  /** Colour of the word itself. Defaults to the text colour. */
+  color?: string;
+  /** Off inside a button, where selecting text would fight the tap. */
+  selectable?: boolean;
 };
 
 /**
@@ -18,7 +22,13 @@ type Props = {
  * Hidden furigana keeps its line — it is only made transparent — so showing or
  * hiding it never moves the word, or anything below it, on the screen.
  */
-export default function Ruby({ segments, size = 44, showRuby = true }: Props) {
+export default function Ruby({
+  segments,
+  size = 44,
+  showRuby = true,
+  color,
+  selectable = true,
+}: Props) {
   const { palette } = useTheme();
   const rubySize = Math.max(11, Math.round(size * 0.34));
 
@@ -46,8 +56,11 @@ export default function Ruby({ segments, size = 44, showRuby = true }: Props) {
             {segment.ruby ?? ' '}
           </Text>
           <Text
-            style={[styles.base, { fontSize: size, lineHeight: size * 1.2, color: palette.text }]}
-            selectable
+            style={[
+              styles.base,
+              { fontSize: size, lineHeight: size * 1.2, color: color ?? palette.text },
+            ]}
+            selectable={selectable}
             testID="ruby-base"
           >
             {segment.text}

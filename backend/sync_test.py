@@ -158,6 +158,54 @@ with TestClient(app) as client:
     assert result["bamboo_awarded"] == PER_POINT + PER_POINT // 2 + PER_POINT
     assert balance(student) == before + result["bamboo_awarded"]
 
+    # ----------------------------------------------- practice: meaning -> word --
+    print("\n--- practice, meaning -> word ---")
+    with_kanji = [item for item in vocab if any("一" <= ch <= "鿿" for ch in item["surface"])]
+    right, padded, also_right, mistaken, blank = with_kanji[60:65]
+    other = next(item for item in with_kanji if item["surface"] != mistaken["surface"])
+    answers = [
+        {"vocab_id": right["id"], "chosen_word": right["surface"]},
+        {"vocab_id": padded["id"], "chosen_word": f" {padded['surface']} "},
+        {"vocab_id": also_right["id"], "chosen_word": also_right["surface"]},
+        # A look-alike was picked: graded by the word, so it scores nothing.
+        {"vocab_id": mistaken["id"], "chosen_word": other["surface"]},
+        {"vocab_id": blank["id"]},  # left unanswered
+    ]
+    before = balance(student)
+    result = sync(
+        student,
+        [
+            op(
+                "practice.finished",
+                deck_id=DECK,
+                mode="imi_to_tango",
+                completed_at=(now() - timedelta(seconds=30)).isoformat(),
+                answers=answers,
+            )
+        ],
+    )["results"][0]
+    print(f"graded {result['score']}/{result['max_score']}, paid {result['bamboo_awarded']}")
+    assert result["status"] == "applied", result
+    assert (result["score"], result["max_score"]) == (3.0, 5.0), result
+    assert result["bamboo_awarded"] == 3 * PER_POINT
+    assert balance(student) == before + 3 * PER_POINT
+
+    # Sending a meaning where a word was asked for earns nothing.
+    result = sync(
+        student,
+        [
+            op(
+                "practice.finished",
+                deck_id=DECK,
+                mode="imi_to_tango",
+                completed_at=now().isoformat(),
+                answers=[{"vocab_id": right["id"], "chosen_meaning": right["imi"]}],
+            )
+        ],
+    )["results"][0]
+    assert result["status"] == "applied" and result["score"] == 0.0, result
+    print("a meaning sent for meaning -> word scores 0")
+
     # ------------------------------------------------------------ rejected --
     print("\n--- rejections ---")
     good = op(

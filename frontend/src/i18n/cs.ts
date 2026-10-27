@@ -54,6 +54,7 @@ export const cs: Dictionary = {
   'home.noDecks': 'Zatím žádné balíčky. Knihovna pochází z KanjiBase: kurz se tu objeví, jakmile ho tam vydají.',
   'home.pickMeanings': 'Vybírat významy',
   'home.typeReadings': 'Psát čtení',
+  'home.pickWords': 'Vybírat slova',
   'home.readerTitle': 'Čtěte cokoliv',
   'home.readerBody':
     'Vložte do čtečky libovolný japonský text. Každé rozpoznané slovo dostane furiganu — skrytou, dokud na ni neklepnete, abyste se mohli nejdřív vyzkoušet.',
@@ -105,6 +106,9 @@ export const cs: Dictionary = {
   'practice.modeChoice': 'Výběr ze čtyř',
   'practice.modeChoiceHint':
     'Uvidíte slovo a vyberete správný význam ze čtyř. 一年生 → „student prvního ročníku“',
+  'practice.modeWord': 'Výběr slova',
+  'practice.modeWordHint':
+    'Uvidíte význam a mezi podobnými slovy vyberete to, které ho vyjadřuje. „úterý“ → 火曜日, ne 水曜日',
   'practice.modeWriting': 'Psaní',
   'practice.modeWritingHint':
     'Uvidíte slovo a napíšete jeho čtení v hiraganě. Odchylka v jednom znaku stále získá půl bodu. 一年生 → いちねんせい',
@@ -131,6 +135,12 @@ export const cs: Dictionary = {
   'quiz.questionOf': 'Otázka {current} z {total}',
   'quiz.pointsScored': '{score} bodů',
   'quiz.whatMeaning': 'Co toto slovo znamená?',
+  'quiz.showChoiceFurigana': 'Zobrazit furiganu u možností',
+  'quiz.hideChoiceFurigana': 'Skrýt furiganu u možností',
+  'quiz.tapToShowChoiceFurigana': 'Klepněte kamkoli pro zobrazení furigany u možností',
+  'quiz.tapToHideChoiceFurigana': 'Klepněte kamkoli pro skrytí furigany u možností',
+  'quiz.spaceHint': 'nebo stiskněte mezerník',
+  'quiz.whichWord': 'Které slovo to znamená?',
   'quiz.writeReading': 'Napište čtení v hiraganě',
   'quiz.hideFurigana': 'Skrýt furiganu',
   'quiz.showFurigana': 'Zobrazit furiganu',
@@ -138,6 +148,7 @@ export const cs: Dictionary = {
   'quiz.halfPoint': 'O jeden znak vedle — půl bodu',
   'quiz.notQuite': 'Ne tak úplně',
   'quiz.correctFeedback': 'Správně — {word} ({reading})',
+  'quiz.wrongWordFeedback': 'Ne tak úplně. „{meaning}“ je {word} ({reading}).',
   'quiz.wrongFeedback': 'Ne tak úplně. {word} ({reading}) znamená „{meaning}“.',
   'quiz.nextQuestion': 'Další otázka',
   'quiz.previous': 'Předchozí',
