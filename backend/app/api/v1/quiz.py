@@ -119,7 +119,7 @@ async def answer_question(
         selected_option_id=question.answered_option_id,
         correct_option_id=question.correct_option_id,
         submitted_text=question.answered_text,
-        expected_text=question.expected_text,
+        expected_text=question.shown_answer or question.expected_text,
         diff=[DiffCellPublic.from_cell(cell) for cell in question.diff],
         progress=SessionProgress.from_session(session),
         bamboo_awarded=awarded,

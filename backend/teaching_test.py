@@ -478,6 +478,174 @@ with TestClient(app) as client:
     # A student must never see the results sheet.
     assert client.get("/api/v1/tests", headers=student["auth"]).status_code == 403
 
+    # ------------------------------------- typed answers, several right --
+    print()
+    print("--- typed answers that accept more than one form ---")
+    several = {
+        "title": "Several right answers",
+        "classroom_ids": [classroom["id"]],
+        "questions": [
+            {
+                "answer_type": "text",
+                "prompt": "student",
+                "expected_text": "学生",
+                "accept_kana": True,  # left for the server to work out
+                "accepted_answers": [
+                    {"text": "生徒"},
+                    {"text": "   "},  # the editor's spare row
+                    {"text": "生徒"},  # the same again
+                    {"text": "（学|がく）せい", "is_pattern": True},
+                ],
+            },
+            {
+                "answer_type": "text",
+                "prompt": "prvák",
+                "expected_text": "first-year student",
+                "accept_kana": True,  # no kanji, so nothing to do
+                "accepted_answers": [
+                    {"text": "(first[- ]year|freshman)( student)?", "is_pattern": True}
+                ],
+            },
+        ],
+    }
+    made = client.post("/api/v1/tests", json=several, headers=teacher["auth"])
+    assert made.status_code == 201, made.text
+    several_test = made.json()
+    kana_question, english_question = several_test["questions"]
+    assert kana_question["kana_answer"] == "がくせい", kana_question
+    assert [row["text"] for row in kana_question["accepted_answers"]] == ["生徒", "（学|がく）せい"]
+    assert english_question["kana_answer"] is None
+    print(
+        f"saved: kana form {kana_question['kana_answer']}, "
+        f"{len(kana_question['accepted_answers'])} more answers (blank and repeated rows dropped)"
+    )
+
+    as_student = client.get(f"/api/v1/tests/{several_test['id']}", headers=student["auth"]).json()
+    for question in as_student["questions"]:
+        assert question["kana_answer"] is None and question["accepted_answers"] == [], question
+    print("students see none of the accepted answers")
+
+    def sit(student_answers: dict[str, str]) -> dict[str, dict]:
+        """Hand in one paper; the results keyed by prompt."""
+        paper = client.post(
+            f"/api/v1/tests/{several_test['id']}/attempts", headers=student["auth"]
+        ).json()
+        prompt_of = {q["id"]: q["prompt"]["surface"] for q in paper["questions"]}
+        response = client.post(
+            f"/api/v1/quiz/sessions/{paper['id']}/submit",
+            json={
+                "answers": [
+                    {"question_id": qid, "text": student_answers[prompt]}
+                    for qid, prompt in prompt_of.items()
+                ]
+            },
+            headers=student["auth"],
+        )
+        assert response.status_code == 200, response.text
+        return {prompt_of[r["question_id"]]: r for r in response.json()["results"]}
+
+    # The answer box: kana for 学生 (romaji converts, an IME enters kanji), a
+    # plain box for an answer in Latin letters, which kana would garble.
+    paper = client.post(f"/api/v1/tests/{several_test['id']}/attempts", headers=student["auth"]).json()
+    boxes = {q["prompt"]["surface"]: q["typed_input"] for q in paper["questions"]}
+    assert boxes == {"student": "kana", "prvák": "text"}, boxes
+    print(f"answer boxes: {boxes}")
+
+    for kana_typed, english_typed, expected in [
+        ("学生", "Freshman", (1.0, "学生", 1.0)),
+        ("ガクセイ", "first year student", (1.0, "がくせい", 1.0)),
+        ("生徒", "First-Year", (1.0, "生徒", 1.0)),
+        ("学せい", "second-year student", (1.0, "学生", 0.0)),
+        ("がくせー", "first-year studnt", (0.5, "がくせい", 0.5)),
+    ]:
+        marked = sit({"student": kana_typed, "prvák": english_typed})
+        kana_result, english_result = marked["student"], marked["prvák"]
+        got = (kana_result["score"], kana_result["expected_text"], english_result["score"])
+        print(f"{kana_typed} / {english_typed} -> {got}")
+        assert got == expected, (kana_typed, english_typed, got)
+        # A pattern is never shown as the right answer.
+        for result in marked.values():
+            assert "|" not in (result["expected_text"] or ""), result
+
+    for bad, why in [
+        ([{"text": "(がく", "is_pattern": True}], "a pattern that does not compile"),
+        ([{"text": "がくせい|", "is_pattern": True}], "a pattern that matches an empty answer"),
+    ]:
+        payload = {
+            **several,
+            "questions": [{**several["questions"][0], "accepted_answers": bad}],
+        }
+        response = client.post("/api/v1/tests", json=payload, headers=teacher["auth"])
+        assert response.status_code == 400, (why, response.text)
+        print(f"rejected ({why}): {response.json()['detail']}")
+    for question, why in [
+        ({"expected_text": "鬱", "accept_kana": True}, "kana asked for, reading not known"),
+        ({"accept_kana": True, "kana_answer": "学せい"}, "a kana form with kanji in it"),
+    ]:
+        payload = {
+            **several,
+            "questions": [{**several["questions"][0], "accepted_answers": [], **question}],
+        }
+        response = client.post("/api/v1/tests", json=payload, headers=teacher["auth"])
+        assert response.status_code == 400, (why, response.text)
+        print(f"rejected ({why}): {response.json()['detail']}")
+
+    # A form the teacher typed is kept as typed.
+    typed_kana = client.post(
+        "/api/v1/tests",
+        json={
+            **several,
+            "questions": [{**several["questions"][0], "kana_answer": "がくせい "}],
+        },
+        headers=teacher["auth"],
+    )
+    assert typed_kana.json()["questions"][0]["kana_answer"] == "がくせい", typed_kana.text
+
+    # The editor's preview: the same grading, before anything is saved.
+    def preview(**body) -> dict:
+        response = client.post("/api/v1/tests/answer-preview", json=body, headers=teacher["auth"])
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    draft = {
+        "expected_text": "学生",
+        "accept_kana": True,
+        "accepted_answers": [{"text": "(がく", "is_pattern": True}, {"text": "生徒"}],
+    }
+    shown = preview(**draft, sample="生徒")
+    assert shown["has_kanji"] and shown["kana_form"] == "がくせい" and shown["guessed"] == []
+    assert [p["index"] for p in shown["pattern_problems"]] == [0], shown
+    assert shown["sample"] == {
+        "credit": 1.0, "matched_by": "accepted", "matched_index": 1, "compared_with": "生徒"
+    }, shown["sample"]
+    assert preview(**draft, sample="ガクセイ")["sample"]["matched_by"] == "kana"
+    near = preview(**draft, sample="がくせー")["sample"]
+    assert near["credit"] == 0.5 and near["compared_with"] == "がくせい", near
+    assert preview(**draft, sample="ねこ")["sample"]["credit"] == 0.0
+    pattern = preview(
+        expected_text="学生",
+        accepted_answers=[{"text": "生徒"}, {"text": "(がく|学)(せい|生)", "is_pattern": True}],
+        sample="がく生",
+    )["sample"]
+    assert pattern["matched_by"] == "pattern" and pattern["matched_index"] == 1, pattern
+    print(f"preview: kana form {shown['kana_form']}, a broken pattern flagged, samples scored")
+
+    # 天 is no word of its own in the course, so its reading is a guess; a
+    # kanji the library does not have leaves no kana form at all.
+    guess = preview(expected_text="天", accept_kana=True)
+    assert guess["kana_form"] == "てん" and guess["guessed"] == [
+        {"character": "天", "reading": "てん"}
+    ], guess
+    unknown = preview(expected_text="鬱", accept_kana=True)
+    assert unknown["kana_form"] is None and unknown["unknown"] == ["鬱"], unknown
+    print("preview: a lone kanji's reading is flagged as a guess, an unknown one has none")
+
+    refused = client.post(
+        "/api/v1/tests/answer-preview", json={"expected_text": "学生"}, headers=student["auth"]
+    )
+    assert refused.status_code == 403, refused.status_code
+    print("students cannot use the preview")
+
     # ---------------------------------------------------------- homework --
     print("\n--- homework ---")
     due = datetime.now(timezone.utc) + timedelta(days=7)

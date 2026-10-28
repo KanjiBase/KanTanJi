@@ -6,6 +6,8 @@ response to an answer submission.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field, model_validator
 
 from app.models.classroom import SubmissionSummary
@@ -64,6 +66,9 @@ class QuestionPublic(BaseModel):
     points: float
     prompt: QuestionPrompt
     options: list[OptionPublic]
+    #: Typed questions: ``kana`` turns romaji into kana as you type, ``text``
+    #: is a plain box (a teacher's answer in Latin letters).
+    typed_input: Literal["kana", "text"] = "kana"
 
     @classmethod
     def from_question(cls, question: GeneratedQuestion, index: int) -> "QuestionPublic":
@@ -99,6 +104,7 @@ class QuestionPublic(BaseModel):
             options=[
                 OptionPublic(id=o.id, text=o.text, segments=o.segments) for o in question.options
             ],
+            typed_input=question.typed_input,
         )
 
 
@@ -196,6 +202,8 @@ class QuestionResult(BaseModel):
     #: Revealed only now — a test withholds it until the paper is in.
     correct_option_id: str | None = None
     submitted_text: str | None = None
+    #: The accepted form the answer was compared with (the model answer when a
+    #: pattern matched). Patterns themselves are never sent.
     expected_text: str | None = None
     diff: list[DiffCellPublic] = []
 
@@ -210,7 +218,7 @@ class QuestionResult(BaseModel):
             selected_option_id=question.answered_option_id,
             correct_option_id=question.correct_option_id,
             submitted_text=question.answered_text,
-            expected_text=question.expected_text,
+            expected_text=question.shown_answer or question.expected_text,
             diff=[DiffCellPublic.from_cell(cell) for cell in question.diff],
         )
 

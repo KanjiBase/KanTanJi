@@ -384,9 +384,19 @@ class TestQuestion(Base):
     prompt: Mapped[str] = mapped_column(Text, nullable=False)
     #: Optional context printed under the prompt.
     prompt_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    #: The expected answer for a typed question. Graded like the reading
-    #: exercise, so one character off is still worth half.
+    #: The model answer for a typed question, shown to students once the paper
+    #: is in. Graded like the reading exercise, so one character off is still
+    #: worth half.
     expected_text: Mapped[str | None] = mapped_column(String(128))
+    #: The model answer written in kana (学生 → がくせい), also accepted. Worked
+    #: out when the test is saved and kept, so grading never changes under a
+    #: library update. NULL when the teacher did not ask for it.
+    kana_answer: Mapped[str | None] = mapped_column(String(128))
+    #: Further accepted answers: ``[{"text": ..., "is_pattern": bool}]``. A
+    #: pattern is a regular expression matched against the whole answer.
+    accepted_answers: Mapped[list[dict]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
     points: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
 
     test: Mapped[Test] = relationship(back_populates="questions")

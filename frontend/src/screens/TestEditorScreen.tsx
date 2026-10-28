@@ -9,6 +9,7 @@ import Card from '../components/Card';
 import Checkbox from '../components/Checkbox';
 import Screen from '../components/Screen';
 import TextField from '../components/TextField';
+import TypedAnswerFields from '../components/TypedAnswerFields';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
@@ -32,6 +33,9 @@ function blankQuestion(answerType: 'choice' | 'text'): QuestionDraft {
     prompt: '',
     prompt_note: '',
     expected_text: answerType === 'text' ? '' : null,
+    accept_kana: false,
+    kana_answer: null,
+    accepted_answers: [],
     points: 1,
     options:
       answerType === 'choice'
@@ -101,6 +105,10 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
         prompt: question.prompt,
         prompt_note: question.prompt_note,
         expected_text: question.expected_text,
+        // A saved kana form is the tick: the server keeps one only when asked.
+        accept_kana: question.kana_answer !== null,
+        kana_answer: question.kana_answer,
+        accepted_answers: question.accepted_answers.map((row) => ({ ...row })),
         points: question.points,
         options: question.options.map((option) => ({
           text: option.text,
@@ -352,18 +360,11 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
               />
 
               {question.answer_type === 'text' ? (
-                <>
-                  <TextField
-                    label={t('tests.expected')}
-                    value={question.expected_text ?? ''}
-                    onChangeText={(value) => patchQuestion(index, { expected_text: value })}
-                    placeholder={t('tests.expectedPlaceholder')}
-                    editable={!busy}
-                  />
-                  <Text style={[styles.hint, { color: palette.textMuted }]}>
-                    {t('tests.expectedHint')}
-                  </Text>
-                </>
+                <TypedAnswerFields
+                  question={question}
+                  onChange={(patch) => patchQuestion(index, patch)}
+                  busy={busy}
+                />
               ) : (
                 <View style={styles.field}>
                   <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>

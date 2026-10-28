@@ -143,6 +143,11 @@ export type QuizQuestion = {
   points: number;
   prompt: QuestionPrompt;
   options: QuizOption[];
+  /**
+   * Typed questions: `kana` turns romaji into kana as you type (the default),
+   * `text` is a plain box, for a teacher's answer in Latin letters.
+   */
+  typed_input?: 'kana' | 'text';
 };
 
 export type SessionProgress = {
@@ -265,7 +270,18 @@ export type TestQuestion = {
   prompt_note: string;
   points: number;
   options: TestOption[];
+  /** The model answer. Like the two below, null / empty for students. */
   expected_text: string | null;
+  /** The model answer in kana, also accepted. Null when not asked for. */
+  kana_answer: string | null;
+  accepted_answers: AcceptedAnswer[];
+};
+
+/** One more answer a typed test question accepts. */
+export type AcceptedAnswer = {
+  text: string;
+  /** A regular expression matched against the whole answer. */
+  is_pattern: boolean;
 };
 
 export type Test = {

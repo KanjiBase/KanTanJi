@@ -315,7 +315,10 @@ export default function QuizScreen({
         <View style={styles.promptBlock}>
           <Text style={[styles.eyebrow, { color: palette.primary }]}>
             {isTyped
-              ? t('quiz.writeReading')
+              ? // A teacher's question need not ask for a reading.
+                isTest
+                ? t('quiz.typeAnswer')
+                : t('quiz.writeReading')
               : askedMeaning
                 ? t('quiz.whichWord')
                 : t('quiz.whatMeaning')}
@@ -359,6 +362,7 @@ export default function QuizScreen({
             onChange={isTest ? (text) => quiz.draftAnswer(question.id, { text }) : undefined}
             onSubmit={isTest ? () => undefined : quiz.answerText}
             hideSubmit={isTest}
+            convertRomaji={question.typed_input !== 'text'}
             submitting={quiz.isSubmitting}
           />
         )

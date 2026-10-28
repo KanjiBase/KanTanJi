@@ -86,8 +86,20 @@ stored and a student's standing is their **best** one, so retaking can only help
 stamped at submission time rather than derived later, so moving a deadline afterwards does not
 retroactively change who was late.
 
-The answer key never reaches a student: they get the questions with `expected_text` and
-`is_correct` stripped out.
+A typed question can accept **more than one answer**:
+- its model answer;
+- the model answer **written in kana**, worked out from the library when the test is saved
+  (学生 → がくせい);
+- any number of further answers, each plain text or a **regular expression**.
+
+Plain answers keep the half point for one character off. A regular expression must match the whole
+answer, case ignored, and runs with a timeout (the `regex` package), so a careless pattern cannot
+stall the server. The editor shows what a sample answer would score, graded by the server's own
+code. An answer in Latin letters gets a plain text box instead of the romaji → kana one.
+
+The answer key never reaches a student. They get the questions with `expected_text`, the kana form,
+the extra answers and `is_correct` stripped out. After handing in, they see only the answer they were
+compared with, never a pattern.
 
 ### Languages and themes
 

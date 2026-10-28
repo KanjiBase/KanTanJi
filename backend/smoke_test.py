@@ -32,7 +32,8 @@ from app.repositories.deck_repository import DeckRepository
 from app.services.deck_catalog import DeckCatalog
 from app.services.deck_io import deck_to_document, parse_deck_document
 from app.services.furigana import parse_tango, reading_of, surface_of
-from app.services.generators import FULL_CREDIT, PARTIAL_CREDIT, GeneratorContext
+from app.services import answer_matching
+from app.services.generators import FULL_CREDIT, PARTIAL_CREDIT, GeneratorContext, credit_for
 from app.services.garden_service import GardenService
 from app.models.deck import VocabItem
 from app.services.generators import similarity
@@ -140,6 +141,52 @@ print(
     f"{len(DISTRACTORS['word_type'])} word types, {len(DISTRACTORS['score'])} scores, "
     f"{len(DISTRACTORS['too_close'])} meaning pairs, {len(DISTRACTORS['picks'])} picks agree"
 )
+
+# ------------------------------------------------------- typed test answers --
+# A teacher's typed question can accept its kana form and further answers,
+# plain or regular expressions. Graded only on the server (tests are never
+# played offline), so there is no port to share fixtures with.
+print("\n--- typed test answers ---")
+ACCEPTED = [
+    answer_matching.AcceptedAnswer("生徒"),
+    answer_matching.AcceptedAnswer("（がく|学）（せい|生）", is_pattern=True),
+    answer_matching.AcceptedAnswer("first[- ]year +student", is_pattern=True),
+]
+for typed, credit, matched_by, shown in [
+    ("学生", FULL_CREDIT, "model", "学生"),
+    ("ガクセイ", FULL_CREDIT, "kana", "がくせい"),
+    (" 生徒 ", FULL_CREDIT, "accepted", "生徒"),
+    ("がく生", FULL_CREDIT, "pattern", "学生"),  # full-width brackets work as brackets
+    ("First-year  student", FULL_CREDIT, "pattern", "学生"),  # case and spacing folded
+    ("がくせー", PARTIAL_CREDIT, "kana", "がくせい"),  # nearest plain form, one off
+    ("ねこ", 0.0, "model", "学生"),
+]:
+    grade = answer_matching.grade_typed(typed, "学生", kana="がくせい", accepted=ACCEPTED)
+    assert (grade.credit, grade.matched_by, grade.compared_with) == (credit, matched_by, shown), (
+        typed,
+        grade,
+    )
+    print(f"  {typed!r:<24} -> {grade.credit} ({grade.matched_by}, shown {grade.compared_with})")
+
+# Only a model answer: exactly the reading exercise's grading.
+for typed, truth in [("がくせい", "がくせい"), ("がくせ", "がくせい"), ("がくせいい", "がくせい"), ("がっこう", "がくせい")]:
+    distance, _ = diff_readings(normalise_reading(typed), truth)
+    assert answer_matching.grade_typed(typed, truth).credit == credit_for(distance), typed
+
+for bad in ["(がく", "がくせい|", ".*", "x" * 201, "  "]:
+    try:
+        answer_matching.compile_pattern(bad)
+    except answer_matching.PatternError as exc:
+        print(f"  refused {bad[:12]!r}: {exc}")
+    else:
+        raise AssertionError(f"{bad!r} should be refused")
+
+# A pattern that backtracks without end gives up rather than stalling the server.
+started = time.perf_counter()
+assert not answer_matching.matches_pattern("(a|aa)+$", "a" * 60 + "b")
+spent = time.perf_counter() - started
+assert spent < 1.0, spent
+print(f"  a runaway pattern gave up after {spent:.2f}s and counted as no match")
 
 # ------------------------------------------------------------------- JWT ----
 print("\n--- json web tokens ---")

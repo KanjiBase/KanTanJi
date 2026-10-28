@@ -13,6 +13,8 @@ from app.api.deps import (
 )
 from app.models.classroom import Assignment, Test, TestForStudent, TestForTeacher
 from app.schemas.classroom import (
+    AnswerPreviewRequest,
+    AnswerPreviewResponse,
     AssignmentListResponse,
     CreateAssignmentRequest,
     CreateTestRequest,
@@ -67,6 +69,25 @@ async def create_test(
         raise _failed(exc) from exc
     await session.commit()
     return test
+
+
+@router.post("/tests/answer-preview", response_model=AnswerPreviewResponse)
+async def preview_answer(
+    payload: AnswerPreviewRequest, assessments: AssessmentServiceDep, teacher: TeacherDep
+) -> AnswerPreviewResponse:
+    """For the test editor: the kana form a typed question would accept, any
+    pattern that cannot be used, and how a sample answer would score.
+
+    Graded by the same code as a handed-in paper, so there is no second,
+    JavaScript, regular-expression engine to disagree with it.
+    """
+    return await assessments.preview_answer(
+        expected_text=payload.expected_text,
+        accept_kana=payload.accept_kana,
+        kana_answer=payload.kana_answer,
+        accepted_answers=[row.model_dump() for row in payload.accepted_answers],
+        sample=payload.sample,
+    )
 
 
 @router.get("/tests/available", response_model=list[TestForStudent])

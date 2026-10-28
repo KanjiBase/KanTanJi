@@ -55,6 +55,15 @@ class TestOption(BaseModel):
     is_correct: bool | None = None
 
 
+class AcceptedAnswer(BaseModel):
+    """One more answer a typed question accepts."""
+
+    text: str
+    #: A regular expression matched against the whole answer, rather than
+    #: text compared the way the model answer is.
+    is_pattern: bool = False
+
+
 class TestQuestion(BaseModel):
     id: str
     position: int
@@ -63,8 +72,11 @@ class TestQuestion(BaseModel):
     prompt_note: str = ""
     points: float = 1.0
     options: list[TestOption] = []
-    #: Withheld from students.
+    #: Withheld from students, like everything below.
     expected_text: str | None = None
+    #: The model answer in kana, also accepted. ``None``: not asked for.
+    kana_answer: str | None = None
+    accepted_answers: list[AcceptedAnswer] = []
 
 
 class Test(BaseModel):

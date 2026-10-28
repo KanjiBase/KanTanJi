@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from app.db import models
 from app.models.classroom import (
+    AcceptedAnswer,
     AnswerType,
     Assignment,
     AssignmentKind,
@@ -211,6 +212,8 @@ class AssessmentRepository:
                 prompt=item["prompt"],
                 prompt_note=item.get("prompt_note", ""),
                 expected_text=item.get("expected_text"),
+                kana_answer=item.get("kana_answer"),
+                accepted_answers=list(item.get("accepted_answers") or []),
                 points=float(item.get("points", 1.0)),
             )
             self._session.add(question)
@@ -245,6 +248,12 @@ class AssessmentRepository:
                 prompt_note=question.prompt_note,
                 points=question.points,
                 expected_text=question.expected_text if include_answers else None,
+                kana_answer=question.kana_answer if include_answers else None,
+                accepted_answers=(
+                    [AcceptedAnswer(**item) for item in question.accepted_answers or []]
+                    if include_answers
+                    else []
+                ),
                 options=[
                     TestOption(
                         id=str(option.id),

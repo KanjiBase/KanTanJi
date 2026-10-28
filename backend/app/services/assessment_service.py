@@ -27,11 +27,28 @@ from app.models.user import User
 from app.repositories.assessment_repository import AssessmentRepository
 from app.repositories.classroom_repository import ClassroomRepository, as_uuid
 from app.repositories.deck_repository import DeckRepository, public_id
+from app.schemas.classroom import (
+    AnswerPreviewResponse,
+    GuessedReadingPublic,
+    PatternProblem,
+    SamplePreview,
+)
+from app.services.answer_matching import (
+    MAX_ACCEPTED_ANSWERS,
+    AcceptedAnswer,
+    PatternError,
+    compile_pattern,
+    grade_typed,
+)
 from app.services.generators import get_generator
+from app.services.kana import contains_kanji, normalise_reading
+from app.services.text_analyzer import TextAnalyzer
 
 logger = logging.getLogger(__name__)
 
 MAX_QUESTIONS_PER_TEST = 100
+#: The answer columns are String(128).
+MAX_ANSWER_LENGTH = 128
 
 
 class AssessmentError(Exception):
@@ -112,7 +129,7 @@ class AssessmentService:
     ) -> Test:
         teacher_id = _require_uuid(teacher.id)
         rooms = await self._owned_classrooms(classroom_ids, teacher)
-        validated = self._validate_questions(questions)
+        validated = await self._validate_questions(questions)
 
         test = await self._assessments.create_test(
             teacher_id=teacher_id,
@@ -152,7 +169,7 @@ class AssessmentService:
             test.available_from = available_from
         if questions is not None:
             test = await self._assessments.replace_questions(
-                test, self._validate_questions(questions)
+                test, await self._validate_questions(questions)
             )
         await self._session.flush()
         return AssessmentRepository.test_to_domain(test, include_answers=True)
@@ -226,12 +243,14 @@ class AssessmentService:
             max_score=max_score,
         )
 
-    def _validate_questions(self, questions: list[dict]) -> list[dict]:
+    async def _validate_questions(self, questions: list[dict]) -> list[dict]:
         if not questions:
             raise AssessmentError("A test needs at least one question.")
         if len(questions) > MAX_QUESTIONS_PER_TEST:
             raise AssessmentError(f"A test can hold at most {MAX_QUESTIONS_PER_TEST} questions.")
 
+        # One analyser for the whole paper, so the library is indexed once.
+        analyzer = TextAnalyzer(self._decks)
         for index, item in enumerate(questions, start=1):
             prompt = (item.get("prompt") or "").strip()
             if not prompt:
@@ -245,7 +264,13 @@ class AssessmentService:
                 expected = (item.get("expected_text") or "").strip()
                 if not expected:
                     raise AssessmentError(f"Question {index} needs an expected answer.")
+                if len(expected) > MAX_ANSWER_LENGTH:
+                    raise AssessmentError(
+                        f"Question {index}: the answer can be at most {MAX_ANSWER_LENGTH} characters."
+                    )
                 item["expected_text"] = expected
+                item["accepted_answers"] = _validate_accepted(index, item.get("accepted_answers"))
+                item["kana_answer"] = await _kana_answer(index, item, expected, analyzer)
                 item["options"] = []
             else:
                 options = [o for o in item.get("options", []) if (o.get("text") or "").strip()]
@@ -255,7 +280,78 @@ class AssessmentService:
                     raise AssessmentError(f"Question {index} has no correct option marked.")
                 item["options"] = options
                 item["expected_text"] = None
+                item["kana_answer"] = None
+                item["accepted_answers"] = []
         return questions
+
+    async def preview_answer(
+        self,
+        *,
+        expected_text: str,
+        accept_kana: bool,
+        kana_answer: str | None,
+        accepted_answers: list[dict],
+        sample: str | None,
+    ) -> AnswerPreviewResponse:
+        """What a typed question being written would accept.
+
+        Uses the very functions that grade a handed-in paper, so the answer a
+        teacher tries here scores exactly as a student's would.
+        """
+        expected = expected_text.strip()
+        has_kanji = contains_kanji(expected)
+
+        form = None
+        if accept_kana and has_kanji:
+            form = await TextAnalyzer(self._decks).kana_form(expected)
+
+        accepted: list[AcceptedAnswer] = []
+        problems: list[PatternProblem] = []
+        for position, row in enumerate(accepted_answers):
+            text = (row.get("text") or "").strip()
+            if not text:
+                continue
+            if row.get("is_pattern"):
+                try:
+                    compile_pattern(text)
+                except PatternError as exc:
+                    problems.append(PatternProblem(index=position, message=_sentence(str(exc))))
+                    continue
+            # Kept in the editor's numbering, so a match names the right row.
+            accepted.append(AcceptedAnswer(text=text, is_pattern=bool(row.get("is_pattern"))))
+
+        result = None
+        if sample is not None and normalise_reading(sample) and expected:
+            kana = None
+            if accept_kana and has_kanji:
+                kana = (kana_answer or "").strip() or (form.kana if form else None)
+            positions = [
+                position
+                for position, row in enumerate(accepted_answers)
+                if (row.get("text") or "").strip()
+                and not any(problem.index == position for problem in problems)
+            ]
+            grade = grade_typed(sample, expected, kana=kana, accepted=accepted)
+            result = SamplePreview(
+                credit=grade.credit,
+                matched_by=grade.matched_by,
+                matched_index=(
+                    positions[grade.matched_index] if grade.matched_index is not None else None
+                ),
+                compared_with=grade.compared_with,
+            )
+
+        return AnswerPreviewResponse(
+            has_kanji=has_kanji,
+            kana_form=form.kana if form else None,
+            guessed=[
+                GuessedReadingPublic(character=item.character, reading=item.reading)
+                for item in (form.guessed if form else [])
+            ],
+            unknown=form.unknown if form else [],
+            pattern_problems=problems,
+            sample=result,
+        )
 
     # ==================================================================
     # Assignments
@@ -556,6 +652,74 @@ class AssessmentService:
             late=submission.late,
             offline=submission.completed_offline,
         )
+
+
+def _sentence(message: str) -> str:
+    return message[:1].upper() + message[1:] + "."
+
+
+def _validate_accepted(index: int, rows: list[dict] | None) -> list[dict]:
+    """The extra answers of question ``index``: trimmed, checked, deduplicated."""
+    accepted: list[dict] = []
+    seen: set[tuple[bool, str]] = set()
+    for row_number, row in enumerate(rows or [], start=1):
+        text = (row.get("text") or "").strip()
+        if not text:
+            continue  # the editor's spare row
+        is_pattern = bool(row.get("is_pattern"))
+        if is_pattern:
+            try:
+                compile_pattern(text)
+            except PatternError as exc:
+                raise AssessmentError(f"Question {index}, answer {row_number}: {exc}.") from exc
+            key = (True, text)
+        else:
+            if len(text) > MAX_ANSWER_LENGTH:
+                raise AssessmentError(
+                    f"Question {index}, answer {row_number}: "
+                    f"an answer can be at most {MAX_ANSWER_LENGTH} characters."
+                )
+            key = (False, normalise_reading(text))
+            if not key[1]:
+                continue
+        if key in seen:
+            continue
+        seen.add(key)
+        accepted.append({"text": text, "is_pattern": is_pattern})
+
+    if len(accepted) > MAX_ACCEPTED_ANSWERS:
+        raise AssessmentError(
+            f"Question {index} can accept at most {MAX_ACCEPTED_ANSWERS} further answers."
+        )
+    return accepted
+
+
+async def _kana_answer(
+    index: int, item: dict, expected: str, analyzer: TextAnalyzer
+) -> str | None:
+    """The model answer in kana, when the teacher asked for it to be accepted.
+
+    Kept as typed when the teacher wrote it, worked out from the library when
+    they left it empty. A model answer with no kanji has no other form.
+    """
+    if not item.get("accept_kana") or not contains_kanji(expected):
+        return None
+    typed = (item.get("kana_answer") or "").strip()
+    if typed:
+        if contains_kanji(typed):
+            raise AssessmentError(f"Question {index}: write the kana form without kanji.")
+        if len(typed) > MAX_ANSWER_LENGTH:
+            raise AssessmentError(
+                f"Question {index}: the kana form can be at most {MAX_ANSWER_LENGTH} characters."
+            )
+        return typed
+    form = await analyzer.kana_form(expected)
+    if form.kana is None:
+        raise AssessmentError(
+            f"Question {index}: the reading of {'、'.join(form.unknown)} is not known; "
+            "type the kana form."
+        )
+    return form.kana[:MAX_ANSWER_LENGTH]
 
 
 def _clean(value: str, message: str) -> str:

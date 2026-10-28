@@ -1,6 +1,7 @@
 import { HOMEWORK_KEY, TESTS_KEY } from '../offline/cache';
 import { cached } from '../offline/cached';
 import type {
+  AcceptedAnswer,
   Assignment,
   AssignmentKind,
   Classroom,
@@ -82,9 +83,47 @@ export type QuestionDraft = {
   prompt: string;
   prompt_note: string;
   expected_text: string | null;
+  /** Also accept the model answer in kana; `kana_answer` empty lets the server work it out. */
+  accept_kana: boolean;
+  kana_answer: string | null;
+  accepted_answers: AcceptedAnswer[];
   points: number;
   options: { text: string; is_correct: boolean }[];
 };
+
+export type AnswerPreviewInput = {
+  expected_text: string;
+  accept_kana: boolean;
+  kana_answer: string | null;
+  accepted_answers: AcceptedAnswer[];
+  /** An answer to try; omitted, nothing is graded. */
+  sample?: string;
+};
+
+export type AnswerPreview = {
+  has_kanji: boolean;
+  /** Null when some kanji's reading is unknown (listed in `unknown`). */
+  kana_form: string | null;
+  /** Kanji outside any known word, whose reading was guessed. */
+  guessed: { character: string; reading: string }[];
+  unknown: string[];
+  /** `index` counts the accepted answers from 0. */
+  pattern_problems: { index: number; message: string }[];
+  sample: {
+    credit: number;
+    matched_by: 'model' | 'kana' | 'accepted' | 'pattern';
+    matched_index: number | null;
+    compared_with: string;
+  } | null;
+};
+
+/**
+ * What a typed question being written accepts, and how an answer would score.
+ * Graded by the server's own code, so it is exactly what a student would get.
+ */
+export function previewAnswer(input: AnswerPreviewInput, signal?: AbortSignal): Promise<AnswerPreview> {
+  return apiRequest<AnswerPreview>('/tests/answer-preview', { method: 'POST', body: input, signal });
+}
 
 /** Your own tests, each carrying how your classes are doing on it. */
 export function listTests(signal?: AbortSignal): Promise<TestForTeacher[]> {

@@ -18,10 +18,13 @@ from __future__ import annotations
 import random
 import uuid
 from dataclasses import dataclass, field
-from typing import Callable, ClassVar, Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Callable, ClassVar, Literal, Protocol, runtime_checkable
 
 from app.models.deck import Deck, RubySegment, VocabItem
 from app.services.kana import DiffCell
+
+if TYPE_CHECKING:  # answer_matching imports this module
+    from app.services.answer_matching import AcceptedAnswer
 
 AnswerType = Literal["choice", "text"]
 
@@ -69,6 +72,13 @@ class GeneratedQuestion:
 
     # text questions
     expected_text: str | None = None
+    #: A teacher's typed question may accept more than the model answer: its
+    #: kana form, and further answers, plain or regular expressions.
+    kana_answer: str | None = None
+    accepted_answers: list[AcceptedAnswer] = field(default_factory=list)
+    #: How the answer is typed: ``kana`` turns romaji into kana as you type;
+    #: ``text`` is a plain box, for answers in Latin letters.
+    typed_input: Literal["kana", "text"] = "kana"
 
     #: What the question is worth. Generated exercises use 1; a teacher can
     #: weight the questions in a hand-written test.
@@ -81,6 +91,9 @@ class GeneratedQuestion:
     #: How well it was answered, independent of weighting: 1, 0.5 or 0.
     credit: float = 0.0
     diff: list[DiffCell] = field(default_factory=list)
+    #: The right answer shown after a typed answer is graded: the accepted
+    #: form it was compared with. ``None`` means the model answer.
+    shown_answer: str | None = None
 
     @property
     def score(self) -> float:

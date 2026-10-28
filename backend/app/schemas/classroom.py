@@ -44,15 +44,73 @@ class TestOptionInput(BaseModel):
     is_correct: bool = False
 
 
+class AcceptedAnswerInput(BaseModel):
+    #: Blank rows are dropped rather than refused: an editor keeps one spare.
+    text: str = ""
+    is_pattern: bool = False
+
+
 class TestQuestionInput(BaseModel):
     answer_type: AnswerType = AnswerType.choice
     prompt: str = Field(min_length=1)
     prompt_note: str = ""
-    #: Required for `text` questions; graded like the reading exercise, so an
-    #: answer one character off still earns half the points.
+    #: Required for `text` questions: the model answer, shown to students once
+    #: the paper is in. Graded like the reading exercise, so an answer one
+    #: character off still earns half the points.
     expected_text: str | None = None
+    #: Also accept the model answer written in kana. Leave `kana_answer` empty
+    #: and the server works it out from the library.
+    accept_kana: bool = False
+    kana_answer: str | None = None
+    #: Further accepted answers, plain or regular expressions.
+    accepted_answers: list[AcceptedAnswerInput] = []
     points: float = Field(default=1.0, gt=0, le=100)
     options: list[TestOptionInput] = []
+
+
+class AnswerPreviewRequest(BaseModel):
+    """A typed question being written, and optionally an answer to try on it."""
+
+    expected_text: str = ""
+    accept_kana: bool = False
+    kana_answer: str | None = None
+    accepted_answers: list[AcceptedAnswerInput] = []
+    sample: str | None = Field(default=None, max_length=256)
+
+
+class GuessedReadingPublic(BaseModel):
+    character: str
+    reading: str
+
+
+class PatternProblem(BaseModel):
+    #: Position in `accepted_answers`, from 0.
+    index: int
+    message: str
+
+
+class SamplePreview(BaseModel):
+    #: 1, 0.5 or 0.
+    credit: float
+    #: model | kana | accepted | pattern: the form it was compared with.
+    matched_by: str
+    #: Position in `accepted_answers`, for `accepted` and `pattern`.
+    matched_index: int | None = None
+    #: The right answer a student would be shown.
+    compared_with: str
+
+
+class AnswerPreviewResponse(BaseModel):
+    #: Whether the model answer has kanji at all; without, there is no kana form.
+    has_kanji: bool
+    #: The kana form the server would use, or `None` when a kanji's reading
+    #: is not known (then it is listed in `unknown`).
+    kana_form: str | None = None
+    #: Kanji outside any known word, whose reading was guessed.
+    guessed: list[GuessedReadingPublic] = []
+    unknown: list[str] = []
+    pattern_problems: list[PatternProblem] = []
+    sample: SamplePreview | None = None
 
 
 class CreateTestRequest(BaseModel):
