@@ -176,7 +176,15 @@ cannot drift from its source.
 ### Importing a deck file
 
 `POST /api/v1/decks/import` turns a deck file into a **personal** deck you can practise. The page
-for it (*Create → Import JSON*) is currently hidden from the menu.
+for it (`#/import`) is currently hidden from the menu. It takes either:
+- the app's JSON;
+- a **CSV sheet** in the original spreadsheet format, as Excel exports it: rows of key/value pairs
+  such as `kanji;一;tango;一<いち>;imi;jedna`.
+
+`POST /api/v1/decks/import/csv` reads a sheet into the same JSON document. The page shows the counts
+and any broken rows, then imports it the usual way. `,`, `;` and tab separators are recognised, and a
+file is decoded as UTF-8, Shift_JIS or windows-1250. A sheet whose Japanese Excel turned into `?` is
+answered with a reminder to save as *CSV UTF-8*.
 
 The shared library is no longer reachable this way: it comes only from KanjiBase, where content is
 reviewed and released. `as_library` is refused with 403 for everyone, administrators included,

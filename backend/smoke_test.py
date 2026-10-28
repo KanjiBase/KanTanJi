@@ -13,11 +13,14 @@ from __future__ import annotations
 from testlib import library_deck  # isort: skip
 
 import asyncio
+import csv
+import io
 import json
 import sys
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import jwt
 from sqlalchemy import func, select
@@ -32,7 +35,7 @@ from app.repositories.deck_repository import DeckRepository
 from app.services.deck_catalog import DeckCatalog
 from app.services.deck_io import deck_to_document, parse_deck_document
 from app.services.furigana import parse_tango, reading_of, surface_of
-from app.services import answer_matching
+from app.services import answer_matching, deck_csv
 from app.services.generators import FULL_CREDIT, PARTIAL_CREDIT, GeneratorContext, credit_for
 from app.services.garden_service import GardenService
 from app.models.deck import VocabItem
@@ -42,6 +45,8 @@ from app.services.generators.tango_to_imi import TangoToImiGenerator
 from app.services.generators.tango_to_reading import TangoToReadingGenerator
 from app.services.kana import diff_readings, is_kanji, normalise_reading
 from app.services.quiz_service import QuizService
+# Only to check the CSV reader against KanjiBase's reading of the same sheets.
+from kanjibase.importers.sheet_rows import parse_sheets
 
 settings = get_settings()
 #: The sample course's library deck, synced from KanjiBase (see testlib.py).
@@ -187,6 +192,66 @@ assert not answer_matching.matches_pattern("(a|aa)+$", "a" * 60 + "b")
 spent = time.perf_counter() - started
 assert spent < 1.0, spent
 print(f"  a runaway pattern gave up after {spent:.2f}s and counted as no match")
+
+# ------------------------------------------------------------ CSV decks ----
+# A deck exported from the original spreadsheet. KanjiBase reads the same
+# sheets with its own parser; the real fixture must come out the same from both.
+print("\n--- decks from a CSV sheet ---")
+SHEET = json.loads(
+    (Path(__file__).parent / "tests/kanjibase/fixtures/real-set-test-data.json").read_text(encoding="utf-8")
+)
+for delimiter, bom in [(";", "﻿"), (",", ""), ("\t", "")]:
+    buffer = io.StringIO()
+    csv.writer(buffer, delimiter=delimiter).writerows(SHEET)
+    from_csv = deck_csv.parse_deck_csv(bom + buffer.getvalue())
+    from_kanjibase = parse_sheets({"sheet": SHEET})
+    assert sorted((e["kanji"], v["tango"], v["imi"]) for e in from_csv.entries for v in e["vocab"]) == sorted(
+        (v["kanji"], v["tango"], v["meaning"]["cs"]) for v in from_kanjibase.vocab
+    ), delimiter
+    for entry in from_csv.entries:
+        kanji = from_kanjibase.kanji[entry["kanji"]]
+        assert entry["onyomi"] == ", ".join(kanji["onyomi"]), entry
+        assert entry["kunyomi"] == ", ".join(kanji["kunyomi"]), entry
+    assert from_csv.issues == [], from_csv.issues
+print(
+    f"  the real sheet: {from_csv.kanji_count} kanji, {from_csv.word_count} words, "
+    "the same as KanjiBase reads it (; with a BOM, comma, tab)"
+)
+# The result is a deck document the JSON import accepts as it stands.
+assert parse_deck_document(from_csv.entries, slug="sheet").vocab_count == from_csv.word_count
+
+messy = deck_csv.parse_deck_csv(
+    "$Kanji;大;imi;velký;onyomi;ダイ、タイ;kunyomi;おお.きい\n"
+    "kanji;大;tango--;大<だい>学<がく>;imi;univerzita;raberu;meishi\n"
+    'kanji;大;tango;大<おお>きい;imi;"velký; obrovský"\n'
+    "kanji;大;imi;znovu\n"  # defined twice
+    "kanji;犬;imi\n"  # odd cells
+    "kanji;?;tango;?;imi;pes\n"  # what plain-"CSV" Excel makes of Japanese
+    "ID;1;setto;Sada;subid;1;IDS;大\n"
+    "foo;bar\n"
+    "kanji;山;onyomi;サン\n"  # a kanji with no words
+    ";;;\n"
+)
+big = messy.entries[0]
+assert [entry["kanji"] for entry in messy.entries] == ["大"], messy.entries
+assert big["onyomi"] == "ダイ, タイ" and big["kunyomi"] == "おお・きい", big
+assert big["vocab"] == [
+    {"tango": "大<だい>学<がく>", "imi": "univerzita"},
+    {"tango": "大<おお>きい", "imi": "velký; obrovský"},  # a quoted delimiter stays in the cell
+], big["vocab"]
+found = {(issue.row, issue.severity) for issue in messy.issues}
+assert {(4, "warning"), (5, "error"), (6, "error"), (8, "error")} <= found, messy.issues
+messages = " | ".join(issue.message for issue in messy.issues)
+assert "CSV UTF-8" in messages and "set or lesson row" in messages and "no words" in messages, messages
+for issue in messy.issues:
+    print(f"  row {issue.row} {issue.severity}: {issue.message}")
+for bad in ["", "   \n"]:
+    try:
+        deck_csv.parse_deck_csv(bad)
+    except deck_csv.DeckCsvError:
+        pass
+    else:
+        raise AssertionError("an empty sheet should be refused")
 
 # ------------------------------------------------------------------- JWT ----
 print("\n--- json web tokens ---")
@@ -561,6 +626,34 @@ with TestClient(app) as client:
     )
     assert bad.status_code == 400, bad.text
     print("rejected a malformed document:", bad.json()["detail"])
+
+    # A CSV sheet is read by the server, then imported like any JSON document.
+    sheet = io.StringIO()
+    csv.writer(sheet, delimiter=";").writerows(SHEET)
+    read = client.post("/api/v1/decks/import/csv", json={"text": sheet.getvalue()}, headers=auth)
+    assert read.status_code == 200, read.text
+    sheet_deck = read.json()
+    assert (sheet_deck["kanji_count"], sheet_deck["word_count"], sheet_deck["issue_count"]) == (
+        from_csv.kanji_count,
+        from_csv.word_count,
+        0,
+    ), sheet_deck
+    from_sheet = client.post(
+        "/api/v1/decks/import",
+        json={"slug": "smoke-csv", "title": "From a sheet", "entries": sheet_deck["entries"]},
+        headers=auth,
+    )
+    assert from_sheet.status_code == 201, from_sheet.text
+    assert from_sheet.json()["imported_vocab"] == sheet_deck["word_count"], from_sheet.json()
+    print(f"imported a CSV sheet: {sheet_deck['kanji_count']} kanji, {sheet_deck['word_count']} words")
+    assert client.post("/api/v1/decks/import/csv", json={"text": "kanji;一"}).status_code == 401
+    assert (
+        client.post("/api/v1/decks/import/csv", json={"text": "  "}, headers=auth).status_code == 400
+    )
+    assert (
+        client.delete(f"/api/v1/decks/{from_sheet.json()['deck']['id']}", headers=auth).status_code
+        == 204
+    )
 
     assert client.delete(f"/api/v1/decks/{imported_deck['id']}", headers=auth).status_code == 204
     assert client.delete(f"/api/v1/decks/{DECK}", headers=auth).status_code == 404, (

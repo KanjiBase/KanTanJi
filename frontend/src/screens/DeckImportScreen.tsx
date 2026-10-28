@@ -1,8 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../api/client';
-import { importDeck, type ImportedDeck } from '../api/decks';
+import { importDeck, readCsvDeck, type CsvDeck, type ImportedDeck } from '../api/decks';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
@@ -40,6 +40,28 @@ type Preview =
   | { ok: true; entries: unknown[]; kanji: number; words: number }
   | { ok: false; message: string };
 
+/**
+ * JSON or a CSV sheet, told apart by content: a deck document is an array (or,
+ * mistakenly, an object), while a sheet row starts with a key such as `kanji`.
+ */
+function formatOf(text: string): 'json' | 'csv' | null {
+  const start = text.trimStart();
+  if (!start) return null;
+  return start.startsWith('[') || start.startsWith('{') ? 'json' : 'csv';
+}
+
+/** What the server made of a pasted or chosen sheet. */
+type SheetState =
+  | { status: 'idle' }
+  | { status: 'reading' }
+  | { status: 'read'; text: string; result: CsvDeck }
+  | { status: 'failed'; message: string };
+
+/** How long typing must pause before a sheet is sent to be read. */
+const SHEET_DELAY_MS = 400;
+
+const FILE_EXTENSION = /\.(json|csv|tsv|txt)$/i;
+
 export default function DeckImportScreen() {
   const { palette } = useTheme();
   const { t } = useI18n();
@@ -58,6 +80,9 @@ export default function DeckImportScreen() {
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<ImportedDeck | null>(null);
+  const [sheet, setSheet] = useState<SheetState>({ status: 'idle' });
+
+  const format = formatOf(raw);
 
   /**
    * A cheap local sanity check and a word count, so a mistyped file is obvious
@@ -67,7 +92,7 @@ export default function DeckImportScreen() {
    */
   const preview = useMemo<Preview | null>(() => {
     const text = raw.trim();
-    if (!text) return null;
+    if (!text || format !== 'json') return null;
 
     let parsed: unknown;
     try {
@@ -86,14 +111,52 @@ export default function DeckImportScreen() {
       0,
     );
     return { ok: true, entries: parsed, kanji, words };
-  }, [raw, t]);
+  }, [raw, format, t]);
+
+  // A sheet is read by the server, with the same conventions KanjiBase uses
+  // for the original spreadsheets, rather than by a second parser here.
+  useEffect(() => {
+    if (format !== 'csv') {
+      setSheet({ status: 'idle' });
+      return;
+    }
+    const controller = new AbortController();
+    setSheet({ status: 'reading' });
+    const timer = setTimeout(() => {
+      readCsvDeck(raw, controller.signal)
+        .then((result) => {
+          if (!controller.signal.aborted) setSheet({ status: 'read', text: raw, result });
+        })
+        .catch((err) => {
+          if (controller.signal.aborted || (err as Error)?.name === 'AbortError') return;
+          setSheet({
+            status: 'failed',
+            message: err instanceof ApiError ? err.message : t('import.failed'),
+          });
+        });
+    }, SHEET_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [raw, format, t]);
+
+  /** The deck document to import, once there is a usable one. */
+  const entries: unknown[] | null =
+    format === 'json'
+      ? preview?.ok
+        ? preview.entries
+        : null
+      : sheet.status === 'read' && sheet.text === raw && sheet.result.word_count > 0
+        ? sheet.result.entries
+        : null;
 
   const slug = useMemo(() => {
     const chosen = slugify(slugInput);
     if (chosen) return chosen;
     const fromTitle = slugify(title);
     if (fromTitle) return fromTitle;
-    const fromFile = slugify((fileName ?? '').replace(/\.json$/i, ''));
+    const fromFile = slugify((fileName ?? '').replace(FILE_EXTENSION, ''));
     return fromFile || 'imported-deck';
   }, [slugInput, title, fileName]);
 
@@ -101,12 +164,14 @@ export default function DeckImportScreen() {
     setReading(true);
     setError(null);
     try {
-      const picked = await pickTextFile();
+      const picked = await pickTextFile(
+        '.json,.csv,.tsv,.txt,application/json,text/csv,text/tab-separated-values,text/plain',
+      );
       if (!picked) return;
       setRaw(picked.text);
       setFileName(picked.name);
       // The file name is the best guess at a deck name, and most people keep it.
-      if (!title.trim()) setTitle(picked.name.replace(/\.json$/i, '').replace(/[_-]+/g, ' '));
+      if (!title.trim()) setTitle(picked.name.replace(FILE_EXTENSION, '').replace(/[_-]+/g, ' '));
     } catch {
       setError(t('import.readFailed'));
     } finally {
@@ -116,12 +181,16 @@ export default function DeckImportScreen() {
 
   const submit = async () => {
     setError(null);
-    if (preview === null) {
+    if (format === null) {
       setError(t('import.needJson'));
       return;
     }
-    if (!preview.ok) {
+    if (preview && !preview.ok) {
       setError(preview.message);
+      return;
+    }
+    if (entries === null) {
+      setError(sheet.status === 'failed' ? sheet.message : t('import.csvNothing'));
       return;
     }
     if (!title.trim()) {
@@ -134,7 +203,7 @@ export default function DeckImportScreen() {
       const result = await importDeck({
         slug,
         title: title.trim(),
-        entries: preview.entries,
+        entries,
         asLibrary: destination === 'library',
       });
       setDone(result);
@@ -152,6 +221,7 @@ export default function DeckImportScreen() {
     setSlugInput('');
     setDone(null);
     setError(null);
+    setSheet({ status: 'idle' });
   };
 
   if (done) {
@@ -227,7 +297,9 @@ export default function DeckImportScreen() {
             style={[styles.code, { minHeight: isWide ? 180 : 140 }]}
           />
 
-          {preview === null ? (
+          {format === 'csv' ? (
+            <SheetPreview sheet={sheet} />
+          ) : preview === null ? (
             <Text style={[styles.muted, { color: palette.textMuted }]}>{t('import.formatHint')}</Text>
           ) : preview.ok ? (
             <Banner tone="success">
@@ -286,7 +358,7 @@ export default function DeckImportScreen() {
           <Button
             label={importing ? t('import.importing') : t('import.submit')}
             loading={importing}
-            disabled={preview === null || preview.ok === false}
+            disabled={entries === null}
             onPress={submit}
             fullWidth={!isWide}
           />
@@ -296,8 +368,51 @@ export default function DeckImportScreen() {
   );
 }
 
+/** What was read from a sheet: the counts, then any rows that had problems. */
+function SheetPreview({ sheet }: { sheet: SheetState }) {
+  const { palette } = useTheme();
+  const { t } = useI18n();
+
+  if (sheet.status === 'idle' || sheet.status === 'reading') {
+    return <Text style={[styles.muted, { color: palette.textMuted }]}>{t('import.csvReading')}</Text>;
+  }
+  if (sheet.status === 'failed') return <Banner tone="error">{sheet.message}</Banner>;
+
+  const { result } = sheet;
+  const hidden = result.issue_count - result.issues.length;
+  return (
+    <View style={styles.sheet}>
+      {result.word_count > 0 ? (
+        <Banner tone="success">
+          {t('import.csvPreview', { kanji: result.kanji_count, words: result.word_count })}
+        </Banner>
+      ) : (
+        <Banner tone="error">{t('import.csvNothing')}</Banner>
+      )}
+      {result.issues.map((issue, index) => (
+        <Text
+          key={index}
+          style={[
+            styles.issue,
+            { color: issue.severity === 'error' ? palette.danger : palette.textMuted },
+          ]}
+        >
+          {issue.row > 0 ? t('import.csvRow', { row: issue.row, message: issue.message }) : issue.message}
+        </Text>
+      ))}
+      {hidden > 0 ? (
+        <Text style={[styles.issue, { color: palette.textMuted }]}>
+          {t('import.csvMore', { count: hidden })}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   titleBlock: { gap: spacing.xs },
+  sheet: { gap: spacing.sm },
+  issue: { fontSize: 13, lineHeight: 19 },
   pageTitle: { fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
   sectionTitle: { fontSize: 20, fontWeight: '700' },
   subheading: {
