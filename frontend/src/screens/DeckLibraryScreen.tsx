@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../api/client';
@@ -8,7 +8,9 @@ import Button from '../components/Button';
 import Card from '../components/Card';
 import Checkbox from '../components/Checkbox';
 import OptionRow from '../components/OptionRow';
+import PageHeader from '../components/PageHeader';
 import Screen from '../components/Screen';
+import TextField from '../components/TextField';
 import { useAuth } from '../context/AuthContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
@@ -33,11 +35,27 @@ const MODES: { key: string; labelKey: TranslationKey; hintKey: TranslationKey }[
   { key: 'imi_to_tango', labelKey: 'practice.modeWord', hintKey: 'practice.modeWordHint' },
 ];
 
+/** Where a deck comes from, as the deck list filters it. */
+type Source = 'all' | 'yours' | 'shared' | 'kanjibase';
+
+const SOURCES: { value: Source; labelKey: TranslationKey }[] = [
+  { value: 'all', labelKey: 'practice.sourceAll' },
+  { value: 'yours', labelKey: 'practice.sourceYours' },
+  { value: 'shared', labelKey: 'practice.sourceShared' },
+  { value: 'kanjibase', labelKey: 'practice.sourceKanjiBase' },
+];
+
+function sourceOf(deck: DeckMeta): Exclude<Source, 'all'> {
+  if (deck.kind === 'library') return 'kanjibase';
+  return deck.is_owner ? 'yours' : 'shared';
+}
+
 /**
  * Every deck the learner can practise, and the one place practice starts from.
  *
- * Pick a deck, pick an exercise, press start — which is why the top bar carries
- * no "Practice" link: you cannot get here without having chosen what to study.
+ * Pick an exercise, pick a deck, press start. The exercise comes first because
+ * there are only a few of them, while the deck list can be long enough to need
+ * its search box and filter.
  */
 export default function DeckLibraryScreen() {
   const { palette } = useTheme();
@@ -53,6 +71,8 @@ export default function DeckLibraryScreen() {
 
   const [selected, setSelected] = useState<string | null>(null);
   const [mode, setMode] = useState<string>(MODES[0].key);
+  const [query, setQuery] = useState('');
+  const [source, setSource] = useState<Source>('all');
 
   //-- A course deck's lessons, and which of them to practise. Empty = all.
   const [lessons, setLessons] = useState<Lesson[]>([]);
@@ -152,17 +172,75 @@ export default function DeckLibraryScreen() {
 
   const selectedMode = MODES.find((item) => item.key === mode) ?? MODES[0];
 
+  //-- How many decks each source has, for the filter's labels.
+  const counts = useMemo(() => {
+    const result: Record<Source, number> = { all: 0, yours: 0, shared: 0, kanjibase: 0 };
+    for (const deck of decks ?? []) {
+      result.all += 1;
+      result[sourceOf(deck)] += 1;
+    }
+    return result;
+  }, [decks]);
+  const sourceChoices = SOURCES.filter((item) => item.value === 'all' || counts[item.value] > 0);
+  // A source with no chip (no decks, or nothing to choose between) filters nothing.
+  const inSource =
+    sourceChoices.length > 2 && sourceChoices.some((item) => item.value === source) ? source : 'all';
+  const needle = query.trim().toLocaleLowerCase();
+  // Filtering only hides decks: the selection stays, and the summary at the
+  // bottom still names it.
+  const shownDecks = (decks ?? []).filter(
+    (deck) =>
+      (inSource === 'all' || sourceOf(deck) === inSource) &&
+      (!needle || deck.title.toLocaleLowerCase().includes(needle)),
+  );
+
   return (
     <Screen>
-      <View style={styles.titleBlock}>
-        <Text style={[styles.pageTitle, { color: palette.text }]}>{t('practice.title')}</Text>
-        <Text style={[styles.muted, { color: palette.textMuted }]}>{t('practice.subtitle')}</Text>
-      </View>
+      <PageHeader title={t('practice.title')} subtitle={t('practice.subtitle')} />
 
       {error ? <Banner tone="error">{error}</Banner> : null}
       {!isOnline ? <Banner>{t('practice.offlineOnlySaved')}</Banner> : null}
 
-      {/* 1 — the deck */}
+      {/* 1 — the exercise, one to a line: the hints are what tells them apart. */}
+      <View style={styles.section}>
+        <Text style={[styles.sectionTitle, { color: palette.text }]}>
+          {t('practice.chooseMode')}
+        </Text>
+        <View style={styles.modeList}>
+          {MODES.map((item) => {
+            const active = item.key === mode;
+            return (
+              <Pressable
+                key={item.key}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active }}
+                onPress={() => setMode(item.key)}
+                style={({ hovered }: any) => [
+                  styles.modeRow,
+                  {
+                    backgroundColor: active ? palette.primarySoft : palette.surface,
+                    borderColor: active
+                      ? palette.primary
+                      : hovered
+                        ? palette.textMuted
+                        : palette.border,
+                  },
+                ]}
+              >
+                <Checkbox state={active ? 'checked' : 'unchecked'} size={20} />
+                <View style={styles.modeText}>
+                  <Text style={[styles.modeTitle, { color: palette.text }]}>{t(item.labelKey)}</Text>
+                  <Text style={[styles.deckMeta, { color: palette.textMuted }]}>
+                    {t(item.hintKey)}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      {/* 2 — the deck */}
       <View style={styles.section}>
         <View style={styles.sectionHead}>
           <Text style={[styles.sectionTitle, { color: palette.text }]}>
@@ -172,6 +250,7 @@ export default function DeckLibraryScreen() {
               shape as creating a class. */}
           {isAuthenticated && isOnline ? (
             <Button
+              size="sm"
               label={t('decks.newDeck')}
               variant="secondary"
               onPress={() => navigate('builder')}
@@ -179,13 +258,42 @@ export default function DeckLibraryScreen() {
           ) : null}
         </View>
 
+        {decks && decks.length > 0 ? (
+          <View style={styles.toolbar}>
+            <View style={styles.search}>
+              <TextField
+                value={query}
+                onChangeText={setQuery}
+                placeholder={t('practice.searchDecks')}
+                accessibilityLabel={t('practice.searchDecks')}
+                autoCorrect={false}
+                style={styles.searchInput}
+              />
+            </View>
+            {/* Only the sources that have decks; with just one, nothing to filter. */}
+            {sourceChoices.length > 2 ? (
+              <OptionRow<Source>
+                size="sm"
+                selected={inSource}
+                onSelect={setSource}
+                choices={sourceChoices.map((item) => ({
+                  value: item.value,
+                  label: `${t(item.labelKey)} · ${counts[item.value]}`,
+                }))}
+              />
+            ) : null}
+          </View>
+        ) : null}
+
         {decks === null && error === null ? (
           <ActivityIndicator color={palette.primary} />
         ) : decks?.length === 0 ? (
           <Banner>{t('home.noDecks')}</Banner>
+        ) : shownDecks.length === 0 ? (
+          <Banner>{t('practice.noDeckMatches')}</Banner>
         ) : (
           <View style={[styles.list, isWide && styles.rowWrap]}>
-            {decks?.map((deck) => {
+            {shownDecks.map((deck) => {
               const active = deck.id === selected;
               const available = usable(deck.id);
               return (
@@ -239,70 +347,23 @@ export default function DeckLibraryScreen() {
                     </View>
                   </Pressable>
 
-                  {/* Per-deck upkeep. Starting practice is the one button at the
-                      bottom of the page, so these stay quiet secondary actions. */}
                   {/* Editing writes to the server as you go, so it is the one
-                      per-deck action that needs a connection. Downloading needs
-                      no button any more: every sync does it. */}
+                      per-deck action that needs a connection. `can_edit` comes
+                      from the server: it is a custom selection *and* it is
+                      yours. A deck a teacher shared with your class is neither. */}
                   {isOnline && deck.can_edit ? (
-                    <View style={styles.deckActions}>
-                      {/* `can_edit` comes from the server: it is a custom
-                          selection *and* it is yours. A deck a teacher shared
-                          with your class is neither. */}
-                      <Button
-                        label={t('common.edit')}
-                        variant="ghost"
-                        onPress={() => navigate('builder', { editDeckId: deck.id })}
-                      />
-                    </View>
+                    <Button
+                      size="sm"
+                      label={t('common.edit')}
+                      variant="ghost"
+                      onPress={() => navigate('builder', { editDeckId: deck.id })}
+                    />
                   ) : null}
                 </View>
               );
             })}
           </View>
         )}
-      </View>
-
-      {/* 2 — the exercise */}
-      <View style={styles.section}>
-        <Text style={[styles.sectionTitle, { color: palette.text }]}>
-          {t('practice.chooseMode')}
-        </Text>
-        <View style={[styles.list, isWide && styles.rowWrap]}>
-          {MODES.map((item) => {
-            const active = item.key === mode;
-            return (
-              <Pressable
-                key={item.key}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: active }}
-                onPress={() => setMode(item.key)}
-                style={({ hovered }: any) => [
-                  styles.modeCard,
-                  isWide && styles.deckCardHalf,
-                  {
-                    backgroundColor: active ? palette.primarySoft : palette.surface,
-                    borderColor: active
-                      ? palette.primary
-                      : hovered
-                        ? palette.textMuted
-                        : palette.border,
-                  },
-                ]}
-              >
-                <View style={styles.deckHead}>
-                  <Checkbox state={active ? 'checked' : 'unchecked'} size={20} />
-                  <Text style={[styles.deckTitle, { color: palette.text }]}>
-                    {t(item.labelKey)}
-                  </Text>
-                </View>
-                <Text style={[styles.deckMeta, { color: palette.textMuted }]}>
-                  {t(item.hintKey)}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
       </View>
 
       {/* 2b — a course deck's lessons, and how strict to be about kanji not
@@ -411,10 +472,7 @@ function Tag({ label, tone }: { label: string; tone: 'primary' | 'success' | 'mu
 }
 
 const styles = StyleSheet.create({
-  titleBlock: { gap: spacing.xs },
-  pageTitle: { fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
-  muted: { fontSize: 15, lineHeight: 22 },
-  section: { gap: spacing.lg },
+  section: { gap: spacing.md },
   sectionTitle: { fontSize: 20, fontWeight: '700' },
   sectionHead: {
     flexDirection: 'row',
@@ -423,7 +481,27 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: spacing.md,
   },
+  toolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.md,
+  },
+  search: { flexGrow: 1, flexBasis: 240 },
+  searchInput: { paddingVertical: spacing.sm },
   list: { gap: spacing.md },
+  modeList: { gap: spacing.sm },
+  modeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    borderWidth: 1.5,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
+  },
+  modeText: { flex: 1, gap: 2 },
+  modeTitle: { fontSize: 16, fontWeight: '700' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   chip: {
     borderWidth: 1.5,
@@ -440,23 +518,20 @@ const styles = StyleSheet.create({
   deckCard: {
     borderWidth: 1.5,
     borderRadius: radius.lg,
-    padding: spacing.lg,
-    gap: spacing.sm,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
+    gap: spacing.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   deckCardHalf: { flexGrow: 1, flexBasis: 300 },
-  deckSelect: { gap: spacing.sm },
-  modeCard: {
-    borderWidth: 1.5,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    gap: spacing.sm,
-  },
+  deckSelect: { gap: spacing.xs, flex: 1, minWidth: 0 },
   deckHead: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
   },
-  deckTitle: { fontSize: 17, fontWeight: '700', flexShrink: 1 },
+  deckTitle: { fontSize: 16, fontWeight: '700', flexShrink: 1 },
   deckMeta: { fontSize: 13, lineHeight: 19 },
   tags: {
     flexDirection: 'row',
@@ -473,11 +548,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
-  },
-  deckActions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
   },
   startBlock: {
     flexDirection: 'row',

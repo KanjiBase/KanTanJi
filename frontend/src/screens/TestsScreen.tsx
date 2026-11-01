@@ -5,13 +5,14 @@ import { ApiError } from '../api/client';
 import * as teaching from '../api/teaching';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
-import Card from '../components/Card';
 import ConfirmDialog from '../components/ConfirmDialog';
+import PageHeader from '../components/PageHeader';
 import Screen from '../components/Screen';
+import TaskCard, { Badge, TaskGrid, gridItem } from '../components/TaskCard';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
-import { radius, spacing, useTheme } from '../theme';
+import { spacing, useTheme } from '../theme';
 import { isTemplate, type TestForTeacher } from '../types';
 
 /** Reads an ISO timestamp as a short local date and time. */
@@ -83,123 +84,52 @@ export default function TestsScreen() {
 
   return (
     <Screen>
-      <View style={styles.titleBlock}>
-        <Text style={[styles.pageTitle, { color: palette.text }]}>{t('tests.title')}</Text>
-        <Text style={[styles.muted, { color: palette.textMuted }]}>{t('tests.subtitle')}</Text>
-      </View>
+      <PageHeader
+        title={t('tests.title')}
+        subtitle={
+          templates.length > 0
+            ? `${t('tests.subtitle')} ${t('tests.newHintTemplates', { count: templates.length })}`
+            : t('tests.subtitle')
+        }
+        action={<Button label={t('tests.new')} onPress={() => navigate('testEditor')} />}
+      />
 
       {error ? <Banner tone="error">{error}</Banner> : null}
       {notice ? <Banner tone="success">{notice}</Banner> : null}
-
-      <Card>
-        <View style={styles.gap}>
-          <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('tests.new')}</Text>
-          <Text style={[styles.muted, { color: palette.textMuted }]}>
-            {templates.length > 0
-              ? t('tests.newHintTemplates', { count: templates.length })
-              : t('tests.newHint')}
-          </Text>
-          <Button
-            label={t('tests.new')}
-            onPress={() => navigate('testEditor')}
-            fullWidth={!isWide}
-          />
-        </View>
-      </Card>
 
       {tests === null && error === null ? (
         <ActivityIndicator color={palette.primary} />
       ) : tests?.length === 0 ? (
         <Banner>{t('tests.none')}</Banner>
       ) : (
-        <View style={[styles.list, isWide && styles.rowWrap]}>
+        <TaskGrid wide={isWide}>
           {tests?.map((test) => (
-            <Card key={test.id} style={isWide ? styles.halfCard : undefined}>
-              <View style={styles.cardBody}>
-                <View style={styles.headRow}>
-                  <Text style={[styles.testTitle, { color: palette.text }]} numberOfLines={2}>
-                    {test.title}
-                  </Text>
-                  {isTemplate(test) ? (
-                    <View style={[styles.tag, { backgroundColor: palette.warningSoft }]}>
-                      <Text style={[styles.tagText, { color: palette.warning }]}>
-                        {t('tests.templateTag')}
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
-
-                {test.description ? (
-                  <Text style={[styles.muted, { color: palette.textMuted }]}>
-                    {test.description}
-                  </Text>
-                ) : null}
-
-                <Text style={[styles.meta, { color: palette.textMuted }]}>
-                  {t('tests.summary', {
-                    count: test.question_count,
-                    points: test.total_points,
-                  })}
-                </Text>
-
-                <Text style={[styles.meta, { color: palette.textMuted }]}>
-                  {isTemplate(test)
-                    ? t('tests.templateMeta')
-                    : t('tests.setFor', { classes: test.classroom_names.join(', ') })}
-                </Text>
-
-                {test.available_from ? (
-                  <Text style={[styles.meta, { color: palette.primary }]}>
-                    {t('tests.opensAt', { when: formatWhen(test.available_from, locale) })}
-                  </Text>
-                ) : null}
-
-                {/* Who has sat it — the same information homework gives, minus
-                    the pass mark and lateness a test does not have. */}
-                {isTemplate(test) ? null : (
-                  <>
-                    <Text style={[styles.meta, { color: palette.textMuted }]}>
-                      {t('tests.satProgress', {
-                        sat: test.sat_count,
-                        total: test.class_size,
-                      })}
-                    </Text>
-                    {test.results.length > 0 ? (
-                      <View style={[styles.results, { borderTopColor: palette.border }]}>
-                        {test.results.map((row) => (
-                          <View key={row.student_id} style={styles.resultRow}>
-                            <Text style={[styles.resultName, { color: palette.text }]}>
-                              {row.display_name}
-                            </Text>
-                            <Text style={[styles.resultScore, { color: palette.textMuted }]}>
-                              {row.best_score} / {row.max_score} ·{' '}
-                              {t('homework.attempts', { count: row.attempts })}
-                            </Text>
-                          </View>
-                        ))}
-                      </View>
-                    ) : (
-                      <Text style={[styles.meta, { color: palette.textMuted }]}>
-                        {t('tests.nobodySatYet')}
-                      </Text>
-                    )}
-                  </>
-                )}
-
-                <View style={styles.actions}>
+            <TaskCard
+              key={test.id}
+              style={isWide ? gridItem : undefined}
+              eyebrow={isTemplate(test) ? null : test.classroom_names.join(', ')}
+              title={test.title}
+              badges={
+                isTemplate(test) ? <Badge tone="warning" label={t('tests.templateTag')} /> : null
+              }
+              actions={
+                <>
                   <Button
+                    size="sm"
                     label={t('common.edit')}
                     variant="secondary"
                     onPress={() => navigate('testEditor', { testId: test.id })}
                   />
                   {isTemplate(test) ? (
                     <Button
+                      size="sm"
                       label={t('tests.useTemplate')}
                       variant="ghost"
                       onPress={() => navigate('testEditor', { templateId: test.id })}
                     />
                   ) : null}
                   <Button
+                    size="sm"
                     label={t('common.delete')}
                     variant="ghost"
                     onPress={() => {
@@ -207,11 +137,55 @@ export default function TestsScreen() {
                       setDeleting(test);
                     }}
                   />
-                </View>
-              </View>
-            </Card>
+                </>
+              }
+              footer={
+                // Who has sat it — the same information homework gives, minus
+                // the pass mark and lateness a test does not have.
+                !isTemplate(test) && test.results.length > 0 ? (
+                  <View style={[styles.results, { borderTopColor: palette.border }]}>
+                    {test.results.map((row) => (
+                      <View key={row.student_id} style={styles.resultRow}>
+                        <Text style={[styles.resultName, { color: palette.text }]}>
+                          {row.display_name}
+                        </Text>
+                        <Text style={[styles.resultScore, { color: palette.textMuted }]}>
+                          {row.best_score} / {row.max_score} ·{' '}
+                          {t('homework.attempts', { count: row.attempts })}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null
+              }
+            >
+              {test.description ? (
+                <Text style={[styles.description, { color: palette.textMuted }]} numberOfLines={3}>
+                  {test.description}
+                </Text>
+              ) : null}
+
+              <TaskCard.Meta>
+                {t('tests.summary', { count: test.question_count, points: test.total_points })}
+              </TaskCard.Meta>
+
+              {isTemplate(test) ? <TaskCard.Meta>{t('tests.templateMeta')}</TaskCard.Meta> : null}
+
+              {test.available_from ? (
+                <TaskCard.Meta tone="primary">
+                  {t('tests.opensAt', { when: formatWhen(test.available_from, locale) })}
+                </TaskCard.Meta>
+              ) : null}
+
+              {isTemplate(test) ? null : (
+                <TaskCard.Meta>
+                  {t('tests.satProgress', { sat: test.sat_count, total: test.class_size })}
+                  {test.results.length > 0 ? '' : ` · ${t('tests.nobodySatYet')}`}
+                </TaskCard.Meta>
+              )}
+            </TaskCard>
           ))}
-        </View>
+        </TaskGrid>
       )}
 
       <ConfirmDialog
@@ -228,26 +202,8 @@ export default function TestsScreen() {
 }
 
 const styles = StyleSheet.create({
-  titleBlock: { gap: spacing.xs },
-  pageTitle: { fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
-  sectionTitle: { fontSize: 20, fontWeight: '700' },
-  muted: { fontSize: 15, lineHeight: 22 },
-  meta: { fontSize: 13 },
-  gap: { gap: spacing.lg },
-  list: { gap: spacing.lg },
-  rowWrap: { flexDirection: 'row', flexWrap: 'wrap' },
-  halfCard: { flexGrow: 1, flexBasis: 320 },
-  cardBody: { gap: spacing.sm },
-  headRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' },
-  testTitle: { fontSize: 19, fontWeight: '700', flexShrink: 1 },
-  tag: { borderRadius: radius.pill, paddingVertical: 2, paddingHorizontal: spacing.sm },
-  tagText: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
-  results: {
-    borderTopWidth: 1,
-    paddingTop: spacing.sm,
-    marginTop: spacing.xs,
-    gap: spacing.xs,
-  },
+  description: { fontSize: 14, lineHeight: 20 },
+  results: { borderTopWidth: 1, paddingTop: spacing.sm, gap: spacing.xs },
   resultRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -256,10 +212,4 @@ const styles = StyleSheet.create({
   },
   resultName: { fontSize: 14, fontWeight: '600', flexShrink: 1 },
   resultScore: { fontSize: 13 },
-  actions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-    marginTop: spacing.sm,
-  },
 });

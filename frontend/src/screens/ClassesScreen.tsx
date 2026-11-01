@@ -5,9 +5,10 @@ import { ApiError } from '../api/client';
 import * as teaching from '../api/teaching';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
-import Card from '../components/Card';
 import Dialog from '../components/Dialog';
+import PageHeader from '../components/PageHeader';
 import Screen from '../components/Screen';
+import TaskCard, { Badge, TaskGrid, gridItem } from '../components/TaskCard';
 import TextField from '../components/TextField';
 import { useAuth } from '../context/AuthContext';
 import { useResponsive } from '../hooks/useResponsive';
@@ -25,12 +26,14 @@ export default function ClassesScreen() {
   const teacher = canTeach(user);
 
   const [classrooms, setClassrooms] = useState<Classroom[] | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [dialog, setDialog] = useState<'create' | 'join' | null>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [joinCode, setJoinCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  //-- A failed create or join is reported in its dialog, which stays open.
+  const [dialogError, setDialogError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
@@ -49,162 +52,127 @@ export default function ClassesScreen() {
   }, [refresh]);
 
   const create = async () => {
-    setError(null);
-    setNotice(null);
+    setDialogError(null);
     setBusy(true);
     try {
       const created = await teaching.createClassroom(name.trim(), description.trim());
       setName('');
       setDescription('');
-      setCreating(false);
+      setDialog(null);
       setNotice(t('classes.created', { name: created.name }));
       await refresh();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('common.unknownError'));
+      setDialogError(err instanceof ApiError ? err.message : t('common.unknownError'));
     } finally {
       setBusy(false);
     }
   };
 
   const join = async () => {
-    setError(null);
-    setNotice(null);
+    setDialogError(null);
     setBusy(true);
     try {
       const joined = await teaching.joinClassroom(joinCode.trim());
       setJoinCode('');
+      setDialog(null);
       setNotice(t('classes.joined', { name: joined.name }));
       await refresh();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('common.unknownError'));
+      setDialogError(err instanceof ApiError ? err.message : t('common.unknownError'));
     } finally {
       setBusy(false);
     }
   };
 
+  const openDialog = (which: 'create' | 'join') => {
+    setError(null);
+    setNotice(null);
+    setDialogError(null);
+    setDialog(which);
+  };
+
   return (
     <Screen>
-      <View style={styles.titleBlock}>
-        <Text style={[styles.pageTitle, { color: palette.text }]}>{t('classes.title')}</Text>
-        <Text style={[styles.muted, { color: palette.textMuted }]}>
-          {teacher ? t('classes.teacherSubtitle') : t('classes.studentSubtitle')}
-        </Text>
-      </View>
+      {/* Creating or joining a class is occasional, so it is a button beside
+          the title rather than a form at the top of every visit. */}
+      <PageHeader
+        title={t('classes.title')}
+        subtitle={teacher ? t('classes.teacherSubtitle') : t('classes.studentSubtitle')}
+        action={
+          teacher ? (
+            <Button label={t('classes.create')} onPress={() => openDialog('create')} />
+          ) : (
+            <Button label={t('classes.join')} onPress={() => openDialog('join')} />
+          )
+        }
+      />
 
       {error ? <Banner tone="error">{error}</Banner> : null}
       {notice ? <Banner tone="success">{notice}</Banner> : null}
-
-      <Card>
-        {teacher ? (
-          /* Creating a class is occasional, so it lives behind a button rather
-             than taking up the top of the page every visit. */
-          <View style={styles.form}>
-            <Text style={[styles.sectionTitle, { color: palette.text }]}>
-              {t('classes.yourClasses')}
-            </Text>
-            <Text style={[styles.muted, { color: palette.textMuted }]}>
-              {t('classes.createHint')}
-            </Text>
-            <Button
-              label={t('classes.create')}
-              onPress={() => {
-                setError(null);
-                setNotice(null);
-                setCreating(true);
-              }}
-              fullWidth={!isWide}
-            />
-          </View>
-        ) : (
-          <View style={styles.form}>
-            <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('classes.join')}</Text>
-            <TextField
-              label={t('classes.joinCode')}
-              value={joinCode}
-              onChangeText={setJoinCode}
-              placeholder={t('classes.joinCodePlaceholder')}
-              autoCapitalize="characters"
-              autoCorrect={false}
-              editable={!busy}
-              onSubmitEditing={join}
-            />
-            <Button
-              label={t('classes.joinAction')}
-              onPress={join}
-              loading={busy}
-              disabled={!joinCode.trim()}
-              fullWidth={!isWide}
-            />
-          </View>
-        )}
-      </Card>
 
       {classrooms === null ? (
         <ActivityIndicator color={palette.primary} />
       ) : classrooms.length === 0 ? (
         <Banner>{teacher ? t('classes.noneTeacher') : t('classes.none')}</Banner>
       ) : (
-        <View style={[styles.list, isWide && styles.rowWrap]}>
+        <TaskGrid wide={isWide}>
           {classrooms.map((item) => (
-            <Card key={item.id} style={isWide ? styles.halfCard : undefined}>
-              <View style={styles.cardBody}>
-                <View style={styles.headRow}>
-                  <Text style={[styles.className, { color: palette.text }]}>{item.name}</Text>
-                  {item.archived ? (
-                    <View style={[styles.tag, { backgroundColor: palette.warningSoft }]}>
-                      <Text style={[styles.tagText, { color: palette.warning }]}>
-                        {t('classes.archived')}
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
-
-                {item.description ? (
-                  <Text style={[styles.muted, { color: palette.textMuted }]}>
-                    {item.description}
-                  </Text>
-                ) : null}
-
-                <Text style={[styles.meta, { color: palette.textMuted }]}>
-                  {teacher
-                    ? `${t('classes.members', { count: item.member_count })} · ${t('classes.assignments', { count: item.assignment_count })}`
-                    : t('classes.taughtBy', { name: item.teacher_name })}
-                </Text>
-
-                {/* The join code is the teacher's to hand out. */}
-                {item.join_code ? (
-                  <View style={[styles.codeBox, { backgroundColor: palette.surfaceAlt }]}>
-                    <Text style={[styles.codeLabel, { color: palette.textMuted }]}>
-                      {t('classes.shareCode')}
-                    </Text>
-                    <Text style={[styles.code, { color: palette.primary }]} selectable>
-                      {item.join_code}
-                    </Text>
-                  </View>
-                ) : null}
-
+            <TaskCard
+              key={item.id}
+              style={isWide ? gridItem : undefined}
+              title={item.name}
+              badges={item.archived ? <Badge tone="warning" label={t('classes.archived')} /> : null}
+              actions={
                 <Button
+                  size="sm"
                   label={t('classes.open')}
                   variant="secondary"
                   onPress={() => navigate('classroom', { classroomId: item.id })}
                 />
-              </View>
-            </Card>
+              }
+            >
+              {item.description ? (
+                <Text style={[styles.description, { color: palette.textMuted }]} numberOfLines={2}>
+                  {item.description}
+                </Text>
+              ) : null}
+
+              <TaskCard.Meta>
+                {teacher
+                  ? `${t('classes.members', { count: item.member_count })} · ${t('classes.assignments', { count: item.assignment_count })}`
+                  : t('classes.taughtBy', { name: item.teacher_name })}
+              </TaskCard.Meta>
+
+              {/* The join code is the teacher's to hand out. */}
+              {item.join_code ? (
+                <View style={styles.codeRow}>
+                  <Text style={[styles.codeLabel, { color: palette.textMuted }]}>
+                    {t('classes.joinCode')}
+                  </Text>
+                  <Text
+                    style={[styles.code, { color: palette.primary, backgroundColor: palette.surfaceAlt }]}
+                    selectable
+                  >
+                    {item.join_code}
+                  </Text>
+                </View>
+              ) : null}
+            </TaskCard>
           ))}
-        </View>
+        </TaskGrid>
       )}
 
       <Dialog
-        visible={creating}
+        visible={dialog === 'create'}
         title={t('classes.create')}
         subtitle={t('classes.createHint')}
-        onClose={() => setCreating(false)}
+        onClose={() => setDialog(null)}
         footer={
           <>
             <Button
               label={t('common.cancel')}
               variant="secondary"
-              onPress={() => setCreating(false)}
+              onPress={() => setDialog(null)}
               style={styles.dialogAction}
             />
             <Button
@@ -217,6 +185,7 @@ export default function ClassesScreen() {
           </>
         }
       >
+        {dialogError ? <Banner tone="error">{dialogError}</Banner> : null}
         <TextField
           label={t('classes.className')}
           value={name}
@@ -231,27 +200,59 @@ export default function ClassesScreen() {
           editable={!busy}
         />
       </Dialog>
+
+      <Dialog
+        visible={dialog === 'join'}
+        title={t('classes.join')}
+        subtitle={t('classes.joinHint')}
+        onClose={() => setDialog(null)}
+        footer={
+          <>
+            <Button
+              label={t('common.cancel')}
+              variant="secondary"
+              onPress={() => setDialog(null)}
+              style={styles.dialogAction}
+            />
+            <Button
+              label={t('classes.joinAction')}
+              onPress={join}
+              loading={busy}
+              disabled={!joinCode.trim()}
+              style={styles.dialogAction}
+            />
+          </>
+        }
+      >
+        {dialogError ? <Banner tone="error">{dialogError}</Banner> : null}
+        <TextField
+          label={t('classes.joinCode')}
+          value={joinCode}
+          onChangeText={setJoinCode}
+          placeholder={t('classes.joinCodePlaceholder')}
+          autoCapitalize="characters"
+          autoCorrect={false}
+          autoFocus
+          editable={!busy}
+          onSubmitEditing={() => (joinCode.trim() ? join() : undefined)}
+        />
+      </Dialog>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  titleBlock: { gap: spacing.xs },
-  pageTitle: { fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
-  muted: { fontSize: 15, lineHeight: 22 },
-  meta: { fontSize: 13 },
-  form: { gap: spacing.lg },
-  sectionTitle: { fontSize: 20, fontWeight: '700' },
-  list: { gap: spacing.lg },
-  rowWrap: { flexDirection: 'row', flexWrap: 'wrap' },
-  halfCard: { flexGrow: 1, flexBasis: 320 },
-  cardBody: { gap: spacing.md },
-  headRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  className: { fontSize: 19, fontWeight: '700', flexShrink: 1 },
-  tag: { borderRadius: radius.pill, paddingVertical: 2, paddingHorizontal: spacing.sm },
-  tagText: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
-  codeBox: { borderRadius: radius.md, padding: spacing.md, gap: 2 },
-  codeLabel: { fontSize: 12 },
+  description: { fontSize: 14, lineHeight: 20 },
+  codeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xs },
+  codeLabel: { fontSize: 13 },
+  code: {
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: 3,
+    borderRadius: radius.sm,
+    paddingVertical: 2,
+    paddingHorizontal: spacing.sm,
+    overflow: 'hidden',
+  },
   dialogAction: { flexGrow: 1, flexBasis: 120 },
-  code: { fontSize: 24, fontWeight: '800', letterSpacing: 4 },
 });

@@ -20,10 +20,10 @@ The top bar holds no page links. Navigation lives in a **hideable sidebar** — 
 desktop window, a drawer with a backdrop on a phone — grouped into Learn / Create / Classroom /
 More so a teacher's ten entries stay readable.
 
-Practice is deliberately **not** in the menu. You reach it from the **Decks** page, which lists
-every deck you can study and asks for two things before starting: *which deck* and *which exercise*.
-That way you always know what you are about to practise, and the deck list is also where you edit a
-deck. Every deck in it is downloaded to the device by the next sync; one that is not there yet is
+Practice starts from the **Practise** page, which asks for two things before starting: *which
+exercise* (one per line, each with an example) and *which deck*. The deck list can be searched by
+title and filtered to *Yours*, *Shared with you* or *KanjiBase* courses. That way you always know
+what you are about to practise, and the deck list is also where you edit a deck. Every deck in it is downloaded to the device by the next sync; one that is not there yet is
 flagged *Not on this device yet*.
 
 `src/navigation/routes.ts` is the only file that knows the menu: labels live with the menu entries

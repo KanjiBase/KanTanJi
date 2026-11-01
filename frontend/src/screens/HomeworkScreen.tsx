@@ -1,25 +1,28 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../api/client';
 import * as teaching from '../api/teaching';
-import AssignmentCard from '../components/AssignmentCard';
+import AssignmentCard, { isAssignmentDone } from '../components/AssignmentCard';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
-import Card from '../components/Card';
 import OptionRow from '../components/OptionRow';
+import PageHeader from '../components/PageHeader';
 import Screen from '../components/Screen';
+import TaskCard, { Badge, TaskGrid, gridItem } from '../components/TaskCard';
 import { useAuth } from '../context/AuthContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
+import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { cachedAssignments, cachedTests } from '../offline/cache';
 import { pending } from '../offline/outbox';
 import { useNavigation } from '../navigation/NavigationContext';
-import { radius, spacing, useTheme } from '../theme';
+import { spacing, useTheme } from '../theme';
 import { canTeach, type Assignment, type TestForStudent } from '../types';
 
 type Tab = 'homework' | 'tests';
+type Status = 'all' | 'todo' | 'done';
 
 type Props = { tab?: Tab };
 
@@ -39,6 +42,8 @@ function formatWhen(iso: string, language: string): string {
  * They are separate because they behave differently — homework has a deadline
  * and a pass mark and is chased, a test simply opens at a time and is sat.
  * Folding them into one list meant every card had to explain which kind it was.
+ * They do share one card shape and one set of filters (class, done or not),
+ * which carry over when you switch tabs.
  *
  * Offline-first: both lists come from the device straight away and are
  * refreshed when a sync brings new copies. Deck homework is played on the
@@ -56,7 +61,10 @@ export default function HomeworkScreen({ tab }: Props) {
   //-- Finished attempts per assignment that are still waiting in the outbox.
   const [queued, setQueued] = useState<Record<string, number>>({});
 
+  const { isWide } = useResponsive();
   const [active, setActive] = useState<Tab>(tab ?? 'homework');
+  const [classFilter, setClassFilter] = useState<string>('all');
+  const [status, setStatus] = useState<Status>('all');
   const [assignments, setAssignments] = useState<Assignment[] | null>(null);
   const [tests, setTests] = useState<TestForStudent[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -153,27 +161,96 @@ export default function HomeworkScreen({ tab }: Props) {
     }
   };
 
+  // The classes to filter by: every class something has been set in, so the
+  // filter works offline from the cached copies alone.
+  const classes = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const item of assignments ?? []) names.set(item.classroom_id, item.classroom_name);
+    for (const test of tests ?? []) {
+      test.classroom_ids.forEach((id, index) => names.set(id, test.classroom_names[index] ?? id));
+    }
+    return [...names]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [assignments, tests]);
+  // A class that has dropped out of the list (left, or archived) filters nothing.
+  const inClass = classes.some((item) => item.id === classFilter) ? classFilter : 'all';
+
+  const shownAssignments = (assignments ?? []).filter(
+    (item) =>
+      (inClass === 'all' || item.classroom_id === inClass) &&
+      (status === 'all' || isAssignmentDone(item, teacher) === (status === 'done')),
+  );
+  // A test is done once it has been sat; it has no pass mark.
+  const shownTests = (tests ?? []).filter(
+    (test) =>
+      (inClass === 'all' || test.classroom_ids.includes(inClass)) &&
+      (status === 'all' || test.attempts > 0 === (status === 'done')),
+  );
+
   return (
     <Screen>
-      <View style={styles.titleBlock}>
-        <Text style={[styles.pageTitle, { color: palette.text }]}>{t('homework.title')}</Text>
-        <Text style={[styles.muted, { color: palette.textMuted }]}>
-          {teacher ? t('homework.subtitleTeacher') : t('homework.subtitleStudent')}
-        </Text>
-      </View>
+      <PageHeader
+        title={t('homework.title')}
+        subtitle={teacher ? t('homework.subtitleTeacher') : t('homework.subtitleStudent')}
+      />
 
-      {/* Teachers set tests rather than sit them, so the tab would always be
-          empty for them — one list is the honest shape of their page. */}
-      {teacher ? null : (
-        <OptionRow<Tab>
-          selected={active}
-          onSelect={setActive}
-          choices={[
-            { value: 'homework', label: t('homework.tabHomework') },
-            { value: 'tests', label: t('homework.tabTests') },
-          ]}
-        />
-      )}
+      <View style={styles.toolbar}>
+        {/* Teachers set tests rather than sit them, so the tab would always be
+            empty for them — one list is the honest shape of their page. */}
+        {teacher ? null : (
+          <OptionRow<Tab>
+            selected={active}
+            onSelect={setActive}
+            choices={[
+              { value: 'homework', label: t('homework.tabHomework') },
+              { value: 'tests', label: t('homework.tabTests') },
+            ]}
+          />
+        )}
+        <View style={styles.filters}>
+          {/* With one class there is nothing to choose between. */}
+          {classes.length > 1 ? (
+            <View style={styles.filter}>
+              <Text style={[styles.filterLabel, { color: palette.textMuted }]}>
+                {t('homework.filterClass')}
+              </Text>
+              <View style={styles.filterChoices}>
+                <OptionRow<string>
+                  size="sm"
+                  selected={inClass}
+                  onSelect={setClassFilter}
+                  choices={[
+                    { value: 'all', label: t('homework.allClasses') },
+                    ...classes.map((item) => ({ value: item.id, label: item.name })),
+                  ]}
+                />
+              </View>
+            </View>
+          ) : null}
+          <View style={styles.filter}>
+            <Text style={[styles.filterLabel, { color: palette.textMuted }]}>
+              {t('homework.filterStatus')}
+            </Text>
+            <OptionRow<Status>
+              size="sm"
+              selected={status}
+              onSelect={setStatus}
+              choices={[
+                { value: 'all', label: t('homework.statusAll') },
+                {
+                  value: 'todo',
+                  label: teacher ? t('homework.statusTodoTeacher') : t('homework.statusTodo'),
+                },
+                {
+                  value: 'done',
+                  label: teacher ? t('homework.statusDoneTeacher') : t('homework.statusDone'),
+                },
+              ]}
+            />
+          </View>
+        </View>
+      </View>
 
       {error ? <Banner tone="error">{error}</Banner> : null}
 
@@ -182,130 +259,116 @@ export default function HomeworkScreen({ tab }: Props) {
           <ActivityIndicator color={palette.primary} />
         ) : assignments.length === 0 ? (
           <Banner>{t('homework.none')}</Banner>
+        ) : shownAssignments.length === 0 ? (
+          <Banner>{t('homework.noneMatching')}</Banner>
         ) : (
-          <View style={styles.list}>
-            {assignments.map((item) => (
-              <View key={item.id} style={styles.item}>
-                <Text style={[styles.className, { color: palette.textMuted }]}>
-                  {item.classroom_name}
-                </Text>
-                <AssignmentCard
-                  assignment={item}
-                  isTeacher={teacher}
-                  queued={queued[item.id] ?? 0}
-                  unavailableReason={
-                    !teacher && !isOnline && item.kind === 'test'
-                      ? t('homework.testNeedsConnection')
-                      : null
-                  }
-                  onStart={
-                    teacher || starting || (!isOnline && item.kind === 'test')
-                      ? undefined
-                      : () => startAssignment(item)
-                  }
-                />
-              </View>
+          <TaskGrid wide={isWide}>
+            {shownAssignments.map((item) => (
+              <AssignmentCard
+                key={item.id}
+                style={isWide ? gridItem : undefined}
+                assignment={item}
+                isTeacher={teacher}
+                showClass
+                queued={queued[item.id] ?? 0}
+                unavailableReason={
+                  !teacher && !isOnline && item.kind === 'test'
+                    ? t('homework.testNeedsConnection')
+                    : null
+                }
+                onStart={
+                  teacher || starting || (!isOnline && item.kind === 'test')
+                    ? undefined
+                    : () => startAssignment(item)
+                }
+              />
             ))}
-          </View>
+          </TaskGrid>
         )
       ) : tests === null ? (
         <ActivityIndicator color={palette.primary} />
       ) : tests.length === 0 ? (
         <Banner>{t('homework.noTests')}</Banner>
+      ) : shownTests.length === 0 ? (
+        <Banner>{t('homework.noneMatching')}</Banner>
       ) : (
-        <View style={styles.list}>
-          {tests.map((test) => (
-            <Card key={test.id}>
-              <View style={styles.cardBody}>
-                <View style={styles.headRow}>
-                  <Text style={[styles.testTitle, { color: palette.text }]} numberOfLines={2}>
-                    {test.title}
-                  </Text>
-                  {test.is_open ? null : (
-                    <View style={[styles.tag, { backgroundColor: palette.warningSoft }]}>
-                      <Text style={[styles.tagText, { color: palette.warning }]}>
-                        {t('homework.notOpenYet')}
-                      </Text>
-                    </View>
-                  )}
-                </View>
-
-                {test.description ? (
-                  <Text style={[styles.muted, { color: palette.textMuted }]}>
-                    {test.description}
-                  </Text>
-                ) : null}
-
-                <Text style={[styles.meta, { color: palette.textMuted }]}>
-                  {t('tests.summary', { count: test.question_count, points: test.total_points })}
-                </Text>
-
-                {/* Before it opens the student can see that it exists and when
-                    — that is the point of showing a closed test at all. */}
-                {test.available_from ? (
-                  <Text
-                    style={[
-                      styles.meta,
-                      { color: test.is_open ? palette.textMuted : palette.warning },
-                    ]}
-                  >
-                    {test.is_open
-                      ? t('homework.openedAt', {
-                          when: formatWhen(test.available_from, language),
-                        })
-                      : t('homework.opensAt', {
-                          when: formatWhen(test.available_from, language),
-                        })}
-                  </Text>
-                ) : null}
-
-                {test.attempts > 0 ? (
-                  <Text style={[styles.meta, { color: palette.success }]}>
-                    {t('homework.testBest', {
-                      score: test.best_score ?? 0,
-                      max: test.total_points,
-                      count: test.attempts,
-                    })}
-                  </Text>
-                ) : null}
-
-                {test.is_open && !isOnline ? (
-                  <Banner>{t('homework.testNeedsConnection')}</Banner>
-                ) : test.is_open ? (
+        <TaskGrid wide={isWide}>
+          {shownTests.map((test) => (
+            <TaskCard
+              key={test.id}
+              style={isWide ? gridItem : undefined}
+              eyebrow={test.classroom_names.join(', ')}
+              title={test.title}
+              badges={
+                <>
+                  {test.attempts > 0 ? <Badge tone="success" label={t('homework.satBadge')} /> : null}
+                  {test.is_open ? null : <Badge tone="warning" label={t('homework.notOpenYet')} />}
+                </>
+              }
+              actions={
+                test.is_open && isOnline ? (
                   <Button
+                    size="sm"
                     label={test.attempts > 0 ? t('homework.retake') : t('homework.start')}
                     onPress={() => startTest(test)}
                     loading={starting === test.id}
                     disabled={starting !== null}
                   />
-                ) : (
-                  <Banner>{t('homework.comeBackLater')}</Banner>
-                )}
-              </View>
-            </Card>
+                ) : null
+              }
+            >
+              {test.description ? (
+                <Text style={[styles.description, { color: palette.textMuted }]} numberOfLines={3}>
+                  {test.description}
+                </Text>
+              ) : null}
+
+              <TaskCard.Meta>
+                {t('tests.summary', { count: test.question_count, points: test.total_points })}
+              </TaskCard.Meta>
+
+              {/* Before it opens the student can see that it exists and when
+                  — that is the point of showing a closed test at all. */}
+              {test.available_from ? (
+                <TaskCard.Meta tone={test.is_open ? 'muted' : 'warning'}>
+                  {test.is_open
+                    ? t('homework.openedAt', { when: formatWhen(test.available_from, language) })
+                    : t('homework.opensAt', { when: formatWhen(test.available_from, language) })}
+                </TaskCard.Meta>
+              ) : null}
+
+              <TaskCard.Meta tone={test.attempts > 0 ? 'success' : 'muted'}>
+                {test.attempts > 0
+                  ? t('homework.testBest', {
+                      score: test.best_score ?? 0,
+                      max: test.total_points,
+                      count: test.attempts,
+                    })
+                  : t('homework.notAttempted')}
+              </TaskCard.Meta>
+
+              {test.is_open && !isOnline ? (
+                <TaskCard.Meta tone="warning">{t('homework.testNeedsConnection')}</TaskCard.Meta>
+              ) : null}
+            </TaskCard>
           ))}
-        </View>
+        </TaskGrid>
       )}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  titleBlock: { gap: spacing.xs },
-  pageTitle: { fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
-  muted: { fontSize: 15, lineHeight: 22 },
-  meta: { fontSize: 13 },
-  list: { gap: spacing.lg },
-  item: { gap: spacing.xs },
-  cardBody: { gap: spacing.sm },
-  headRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' },
-  testTitle: { fontSize: 19, fontWeight: '700', flexShrink: 1 },
-  tag: { borderRadius: radius.pill, paddingVertical: 2, paddingHorizontal: spacing.sm },
-  tagText: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
-  className: {
+  toolbar: { gap: spacing.md },
+  filters: { flexDirection: 'row', flexWrap: 'wrap', rowGap: spacing.sm, columnGap: spacing.xl },
+  filter: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, maxWidth: '100%' },
+  // Lets a long row of class names wrap rather than run off a phone screen.
+  filterChoices: { flexShrink: 1, minWidth: 0 },
+  filterLabel: {
     fontSize: 12,
     fontWeight: '700',
     letterSpacing: 0.6,
     textTransform: 'uppercase',
   },
+  description: { fontSize: 14, lineHeight: 20 },
 });
