@@ -16,11 +16,12 @@ from __future__ import annotations
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     Boolean,
     Column,
+    Date,
     DateTime,
     Enum,
     Float,
@@ -35,6 +36,7 @@ from sqlalchemy import (
     Uuid,
     func,
 )
+from sqlalchemy import false as sa_false
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -543,6 +545,10 @@ class Plant(Base):
     name_ja: Mapped[str] = mapped_column(String(64), nullable=False)
     emoji: Mapped[str] = mapped_column(String(16), nullable=False)
     cost: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: How rarely it drops from a chest: common, rare, epic or legendary.
+    rarity: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="common", server_default="common"
+    )
     category: Mapped[str] = mapped_column(String(32), nullable=False, default="plants")
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
@@ -568,12 +574,24 @@ class Garden(Base):
     #: target. Below the target means the garden is still coming back.
     care_streak: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
+    # -- streak chests ------------------------------------------------------
+    #: Chests earned and not opened yet.
+    chests: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    #: Every chest ever earned. Chests owed are recomputed from the practised
+    #: days and only the difference is paid, so a day is never paid twice.
+    chests_earned: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
 
     user: Mapped[User] = relationship(back_populates="garden")
     items: Mapped[list["GardenItem"]] = relationship(
+        back_populates="garden", cascade="all, delete-orphan"
+    )
+    inventory: Mapped[list["GardenInventory"]] = relationship(
         back_populates="garden", cascade="all, delete-orphan"
     )
 
@@ -609,9 +627,68 @@ class GardenItem(Base):
     planted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
+    #: Placed from the inventory rather than bought: taking it out of the
+    #: scene puts it back there instead of refunding bamboo.
+    from_inventory: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=sa_false()
+    )
 
     garden: Mapped[Garden] = relationship(back_populates="items")
     plant: Mapped[Plant] = relationship(lazy="joined")
+
+
+class GardenInventory(Base):
+    """Items someone owns but has not put in the scene: chest drops, so far."""
+
+    __tablename__ = "garden_inventory"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("gardens.user_id", ondelete="CASCADE"), primary_key=True
+    )
+    plant_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("plants.id", ondelete="RESTRICT"), primary_key=True
+    )
+    count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    garden: Mapped[Garden] = relationship(back_populates="inventory")
+
+
+class PracticeDay(Base):
+    """One learner's streak practice on one of their local days.
+
+    A day counts once it has a perfect practice or enough half-right ones
+    (see ``GardenService.record_streak``). Kept per day rather than as a
+    running counter because practices played offline arrive late and out of
+    order: a late one can still fill in a day that was missing.
+    """
+
+    __tablename__ = "practice_days"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    #: The learner's local date, from the offset their device reported.
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    perfect: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    qualifying: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class ChestDrop(Base):
+    """One opened chest and what came out of it."""
+
+    __tablename__ = "chest_drops"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    plant_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("plants.id", ondelete="RESTRICT"), nullable=False
+    )
+    rarity: Mapped[str] = mapped_column(String(16), nullable=False)
+    opened_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
 
 
 # --------------------------------------------------------------------------

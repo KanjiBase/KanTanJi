@@ -13,6 +13,7 @@ import ReadingInput from '../components/ReadingInput';
 import Ruby from '../components/Ruby';
 import Screen from '../components/Screen';
 import { useAuth } from '../context/AuthContext';
+import { useGarden } from '../context/GardenContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import { useQuizSession } from '../hooks/useQuizSession';
@@ -55,6 +56,8 @@ export default function QuizScreen({
   const { isWide, isCompact, optionColumns } = useResponsive();
   const { isAuthenticated } = useAuth();
   const { status: syncStatus, pendingCount, autoAllowed } = useSync();
+  //-- The streak towards the next chest, this practice included once queued.
+  const { streak, rules: gardenRules } = useGarden();
   const { isOnline } = useNetwork();
   const [showRuby, setShowRuby] = useState(true);
   //-- Meaning -> word: furigana on the word options. Off by default, since
@@ -78,6 +81,12 @@ export default function QuizScreen({
   });
   const isHomework = Boolean(assignmentId ?? quiz.session?.assignment_id);
   const [confirmingSubmit, setConfirmingSubmit] = useState(false);
+  //-- The streak as it was before this practice was queued, so the results
+  //-- can say what this one did rather than what the day already had.
+  const streakBefore = useRef(streak);
+  useEffect(() => {
+    if (!quiz.isQueued) streakBefore.current = streak;
+  }, [streak, quiz.isQueued]);
 
   // Space moves on once a question is answered — the same as pressing "Next
   // question" (or "See results" after the last one). Web only: a phone has no
@@ -189,6 +198,31 @@ export default function QuizScreen({
             ) : (
               <Banner>{t('quiz.signInForBamboo')}</Banner>
             )}
+
+            {/* What it did for the streak. Only practice counts, not a test. */}
+            {isAuthenticated && quiz.isQueued && !quiz.isTest ? (
+              <Banner
+                tone={streak.todayComplete && !streakBefore.current.todayComplete ? 'success' : 'info'}
+              >
+                {max < gardenRules.streak_min_questions
+                  ? t('streak.resultTooShort', { count: gardenRules.streak_min_questions })
+                  : streak.todayComplete && streakBefore.current.todayComplete
+                    ? t('streak.resultAlreadyDone', {
+                        filled: streak.filled,
+                        days: gardenRules.streak_days,
+                      })
+                    : streak.todayComplete
+                      ? streak.filled === gardenRules.streak_days
+                        ? t('streak.resultWeekDone')
+                        : t('streak.resultTodayDone', {
+                            filled: streak.filled,
+                            days: gardenRules.streak_days,
+                          })
+                      : t('streak.resultMore', {
+                        count: Math.max(1, gardenRules.streak_half_sessions - streak.todayQualifying),
+                      })}
+              </Banner>
+            ) : null}
 
             {/* Where the result is now. It counts once the server has it, and
                 saying so is what makes offline practice trustworthy. */}

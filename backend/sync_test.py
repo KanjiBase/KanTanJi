@@ -457,6 +457,135 @@ with TestClient(app) as client:
     assert refused["status"] == "rejected", refused
     print(f"test homework refused offline: {refused['reason']}")
 
+    # ------------------------------------------------------- streak chests --
+    print("\n--- streak chests ---")
+    streaker = register()
+    pick = [item for item in vocab if item["imi"]][:5]
+
+    def practice_on(completed_at: datetime, right: int, total: int = 5, offset: int = 0) -> dict:
+        """A word -> meaning practice with ``right`` of ``total`` answered correctly."""
+        answers = [
+            {"vocab_id": item["id"], "chosen_meaning": item["imi"]} if n < right else {"vocab_id": item["id"]}
+            for n, item in enumerate(pick[:total])
+        ]
+        return op(
+            "practice.finished",
+            deck_id=DECK,
+            mode="tango_to_imi",
+            completed_at=completed_at.isoformat(),
+            utc_offset_minutes=offset,
+            answers=answers,
+        )
+
+    def garden_of(user: dict) -> dict:
+        return client.get("/api/v1/garden", headers=user["auth"]).json()
+
+    base = now() - timedelta(minutes=10)
+    day_of = lambda days_ago: (base - timedelta(days=days_ago)).date()  # noqa: E731
+
+    # Six perfect days with a hole three days back: no chest yet.
+    for days_ago in (7, 6, 5, 3, 2, 1):
+        result = sync(streaker, [practice_on(base - timedelta(days=days_ago), right=5)])["results"][0]
+        assert result["status"] == "applied", result
+        assert result["streak"]["day"] == day_of(days_ago).isoformat(), result["streak"]
+        assert result["streak"]["became_complete"] and result["streak"]["chests_awarded"] == 0
+    assert garden_of(streaker)["chests"] == 0
+    print("six perfect days around a missing one: no chest")
+
+    hole = base - timedelta(days=4)
+    short = sync(streaker, [practice_on(hole, right=4, total=4)])["results"][0]
+    assert short["status"] == "applied" and short["streak"] is None, short
+    print("a 4-question practice pays bamboo but does not count towards the streak")
+    for n in (1, 2):
+        result = sync(streaker, [practice_on(hole, right=3)])["results"][0]
+        assert result["streak"]["day_complete"] is False, (n, result["streak"])
+    nearly = sync(streaker, [practice_on(hole, right=2)])["results"][0]
+    assert nearly["streak"]["day_complete"] is False, "40% does not qualify"
+    third = practice_on(hole, right=3)
+    result = sync(streaker, [third])["results"][0]
+    assert result["streak"]["became_complete"] is True, result["streak"]
+    assert result["streak"]["chests_awarded"] == 1, "filling the hole joins seven days"
+    garden = garden_of(streaker)
+    assert garden["chests"] == 1, garden["chests"]
+    print("the third half-right practice, synced late, completes the missing day: 1 chest")
+
+    again = sync(streaker, [third])["results"][0]
+    assert again["replayed"] and again["streak"]["chests_awarded"] == 1
+    extra = sync(streaker, [practice_on(hole, right=5)])["results"][0]
+    assert extra["streak"]["day_complete"] and not extra["streak"]["became_complete"]
+    assert extra["streak"]["chests_awarded"] == 0
+    assert garden_of(streaker)["chests"] == 1, "neither a replay nor a later practice pays twice"
+
+    days = garden_of(streaker)["streak_days"]
+    assert [d["day"] for d in days] == sorted(d["day"] for d in days), "oldest first"
+    assert {d["day"] for d in days} >= {day_of(n).isoformat() for n in range(1, 8)}
+    hole_day = next(d for d in days if d["day"] == day_of(4).isoformat())
+    assert (hole_day["perfect"], hole_day["qualifying"]) == (1, 4), hole_day
+
+    # The learner's own day: 20:00 UTC yesterday is 06:00 today at UTC+10.
+    yesterday = (now() - timedelta(days=1)).replace(hour=20, minute=0, second=0, microsecond=0)
+    local = sync(streaker, [practice_on(yesterday, right=3, offset=600)])["results"][0]
+    assert local["streak"]["day"] == (yesterday + timedelta(hours=10)).date().isoformat(), local
+    assert local["streak"]["day"] != yesterday.date().isoformat()
+    print(f"20:00 UTC at UTC+10 counts for {local['streak']['day']}, the learner's own day")
+
+    rules = client.get("/api/v1/garden/shop", headers=streaker["auth"]).json()["rules"]
+    assert rules["streak_days"] == settings.streak_days
+    assert abs(sum(rules["drop_rates"].values()) - 1) < 1e-9, rules["drop_rates"]
+
+    # Opening it: one item onto the shelf, rolled on the server.
+    before = garden_of(streaker)
+    opened = client.post("/api/v1/garden/chests/open", headers=streaker["auth"])
+    assert opened.status_code == 200, opened.text
+    opened = opened.json()
+    won = opened["plant"]
+    assert opened["rarity"] == won["rarity"] in {"common", "rare", "epic", "legendary"}
+    assert opened["garden"]["chests"] == 0
+    assert opened["garden"]["inventory"] == {won["id"]: 1}, opened["garden"]["inventory"]
+    assert opened["garden"]["bamboo"] == before["bamboo"]
+    print(f"opened the chest: {won['name']} ({won['rarity']})")
+    empty = client.post("/api/v1/garden/chests/open", headers=streaker["auth"])
+    assert empty.status_code == 400, empty.text
+    print(f"no chest left: {empty.json()['detail']}")
+
+    # Placing from the shelf is free; taking it out puts it back on the shelf.
+    placed = client.post(
+        "/api/v1/garden/items",
+        json={"plant_id": won["id"], "x": 0.5, "y": 0.5, "from_inventory": True},
+        headers=streaker["auth"],
+    ).json()
+    item = placed["items"][-1]
+    assert item["plant_id"] == won["id"] and item["from_inventory"] is True
+    assert placed["bamboo"] == before["bamboo"] and placed["inventory"] == {}
+    again = client.post(
+        "/api/v1/garden/items",
+        json={"plant_id": won["id"], "x": 0.4, "y": 0.4, "from_inventory": True},
+        headers=streaker["auth"],
+    )
+    assert again.status_code == 400, "only as many as are owned"
+    back = client.delete(f"/api/v1/garden/items/{item['id']}", headers=streaker["auth"]).json()
+    assert back["inventory"] == {won["id"]: 1} and back["bamboo"] == before["bamboo"]
+    print("placed for free, and removing it put it back on the shelf with no refund")
+
+    # The same offline: placed through the queue, then the scene cleared.
+    client_id = str(uuid.uuid4())
+    done = sync(
+        streaker,
+        [
+            op("garden.place", client_item_id=client_id, plant_id=won["id"], x=0.3, y=0.7, from_inventory=True),
+            op("garden.clear"),
+        ],
+    )
+    assert [r["status"] for r in done["results"]] == ["applied", "applied"], done["results"]
+    assert done["garden"]["inventory"] == {won["id"]: 1} and done["garden"]["items"] == []
+    assert done["garden"]["bamboo"] == before["bamboo"]
+    refused = sync(
+        streaker,
+        [op("garden.place", client_item_id=str(uuid.uuid4()), plant_id="torii" if won["id"] != "torii" else "deer", x=0.5, y=0.5, from_inventory=True)],
+    )["results"][0]
+    assert refused["status"] == "rejected", refused
+    print(f"offline too; an item not owned is refused: {refused['reason']}")
+
     # ------------------------------------------------------------ guarding --
     assert client.post("/api/v1/sync", json={"operations": []}).status_code == 401
     too_many = client.post(

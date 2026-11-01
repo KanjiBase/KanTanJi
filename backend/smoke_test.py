@@ -475,6 +475,96 @@ for case in fixtures["next_streak"]:
     assert service.next_streak(last, case["streak"], now) == case["next"], case
 print(f"  shared care fixtures: {len(fixtures['care'])} states, {len(fixtures['next_streak'])} streak steps agree")
 
+# ----------------------------------------------------------- streak chests --
+print("\n--- streak chests ---")
+from collections import Counter  # noqa: E402
+import random  # noqa: E402
+
+from app.models.garden import Plant, Rarity  # noqa: E402
+from app.services.garden_catalogue import (  # noqa: E402
+    CatalogueError,
+    load_catalogue,
+    parse_drop_rates,
+)
+from app.services.garden_service import chests_from_days, classify_practice, pick_drop  # noqa: E402
+
+# The catalogue: every item has a rarity, and the drop rates sit next to the prices.
+catalogue = load_catalogue(settings.plants_path)
+assert catalogue.plants and all(isinstance(p.rarity, Rarity) for p in catalogue.plants)
+assert set(catalogue.drop_rates) == set(Rarity)
+assert abs(sum(catalogue.drop_rates.values()) - 1.0) < 1e-9, catalogue.drop_rates
+assert {p.rarity for p in catalogue.plants} == set(Rarity), "every rarity has at least one item"
+print("rarities:", dict(Counter(p.rarity.value for p in catalogue.plants)))
+print("drop rates:", {r.value: round(v, 3) for r, v in catalogue.drop_rates.items()})
+assert parse_drop_rates({"common": 3, "rare": 1, "epic": 0, "legendary": 0}) == {
+    Rarity.common: 0.75, Rarity.rare: 0.25, Rarity.epic: 0.0, Rarity.legendary: 0.0,
+}, "rates are weights, normalised"
+for bad, why in [
+    ({"common": 1, "rare": 1, "epic": 1}, "a rarity is missing"),
+    ({"common": 1, "rare": -1, "epic": 1, "legendary": 1}, "a negative chance"),
+    ({"common": 0, "rare": 0, "epic": 0, "legendary": 0}, "every chance is 0"),
+    ({"common": 1, "rare": 1, "epic": 1, "legendary": 1, "mythic": 1}, "an unknown rarity"),
+    ({"common": "lots", "rare": 1, "epic": 1, "legendary": 1}, "not a number"),
+    ([0.6, 0.3], "not an object"),
+]:
+    try:
+        parse_drop_rates(bad)
+    except CatalogueError:
+        print(f"  refused: {why}")
+    else:
+        raise AssertionError(f"accepted a bad drop_rates block: {why}")
+
+# A chest rolls a rarity by its rate, then an item of that rarity.
+rng = random.Random(20261101)
+ROLLS = 10_000
+rolled = Counter(pick_drop(catalogue.plants, catalogue.drop_rates, rng).rarity for _ in range(ROLLS))
+for rarity, rate in catalogue.drop_rates.items():
+    share = rolled[rarity] / ROLLS
+    print(f"  {rarity.value:<9} expected {rate:.3f}, rolled {share:.3f}")
+    assert abs(share - rate) < 0.02, (rarity, share, rate)
+# A rarity no item has hands its chance to the others: a chest always drops something.
+commons = [p for p in catalogue.plants if p.rarity is Rarity.common]
+assert {pick_drop(commons, catalogue.drop_rates, rng).rarity for _ in range(200)} == {Rarity.common}
+assert pick_drop([], catalogue.drop_rates, rng) is None
+# Within a rarity every item is equally likely.
+legendary = [p for p in catalogue.plants if p.rarity is Rarity.legendary]
+spread = Counter(pick_drop(legendary, catalogue.drop_rates, rng).id for _ in range(2_000))
+assert all(abs(n / 2_000 - 1 / len(legendary)) < 0.05 for n in spread.values()), spread
+
+# The streak rules, from the table the device is checked against too.
+streak = json.loads((settings.data_dir / "streak-fixtures.json").read_text(encoding="utf-8"))
+rules = streak["rules"]
+assert (
+    rules["streak_days"], rules["streak_perfect"], rules["streak_half_sessions"],
+    rules["streak_half_ratio"], rules["streak_min_questions"],
+) == (
+    settings.streak_days, settings.streak_perfect_sessions, settings.streak_half_sessions,
+    settings.streak_half_ratio, settings.streak_min_questions,
+), "streak-fixtures.json was written for different settings"
+for case in streak["practices"]:
+    kind = classify_practice(
+        case["score"], case["max_score"],
+        min_questions=rules["streak_min_questions"], half_ratio=rules["streak_half_ratio"],
+    )
+    assert (kind is not None) == case["counts"], case
+    if kind is not None:
+        assert kind == (case["perfect"], case["qualifying"]), (case, kind)
+for case in streak["days"]:
+    assert service.day_complete(case["perfect"], case["qualifying"]) == case["complete"], case
+for case in streak["chests"]:
+    days = [datetime.fromisoformat(day).date() for day in case["days"]]
+    assert chests_from_days(days, rules["streak_days"]) == case["chests"], case
+print(
+    f"  shared streak fixtures: {len(streak['practices'])} practices, {len(streak['days'])} days, "
+    f"{len(streak['chests'])} chest cases agree"
+)
+# Adding a day never takes a chest away, whatever order the days arrive in.
+pool = [datetime(2026, 10, 1).date() + timedelta(days=i) for i in range(40) if i % 9 != 4]
+shuffled = random.Random(7).sample(pool, len(pool))
+earned = [chests_from_days(shuffled[: n + 1], 7) for n in range(len(shuffled))]
+assert earned == sorted(earned), "chests earned must never go down as days are added"
+assert earned[-1] == chests_from_days(pool, 7)
+
 # ------------------------------------------------------------------- api ----
 print("\n--- api ---")
 with TestClient(app) as client:

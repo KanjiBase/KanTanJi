@@ -17,7 +17,7 @@ from typing import Annotated, Literal, Union
 from pydantic import BaseModel, Field, model_validator
 
 from app.models.classroom import SubmissionSummary
-from app.models.garden import Ground
+from app.models.garden import Ground, StreakOutcome
 
 #: How many operations one request may carry. The device sends in batches.
 MAX_OPERATIONS = 200
@@ -64,6 +64,10 @@ class PracticeFinished(_Operation):
     #: older clients, which means the library's primary language.
     meaning_language: str | None = Field(default=None, max_length=8)
     answers: list[PracticeAnswer] = Field(min_length=1, max_length=100)
+    #: The device's offset from UTC when it finished, in minutes (+60 for
+    #: Prague in winter), so the streak counts the learner's own day. Omitted
+    #: by older clients, which means the UTC day.
+    utc_offset_minutes: int | None = Field(default=None, ge=-14 * 60, le=14 * 60)
 
 
 # -- garden -----------------------------------------------------------------
@@ -92,6 +96,8 @@ class GardenPlace(_Operation):
     x: float = Field(ge=0.0, le=1.0)
     y: float = Field(ge=0.0, le=1.0)
     scale: float | None = Field(default=None, gt=0.0)
+    #: Placed from the inventory, for free, rather than bought.
+    from_inventory: bool = False
 
 
 class GardenUpdate(_Operation):
@@ -139,3 +145,5 @@ class OperationResult(BaseModel):
     score: float | None = None
     max_score: float | None = None
     submission: SubmissionSummary | None = None
+    #: A practice that counted towards the streak: what it did to its day.
+    streak: StreakOutcome | None = None

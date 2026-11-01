@@ -419,12 +419,19 @@ export type AnalyzeResult = {
 
 // --- garden ----------------------------------------------------------------
 
+/** How rarely an item drops from a chest, rarest last. Only the chest cares. */
+export type Rarity = 'common' | 'rare' | 'epic' | 'legendary';
+
+export const RARITIES: Rarity[] = ['common', 'rare', 'epic', 'legendary'];
+
 export type Plant = {
   id: string;
   name: string;
   name_ja: string;
   emoji: string;
   cost: number;
+  /** Missing from a catalogue cached before rarities existed: common. */
+  rarity?: Rarity;
   category: string;
   description: string;
 };
@@ -447,6 +454,8 @@ export type GardenItem = {
   planted_at: string;
   /** Set when it was placed offline: the id the device gave it. */
   client_id?: string | null;
+  /** Placed from the inventory: removing it puts it back there, not refunded. */
+  from_inventory?: boolean;
 };
 
 export type GardenCare = {
@@ -471,6 +480,25 @@ export type GardenRules = {
   max_scale: number;
   idle_hours: number;
   recovery_sessions: number;
+  /** The chest: each rarity's share of the drops. */
+  drop_rates: Partial<Record<Rarity, number>>;
+  /** Days in a row that earn a chest. */
+  streak_days: number;
+  /** A day counts with this many practices without a mistake… */
+  streak_perfect: number;
+  /** …or this many at `streak_half_ratio` or better. */
+  streak_half_sessions: number;
+  streak_half_ratio: number;
+  /** Shorter practices do not count towards the streak. */
+  streak_min_questions: number;
+};
+
+/** The practices on one local day that count towards the streak. */
+export type StreakDay = {
+  /** The learner's local date, YYYY-MM-DD. */
+  day: string;
+  perfect: number;
+  qualifying: number;
 };
 
 export type GardenState = {
@@ -479,4 +507,10 @@ export type GardenState = {
   items: GardenItem[];
   care: GardenCare;
   grounds: Ground[];
+  /** Items owned but not in the scene, by plant id. Missing on an old copy. */
+  inventory?: Record<string, number>;
+  /** Chests earned and not opened yet. */
+  chests?: number;
+  /** Recent days with streak practice, oldest first. */
+  streak_days?: StreakDay[];
 };

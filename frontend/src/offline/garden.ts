@@ -1,4 +1,13 @@
-import type { CareStage, GardenCare, GardenItem, GardenRules, GardenState, Ground, Plant } from '../types';
+import type {
+  CareStage,
+  GardenCare,
+  GardenItem,
+  GardenRules,
+  GardenState,
+  Ground,
+  Plant,
+  StreakDay,
+} from '../types';
 import type { OutboxOp } from './store/types';
 
 /**
@@ -18,6 +27,11 @@ import type { OutboxOp } from './store/types';
  *
  * Both are checked against `data/care-fixtures.json`, the same table the
  * server's tests use (`npm run check:garden`).
+ *
+ * A third port is the **streak** (`classifyPractice`, `streakView`): which
+ * days count towards the next chest, including practice still in the queue.
+ * It is checked against `data/streak-fixtures.json`. Chests themselves are only
+ * ever earned and opened on the server.
  */
 
 /** Used until the server has told us its rules — the server's own defaults. */
@@ -29,6 +43,12 @@ export const DEFAULT_RULES: GardenRules = {
   max_scale: 2.5,
   idle_hours: 48,
   recovery_sessions: 3,
+  drop_rates: { common: 0.6, rare: 0.27, epic: 0.1, legendary: 0.03 },
+  streak_days: 7,
+  streak_perfect: 1,
+  streak_half_sessions: 3,
+  streak_half_ratio: 0.5,
+  streak_min_questions: 5,
 };
 
 const HOUR = 3_600_000;
@@ -135,7 +155,34 @@ function topZ(items: GardenItem[]): number {
 }
 
 /** Why the device refused an action before it was queued. */
-export type GardenRefusal = 'notInShop' | 'tooPoor' | 'full' | 'missing';
+export type GardenRefusal = 'notInShop' | 'tooPoor' | 'full' | 'missing' | 'notOwned';
+
+/** The inventory with `delta` more (or fewer) of one item; zeros are dropped. */
+function withOwned(
+  inventory: Record<string, number> | undefined,
+  plantId: string,
+  delta: number,
+): Record<string, number> {
+  const next = { ...(inventory ?? {}) };
+  const count = Math.max(0, (next[plantId] ?? 0) + delta);
+  if (count > 0) next[plantId] = count;
+  else delete next[plantId];
+  return next;
+}
+
+/** What taking an item out gives back: itself if it came from the inventory, else part of its price. */
+function takeBack(
+  garden: GardenState,
+  item: GardenItem,
+  shop: Map<string, Plant>,
+  rules: GardenRules,
+): GardenState {
+  if (item.from_inventory) {
+    return { ...garden, inventory: withOwned(garden.inventory, item.plant_id, 1) };
+  }
+  const refund = Math.floor((shop.get(item.plant_id)?.cost ?? 0) * rules.refund_ratio);
+  return { ...garden, bamboo: garden.bamboo + refund };
+}
 
 /**
  * Apply one garden operation to a garden, the way `GardenService` would.
@@ -154,7 +201,9 @@ export function applyGardenOp(
       const plant = shop.get(String(op.plant_id));
       if (!plant) return 'notInShop';
       if (items.length >= rules.max_items) return 'full';
-      if (garden.bamboo < plant.cost) return 'tooPoor';
+      const owned = Boolean(op.from_inventory);
+      if (owned && (garden.inventory?.[plant.id] ?? 0) <= 0) return 'notOwned';
+      if (!owned && garden.bamboo < plant.cost) return 'tooPoor';
       const clientId = String(op.client_item_id);
       const placed: GardenItem = {
         id: localItemId(clientId),
@@ -165,8 +214,11 @@ export function applyGardenOp(
         scale: clamp(op.scale == null ? 1 : Number(op.scale), rules.min_scale, rules.max_scale),
         z: topZ(items) + 1,
         planted_at: op.created_at,
+        from_inventory: owned,
       };
-      return { ...garden, bamboo: garden.bamboo - plant.cost, items: [...items, placed] };
+      return owned
+        ? { ...garden, inventory: withOwned(garden.inventory, plant.id, -1), items: [...items, placed] }
+        : { ...garden, bamboo: garden.bamboo - plant.cost, items: [...items, placed] };
     }
     case 'garden.update': {
       const item = findItem(items, op.item);
@@ -182,15 +234,11 @@ export function applyGardenOp(
     case 'garden.remove': {
       const item = findItem(items, op.item);
       if (!item) return 'missing';
-      const refund = Math.floor((shop.get(item.plant_id)?.cost ?? 0) * rules.refund_ratio);
-      return { ...garden, bamboo: garden.bamboo + refund, items: items.filter((other) => other !== item) };
+      return { ...takeBack(garden, item, shop, rules), items: items.filter((other) => other !== item) };
     }
     case 'garden.clear': {
-      const refund = items.reduce(
-        (total, item) => total + Math.floor((shop.get(item.plant_id)?.cost ?? 0) * rules.refund_ratio),
-        0,
-      );
-      return { ...garden, bamboo: garden.bamboo + refund, items: [] };
+      const emptied = items.reduce((current, item) => takeBack(current, item, shop, rules), garden);
+      return { ...emptied, items: [] };
     }
     case 'garden.ground':
       return { ...garden, ground: op.ground as Ground };
@@ -255,4 +303,116 @@ export function replay(
     care: careFor(last, streak, now, rules),
   };
   return { garden, pending };
+}
+
+// -- the streak -------------------------------------------------------------
+
+const DAY = 86_400_000;
+
+/** A local date as YYYY-MM-DD: the UTC date of the moment shifted by the offset. */
+export function localDay(at: number, utcOffsetMinutes: number): string {
+  return new Date(at + utcOffsetMinutes * 60_000).toISOString().slice(0, 10);
+}
+
+/** Today on this device, as the server will count a practice finished now. */
+export function today(now = Date.now()): string {
+  return localDay(now, -new Date(now).getTimezoneOffset());
+}
+
+function shiftDay(day: string, by: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + by * DAY).toISOString().slice(0, 10);
+}
+
+/**
+ * How one finished practice counts towards its day: `[perfect, qualifying]`,
+ * or `null` when it is too short to count. Mirrors `classify_practice`.
+ */
+export function classifyPractice(
+  score: number,
+  maxScore: number,
+  rules: GardenRules,
+): [boolean, boolean] | null {
+  if (maxScore <= 0 || maxScore < rules.streak_min_questions) return null;
+  return [score >= maxScore - 1e-9, score / maxScore >= rules.streak_half_ratio - 1e-9];
+}
+
+/** Whether a day's practices are enough for it to count. Mirrors `day_complete`. */
+export function dayComplete(perfect: number, qualifying: number, rules: GardenRules): boolean {
+  return perfect >= rules.streak_perfect || qualifying >= rules.streak_half_sessions;
+}
+
+/** A finished practice still in the queue, on the learner's local day. */
+export type QueuedPractice = { day: string; score: number; max_score: number };
+
+/** The queue's practices, for `streakView`. Older entries without a score are skipped. */
+export function queuedPractices(queue: OutboxOp[]): QueuedPractice[] {
+  const found: QueuedPractice[] = [];
+  for (const op of queue) {
+    if (op.kind !== 'practice.finished') continue;
+    const at = Date.parse(String(op.completed_at));
+    if (Number.isNaN(at) || op.local_score == null || op.local_max_score == null) continue;
+    found.push({
+      day: localDay(at, Number(op.utc_offset_minutes ?? 0)),
+      score: Number(op.local_score),
+      max_score: Number(op.local_max_score),
+    });
+  }
+  return found;
+}
+
+export type StreakView = {
+  /** Complete days in a row, ending today if today is done, else yesterday. */
+  run: number;
+  todayComplete: boolean;
+  todayPerfect: number;
+  todayQualifying: number;
+  /** Slots of the current week filled, 0 to `streak_days`. */
+  filled: number;
+};
+
+/**
+ * The streak as the learner should see it now: the server's days with the
+ * queued practice added. Today still being open does not break the run —
+ * only a whole day missed does.
+ */
+export function streakView(
+  days: StreakDay[],
+  queued: QueuedPractice[],
+  todayDay: string,
+  rules: GardenRules,
+): StreakView {
+  const counts = new Map<string, { perfect: number; qualifying: number }>();
+  for (const day of days) counts.set(day.day, { perfect: day.perfect, qualifying: day.qualifying });
+  for (const practice of queued) {
+    const kind = classifyPractice(practice.score, practice.max_score, rules);
+    if (!kind) continue;
+    const entry = counts.get(practice.day) ?? { perfect: 0, qualifying: 0 };
+    counts.set(practice.day, {
+      perfect: entry.perfect + (kind[0] ? 1 : 0),
+      qualifying: entry.qualifying + (kind[1] ? 1 : 0),
+    });
+  }
+  const complete = (day: string) => {
+    const entry = counts.get(day);
+    return entry ? dayComplete(entry.perfect, entry.qualifying, rules) : false;
+  };
+
+  const todayEntry = counts.get(todayDay) ?? { perfect: 0, qualifying: 0 };
+  const todayComplete = complete(todayDay);
+  let run = 0;
+  let cursor = todayComplete ? todayDay : shiftDay(todayDay, -1);
+  while (complete(cursor)) {
+    run += 1;
+    cursor = shiftDay(cursor, -1);
+  }
+  const length = Math.max(1, rules.streak_days);
+  // A finished week shows full on the day it was finished, then starts over.
+  const filled = run > 0 && run % length === 0 ? (todayComplete ? length : 0) : run % length;
+  return {
+    run,
+    todayComplete,
+    todayPerfect: todayEntry.perfect,
+    todayQualifying: todayEntry.qualifying,
+    filled,
+  };
 }

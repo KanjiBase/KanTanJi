@@ -256,6 +256,9 @@ export function finishedOperation(sessionId: string): Record<string, unknown> | 
     meaning_language: state.pool.language,
     started_at: state.startedAt,
     completed_at: state.completedAt,
+    // Minutes east of UTC when it was finished, so the streak counts the
+    // learner's own day rather than the server's.
+    utc_offset_minutes: -new Date(Date.parse(state.completedAt)).getTimezoneOffset(),
     answers: state.order.map((id) => state.raw.get(id)).filter(Boolean),
     // Device-only: what the learner was shown, so the garden can count it
     // before the server has confirmed it.

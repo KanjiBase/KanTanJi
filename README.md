@@ -284,6 +284,36 @@ None of this runs on a timer or a background job. The server stores two columns 
 finished a session, and the streak since the last long gap — and derives everything else from them,
 so reading the garden never writes to it and nothing decays while the app is closed.
 
+#### Streak chests
+
+The second reward is for **coming back every day**:
+- **A day counts** when you finish one practice **without a mistake**, or **three at 50% or
+  better**. Practices shorter than 5 questions don't count.
+- **Seven days in a row earn a chest**, and so does every further seven.
+- **The day is your own.** Each practice carries the device's offset from UTC, so 23:30 in
+  Prague counts for Prague's date, offline too.
+
+**Opening a chest:**
+- One item drops onto **Your items**, a shelf above the shop. Rarer items drop less often:
+
+  | Rarity | Chance |
+  | --- | --- |
+  | Common (grey) | 60% |
+  | Rare (blue) | 27% |
+  | Epic (purple) | 10% |
+  | Legendary (gold) | 3% |
+
+- Each item's `rarity` and the `drop_rates` sit in `data/plants.json`, next to the prices. The
+  rates are weights, so they need not add up to 1.
+- **The rarity's colour** shows only as a glow around the item as it comes out of the chest. On the
+  shelf and in the scene it looks like any other item.
+- **Placing a won item is free.** Taking it out of the scene puts it back on the shelf instead of
+  refunding bamboo. Every item can still be bought in the shop as before.
+- **Opening needs a connection**, because the draw happens on the server. The streak itself counts
+  queued practice straight away, and a chest arrives with the sync that completes the week.
+
+#### The artwork
+
 The artwork is **vector, drawn in code** (`src/components/art/`, using `react-native-svg`), not image
 files. That means one drawing serves a 28 px board tile and a 44 px shop card with nothing to
 re-export, it scales to any screen, and it adds ~85 KB to the bundle instead of a folder of PNGs.
@@ -491,6 +521,9 @@ decks ──< deck_selected_kanji >── kanji          custom-deck selections
 decks ──< deck_selected_vocab >── vocab_items
 
 users ──1 gardens ──< garden_items >── plants
+             └──< garden_inventory >── plants      (items on the shelf)
+users ──< practice_days                            (streak, per local day)
+users ──< chest_drops >── plants                   (what each chest gave)
 
 users ──< classrooms ──< classroom_members >── users
               │  ▲
@@ -622,6 +655,7 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | PATCH | `/garden/items/{id}` | ✔ | Move, resize or restack — rearranging is free |
 | DELETE | `/garden/items/{id}` | ✔ | Remove one, refunding half the price |
 | DELETE | `/garden/items` | ✔ | Empty the scene, refunding everything |
+| POST | `/garden/chests/open` | ✔ | Open a streak chest: one item, rolled by rarity, onto the shelf |
 | PUT | `/garden/ground` | ✔ | Choose dirt / grass / moss / sand |
 | POST | `/analyze` | | Furigana for arbitrary text |
 | GET | `/classrooms` | ✔ | Classes you teach, or have joined |

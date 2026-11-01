@@ -150,6 +150,7 @@ class SyncService:
                 y=operation.y,
                 scale=operation.scale,
                 client_id=operation.client_item_id,
+                from_inventory=operation.from_inventory,
             )
         elif isinstance(operation, GardenUpdate):
             await self._garden.update_item(
@@ -227,6 +228,12 @@ class SyncService:
         for credit in credits:
             awarded += await self._garden.award_bamboo(user.id, credit)
         await self._garden.record_practice(user.id, at=completed_at)
+        # The streak counts the learner's own day: the device says how far
+        # from UTC it was, and an older client that does not say gets UTC.
+        offset = timedelta(minutes=op.utc_offset_minutes or 0)
+        streak = await self._garden.record_streak(
+            user.id, day=(completed_at + offset).date(), score=score, max_score=max_score
+        )
 
         submission = None
         if assignment is not None:
@@ -242,6 +249,7 @@ class SyncService:
             score=score,
             max_score=max_score,
             submission=submission,
+            streak=streak,
         )
 
     async def _homework_for(
