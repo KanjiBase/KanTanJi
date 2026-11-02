@@ -7,6 +7,7 @@ from typing import Any
 
 from kanjibase.checks.engine import Delta, Finding, Report, compare, run_checks
 from kanjibase.db.models import Suppression, User
+from kanjibase.domain.documents import word_home
 from kanjibase.domain.state import ContentState, Overlay
 from kanjibase.external.reference import ReferenceData
 from kanjibase.repositories import ContentRepository, SuppressionRepository
@@ -124,7 +125,7 @@ def _kanji_of(state: ContentState, finding: Finding) -> str | None:
     item = state.get(finding.entity_id)
     if item is None:
         return None
-    return item.data.get("char") or item.data.get("kanji")
+    return item.data.get("char") or word_home(item.data)
 
 
 def delta_out(delta: Delta) -> dict[str, Any]:

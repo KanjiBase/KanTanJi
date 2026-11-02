@@ -2,6 +2,7 @@ import { parse, reading, surface } from "../lib/furigana";
 import { diffChars } from "../lib/textdiff";
 import { docDiff } from "../lib/docdiff";
 import { computeChanges, emptyKanji, type WordRow } from "../components/editor";
+import { computeKanaChanges } from "../pages/Kana";
 import type { Entity, KanjiData, VocabData } from "../api/types";
 
 describe("furigana", () => {
@@ -55,6 +56,37 @@ describe("editor change set", () => {
 
   it("is empty when nothing changed", () => {
     expect(computeChanges(kanji, kanji.data, words, rows(), [], "k1")).toEqual([]);
+  });
+
+  it("anchors a word without kanji to the kanji it was added under", () => {
+    const r = [...rows(), { id: "w3", isNew: true, removed: false, data: { ...words[0].data, tango: "あっさり", position: 2 } }];
+    const changes = computeChanges(kanji, kanji.data, words, r, [], "k1");
+    expect(changes.map((c) => c.entity_id)).toEqual(["w3"]);
+    const data = changes[0].data as unknown as VocabData;
+    expect([data.kanji, data.anchor]).toEqual([null, kanji.data.char]);
+  });
+
+  it("clears the anchor when a kana word gains a kanji", () => {
+    const kana = { ...words[0], data: { ...words[0].data, kanji: null, anchor: kanji.data.char, tango: "あっさり" } };
+    const row = { id: kana.id, isNew: false, removed: false, data: { ...kana.data, tango: words[0].data.tango } };
+    const data = computeChanges(kanji, kanji.data, [kana], [row], [], "k1")[0].data as unknown as VocabData;
+    expect([data.kanji, data.anchor]).toEqual([kanji.data.char, null]);
+  });
+
+  it("leaves a stored kana word alone", () => {
+    const kana = { ...words[0], data: { ...words[0].data, kanji: null, anchor: kanji.data.char, tango: "あっさり" } };
+    const row = { id: kana.id, isNew: false, removed: false, data: structuredClone(kana.data) };
+    expect(computeChanges(kanji, kanji.data, [kana], [row], [], "k1")).toEqual([]);
+  });
+
+  it("proposes only what changed on the kana page", () => {
+    const stored = [{ id: "w1", data: { ...words[0].data, kanji: null, tango: "あっさり" } }];
+    const row = { id: "w1", isNew: false, removed: false, data: structuredClone(stored[0].data) };
+    expect(computeKanaChanges(stored, [row])).toEqual([]);
+    const anchored = { ...row, data: { ...row.data, anchor: "味" } };
+    const added = { id: "w2", isNew: true, removed: false, data: { ...row.data, tango: "しっかり" } };
+    expect(computeKanaChanges(stored, [anchored, added]).map((c) => `${c.op}:${c.entity_id}`)).toEqual(["update:w1", "create:w2"]);
+    expect(computeKanaChanges(stored, [{ ...row, removed: true }]).map((c) => c.op)).toEqual(["delete"]);
   });
 
   it("creates, updates, deletes and renumbers", () => {

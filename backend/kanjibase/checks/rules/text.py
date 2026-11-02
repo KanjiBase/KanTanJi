@@ -28,23 +28,42 @@ def _with_meaning(data: dict, lang: str, text: str) -> dict:
     "text.capitalized",
     title="Meaning starts with a capital letter",
     description="Translations are written in lower case (\"vlak\", not \"Vlak\") so cards and lists look uniform. "
-    "Proper nouns are the exception — dismiss those.",
+    "Words are flagged only when most words under a kanji are capitalised; a single capitalised word is likely "
+    "a name or a place. Proper nouns are the exception — dismiss those.",
     severity=Severity.warning,
     category="Formatting",
 )
 def capitalized(r: Rule, ctx: CheckContext):
-    for entity_type, item, lang, text in _meanings(ctx):
-        stripped = text.lstrip()
-        if stripped[:1].isupper() and not stripped[:2].isupper():
-            fixed = stripped[0].lower() + stripped[1:]
-            yield ctx.finding(
-                r,
-                entity_type,
-                item.id,
-                f"Meaning \"{text}\" starts with a capital letter.",
-                field=f"meaning.{lang}",
-                fix=Fix(f"Lower-case: \"{fixed}\"", entity_type, item.id, _with_meaning(item.data, lang, fixed)),
-            )
+    def finding(entity_type: EntityType, item, lang: str, text: str):
+        fixed = text.lstrip()
+        fixed = fixed[0].lower() + fixed[1:]
+        return ctx.finding(
+            r,
+            entity_type,
+            item.id,
+            f"Meaning \"{text}\" starts with a capital letter.",
+            field=f"meaning.{lang}",
+            fix=Fix(f"Lower-case: \"{fixed}\"", entity_type, item.id, _with_meaning(item.data, lang, fixed)),
+        )
+
+    for item in ctx.state.kanji:
+        for lang, text in item.data.get("meaning", {}).items():
+            if _is_capitalized(text):
+                yield finding(EntityType.kanji, item, lang, text)
+    # Words count per kanji: all (or all but one) capitalised is a habit, a lone one is likely a name.
+    for words in ctx.state.vocab_by_kanji.values():
+        langs = {lang for item in words for lang in item.data.get("meaning", {})}
+        for lang in sorted(langs):
+            meant = [(item, item.data["meaning"][lang]) for item in words if item.data.get("meaning", {}).get(lang)]
+            caps = [(item, text) for item, text in meant if _is_capitalized(text)]
+            if len(caps) >= 2 and len(caps) >= len(meant) - 1:
+                for item, text in caps:
+                    yield finding(EntityType.vocab, item, lang, text)
+
+
+def _is_capitalized(text: str) -> bool:
+    stripped = text.lstrip()
+    return stripped[:1].isupper() and not stripped[:2].isupper()
 
 
 @rule(

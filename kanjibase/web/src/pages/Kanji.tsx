@@ -243,8 +243,11 @@ export function EntityRedirect() {
     const e = entity.data;
     if (!e) return;
     if (e.type === "kanji") navigate(`/kanji/${encodeURIComponent(e.key)}`, { replace: true });
-    else if (e.type === "vocab") navigate(`/kanji/${encodeURIComponent((e.data as { kanji: string }).kanji)}#${e.id}`, { replace: true });
-    else if (e.type === "collection") navigate(`/orderings/${e.id}`, { replace: true });
+    else if (e.type === "vocab") {
+      const word = e.data as { kanji: string | null; anchor?: string | null };
+      const home = word.kanji ?? word.anchor;
+      navigate(home ? `/kanji/${encodeURIComponent(home)}#${e.id}` : `/kana#${e.id}`, { replace: true });
+    } else if (e.type === "collection") navigate(`/orderings/${e.id}`, { replace: true });
   }, [entity.data, navigate]);
   if (entity.error) return <Navigate to="/" replace />;
   return <Loading />;

@@ -35,6 +35,9 @@ main { display: grid; grid-template-columns: repeat(var(--cols), 1fr); gap: 8px 
 .k-head { display: grid; grid-template-columns: 54pt 1fr; gap: 2px 10px; align-items: center; }
 .glyph { grid-row: span 3; font-size: 42pt; line-height: 1; text-align: center;
   font-family: "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", serif; }
+.glyph.no-kanji { width: 42pt; height: 42pt; line-height: 40pt; margin: 0 auto; font-size: 11pt; color: var(--muted);
+  border: 1.5px dashed var(--muted); border-radius: 4px; font-family: inherit; }
+.k.kana { break-inside: auto; }
 .row { display: flex; gap: 6px; align-items: baseline; }
 .tag { color: var(--accent); font-size: 8pt; min-width: 18pt; }
 .reading b { font-weight: 600; }
@@ -108,14 +111,19 @@ def _kanji_block(entry: KanjiEntry, material: Material, labels: dict[str, str], 
             for n in data.get("notes", [])
         )
     lesson = f"<div class='lesson'>{html.escape(entry.lesson)}</div>" if entry.lesson else ""
-    return f"""
-<section class="k">
-  {lesson}
-  <div class="k-head">
-    <div class="glyph">{html.escape(entry.char)}</div>
+    if entry.kana_block:
+        # An empty kanji slot: these words have no kanji, so no readings or meaning either.
+        head = f"""<div class="glyph no-kanji">{html.escape(entry.char)}</div>"""
+    else:
+        head = f"""<div class="glyph">{html.escape(entry.char)}</div>
     <div class="row reading"><span class="tag">{labels['on']}</span>{on}</div>
     <div class="row reading"><span class="tag">{labels['kun']}</span>{kun}</div>
-    <div class="row"><span class="tag">{labels['imi']}</span><span class="meaning">{html.escape(material.meaning(data))}</span></div>
+    <div class="row"><span class="tag">{labels['imi']}</span><span class="meaning">{html.escape(material.meaning(data))}</span></div>"""
+    return f"""
+<section class="k{' kana' if entry.kana_block else ''}">
+  {lesson}
+  <div class="k-head">
+    {head}
   </div>
   {notes}
   {f"<table>{''.join(rows)}</table>" if rows else ""}
@@ -134,7 +142,7 @@ def render_html(material: Material, *, paper: bool = False, reference: Reference
 <style>{CSS}</style>
 </head>
 <body class="{'hidden-rt' if hidden else ''}" style="--cols: {material.options.columns}">
-<header><h1>{html.escape(material.title)}</h1><small>KanTanJi · {len(material.kanji)} kanji · {date.today().isoformat()}</small></header>
+<header><h1>{html.escape(material.title)}</h1><small>KanTanJi · {len(material.real_kanji)} kanji · {date.today().isoformat()}</small></header>
 <main>{blocks}</main>
 <footer>{html.escape(ATTRIBUTION)}</footer>
 {TOGGLE_JS if hidden else ""}

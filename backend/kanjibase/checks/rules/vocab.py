@@ -8,7 +8,7 @@ from collections import defaultdict
 
 from kanjibase.checks.engine import CheckContext, Fix, Rule, Severity, rule
 from kanjibase.domain import furigana
-from kanjibase.domain.documents import VOCAB_LABELS, EntityType
+from kanjibase.domain.documents import VOCAB_LABELS, EntityType, word_home
 
 #: How the sheets mark an irregular reading inside the meaning text.
 IRREGULAR_NOTE = re.compile(r"nepravideln|irregular", re.IGNORECASE)
@@ -24,7 +24,7 @@ def _dictionary_fix(item, candidates: dict[str, str], ctx: CheckContext | None =
     """
     taken: set[str] = set()
     if ctx is not None:
-        for other in ctx.state.vocab_by_kanji.get(item.data["kanji"], []):
+        for other in ctx.state.vocab_by_kanji.get(word_home(item.data) or "", []):
             if other.id != item.id:
                 taken.add(furigana.katakana_to_hiragana(furigana.reading(other.data["tango"])))
     usable = {r: m for r, m in candidates.items() if r not in taken}
@@ -220,14 +220,50 @@ def label_unknown(r: Rule, ctx: CheckContext):
 )
 def kanji_absent(r: Rule, ctx: CheckContext):
     for item in ctx.state.vocab:
-        if item.data["kanji"] not in furigana.strip(item.data["tango"]):
+        char = item.data.get("kanji")
+        surface = furigana.strip(item.data["tango"])
+        if char and char not in surface:
+            fix = None
+            if not furigana.kanji_in(surface):
+                fix = Fix(f"Keep as kana word anchored to {char}", EntityType.vocab, item.id, {**item.data, "kanji": None, "anchor": char})
             yield ctx.finding(
                 r,
                 EntityType.vocab,
                 item.id,
-                f"{furigana.strip(item.data['tango'])} is listed under {item.data['kanji']} but does not contain it.",
+                f"{surface} is listed under {char} but does not contain it.",
                 field="kanji",
+                fix=fix,
             )
+
+
+@rule(
+    "vocab.kanji_required",
+    title="Word with kanji has no kanji entry",
+    description="The word is stored as written without kanji, but its spelling contains some. List it under "
+    "one of them.",
+    severity=Severity.error,
+    category="Structure",
+)
+def kanji_required(r: Rule, ctx: CheckContext):
+    for item in ctx.state.kana_words:
+        surface = furigana.strip(item.data["tango"])
+        if furigana.kanji_in(surface):
+            yield ctx.finding(r, EntityType.vocab, item.id, f"{surface} contains kanji but is not listed under any.", field="kanji")
+
+
+@rule(
+    "vocab.kana_unanchored",
+    title="Kana word without anchor",
+    description="A word written without kanji and with no anchor kanji only reaches a pack when the build "
+    "gathers all kana words. Add an anchor to teach it alongside a kanji.",
+    severity=Severity.info,
+    category="Structure",
+)
+def kana_unanchored(r: Rule, ctx: CheckContext):
+    for item in ctx.state.kana_words:
+        surface = furigana.strip(item.data["tango"])
+        if not item.data.get("anchor") and not furigana.kanji_in(surface):
+            yield ctx.finding(r, EntityType.vocab, item.id, f"{surface} has no anchor kanji.", field="anchor")
 
 
 @rule(
@@ -247,8 +283,9 @@ def orphan(r: Rule, ctx: CheckContext):
 @rule(
     "vocab.duplicate",
     title="Duplicate word",
-    description="The same word (spelling and reading) appears twice under one kanji — an error — or under "
-    "several kanji, which is allowed but produces duplicate cards when the lessons are combined.",
+    description="The same word (spelling and reading) appears twice under one kanji or twice as a kana word — "
+    "an error — or under several kanji, which is allowed but produces duplicate cards when the lessons are "
+    "combined.",
     severity=Severity.error,
     category="Duplicates",
 )
@@ -262,14 +299,14 @@ def duplicate(r: Rule, ctx: CheckContext):
             continue
         by_kanji: dict[str, list] = defaultdict(list)
         for item in items:
-            by_kanji[item.data["kanji"]].append(item)
+            by_kanji[item.data.get("kanji") or ""].append(item)
         for char, same in by_kanji.items():
             for item in same[1:]:
                 yield ctx.finding(
                     r,
                     EntityType.vocab,
                     item.id,
-                    f"{surface} ({reading}) is listed twice under {char}.",
+                    f"{surface} ({reading}) is listed twice under {char}." if char else f"{surface} ({reading}) is listed twice as a kana word.",
                     related=[same[0].id],
                 )
         if len(by_kanji) > 1:

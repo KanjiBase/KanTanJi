@@ -11,9 +11,10 @@ from __future__ import annotations
 import enum
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from kanjibase.domain import furigana
+from kanjibase.domain.slugs import SLUG_MAX_LENGTH, SLUG_PATTERN
 
 
 class EntityType(str, enum.Enum):
@@ -36,10 +37,15 @@ VOCAB_LABELS: tuple[str, ...] = (
     "meishi",
 )
 
+#: Heading of the block that gathers words written without kanji.
+KANA_LABEL = "かな"
+
 #: Meaning per language code, e.g. ``{"cs": "jedna, první", "en": "one"}``.
 Meanings = dict[str, str]
 
 NonEmpty = Annotated[str, StringConstraints(min_length=1)]
+#: Path segment of a public download link (see :mod:`kanjibase.domain.slugs`).
+Slug = Annotated[str, StringConstraints(pattern=SLUG_PATTERN, max_length=SLUG_MAX_LENGTH)]
 
 
 class _Doc(BaseModel):
@@ -81,8 +87,12 @@ class Example(_Doc):
 
 class VocabDoc(_Doc):
     #: The kanji this word is listed under. Words are kept per kanji (as in the
-    #: sheets), so the same word can appear under several kanji.
-    kanji: Annotated[str, StringConstraints(min_length=1, max_length=1)]
+    #: sheets), so the same word can appear under several kanji. ``None`` = the
+    #: word is written without kanji (あっさり).
+    kanji: Annotated[str, StringConstraints(min_length=1, max_length=1)] | None = None
+    #: Kanji a word without kanji travels with: it is listed under this kanji
+    #: and so follows it into lessons. Optional, and only for such words.
+    anchor: Annotated[str, StringConstraints(min_length=1, max_length=1)] | None = None
     #: Word with furigana markup: ``一<いち>年<ねん>生<せい>``.
     tango: NonEmpty
     meaning: Meanings = Field(default_factory=dict)
@@ -95,6 +105,12 @@ class VocabDoc(_Doc):
     #: Anki note GUID, fixed when the word is created so later furigana edits do
     #: not reset anyone's review history.
     anki_guid: str | None = None
+
+    @model_validator(mode="after")
+    def _anchor_needs_no_kanji(self) -> VocabDoc:
+        if self.kanji is not None and self.anchor is not None:
+            raise ValueError("A word listed under a kanji cannot also have an anchor.")
+        return self
 
     @property
     def surface(self) -> str:
@@ -113,6 +129,8 @@ class Lesson(_Doc):
     kanji: list[str] = Field(default_factory=list)
     #: Hidden lessons stay in the data but are not published (``setto-``).
     hidden: bool = False
+    #: URL name; follows ``name`` while unset.
+    slug: Slug | None = None
 
 
 class CollectionDoc(_Doc):
@@ -124,6 +142,8 @@ class CollectionDoc(_Doc):
     legacy_id: str | None = None
     lessons: list[Lesson] = Field(default_factory=list)
     published: bool = True
+    #: URL name; follows ``name`` while unset.
+    slug: Slug | None = None
 
 
 class License(str, enum.Enum):
@@ -187,13 +207,21 @@ def entity_key(entity_type: EntityType | str, data: dict[str, Any]) -> str:
             return data["title"]
 
 
+def word_home(data: dict[str, Any]) -> str | None:
+    """Kanji whose page and lessons list this word; ``None`` for an unanchored word."""
+    return data.get("kanji") or data.get("anchor")
+
+
 def entity_parent(entity_type: EntityType | str, data: dict[str, Any]) -> str | None:
     """Kanji character a word hangs under; indexed so a kanji page loads in one query."""
     if EntityType(entity_type) is EntityType.vocab:
-        return data["kanji"]
+        return word_home(data)
     return None
 
 
-def legacy_anki_guid(kanji: str, tango: str) -> str:
-    """GUID the old generator gave a word (``remove_furigana(kanji.tango + "tango")``)."""
-    return furigana.strip(f"{kanji}.{tango}tango")
+def legacy_anki_guid(kanji: str | None, tango: str) -> str:
+    """GUID the old generator gave a word (``remove_furigana(kanji.tango + "tango")``).
+
+    Words without kanji pass ``None``, so moving their anchor keeps the GUID.
+    """
+    return furigana.strip(f"{kanji or ''}.{tango}tango")

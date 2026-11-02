@@ -18,7 +18,7 @@ import type {
 } from "../api/types";
 import { useI18n } from "../i18n";
 import { useAuth } from "../lib/auth";
-import { parse, surface } from "../lib/furigana";
+import { isKanji, parse, surface } from "../lib/furigana";
 import { Cell, ErrorBox, Ruby, SeverityPills, useToast } from "./ui";
 import { FindingRow } from "./findings";
 
@@ -38,13 +38,13 @@ export interface PendingAsset {
 }
 
 const LANGS = ["cs", "en"];
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export function emptyKanji(char = ""): KanjiData {
   return { char, meaning: {}, onyomi: [], kunyomi: [], radical: null, significance: 0, notes: [], tags: [] };
 }
 
-function emptyWord(char: string, position: number): VocabData {
+export function emptyWord(char: string | null, position: number): VocabData {
   return { kanji: char, tango: "", meaning: {}, labels: [], examples: [], significance: 0, position, notes: [], anki_guid: null };
 }
 
@@ -55,7 +55,7 @@ function splitReadings(text: string): string[] {
     .filter(Boolean);
 }
 
-function useDebounced<T>(value: T, ms: number): T {
+export function useDebounced<T>(value: T, ms: number): T {
   const [out, setOut] = useState(value);
   useEffect(() => {
     const id = setTimeout(() => setOut(value), ms);
@@ -113,7 +113,7 @@ function DictionarySuggestions({ tango, onPick }: { tango: string; onPick: (mark
   );
 }
 
-function WordEditor({
+export function WordEditor({
   row,
   index,
   count,
@@ -121,6 +121,7 @@ function WordEditor({
   issues,
   onChange,
   onMove,
+  anchorField = false,
 }: {
   row: WordRow;
   index: number;
@@ -129,6 +130,8 @@ function WordEditor({
   issues: Finding[];
   onChange: (row: WordRow) => void;
   onMove: (delta: number) => void;
+  /** Show the anchor kanji input (words edited outside a kanji page). */
+  anchorField?: boolean;
 }) {
   const { t } = useI18n();
   const d = row.data;
@@ -161,6 +164,18 @@ function WordEditor({
         {parsed.errors.length > 0 && <span className="faint" style={{ color: "var(--del)" }}>{parsed.errors[0]}</span>}
       </div>
       <div className="stack" style={{ gap: 6 }}>
+        {anchorField && (
+          <label className="row faint">
+            {t("Anchor kanji")}
+            <input
+              className="input jp"
+              style={{ width: "3em", textAlign: "center" }}
+              value={d.anchor ?? ""}
+              disabled={row.removed}
+              onChange={(e) => set({ anchor: [...e.target.value].slice(-1).join("") || null })}
+            />
+          </label>
+        )}
         {LANGS.map((lang) => (
           <input
             key={lang}
@@ -373,7 +388,12 @@ export function computeChanges(
       continue;
     }
     if (!row.data.tango.trim()) continue;
-    const data = { ...row.data, kanji: kanji.char, position: position++ };
+    // A word without kanji added here is anchored to this kanji. Keys are only
+    // overwritten, never added or reordered, so untouched rows still compare equal.
+    const kana = !Array.from(surface(row.data.tango)).some(isKanji);
+    const data = kana
+      ? { ...row.data, kanji: null, anchor: kanji.char, position: position++ }
+      : { ...row.data, kanji: kanji.char, ...(row.data.anchor ? { anchor: null } : {}), position: position++ };
     const before = byId.get(row.id);
     if (row.isNew || !before) changes.push({ op: "create", entity_type: "vocab", entity_id: row.id, data: data as unknown as Record<string, unknown> });
     else if (!same(before.data, data)) changes.push({ op: "update", entity_type: "vocab", entity_id: row.id, data: data as unknown as Record<string, unknown> });
@@ -409,6 +429,7 @@ export function KanjiEditor({
   const [description, setDescription] = useState("");
   const [guestName, setGuest] = useState(getGuestName());
   const [showAssets, setShowAssets] = useState(false);
+  const [mergeNow, setMergeNow] = useState(true);
 
   const changes = useMemo(() => computeChanges(original, kanji, words, rows, assets, kanjiId), [original, kanji, words, rows, assets, kanjiId]);
   const validChar = [...kanji.char].length === 1;
@@ -643,16 +664,20 @@ export function KanjiEditor({
               <span className="hint">{t("You are not signed in. A reviewer will check your proposal before it is used.")}</span>
             </label>
           )}
+          {isReviewer && (
+            <label className="check">
+              <input type="checkbox" checked={mergeNow} onChange={(e) => setMergeNow(e.target.checked)} />
+              <span>
+                {t("Merge right away")}
+                <div className="faint">{t("Open the proposal and merge it right away")}</div>
+              </span>
+            </label>
+          )}
           <ErrorBox error={submit.error} />
           <div className="row">
-            <button className="btn primary" disabled={!changes.length || !validChar || submit.isPending} onClick={() => submit.mutate(false)}>
-              {t("Propose changes")}
+            <button className="btn primary" disabled={!changes.length || !validChar || submit.isPending} onClick={() => submit.mutate(isReviewer && mergeNow)}>
+              {isReviewer && mergeNow ? t("Propose and merge") : t("Propose changes")}
             </button>
-            {isReviewer && (
-              <button className="btn" disabled={!changes.length || !validChar || submit.isPending} onClick={() => submit.mutate(true)} title={t("Open the proposal and merge it right away")}>
-                {t("Propose and merge")}
-              </button>
-            )}
             <button className="btn ghost" onClick={onCancel}>
               {t("Cancel")}
             </button>

@@ -183,7 +183,7 @@ class CardBuilder:
             usage = f'<div class="o">{usage}</div>'
         word_html = f'<div style="font-size: 28pt;"><span class="copyable">{self.ruby(data["tango"])}</span></div>'
         props = "".join(_label_html(label, self.labels) for label in data.get("labels", []))
-        guid = data.get("anki_guid") or f"{data['kanji']}.{furigana.strip(data['tango'])}tango"
+        guid = data.get("anki_guid") or f"{data.get('kanji') or ''}.{furigana.strip(data['tango'])}tango"
         cards = [
             (
                 word_html,
@@ -210,7 +210,7 @@ class CardBuilder:
         output = []
         for entry in self.material.kanji:
             forward, backward = [], []
-            if self.options.include_kanji:
+            if self.options.include_kanji and not entry.kana_block:
                 cards = self.kanji_cards(entry)
                 forward.append(cards[0])
                 backward.extend(cards[1:])

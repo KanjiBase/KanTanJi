@@ -16,6 +16,7 @@ from kanjibase.repositories import (
     ContentRepository,
     JobRepository,
     ProposalRepository,
+    PublicationRepository,
     SuppressionRepository,
     UserRepository,
 )
@@ -86,6 +87,13 @@ def get_job_repository(session: SessionDep) -> JobRepository:
 
 
 JobRepositoryDep = Annotated[JobRepository, Depends(get_job_repository)]
+
+
+def get_publication_repository(session: SessionDep) -> PublicationRepository:
+    return PublicationRepository(session)
+
+
+PublicationRepositoryDep = Annotated[PublicationRepository, Depends(get_publication_repository)]
 
 
 # -- identity ---------------------------------------------------------------

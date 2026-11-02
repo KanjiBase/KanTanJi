@@ -10,21 +10,24 @@ at ``/db``. It also runs standalone for debugging::
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
 
+from kanjibase.api.downloads import router as downloads_router
 from kanjibase.api.v1 import api_router
 from kanjibase.core.config import Settings, get_settings
 from kanjibase.core.errors import DomainError
 from kanjibase.db.session import dispose_engine, get_engine, session_scope
 from kanjibase.repositories import UserRepository
 from kanjibase.services.auth import AuthService
+from kanjibase.services.publishing import publish_forever
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -44,7 +47,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             )
         elif not settings.admin_password and not await users.count():
             logger.warning("No accounts yet: set KANJIBASE_ADMIN_PASSWORD to create the admin on next start.")
+    publisher = asyncio.create_task(publish_forever(settings)) if settings.publish_enabled and settings.inline_jobs else None
     yield
+    if publisher is not None:
+        publisher.cancel()
+        with suppress(asyncio.CancelledError):
+            await publisher
     await dispose_engine()
 
 
@@ -71,6 +79,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return JSONResponse(status_code=exc.status_code, content={"detail": exc.message, "details": exc.details})
 
     app.include_router(api_router, prefix=settings.api_v1_prefix)
+    app.include_router(downloads_router, prefix=f"/{settings.downloads_path}")
 
     @app.get(f"{settings.api_v1_prefix}/health", tags=["health"])
     async def health() -> dict[str, str]:

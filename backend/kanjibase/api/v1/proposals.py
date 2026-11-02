@@ -96,6 +96,14 @@ async def list_proposals(
     limit: int = Query(50, ge=1, le=500),
 ) -> dict[str, Any]:
     statuses = list(OPEN_STATUSES) if open else status
+    if author == "me":
+        # The viewer's own proposals: by account, or for guests by this browser's token.
+        if viewer.user is not None:
+            author = f"user:{viewer.user.id}"
+        elif (client := service.client_fingerprint(viewer)) is not None:
+            author = f"client:{client}"
+        else:
+            return {"total": 0, "items": []}
     # Sorting needs the whole filtered set; open queues are small enough.
     rows, total = await service.proposals.list(
         statuses=statuses, author=author, source=source.value if source else None, entity_id=entity_id, limit=5000
