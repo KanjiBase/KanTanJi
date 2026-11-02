@@ -28,16 +28,23 @@ export function HealthPage() {
     () => (health.data?.findings ?? []).filter((f) => (!rule || f.rule === rule) && (!severity || f.severity === severity)),
     [health.data, rule, severity],
   );
-  const fixable = findings.filter((f) => f.fix);
+  const fixable = findings.filter((f) => f.fix && f.proposal == null);
+  const safe = fixable.filter((f) => f.fix?.safe);
 
+  const onProposed = (p: ProposalSummary) => {
+    toast(t("Proposal #{id} opened with {n} fixes.", { id: p.id, n: p.counts.update + p.counts.delete }));
+    setSelected(new Set());
+    qc.invalidateQueries({ queryKey: ["proposals"] });
+    qc.invalidateQueries({ queryKey: ["health"] });
+    navigate(`/proposals/${p.id}`);
+  };
   const fix = useMutation({
     mutationFn: () => post<ProposalSummary>("/checks/fixes", { finding_ids: [...selected] }),
-    onSuccess: (p) => {
-      toast(t("Proposal #{id} opened with {n} fixes.", { id: p.id, n: p.counts.update }));
-      setSelected(new Set());
-      qc.invalidateQueries({ queryKey: ["proposals"] });
-      navigate(`/proposals/${p.id}`);
-    },
+    onSuccess: onProposed,
+  });
+  const autofix = useMutation({
+    mutationFn: () => post<ProposalSummary>("/checks/autofix", { rule: rule || undefined, severity: severity || undefined }),
+    onSuccess: onProposed,
   });
   const suppress = useMutation({
     mutationFn: (id: string) => post("/checks/suppressions", { finding_id: id, reason: window.prompt(t("Why is this fine? (optional)")) ?? "" }),
@@ -106,6 +113,17 @@ export function HealthPage() {
               </p>
             </div>
           )}
+          {safe.length > 0 && (
+            <div className="panel row" style={{ marginBottom: 12 }}>
+              <span style={{ flex: 1 }}>
+                <b>{t("{n} problems can be fixed automatically.", { n: safe.length })}</b>{" "}
+                <span className="muted">{t("A reviewer checks the proposal before anything changes.")}</span>
+              </span>
+              <button className="btn primary" disabled={autofix.isPending} onClick={() => autofix.mutate()}>
+                {t("Create proposal")}
+              </button>
+            </div>
+          )}
           <div className="row" style={{ marginBottom: 10 }}>
             {(["", "error", "warning", "info"] as const).map((s) => (
               <button key={s} className={`btn small ${severity === s ? "primary" : ""}`} onClick={() => setSeverity(s)}>
@@ -163,7 +181,7 @@ export function HealthPage() {
               </div>
             </div>
           )}
-          <ErrorBox error={fix.error ?? suppress.error} />
+          <ErrorBox error={fix.error ?? autofix.error ?? suppress.error} />
         </div>
       </div>
     </>

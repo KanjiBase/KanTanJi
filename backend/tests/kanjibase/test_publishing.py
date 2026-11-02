@@ -2,25 +2,31 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
+import re
 import shutil
 import subprocess
 import sys
 import time
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
-from conftest import kanji_doc, seed, vocab_doc
+from conftest import DATA_DIR, kanji_doc, seed, vocab_doc
 
 from kanjibase import cli
-from kanjibase.core.config import Settings
+from kanjibase.services.publish_file import DEFAULT_PAGE_POLICY, PAGE_POLICY
+from kanjibase.core.config import Settings, get_settings
 from kanjibase.db.models import JobStatus, Publication
 from kanjibase.db.session import session_scope
 from kanjibase.domain.documents import EntityType, validate_document
-from kanjibase.domain.slugs import collection_slugs, section_slugs, slugify
+from kanjibase.domain.slugs import DOWNLOAD_FORMATS, collection_slugs, section_slugs, slugify
 from kanjibase.domain.state import ContentState, Item
 from kanjibase.external.reference import ReferenceData
-from kanjibase.generators.material import Format
+from kanjibase.generators import kanji_page, sheet
+from kanjibase.generators.material import Format, build_material
 from kanjibase.importers.planner import plan_import
 from kanjibase.importers.sheet_rows import ParsedSheets
 from kanjibase.repositories import ContentRepository, PublicationRepository, SuppressionRepository, UserRepository
@@ -64,8 +70,11 @@ async def course(client, reviewer_headers, *more: dict) -> None:
 def stub_slow_generators(monkeypatch) -> list[tuple[str, str]]:
     """Build in this process, without Anki and PDF (they need system libraries).
 
-    Returns the list of ``(format, title)`` that get built, as it grows.
+    Returns the list of ``(format, title)`` that get built, as it grows. Also
+    allows build requests, which the test settings refuse: no loop runs here, so
+    tests call ``publish_once`` themselves.
     """
+    get_settings().publish_enabled = True
     built: list[tuple[str, str]] = []
     real = publish_file.produce
 
@@ -191,9 +200,10 @@ async def test_every_format_gets_a_permanent_link(client, reviewer_headers, sett
     catalogue = (await client.get("/catalog")).json()
     ordering = catalogue["collections"][0]
     assert catalogue["publishing"] is False
-    assert ordering["downloads"]["anki"] == "/data/japonsky-kurz/anki"
+    assert ordering["downloads"]["anki"] == {"url": "/data/japonsky-kurz/anki", "size": 6}
+    assert [item["key"] for item in catalogue["download_formats"]] == list(DOWNLOAD_FORMATS)
     assert "pdf" not in ordering["downloads"] and "pdf" in ordering["lessons"][0]["downloads"]
-    assert ordering["lessons"][1]["downloads"]["html"] == "/data/japonsky-kurz/lekce-2/html"
+    assert ordering["lessons"][1]["downloads"]["html"]["url"] == "/data/japonsky-kurz/lekce-2/html"
 
 
 async def test_real_generators_where_they_run(client, reviewer_headers, settings):
@@ -216,15 +226,18 @@ async def test_kanji_pages(client, reviewer_headers, settings, monkeypatch):
 
     index = await client.get(f"{URL}/japonsky-kurz/lekce-1/html")
     assert index.status_code == 200 and "text/html" in index.headers["content-type"]
-    assert index.headers["content-security-policy"] == "sandbox allow-scripts"
+    assert index.headers["content-security-policy"] == PAGE_POLICY
     assert "content-disposition" not in index.headers
     assert "href='html/%E4%B8%80'" in index.text
 
     page = await client.get(f"{URL}/japonsky-kurz/lekce-1/html/一")
     assert page.status_code == 200 and "jedna" in page.text and "ruby" in page.text
-    assert 'src="hanziwriter.js"' in page.text and "stroke-data" in page.text
-    assert "localStorage" not in page.text, "storage throws in a sandboxed page"
-    assert page.headers["content-security-policy"] == "sandbox allow-scripts"
+    assert 'src="hanziwriter.js"' in page.text and 'src="page.js"' in page.text and "stroke-data" in page.text
+    assert page.headers["content-security-policy"] == PAGE_POLICY
+    assert "script-src 'self'" in PAGE_POLICY and "unsafe-inline" not in PAGE_POLICY.split(";")[1]
+    script = await client.get(f"{URL}/japonsky-kurz/lekce-1/html/page.js")
+    assert script.status_code == 200 and "javascript" in script.headers["content-type"]
+    assert "iframeHeight" in script.text and "elf.phil.muni.cz" in script.text, "course pages size their iframes from this"
 
     library = await client.get(f"{URL}/japonsky-kurz/lekce-1/html/hanziwriter.js")
     assert library.status_code == 200 and "javascript" in library.headers["content-type"]
@@ -259,9 +272,20 @@ async def test_link_stays_while_content_follows_the_release(client, reviewer_hea
     await publish_once(settings)
     second = await client.get(f"{URL}/japonsky-kurz/json", headers={"If-None-Match": tag})
     assert second.status_code == 200 and "イツ" in second.text
-    assert not old_file.exists(), "the replaced files are gone"
+    assert old_file.exists(), "requests under way may still need them"
     async with session_scope() as session:
-        assert len(await PublicationRepository(session).all()) == 1
+        assert len(await PublicationRepository(session).all()) == 2
+
+    await seed(
+        client,
+        reviewer_headers,
+        [{"op": "update", "entity_type": "kanji", "entity_id": kanji["id"], "data": {**kanji["data"], "onyomi": ["イッ"]}}],
+    )
+    await client.post("/releases", json={"tag": "3"}, headers=admin_headers)
+    await publish_once(settings)
+    assert not old_file.exists(), "one round later they are gone"
+    async with session_scope() as session:
+        assert len(await PublicationRepository(session).all()) == 2
 
 
 async def test_requests_never_build(client, reviewer_headers, settings):
@@ -474,19 +498,30 @@ async def test_leftovers_of_dead_builds_are_removed(client, reviewer_headers, se
 
 
 async def test_heartbeat_runs_during_a_long_file(client, reviewer_headers, settings, monkeypatch):
-    stub_slow_generators(monkeypatch)
-    run_file = publishing._run_file
-
-    def slow(job, app_settings):
-        time.sleep(0.02)
-        return run_file(job, app_settings)
-
-    monkeypatch.setattr(publishing, "_run_file", slow)
     monkeypatch.setattr(publishing, "HEARTBEAT_SECONDS", 0.01)
     await course(client, reviewer_headers)
-    assert await publish_once(settings)
-    row = await current()
-    assert row.heartbeat_at > row.started_at
+    head = (await client.get("/stats")).json()["head_revision"]
+    async with session_scope() as session:
+        row = Publication(revision_id=head, generator_version=GENERATOR_VERSION, status=JobStatus.running)
+        session.add(row)
+        await session.flush()
+        row_id, before = row.id, row.heartbeat_at
+    async with publishing._beating(row_id):
+        await asyncio.sleep(0.1)
+    async with session_scope() as session:
+        assert (await PublicationRepository(session).get(row_id)).heartbeat_at.replace(tzinfo=None) > before.replace(tzinfo=None)
+
+
+async def test_lost_progress_update_does_not_stop_the_build(client, reviewer_headers, settings, monkeypatch):
+    stub_slow_generators(monkeypatch)
+
+    def no_database():
+        raise OSError("database went away")
+
+    await course(client, reviewer_headers)
+    claim = await publishing._claim(settings)
+    monkeypatch.setattr(publishing, "session_scope", no_database)
+    await publishing._save_progress(claim[0], {"total": 1})
 
 
 # -- the process of its own -------------------------------------------------
@@ -540,6 +575,398 @@ def test_snapshot_round_trip(tmp_path):
     state = ContentState([Item("k1", EntityType.kanji, kanji_doc())])
     publish_file.write_snapshot(state, tmp_path / "state.json")
     assert publish_file.read_snapshot(tmp_path / "state.json").kanji_by_char["一"].data == state.kanji_by_char["一"].data
+
+
+# -- on request -------------------------------------------------------------
+async def test_only_reviewers_can_request_a_build(client, reviewer_headers, contributor_headers, settings, monkeypatch):
+    stub_slow_generators(monkeypatch)
+    await course(client, reviewer_headers)
+    assert (await client.post("/publishing/build", json={})).status_code in (401, 403)
+    assert (await client.post("/publishing/build", json={}, headers=contributor_headers)).status_code == 403
+    assert (await client.post("/publishing/build", json={}, headers=reviewer_headers)).status_code == 202
+
+
+async def test_requested_build_reuses_unchanged_files_and_retries_failed(client, reviewer_headers, settings, monkeypatch):
+    built = stub_slow_generators(monkeypatch)
+    real = publish_file.produce
+    fail = {"on": True}
+
+    def flaky(state, options, app_settings, out):
+        if fail["on"] and options.format.value == "pdf":
+            raise RuntimeError("boom")
+        return real(state, options, app_settings, out)
+
+    monkeypatch.setattr(publish_file, "produce", flaky)
+    await course(client, reviewer_headers)
+    await publish_once(settings)
+    assert (await client.get(f"{URL}/japonsky-kurz/lekce-1/pdf")).status_code == 404
+    built.clear()
+    fail["on"] = False
+
+    request = await client.post("/publishing/build", json={}, headers=reviewer_headers)
+    assert request.json()["build"]["status"] == "queued"
+    assert await publish_once(settings)
+    assert sorted(fmt for fmt, _ in built) == ["pdf", "pdf"], "everything else was unchanged"
+    assert (await client.get(f"{URL}/japonsky-kurz/lekce-1/pdf")).status_code == 200
+
+
+async def test_rebuild_everything_keeps_links_until_it_is_done(client, reviewer_headers, settings, monkeypatch):
+    built = stub_slow_generators(monkeypatch)
+    await course(client, reviewer_headers)
+    await publish_once(settings)
+    built.clear()
+    old = (await client.get(f"{URL}/japonsky-kurz/anki")).headers["etag"]
+    run_file = publishing._run_file
+    served = []
+
+    def checks_links(job, app_settings):
+        served.append((published_root(settings) / manifest_path).exists())
+        return run_file(job, app_settings)
+
+    manifest_path = (await current()).manifest["orderings"][0]["files"]["anki"]["path"]
+    monkeypatch.setattr(publishing, "_run_file", checks_links)
+    assert (await client.post("/publishing/build", json={"force": True}, headers=reviewer_headers)).status_code == 202
+    assert await publish_once(settings)
+    assert len(built) == 17 and all(served), "every file rebuilt while the old ones stayed in place"
+    response = await client.get(f"{URL}/japonsky-kurz/anki", headers={"If-None-Match": old})
+    assert response.status_code == 200, "the file is a new one"
+    async with session_scope() as session:
+        assert len(await PublicationRepository(session).all()) == 2, "the new one and the one it replaced"
+
+
+async def test_second_request_is_refused_while_one_waits_or_runs(client, reviewer_headers, settings, monkeypatch):
+    stub_slow_generators(monkeypatch)
+    await course(client, reviewer_headers)
+    await publish_once(settings)
+    assert (await client.post("/publishing/build", json={}, headers=reviewer_headers)).status_code == 202
+    assert (await client.post("/publishing/build", json={}, headers=reviewer_headers)).status_code == 409
+    await publish_once(settings)
+    assert (await client.post("/publishing/build", json={}, headers=reviewer_headers)).status_code == 202
+
+
+async def test_dead_build_does_not_block_a_request(client, reviewer_headers, settings, monkeypatch):
+    stub_slow_generators(monkeypatch)
+    await course(client, reviewer_headers)
+    head = (await client.get("/stats")).json()["head_revision"]
+    long_ago = datetime.now(timezone.utc) - timedelta(minutes=settings.publish_stale_minutes + 1)
+    async with session_scope() as session:
+        session.add(Publication(revision_id=head, generator_version=GENERATOR_VERSION, status=JobStatus.running, heartbeat_at=long_ago))
+    assert (await client.post("/publishing/build", json={}, headers=reviewer_headers)).status_code == 202
+
+
+async def test_request_is_refused_when_publishing_is_off(client, reviewer_headers, settings):
+    assert not settings.publish_enabled
+    await course(client, reviewer_headers)
+    # conftest switches the loop off; the endpoint must not queue what nothing will run.
+    response = await client.post("/publishing/build", json={}, headers=reviewer_headers)
+    assert response.status_code == 409 and "switched off" in response.json()["detail"]
+
+
+async def test_progress_reports_each_file(client, reviewer_headers, settings, monkeypatch):
+    stub_slow_generators(monkeypatch)
+    run_file = publishing._run_file
+    seen = []
+
+    def spy(job, app_settings):
+        seen.append(job["fmt"])
+        return "boom" if job["fmt"] == "lively" else run_file(job, app_settings)
+
+    monkeypatch.setattr(publishing, "_run_file", spy)
+    await course(client, reviewer_headers)
+    await publish_once(settings)
+    status = (await client.get("/publishing")).json()
+    assert status["build"] is None and status["revision_id"] == status["current"]["revision_id"]
+    progress = status["current"]["progress"]
+    assert progress["total"] == progress["done"] == 17 and progress["current"] is None
+    states = Counter(item["state"] for item in progress["items"])
+    assert states == {"built": 14, "failed": 3} and progress["failed"] == 3
+    whole = next(item for item in progress["items"] if item["format"] == "anki")
+    assert whole["section"] is None and whole["ordering"] == "Japonský kurz" and whole["seconds"] is not None
+
+
+async def test_progress_is_visible_during_a_build(client, reviewer_headers, settings, monkeypatch):
+    stub_slow_generators(monkeypatch)
+    snapshots = []
+    real = publishing._save_progress
+
+    async def spy(publication_id, progress):
+        await real(publication_id, progress)
+        snapshots.append((await client.get("/publishing")).json()["build"])
+
+    monkeypatch.setattr(publishing, "_save_progress", spy)
+    await course(client, reviewer_headers)
+    await publish_once(settings)
+    first = snapshots[0]
+    assert first["status"] == "running" and first["progress"]["done"] == 0
+    assert "Japonský kurz" in first["progress"]["current"]
+    assert first["progress"]["items"][0]["state"] == "building" and first["progress"]["items"][1]["state"] == "waiting"
+
+
+async def test_error_messages_are_for_reviewers(client, reviewer_headers, settings, monkeypatch):
+    stub_slow_generators(monkeypatch)
+    run_file = publishing._run_file
+    monkeypatch.setattr(publishing, "_run_file", lambda job, s: "boom" if job["fmt"] == "pdf" else run_file(job, s))
+    await course(client, reviewer_headers)
+    await publish_once(settings)
+    public = (await client.get("/publishing")).json()["current"]
+    assert public["error_count"] == 2 and "errors" not in public
+    private = (await client.get("/publishing", headers=reviewer_headers)).json()["current"]
+    assert "boom" in private["errors"][0]
+
+
+async def test_crash_during_a_requested_rebuild_leaves_links_alone(client, reviewer_headers, settings, monkeypatch):
+    class Killed(BaseException):
+        pass
+
+    stub_slow_generators(monkeypatch)
+    await course(client, reviewer_headers)
+    await publish_once(settings)
+
+    def dies(job, app_settings):
+        raise Killed
+
+    run_file = publishing._run_file
+    monkeypatch.setattr(publishing, "_run_file", dies)
+    await client.post("/publishing/build", json={"force": True}, headers=reviewer_headers)
+    with pytest.raises(Killed):
+        await publish_once(settings)
+    assert (await client.get(f"{URL}/japonsky-kurz/anki")).status_code == 200
+
+    async with session_scope() as session:
+        row = await PublicationRepository(session).active()
+        row.heartbeat_at = datetime.now(timezone.utc) - timedelta(minutes=settings.publish_stale_minutes + 1)
+    monkeypatch.setattr(publishing, "_run_file", run_file)
+    assert await publish_once(settings)
+    assert (await client.get(f"{URL}/japonsky-kurz/anki")).status_code == 200
+    assert (await client.get("/publishing")).json()["build"] is None
+
+
+# -- no broken links during updates -----------------------------------------
+async def _change_every_set(client, reviewer_headers) -> None:
+    await seed(client, reviewer_headers, [{"op": "create", "entity_type": "vocab", "data": vocab_doc("一", "一<ひと>", "x")}])
+    await seed(client, reviewer_headers, [{"op": "create", "entity_type": "vocab", "data": vocab_doc("二", "二<ふた>", "y")}])
+
+
+def fail_format(monkeypatch, fmt: str) -> None:
+    run_file = publishing._run_file
+    monkeypatch.setattr(publishing, "_run_file", lambda job, s: "boom" if job["fmt"] == fmt else run_file(job, s))
+
+
+async def test_failed_file_keeps_serving_its_previous_version(client, reviewer_headers, settings, monkeypatch):
+    stub_slow_generators(monkeypatch)
+    await course(client, reviewer_headers)
+    await publish_once(settings)
+    before = (await client.get(f"{URL}/japonsky-kurz/lekce-1/anki")).content
+    good_run_file = publishing._run_file
+
+    fail_format(monkeypatch, "anki")
+    await _change_every_set(client, reviewer_headers)
+    assert await publish_once(settings)
+    response = await client.get(f"{URL}/japonsky-kurz/lekce-1/anki")
+    assert response.status_code == 200 and response.content == before
+    assert (await client.get(f"{URL}/japonsky-kurz/anki")).status_code == 200
+    status = (await client.get("/publishing", headers=reviewer_headers)).json()["current"]
+    assert status["stale_count"] == 3 and status["error_count"] == 3 and "boom" in status["errors"][0]
+    assert Counter(item["state"] for item in status["progress"]["items"])["kept"] == 3
+
+    # Retried when the time comes, not before, and then it is current again.
+    monkeypatch.setattr(publishing, "_run_file", good_run_file)
+    assert await publish_once(settings) is None
+    async with session_scope() as session:
+        row = await PublicationRepository(session).current()
+        row.finished_at = datetime.now(timezone.utc) - timedelta(minutes=settings.publish_retry_minutes + 1)
+    assert await publish_once(settings)
+    status = (await client.get("/publishing", headers=reviewer_headers)).json()["current"]
+    assert status["stale_count"] == 0 and status["error_count"] == 0
+
+
+async def test_failed_pages_keep_all_their_parts(client, reviewer_headers, settings, monkeypatch):
+    stub_slow_generators(monkeypatch)
+    await course(client, reviewer_headers)
+    await publish_once(settings)
+    fail_format(monkeypatch, "html")
+    await _change_every_set(client, reviewer_headers)
+    assert await publish_once(settings)
+    assert (await client.get(f"{URL}/japonsky-kurz/lekce-1/html")).status_code == 200
+    assert (await client.get(f"{URL}/japonsky-kurz/lekce-1/html/一")).status_code == 200
+    assert (await client.get(f"{URL}/japonsky-kurz/lekce-1/html/page.js")).status_code == 200
+
+
+async def test_failed_file_without_previous_version_has_no_link(client, reviewer_headers, settings, monkeypatch):
+    stub_slow_generators(monkeypatch)
+    fail_format(monkeypatch, "pdf")
+    await course(client, reviewer_headers)
+    await publish_once(settings)
+    assert (await client.get(f"{URL}/japonsky-kurz/lekce-1/pdf")).status_code == 404
+
+
+async def test_removed_content_does_go_away(client, reviewer_headers, settings, monkeypatch):
+    stub_slow_generators(monkeypatch)
+    await course(client, reviewer_headers)
+    await publish_once(settings)
+    entity = (await client.get("/entities", params={"type": "collection"})).json()["items"][0]
+    lessons = [item for item in entity["data"]["lessons"] if item["key"] != "2"]
+    await seed(
+        client,
+        reviewer_headers,
+        [{"op": "update", "entity_type": "collection", "entity_id": entity["id"], "data": {**entity["data"], "lessons": lessons}}],
+    )
+    assert await publish_once(settings)
+    assert (await client.get(f"{URL}/japonsky-kurz/lekce-2/anki")).status_code == 404
+    assert (await client.get(f"{URL}/japonsky-kurz/lekce-1/anki")).status_code == 200
+
+
+async def test_lost_file_is_served_from_the_previous_publication(client, reviewer_headers, settings, monkeypatch):
+    stub_slow_generators(monkeypatch)
+    await course(client, reviewer_headers)
+    await publish_once(settings)
+    await _change_every_set(client, reviewer_headers)
+    await publish_once(settings)
+    path = (await current()).manifest["orderings"][0]["files"]["anki"]["path"]
+    shutil.rmtree(published_root(settings) / path.rsplit("/", 1)[0])
+    assert (await client.get(f"{URL}/japonsky-kurz/anki")).status_code == 200
+
+    shutil.rmtree(files_root(settings))
+    assert (await client.get(f"{URL}/japonsky-kurz/anki")).status_code == 503
+
+
+async def test_link_never_fails_during_a_build_and_swap(client, reviewer_headers, settings, monkeypatch):
+    stub_slow_generators(monkeypatch)
+    await course(client, reviewer_headers)
+    await publish_once(settings)
+    await _change_every_set(client, reviewer_headers)
+    statuses = []
+    real = publishing._save_progress
+
+    async def polls(publication_id, progress):
+        await real(publication_id, progress)
+        for path in ("japonsky-kurz/anki", "japonsky-kurz/lekce-1/pdf", "japonsky-kurz/lekce-1/html/一", "japonsky-kurz/lekce-1/html/page.js"):
+            statuses.append((await client.get(f"{URL}/{path}")).status_code)
+
+    monkeypatch.setattr(publishing, "_save_progress", polls)
+    assert await publish_once(settings)
+    assert len(statuses) > 60 and set(statuses) == {200}
+
+
+async def test_page_keeps_the_policy_it_was_built_for(client, reviewer_headers, settings, monkeypatch):
+    built = stub_slow_generators(monkeypatch)
+    await course(client, reviewer_headers)
+    await publish_once(settings)
+    url = f"{URL}/japonsky-kurz/lekce-1/html/一"
+    assert (await client.get(url)).headers["content-security-policy"] == PAGE_POLICY
+
+    # New code with a stricter policy: published pages keep theirs until replaced.
+    stricter = PAGE_POLICY + "; object-src 'none'"
+    monkeypatch.setattr(publish_file, "PAGE_POLICY", stricter)
+    assert (await client.get(url)).headers["content-security-policy"] == PAGE_POLICY
+
+    monkeypatch.setattr(publishing, "PAGE_POLICY", stricter)
+    built.clear()
+    assert (await client.post("/publishing/build", json={}, headers=reviewer_headers)).status_code == 202
+    assert await publish_once(settings)
+    assert {fmt for fmt, _ in built} == {"html"}, "only pages depend on it"
+    assert (await client.get(url)).headers["content-security-policy"] == stricter
+    assert (await client.get(f"{URL}/japonsky-kurz/lekce-1/html")).headers["content-security-policy"] == stricter
+
+
+async def test_page_published_without_a_policy_gets_the_frozen_one(client, reviewer_headers, settings, monkeypatch):
+    stub_slow_generators(monkeypatch)
+    await course(client, reviewer_headers)
+    await publish_once(settings)
+    async with session_scope() as session:
+        row = await PublicationRepository(session).current()
+        manifest = json.loads(json.dumps(row.manifest))
+        for node in [manifest["orderings"][0], *manifest["orderings"][0]["sections"]]:
+            node.pop("page_policy", None)
+            node["files"].get("html", {}).pop("policy", None)
+        row.manifest = manifest
+    response = await client.get(f"{URL}/japonsky-kurz/lekce-1/html/一")
+    assert response.headers["content-security-policy"] == DEFAULT_PAGE_POLICY
+
+
+def test_frozen_policy_is_not_edited():
+    """Pages published before files stored their policy depend on this exact text.
+    If it fails, change PAGE_POLICY instead."""
+    assert DEFAULT_PAGE_POLICY == (
+        "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; "
+        "img-src 'self' data:; base-uri 'none'; form-action 'none'"
+    )
+
+
+def test_unchanged_policy_leaves_fingerprints_alone():
+    """So deploying this rebuilt nothing."""
+    material, _ = page_material()
+    assert publishing.fingerprint("html", material) == publishing.fingerprint("html", material, "")
+
+
+# -- kanji pages ------------------------------------------------------------
+def page_material(**kanji_extra) -> tuple:
+    doc = validate_document("kanji", kanji_doc("土", "zem", notes=[{"label": "備<び>考<こう>", "text": "Pozn. 土<ど>"}], **kanji_extra))
+    required = {**vocab_doc("土", "土<つち>", "půda"), "labels": ["fukisokuna"], "examples": [{"text": "土<つち>です", "translation": "je to půda"}]}
+    later = {**vocab_doc("土", "土<と>地<ち>", "pozemek"), "notes": [{"label": "L", "text": "slovní pozn."}]}
+    collection = {"name": "K", "lessons": [lesson("1", "L", ["土"])]}
+    items = [
+        Item("k", EntityType.kanji, doc),
+        Item("v1", EntityType.vocab, validate_document("vocab", required)),
+        Item("v2", EntityType.vocab, validate_document("vocab", later)),
+        Item("c", EntityType.collection, validate_document("collection", collection)),
+    ]
+    state = ContentState(items)
+    selection = publishing.Selection(collection_id="c", lesson_keys=["1"])
+    return build_material(state, publish_file.options_for("html", selection, "K", "cs")), state
+
+
+def rendered_page(reference) -> str:
+    material, _ = page_material()
+    return kanji_page.render_page(material.kanji[0], material, DATA_DIR, reference).decode("utf-8")
+
+
+def test_page_has_everything_the_old_pages_had(reference):
+    page = rendered_page(reference)
+    for setting in ("showFurigana", "showSentences", "showVocabProperties"):
+        assert f'data-setting="{setting}"' in page
+    assert 'id="toggleControls"' in page and 'id="controls" hidden' in page, "settings start folded away"
+    assert "Onyomi" in page and "Kunyomi" in page and "Význam" in page
+    assert "Radikál" in page and "土" in page.split("Radikál")[1], "the kangxi radical of 土 is 土"
+    assert "Povinná slovíčka" in page and "Budou v sadě / Rozšiřující" in page
+    assert page.index("Povinná") < page.index("půda") < page.index("Budou") < page.index("pozemek")
+    assert 'class="word"' in page and 'data-copied="Zkopírováno"' in page
+    assert 'class="fold"' in page and "je to půda" in page
+    assert "nepravidelné čtení" in page and "Čtení nelze odvodit" in page, "property pill and its explanation"
+    assert "#E65563" in page
+    assert 'class="notes"' in page and "<ruby>備<rt>び</rt></ruby>" in page, "note title reads as furigana, not as markup"
+    assert "slovní pozn." in page
+
+
+def test_page_runs_no_inline_script(reference):
+    page = rendered_page(reference)
+    inline = [m for m in re.findall(r"<script([^>]*)>(.*?)</script>", page, re.S) if "src=" not in m[0]]
+    assert all('type="application/json"' in attributes for attributes, _ in inline), "the policy would block these"
+    assert not re.search(r"<[^>]+\son[a-z]+\s*=", page), "and these"
+
+
+def test_page_escapes_contributed_text(reference):
+    material, _ = page_material()
+    material.kanji[0].words[0].item.data["meaning"]["cs"] = "<img src=x onerror=alert(1)>"
+    page = kanji_page.render_page(material.kanji[0], material, DATA_DIR, reference).decode("utf-8")
+    assert "<img" not in page and "&lt;img" in page
+
+
+def test_page_without_stroke_data_shows_the_character(reference, tmp_path):
+    material, _ = page_material()
+    page = kanji_page.render_page(material.kanji[0], material, tmp_path, reference).decode("utf-8")
+    assert "stroke-data" not in page and 'class="stroke-target">土<' in page and "hanziwriter.js" not in page
+
+
+def test_latin_fonts_come_before_japanese_ones():
+    stack = sheet.CSS.split("--text-font:")[1].split(";")[0]
+    assert stack.index("system-ui") < stack.index("Noto Sans JP"), "Japanese fonts misplace Czech accents"
+
+
+def test_sheet_note_label_reads_as_furigana():
+    material, _ = page_material()
+    assert "<ruby>備<rt>び</rt></ruby>" in sheet.render_html(material)
+    assert "備&lt;" not in sheet.render_html(material)
 
 
 # -- serving ----------------------------------------------------------------

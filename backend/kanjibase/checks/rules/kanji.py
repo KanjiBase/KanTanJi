@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 from collections import defaultdict
 
-from kanjibase.checks.engine import CheckContext, Fix, Rule, Severity, rule
+from kanjibase.checks.engine import CheckContext, Fix, Rule, Severity, covered_by, rule
 from kanjibase.domain import furigana
 from kanjibase.domain.documents import EntityType
 
@@ -35,7 +35,14 @@ def duplicate(r: Rule, ctx: CheckContext):
         by_char[item.data["char"]].append(item)
     for char, items in by_char.items():
         for item in items[1:]:
-            yield ctx.finding(r, EntityType.kanji, item.id, f"{char} is defined more than once.", related=[items[0].id])
+            fix = None
+            if not ctx.has_assets(item.id) and covered_by(item.data, items[0].data, same_text=_same_text):
+                fix = Fix(f"Delete this copy of {char}", EntityType.kanji, item.id, None)
+            yield ctx.finding(r, EntityType.kanji, item.id, f"{char} is defined more than once.", related=[items[0].id], fix=fix)
+
+
+def _same_text(a: str, b: str) -> bool:
+    return a.strip().lower() == b.strip().lower()
 
 
 @rule(
@@ -92,9 +99,18 @@ def reading_script(r: Rule, ctx: CheckContext):
 )
 def reading_dots(r: Rule, ctx: CheckContext):
     for item in ctx.state.kanji:
-        for reading in item.data.get("kunyomi", []):
+        for index, reading in enumerate(item.data.get("kunyomi", [])):
             if reading.count("・") > 1:
-                yield ctx.finding(r, EntityType.kanji, item.id, f"Kun'yomi {reading} has more than one ・.", field="kunyomi")
+                fix = None
+                # KANJIDIC knows where the stem ends when the letters are the same.
+                plain = normalise_reading(reading).replace("・", "")
+                for known in ctx.reference.kanjidic.get(item.data["char"], {}).get("kun", []):
+                    if normalise_reading(known).replace("・", "") == plain and known.count("・") == 1:
+                        fixed = copy.deepcopy(item.data)
+                        fixed["kunyomi"][index] = known.replace("-", "～")
+                        fix = Fix(f"Use {fixed['kunyomi'][index]}", EntityType.kanji, item.id, fixed)
+                        break
+                yield ctx.finding(r, EntityType.kanji, item.id, f"Kun'yomi {reading} has more than one ・.", field="kunyomi", fix=fix)
 
 
 @rule(
@@ -193,5 +209,5 @@ def radical_override(r: Rule, ctx: CheckContext):
                 item.id,
                 f"Radical set to {override}; KANJIDIC2 says {classical}.",
                 field="radical",
-                fix=Fix("Use KANJIDIC2 radical", EntityType.kanji, item.id, {**item.data, "radical": None}),
+                fix=Fix("Use KANJIDIC2 radical", EntityType.kanji, item.id, {**item.data, "radical": None}, safe=False),
             )

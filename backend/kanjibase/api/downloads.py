@@ -19,15 +19,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from kanjibase.api.deps import PublicationRepositoryDep, SettingsDep
 from kanjibase.core.errors import NotFound
 from kanjibase.generators.kanji_page import page_name
-from kanjibase.services.publish_file import HTML_MIME
+from kanjibase.services.publish_file import DEFAULT_PAGE_POLICY, HTML_MIME
 from kanjibase.services.publishing import published_root
 
 router = APIRouter(tags=["downloads"])
 
 RETRY_SECONDS = 300
-#: Pages hold contributed text: they run in an opaque origin, away from the
-#: session of the web UI they share a host with.
-SANDBOX = "sandbox allow-scripts"
 
 
 def _preparing() -> JSONResponse:
@@ -53,7 +50,8 @@ def _locate(manifest: dict[str, Any], ordering: str, parts: list[str]) -> dict[s
         return found
     if len(parts) == 2 and parts[0] == "html" and parts[1] in node["pages"]:
         index = node["files"]["html"]["path"]
-        return {"path": index.rsplit("/", 1)[0] + "/" + page_name(parts[1]), "name": None, "mime": HTML_MIME}
+        page = {"path": index.rsplit("/", 1)[0] + "/" + page_name(parts[1]), "name": None, "mime": HTML_MIME}
+        return {**page, "policy": node.get("page_policy")}
     return None
 
 
@@ -70,13 +68,18 @@ async def published_file(
         raise NotFound("No such download.")
     file = published_root(settings) / found["path"]
     if not file.exists():
-        return _preparing()  # the volume was lost; the publisher is on it
+        # Swapped away under this request, or lost: the last publication may still have it.
+        previous = await publications.previous()
+        found = _locate(previous.manifest, ordering, path.split("/") if path else []) if previous else None
+        file = published_root(settings) / found["path"] if found else file
+        if found is None or not file.exists():
+            return _preparing()  # the volume was lost; the publisher is on it
 
     # The path names the content, so an unchanged file keeps its tag across publications.
     tag = hashlib.sha256(found["path"].encode()).hexdigest()[:32]
     headers = {"ETag": f'"{tag}"', "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
     if found["mime"] == HTML_MIME:
-        headers["Content-Security-Policy"] = SANDBOX
+        headers["Content-Security-Policy"] = found.get("policy") or DEFAULT_PAGE_POLICY
     if headers["ETag"] in {part.strip() for part in (request.headers.get("if-none-match") or "").split(",")}:
         return Response(status_code=304, headers=headers)
     return FileResponse(file, media_type=found["mime"], filename=found["name"], headers=headers)

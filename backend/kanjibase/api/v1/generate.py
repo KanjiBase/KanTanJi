@@ -37,6 +37,17 @@ FORMATS = [
 ]
 
 
+#: What the public downloads hold, in plain words, for the Downloads page.
+DOWNLOAD_FORMATS_INFO = [
+    {"key": "anki", "title": "Anki", "description": "Flashcards for the kanji and the words you can already read at this point. Best for most learners. Importing a newer version keeps your review history."},
+    {"key": "anki-advanced", "title": "Anki advanced", "description": "The same deck plus words that use kanji from later sections, for more vocabulary sooner."},
+    {"key": "pdf", "title": "PDF", "description": "Printable study sheet for one section: readings, meanings and words of each kanji."},
+    {"key": "html", "title": "Web pages", "description": "One page per kanji with animated stroke order, words and example sentences. To read in the browser or embed in a course site."},
+    {"key": "json", "title": "App", "description": "Deck for the KanTanJi mobile app."},
+    {"key": "lively", "title": "LivelyKanji", "description": "Data for the LivelyKanji wallpaper app."},
+]
+
+
 @router.get("/generate/formats")
 async def formats() -> dict[str, Any]:
     return {"formats": FORMATS, "options_schema": GenerateOptions.model_json_schema()}
@@ -180,6 +191,7 @@ async def catalog(content: ContentRepositoryDep, publications: PublicationReposi
         "revision_id": revision,
         "collections": _catalogue_entries(state, manifest, settings.downloads_root) if state else [],
         "formats": FORMATS,
+        "download_formats": DOWNLOAD_FORMATS_INFO,
         "attribution": ATTRIBUTION,
         #: The links lag behind the data; they switch once the new build is done.
         "publishing": state is not None and (publication is None or publication.revision_id != revision),

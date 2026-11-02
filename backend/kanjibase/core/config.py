@@ -107,6 +107,8 @@ class Settings(BaseSettings):
     #: Each file is built by a process of its own, within these limits. One that
     #: exceeds them only loses its own link.
     publish_file_timeout_seconds: int = 900
+    #: Retry files that failed in the last build, this long after it.
+    publish_retry_minutes: int = 60
     publish_file_memory_mb: int = 2560
 
     # --- content ---------------------------------------------------------

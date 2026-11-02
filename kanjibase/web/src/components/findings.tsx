@@ -33,7 +33,7 @@ export function FindingRow({
           type="checkbox"
           checked={selected}
           onChange={onToggle}
-          disabled={!finding.fix}
+          disabled={!finding.fix || finding.proposal != null}
           aria-label={t("Select")}
           title={finding.fix ? finding.fix.label : t("No automatic fix")}
           style={{ marginTop: 5 }}
@@ -48,6 +48,10 @@ export function FindingRow({
         <div className="rule">
           {finding.rule}
           {finding.fix && <> · {t("Fix")}: {finding.fix.label}</>}
+          {finding.fix && !finding.fix.safe && <> · {t("check before applying")}</>}
+          {finding.proposal != null && (
+            <> · <Link to={`/proposals/${finding.proposal}`}>{t("in proposal #{id}", { id: finding.proposal })}</Link></>
+          )}
         </div>
       </div>
       <div className="row">{actions}</div>

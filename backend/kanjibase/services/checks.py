@@ -72,18 +72,39 @@ class CheckService:
         delta.remaining = [f for f in delta.remaining if f.fingerprint not in suppressed]
         return delta, after_state
 
-    async def compose_fixes(self, finding_ids: Iterable[str], *, max_passes: int = 5) -> tuple[dict[str, Overlay], list[str]]:
+    async def safe_finding_ids(self, *, rule: str | None = None, severity: str | None = None) -> list[str]:
+        """Findings a click on "fix automatically" covers, narrowed like the dashboard."""
+        _, report = await self.head()
+        suppressed = await self.suppressed_ids()
+        return [
+            f.fingerprint
+            for f in report.findings
+            if f.fix is not None
+            and f.fix.safe
+            and f.fingerprint not in suppressed
+            and (rule is None or f.rule == rule)
+            and (severity is None or f.severity.value == severity)
+        ]
+
+    async def compose_fixes(
+        self, finding_ids: Iterable[str], *, safe_only: bool = False, skip_entities: Iterable[str] = (), max_passes: int = 25
+    ) -> tuple[dict[str, Overlay], list[str]]:
         """Apply the fixes of the chosen findings, one per entry per pass.
 
         Fixes are whole documents computed against the head, so two fixes of
         one field (capitalisation and whitespace of the same meaning) cannot
         simply be merged. Instead the chosen rules are re-run on the partially
-        fixed data until nothing they flagged remains fixable.
+        fixed data until nothing they flagged remains fixable. Those later
+        passes never go beyond what was asked for: findings marked as intended
+        stay, and ``safe_only`` keeps judgement calls out.
 
         Returns the final document per entry and the fix labels applied.
         """
         state, report = await self.head()
-        wanted = {f.fingerprint: f for f in report.findings if f.fingerprint in set(finding_ids)}
+        chosen = set(finding_ids)
+        skip = set(skip_entities)
+        suppressed = await self.suppressed_ids() - chosen
+        wanted = {f.fingerprint: f for f in report.findings if f.fingerprint in chosen and f.entity_id not in skip}
         targets = {(f.rule, f.entity_id) for f in wanted.values() if f.fix is not None}
         rules = sorted({rule for rule, _ in targets})
         fixed: dict[str, Overlay] = {}
@@ -93,7 +114,13 @@ class CheckService:
             touched: set[str] = set()
             for finding in findings:
                 fix = finding.fix
-                if fix is None or (finding.rule, finding.entity_id) not in targets or fix.entity_id in touched:
+                if (
+                    fix is None
+                    or (finding.rule, finding.entity_id) not in targets
+                    or fix.entity_id in touched
+                    or finding.fingerprint in suppressed
+                    or (safe_only and not fix.safe)
+                ):
                     continue
                 touched.add(fix.entity_id)
                 fixed[fix.entity_id] = Overlay(fix.entity_id, fix.entity_type, fix.data)

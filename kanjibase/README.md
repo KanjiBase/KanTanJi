@@ -51,6 +51,7 @@ mobile API alone):
 | `KANJIBASE_PUBLISH_POLL_SECONDS` | `60` | how often to look for something to build |
 | `KANJIBASE_PUBLISH_STALE_MINUTES` | `5` | a build silent for this long has died; also the wait before retrying a failed one |
 | `KANJIBASE_PUBLISH_FILE_TIMEOUT_SECONDS` | `900` | time limit per file |
+| `KANJIBASE_PUBLISH_RETRY_MINUTES` | `60` | how long after a build its failed files are tried again |
 | `KANJIBASE_PUBLISH_FILE_MEMORY_MB` | `2560` | memory limit per file (Linux); keep it under the container's |
 
 The container entrypoint migrates only the enabled parts (`alembic upgrade head`
@@ -142,6 +143,12 @@ description and often an automatic fix. They run in four places:
 * on import previews;
 * across all data on the *Data health* page. A reviewer can mark a finding as
   intended, for example a proper noun written with a capital letter.
+
+One click on *Data health* turns every safe fix into a single proposal, narrowed
+by the current check and severity filters. Fixes that are judgement calls, such
+as picking one of several dictionary readings, are left out and can still be
+selected by hand. Findings marked as intended and entries that already have an
+open proposal are skipped. Fixes go through review like any other change.
 
 What they cover:
 
@@ -269,10 +276,43 @@ changes, or bundled reference data does. `python -m kanjibase.cli publish` build
 right away.
 
 Each file is built by a process of its own (`services/publish_file.py`), at low
-priority and within a time and memory limit. A file that fails or exceeds them only
-loses its own link, and the failure is logged and kept in the publication's
-manifest; the next build tries it again. If nothing could be built, the previous
-files stay and the build is retried later.
+priority and within a time and memory limit.
+
+**Links do not go down during builds or deploys.** What a link serves during a
+rebuild is the previous version, and the new one replaces it in one step:
+
+* a file that fails or exceeds its limits keeps its previous version, and the
+  failure is logged and kept in the manifest; it is retried after an hour or with
+  *Generate now*. Without a previous version its link is missing until a build
+  succeeds. If nothing could be built, the previous publication simply stays;
+* the publication being replaced is kept for one more round, so requests under way
+  find their files, and a file lost from the current one is served from it;
+* files store the response policy they were built for, so a deploy that changes
+  `PAGE_POLICY` cannot break pages already published. Changing it rebuilds the
+  pages. `DEFAULT_PAGE_POLICY` must never change.
+
+Only the very first build has nothing to fall back on, and a changed slug is a new
+link on purpose.
+
+The Downloads page shows the state of all this. Everyone sees how far a build is.
+Reviewers and admins also get:
+
+* **Generate now**: builds what changed or failed, reusing the rest;
+* **Rebuild everything**: builds every file again, about 25 minutes, with links
+  working until it is done;
+* **Details**: every file of the build and what happened to it.
+
+Admins can also **Create release**, which tags the current data and starts the
+build. Merged changes reach downloads and the mobile app only this way.
+`GET /db/api/v1/publishing` returns the same state (error messages for reviewers
+only), and `POST /db/api/v1/publishing/build` with `{"force": true}` or `{}`
+requests a build (reviewers, `409` while one runs).
+
+Kanji pages can be embedded in an iframe, and report their height to
+`https://elf.phil.muni.cz` as the old pages did. They share a host with the web UI,
+so they are served with a policy that forbids inline scripts (`PAGE_POLICY` in
+`services/publish_file.py`): anything a page does belongs in `PAGE_JS` in `generators/kanji_page.py`, never in an inline `<script>` or
+an `on...=` attribute.
 
 ## The mobile app's library
 

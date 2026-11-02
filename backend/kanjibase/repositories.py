@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from kanjibase.db.models import (
     OPEN_STATUSES,
     ChangeOp,
+    ChangeStatus,
     Entity,
     EntityVersion,
     Job,
@@ -266,6 +267,15 @@ class ProposalRepository:
         stmt = stmt.order_by(Proposal.updated_at.desc()).offset(offset).limit(limit)
         return (await self.session.execute(stmt)).unique().scalars().all(), total
 
+    async def pending_entities(self) -> dict[str, int]:
+        """Entity id -> open proposal with a pending change to it."""
+        stmt = (
+            select(ProposalChange.entity_id, ProposalChange.proposal_id)
+            .join(Proposal)
+            .where(ProposalChange.status == ChangeStatus.pending, Proposal.status.in_(list(OPEN_STATUSES)))
+        )
+        return {entity_id: proposal_id for entity_id, proposal_id in await self.session.execute(stmt)}
+
     async def open_for_entities(self, ids: Iterable[str], *, exclude: int | None = None) -> Sequence[ProposalChange]:
         ids = list(set(ids))
         if not ids:
@@ -377,9 +387,43 @@ class PublicationRepository:
         )
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
+    async def previous(self) -> Publication | None:
+        """The finished build before the current one, kept for one more round."""
+        stmt = (
+            select(Publication)
+            .where(Publication.status == JobStatus.done)
+            .order_by(Publication.finished_at.desc())
+            .offset(1)
+            .limit(1)
+        )
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
     async def find(self, revision_id: int, generator_version: int) -> Publication | None:
-        stmt = select(Publication).where(
-            Publication.revision_id == revision_id, Publication.generator_version == generator_version
+        """The latest build of a revision."""
+        stmt = (
+            select(Publication)
+            .where(Publication.revision_id == revision_id, Publication.generator_version == generator_version)
+            .order_by(Publication.generation.desc())
+            .limit(1)
+        )
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def next_requested(self) -> Publication | None:
+        stmt = (
+            select(Publication)
+            .where(Publication.status == JobStatus.queued)
+            .order_by(Publication.started_at)
+            .limit(1)
+        )
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def active(self) -> Publication | None:
+        """The build under way or waiting, if any."""
+        stmt = (
+            select(Publication)
+            .where(Publication.status.in_([JobStatus.queued, JobStatus.running]))
+            .order_by(Publication.started_at.desc())
+            .limit(1)
         )
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
