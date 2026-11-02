@@ -27,7 +27,10 @@ export interface Example {
 }
 
 export interface VocabData {
-  kanji: string;
+  /** Null for a word written without kanji. */
+  kanji: string | null;
+  /** Kanji such a word travels with, if any. */
+  anchor?: string | null;
   tango: string;
   meaning: Record<string, string>;
   labels: string[];
@@ -44,6 +47,7 @@ export interface Lesson {
   order: number;
   kanji: string[];
   hidden: boolean;
+  slug?: string | null;
 }
 
 export interface CollectionData {
@@ -52,6 +56,7 @@ export interface CollectionData {
   legacy_id: string | null;
   lessons: Lesson[];
   published: boolean;
+  slug?: string | null;
 }
 
 export interface AssetLink {
@@ -293,6 +298,7 @@ export interface WordReading {
 }
 
 export type Format = "anki" | "pdf" | "html" | "json" | "lively";
+export type KanaPlacement = "anchored" | "first" | "last";
 
 export interface GenerateOptions {
   format: Format;
@@ -300,6 +306,7 @@ export interface GenerateOptions {
   language: string;
   furigana: "show" | "hide" | "none";
   max_significance: number;
+  kana: KanaPlacement;
   include_kanji: boolean;
   include_vocab: boolean;
   include_examples: boolean;
@@ -322,12 +329,16 @@ export interface Job {
   download: string | null;
 }
 
+/** Link name of a ready-made file -> its public path. */
+export type DownloadLinks = Record<string, string>;
+
 export interface CatalogCollection {
   id: string;
   name: string;
   description: string;
-  lessons: { key: string; name: string; kanji: string[]; order: number }[];
+  lessons: { key: string; name: string; kanji: string[]; order: number; downloads: DownloadLinks }[];
   kanji_count: number;
+  downloads: DownloadLinks;
 }
 
 export interface Catalog {
@@ -336,6 +347,7 @@ export interface Catalog {
   collections: CatalogCollection[];
   formats: { format: Format; title: string; description: string }[];
   attribution: string;
+  publishing: boolean;
 }
 
 export interface ImportPreview {

@@ -10,7 +10,7 @@ Modes:
 
 * ``merge`` (default) — add and update; never delete.
 * ``mirror`` — additionally delete what the sheet no longer contains: words of
-  imported kanji, kanji, and collections with a sheet ID.
+  imported kanji, kana words, kanji, and collections with a sheet ID.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from pydantic import ValidationError
 from kanjibase.db.models import ChangeOp
 from kanjibase.domain import furigana
 from kanjibase.domain.documents import EntityType, validate_document
+from kanjibase.domain.slugs import section_slugs, slugify
 from kanjibase.domain.state import ContentState, Item
 from kanjibase.importers.sheet_rows import ParsedSheets, RowIssue
 from kanjibase.services.proposals import ChangeInput
@@ -33,7 +34,7 @@ from kanjibase.services.proposals import ChangeInput
 Mode = Literal["merge", "mirror"]
 
 KANJI_FIELDS = ("onyomi", "kunyomi", "significance", "notes")
-VOCAB_FIELDS = ("tango", "labels", "examples", "significance", "position", "notes")
+VOCAB_FIELDS = ("kanji", "anchor", "tango", "labels", "examples", "significance", "position", "notes")
 COLLECTION_FIELDS = ("name", "description", "lessons", "published")
 
 
@@ -65,9 +66,24 @@ def _sheet_owned(head: dict[str, Any], sheet: dict[str, Any], fields: tuple[str,
     return merged
 
 
+def _with_slugs(data: dict[str, Any], head: Item | None) -> dict[str, Any]:
+    """Sheets have no slugs: keep existing ones by section key, name the new."""
+    known = {lesson["key"]: lesson.get("slug") for lesson in head.data.get("lessons", [])} if head else {}
+    lessons = [{**lesson, "slug": known.get(lesson["key"])} for lesson in data.get("lessons", [])]
+    assigned = section_slugs(lessons)
+    for lesson in lessons:
+        if lesson["key"] not in known:
+            lesson["slug"] = assigned.get(lesson["key"])
+    return {**data, "lessons": lessons}
+
+
 def _reading_key(tango: str) -> tuple[str, str]:
     parsed = furigana.parse(tango)
     return parsed.surface, furigana.katakana_to_hiragana(parsed.reading)
+
+
+def _kana_word(item: Item) -> bool:
+    return not furigana.kanji_in(furigana.strip(item.data["tango"]))
 
 
 class Planner:
@@ -115,14 +131,26 @@ class Planner:
                 if char not in parsed.kanji:
                     self._emit(EntityType.kanji, head, None)
                     for word in self.state.vocab_by_kanji.get(char, []):
-                        self._emit(EntityType.vocab, word, None)
+                        if not _kana_word(word):  # those may just move anchor; vocab() decides
+                            self._emit(EntityType.vocab, word, None)
 
     def vocab(self, parsed: ParsedSheets) -> None:
         by_kanji: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        # Words spelled in kana share one bucket, keyed "": moving one between
+        # anchors, or from a kanji to an anchor, must update it, not replace it.
+        kana: list[dict[str, Any]] = []
         for doc in parsed.vocab:
-            by_kanji[doc["kanji"]].append(doc)
+            if furigana.kanji_in(furigana.strip(doc["tango"])):
+                by_kanji[doc["kanji"]].append(doc)
+            else:
+                kana.append(doc)
+        if kana or self.mode == "mirror":
+            by_kanji[""] = kana
         for char, sheet_words in by_kanji.items():
-            remaining = list(self.state.vocab_by_kanji.get(char, []))
+            if char:
+                remaining = [w for w in self.state.vocab_by_kanji.get(char, []) if not _kana_word(w)]
+            else:
+                remaining = [w for w in self.state.vocab if _kana_word(w)]
             for sheet_doc in sheet_words:
                 head = self._match(remaining, sheet_doc["tango"])
                 if head is not None:
@@ -154,9 +182,14 @@ class Planner:
 
     def collections(self, parsed: ParsedSheets) -> None:
         heads = {i.data.get("legacy_id"): i for i in self.state.collections if i.data.get("legacy_id")}
+        taken = {i.data["slug"] for i in self.state.collections if i.data.get("slug")}
         for legacy_id, sheet_doc in parsed.collections.items():
             head = heads.get(legacy_id)
             data = sheet_doc if head is None else _sheet_owned(head.data, sheet_doc, COLLECTION_FIELDS, self.language)
+            data = _with_slugs(data, head)
+            if head is None and (slug := slugify(data["name"])) and slug not in taken:
+                taken.add(slug)
+                data["slug"] = slug
             valid = self._valid(EntityType.collection, data, f"Collection {sheet_doc['name']}")
             if valid is not None:
                 self._emit(EntityType.collection, head, valid)

@@ -112,7 +112,7 @@ export function ImportPage() {
             <span className="faint">
               {mode === "merge"
                 ? t("Entries in the sheet are added or updated. Nothing is deleted.")
-                : t("Also removes words of imported kanji — and kanji and orderings — that the sheet no longer has.")}
+                : t("Also removes words of imported kanji, kana words, kanji and orderings that the sheet no longer has.")}
             </span>
             <div>
               <button className="btn primary" disabled={!files.length || preview.isPending} onClick={() => preview.mutate()}>
@@ -120,6 +120,17 @@ export function ImportPage() {
               </button>
             </div>
           </div>
+          <details className="panel">
+            <summary>{t("Words without kanji")}</summary>
+            <div className="stack" style={{ marginTop: 8 }}>
+              <span>{t("Leave out the kanji key for a word written without kanji:")}</span>
+              <code className="jp">tango | あっさり | imi | lehce</code>
+              <span>{t("Add an anchor to teach it with a kanji. It is then listed under that kanji and follows it into every section:")}</span>
+              <code className="jp">anchor | 味 | tango | あっさり | imi | lehce</code>
+              <span className="faint">{t("Use anchor, not kanji, for these words. A kana spelling under a kanji key imports but is reported as an error, because it is usually a typo; fix it in the sheet as well, or the next import brings it back. A row with both keys is skipped, and so is a word containing kanji with no kanji key.")}</span>
+              <span className="faint">{t("Changing the anchor in the sheet updates the word and keeps its history. Mirror mode removes kana words that are not in the sheet, including those added on the Kana words page.")}</span>
+            </div>
+          </details>
           <ErrorBox error={preview.error} />
 
           {p && (
@@ -214,7 +225,7 @@ export function ImportPage() {
             <section className="panel stack">
               <label className="field">
                 <span>{t("Proposal title")}</span>
-                <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("Import {files}", { files: files.map((f) => f.name).join(", ") })} />
+                <input className="input" maxLength={256} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("Import {files}", { files: files.map((f) => f.name).join(", ") })} />
               </label>
               <ErrorBox error={create.error} />
               <button className="btn primary" disabled={create.isPending} onClick={() => create.mutate()}>

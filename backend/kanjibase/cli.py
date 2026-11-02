@@ -7,6 +7,8 @@
     python -m kanjibase.cli reference build
     python -m kanjibase.cli export ./mirror                   # one JSON file per entry (git mirror)
     python -m kanjibase.cli worker
+    python -m kanjibase.cli publish                           # build the public downloads now
+    python -m kanjibase.cli backfill-slugs --merge-as admin   # store link names, so renames keep them
 
 ``import-sheets`` reads ``KANJIBASE_GOOGLE_SERVICE`` (service-account JSON) and
 ``KANJIBASE_GOOGLE_FOLDER`` (Drive folder id); the old ``GOOGLE_SERVICE`` /
@@ -24,9 +26,10 @@ import sys
 from pathlib import Path
 
 from kanjibase.core.config import get_settings
-from kanjibase.db.models import ProposalSource, UserRole
+from kanjibase.db.models import ChangeOp, ProposalSource, UserRole
 from kanjibase.db.session import dispose_engine, session_scope
 from kanjibase.domain.documents import EntityType
+from kanjibase.domain.slugs import collection_slugs
 from kanjibase.importers.planner import plan_import
 from kanjibase.importers.sheet_rows import parse_sheets
 from kanjibase.importers.sources import fetch_google_sheets, read_upload
@@ -34,7 +37,7 @@ from kanjibase.repositories import ContentRepository, ProposalRepository, Suppre
 from kanjibase.services.auth import AuthService
 from kanjibase.services.checks import CheckService
 from kanjibase.services.content import ContentService
-from kanjibase.services.proposals import Author, ProposalService
+from kanjibase.services.proposals import Author, ChangeInput, ProposalService
 
 
 async def _create_user(args) -> None:
@@ -116,7 +119,7 @@ async def _import_google(args) -> None:
 
 def _export_name(item) -> str:
     if item.type is EntityType.vocab:
-        key = f"{item.data['kanji']}_{item.data['tango']}"
+        key = f"{item.data.get('kanji') or ''}_{item.data['tango']}"
     else:
         key = item.data.get("char") or item.data.get("name") or item.data.get("title") or ""
     safe = "".join(c for c in key if c.isalnum() or c in "_-")[:40]
@@ -142,6 +145,49 @@ async def _export(args) -> None:
     revision = head.id if head else 0
     (out / "REVISION").write_text(f"{revision}\n", encoding="utf-8")
     print(f"Wrote {len(written)} entries at revision {revision} to {out}")
+
+
+async def _backfill_slugs(args) -> None:
+    """Store every ordering's and section's current link name, so renames keep it."""
+    from kanjibase.external.reference import get_reference
+
+    settings = get_settings()
+    async with session_scope() as session:
+        content = ContentRepository(session)
+        state = await content.load_state()
+        slugs = collection_slugs((c.id, c.data) for c in state.collections)
+        changes = []
+        for collection in state.collections:
+            named = slugs[collection.id]
+            lessons = [{**lesson, "slug": named.sections.get(lesson["key"], lesson.get("slug"))} for lesson in collection.data.get("lessons", [])]
+            data = {**collection.data, "slug": named.slug, "lessons": lessons}
+            if data != collection.data:
+                changes.append(ChangeInput(ChangeOp.update, EntityType.collection, collection.id, data))
+        print(f"{len(changes)} orderings to update")
+        if not changes:
+            return
+        user = await UserRepository(session).by_username(args.merge_as)
+        if user is None:
+            sys.exit(f"No user {args.merge_as!r}")
+        reference = get_reference(settings.data_dir, settings.primary_language)
+        checks = CheckService(content, SuppressionRepository(session), reference, language=settings.primary_language)
+        service = ProposalService(ProposalRepository(session), content, ContentService(content, reference), checks, settings)
+        author = Author(user=user, name="backfill-slugs")
+        proposal = await service.create(
+            title="Store link names of orderings and sections",
+            description="Written by kanjibase backfill-slugs; every public link stays the same.",
+            changes=changes,
+            author=author,
+            source=ProposalSource.api,
+        )
+        print(f"Merged as revision {await service.merge(proposal, author)}")
+
+
+async def _publish(_args) -> None:
+    from kanjibase.services.publishing import publish_once
+
+    built = await publish_once(get_settings())
+    print(f"Published {built}" if built else "Nothing to publish")
 
 
 async def _worker(_args) -> None:
@@ -197,6 +243,13 @@ def main(argv: list[str] | None = None) -> None:
 
     p = sub.add_parser("worker")
     p.set_defaults(run=_worker)
+
+    p = sub.add_parser("publish")
+    p.set_defaults(run=_publish)
+
+    p = sub.add_parser("backfill-slugs")
+    p.add_argument("--merge-as", required=True, help="Reviewer who merges the change.")
+    p.set_defaults(run=_backfill_slugs)
 
     p = sub.add_parser("reference")
     p.add_argument("action", choices=["build"])

@@ -10,6 +10,7 @@ const DEFAULTS: Omit<GenerateOptions, "format" | "selection"> = {
   language: "cs",
   furigana: "hide",
   max_significance: 2,
+  kana: "anchored",
   include_kanji: true,
   include_vocab: true,
   include_examples: true,
@@ -230,6 +231,24 @@ export function BuildPage() {
               />
             </div>
             <span className="faint">{t("A word is “learnable now” when you already know all of its kanji at that point of the ordering.")}</span>
+            <div className="row">
+              <span className="muted">{t("Kana words")}</span>
+              <Segmented
+                label={t("Kana words")}
+                value={opts.kana}
+                onChange={(v) => set("kana", v)}
+                options={[
+                  ["anchored", t("With their kanji")],
+                  ["first", t("All at the start")],
+                  ["last", t("All at the end")],
+                ]}
+              />
+            </div>
+            <span className="faint">
+              {opts.kana === "anchored"
+                ? t("Words written without kanji appear under their anchor kanji. Words with no anchor are left out.")
+                : t("Every word written without kanji goes into one block, whatever its anchor and even if its kanji is not in this pack.")}
+            </span>
             {toggle("include_kanji", t("Kanji cards"))}
             {toggle("include_vocab", t("Words"))}
             {toggle("include_examples", t("Example sentences"))}

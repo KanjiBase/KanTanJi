@@ -4,6 +4,8 @@ A sheet has no header. Each row is a list of key/value column pairs::
 
     kanji | 一 | imi | jedna, první | onyomi | イチ | kunyomi | ひと・つ
     kanji | 一 | tango | 一<いち>年<ねん>生<せい> | imi | prvák
+    tango | あっさり | imi | lehce
+    anchor | 味 | tango | あっさり | imi | lehce
     ID | 1 | setto | First 20 Kanji | subid | 3 | junban | 1 | IDS | 一, 二, 三
 
 Conventions carried over from the old generator:
@@ -15,6 +17,9 @@ Conventions carried over from the old generator:
 * ``onyomi`` / ``kunyomi`` split on ``,`` or ``、``; ``.`` becomes ``・``;
 * ``tsukaikata`` (repeatable) is an example sentence; its translation follows
   the last ``。``;
+* a word without kanji needs no ``kanji`` key; ``anchor`` names the kanji it
+  travels with. A ``kanji`` key is taken as written, so a kana spelling under
+  it stays a word of that kanji for the checks to flag — likely a typo;
 * unknown keys become notes.
 
 Unlike the old script, problems are collected as :class:`RowIssue` objects with
@@ -28,6 +33,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from kanjibase.domain import furigana
 from kanjibase.domain.documents import VOCAB_LABELS, legacy_anki_guid
 
 FORMAT_PREFIX = re.compile(r"^\s*\[([^\]]*?)\]\s*")
@@ -204,13 +210,21 @@ class SheetParser:
         doc["notes"] = self._notes(fields, {"kanji", "imi", "onyomi", "kunyomi", "ref", "strokes"})
 
     def _vocab_row(self, sheet, index, cells, fields, by_key) -> None:
-        if "kanji" not in by_key or "imi" not in by_key:
+        tango = by_key["tango"].value
+        has_kanji = bool(furigana.kanji_in(furigana.strip(tango)))
+        if "imi" not in by_key or ("kanji" not in by_key and has_kanji):
             self._issue(sheet, index, "error", "Word rows need both 'kanji' and 'imi'. Row skipped.", cells)
             return
-        char = self._kanji_char(sheet, index, cells, by_key["kanji"].value)
-        if char is None:
+        if "kanji" in by_key and "anchor" in by_key:
+            self._issue(sheet, index, "error", "Word rows take 'kanji' or 'anchor', not both. Row skipped.", cells)
             return
-        self._ensure_kanji(char)
+        host = by_key.get("kanji") or by_key.get("anchor")
+        char = None
+        if host is not None:
+            char = self._kanji_char(sheet, index, cells, host.value)
+            if char is None:
+                return
+            self._ensure_kanji(char)
         labels = []
         for f in fields:
             if f.key != "raberu":
@@ -219,20 +233,20 @@ class SheetParser:
                 self._issue(sheet, index, "warning", f"Unknown label '{f.value}' dropped.", cells)
             elif f.value not in labels:
                 labels.append(f.value)
-        tango = by_key["tango"].value
-        position = self._positions.get(char, 0)
-        self._positions[char] = position + 1
+        position = self._positions.get(char or "", 0)
+        self._positions[char or ""] = position + 1
         self.result.vocab.append(
             {
-                "kanji": char,
+                "kanji": char if "kanji" in by_key else None,
+                "anchor": char if "anchor" in by_key else None,
                 "tango": tango,
                 "meaning": {self.language: by_key["imi"].value},
                 "labels": labels,
                 "examples": [split_example(f.value) for f in fields if f.key == "tsukaikata"],
                 "significance": by_key["tango"].significance,
                 "position": position,
-                "notes": self._notes(fields, {"kanji", "tango", "imi", "raberu", "tsukaikata", "ref"}),
-                "anki_guid": legacy_anki_guid(char, tango),
+                "notes": self._notes(fields, {"kanji", "anchor", "tango", "imi", "raberu", "tsukaikata", "ref"}),
+                "anki_guid": legacy_anki_guid(char if "kanji" in by_key else None, tango),
             }
         )
 

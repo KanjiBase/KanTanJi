@@ -6,6 +6,7 @@ from collections import defaultdict
 
 from kanjibase.checks.engine import CheckContext, Rule, Severity, rule
 from kanjibase.domain.documents import EntityType
+from kanjibase.domain.slugs import DOWNLOAD_FORMATS
 
 
 @rule(
@@ -71,3 +72,62 @@ def duplicate_order(r: Rule, ctx: CheckContext):
                 yield ctx.finding(
                     r, EntityType.collection, item.id, f"Order {order} is used by {', '.join(names)}.", field="lessons"
                 )
+
+
+@rule(
+    "collection.duplicate_key",
+    title="Sections share a key",
+    description="Two sections of an ordering have the same key. Only the first one gets downloads.",
+    severity=Severity.error,
+    category="Structure",
+)
+def duplicate_key(r: Rule, ctx: CheckContext):
+    for item in ctx.state.collections:
+        by_key: dict[str, list[str]] = defaultdict(list)
+        for lesson in item.data.get("lessons", []):
+            by_key[lesson["key"]].append(lesson["name"])
+        for key, names in by_key.items():
+            if len(names) > 1:
+                yield ctx.finding(
+                    r, EntityType.collection, item.id, f"Key {key} is used by {', '.join(names)}.", field="lessons"
+                )
+
+
+@rule(
+    "collection.duplicate_slug",
+    title="Orderings share a link name",
+    description="Two orderings have the same slug. The second gets a numbered link instead of the one it asks for.",
+    severity=Severity.error,
+    category="Structure",
+)
+def duplicate_slug(r: Rule, ctx: CheckContext):
+    by_slug: dict[str, list[str]] = defaultdict(list)
+    for item in ctx.state.collections:
+        if item.data.get("slug"):
+            by_slug[item.data["slug"]].append(item.id)
+    for slug, ids in by_slug.items():
+        if len(ids) > 1:
+            for item_id in ids:
+                yield ctx.finding(r, EntityType.collection, item_id, f"Slug {slug} is used by {len(ids)} orderings.", field="slug")
+
+
+@rule(
+    "collection.section_slug",
+    title="Section link name cannot be used",
+    description="A section's slug is used twice in the ordering, or is a download format name "
+    f"({', '.join(DOWNLOAD_FORMATS)}). It gets a numbered link instead.",
+    severity=Severity.error,
+    category="Structure",
+)
+def section_slug(r: Rule, ctx: CheckContext):
+    for item in ctx.state.collections:
+        seen: set[str] = set()
+        for lesson in item.data.get("lessons", []):
+            slug = lesson.get("slug")
+            if not slug:
+                continue
+            if slug in DOWNLOAD_FORMATS:
+                yield ctx.finding(r, EntityType.collection, item.id, f"Section \"{lesson['name']}\": {slug} is reserved.", field="lessons")
+            elif slug in seen:
+                yield ctx.finding(r, EntityType.collection, item.id, f"Section \"{lesson['name']}\": {slug} is used twice.", field="lessons")
+            seen.add(slug)

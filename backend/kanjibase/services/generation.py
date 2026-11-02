@@ -45,7 +45,7 @@ def produce(state: ContentState, options: GenerateOptions, settings: Settings, o
     material = build_material(state, options)
     if not material.kanji:
         raise InvalidData("The selection contains no publishable kanji.")
-    info: dict[str, Any] = {"kanji": len(material.kanji), "words": sum(len(k.words) for k in material.kanji)}
+    info: dict[str, Any] = {"kanji": len(material.real_kanji), "words": sum(len(k.words) for k in material.kanji)}
     if material.missing:
         info["missing"] = material.missing
     match options.format:
@@ -140,7 +140,11 @@ async def run_job(job_id: str, settings: Settings) -> None:
 async def work_forever(settings: Settings, *, poll_seconds: float = 2.0) -> None:  # pragma: no cover - loop
     import asyncio
 
+    from kanjibase.services.publishing import publish_forever
+
     logger.info("Worker started")
+    # Kept referenced for as long as the loop below runs.
+    publisher = asyncio.create_task(publish_forever(settings)) if settings.publish_enabled else None
     while True:
         async with session_scope() as session:
             job = await JobRepository(session).next_queued()

@@ -20,6 +20,7 @@ from kanjibase.db.models import (
     ProposalChange,
     ProposalComment,
     ProposalStatus,
+    Publication,
     Release,
     Revision,
     Suppression,
@@ -357,3 +358,33 @@ class JobRepository:
 
     async def remove(self, job: Job) -> None:
         await self.session.delete(job)
+
+
+class PublicationRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def get(self, publication_id: str) -> Publication | None:
+        return await self.session.get(Publication, publication_id)
+
+    async def current(self) -> Publication | None:
+        """What the public links serve: the newest finished build."""
+        stmt = (
+            select(Publication)
+            .where(Publication.status == JobStatus.done)
+            .order_by(Publication.finished_at.desc())
+            .limit(1)
+        )
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def find(self, revision_id: int, generator_version: int) -> Publication | None:
+        stmt = select(Publication).where(
+            Publication.revision_id == revision_id, Publication.generator_version == generator_version
+        )
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def all(self) -> Sequence[Publication]:
+        return (await self.session.execute(select(Publication))).scalars().all()
+
+    async def remove(self, publication: Publication) -> None:
+        await self.session.delete(publication)

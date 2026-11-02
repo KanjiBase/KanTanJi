@@ -100,6 +100,13 @@ async def kanji_detail(char: str, service: ContentServiceDep, session: SessionDe
     return detail
 
 
+@router.get("/kana")
+async def kana_words(content: ContentRepositoryDep) -> list[dict[str, Any]]:
+    """Every word written without kanji, anchored or not."""
+    state = await content.load_state()
+    return [{"id": item.id, "data": item.data} for item in state.kana_words]
+
+
 @router.get("/revisions")
 async def revisions(
     content: ContentRepositoryDep, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200)

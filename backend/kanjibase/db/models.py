@@ -280,6 +280,28 @@ class Job(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class Publication(Base):
+    """The full set of ready-made downloads for one revision."""
+
+    __tablename__ = "publication"
+    __table_args__ = (UniqueConstraint("revision_id", "generator_version", name="uq_publication_revision_version"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    revision_id: Mapped[int] = mapped_column(ForeignKey("revision.id"), nullable=False)
+    #: ``GENERATOR_VERSION`` that built it; raising that rebuilds the same revision.
+    generator_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[JobStatus] = mapped_column(
+        _enum(JobStatus, "kb_job_status"), default=JobStatus.running, nullable=False, index=True
+    )
+    #: Orderings, sections and their files: all a public URL resolves against.
+    manifest: Mapped[dict[str, Any]] = mapped_column(JsonType, default=dict, nullable=False)
+    error: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    #: Touched after each file; a build that stops touching it has died.
+    heartbeat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 __all__ = [
     "ChangeOp",
     "ChangeStatus",
@@ -293,6 +315,7 @@ __all__ = [
     "ProposalComment",
     "ProposalSource",
     "ProposalStatus",
+    "Publication",
     "REVIEW_ROLES",
     "Release",
     "Revision",

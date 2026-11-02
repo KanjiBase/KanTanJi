@@ -84,6 +84,8 @@ async def test_data_only(env):
             from kanjibase.core.config import get_settings
 
             assert get_settings().api_root == "/kb/api/v1"
+            assert get_settings().downloads_root == "/kb/data"
+            assert (await client.get("/kb/data/some-ordering/anki")).status_code == 503
 
 
 async def test_app_only_is_the_plain_mobile_app(env):

@@ -51,6 +51,15 @@ export function OrderingsPage() {
 
 const blank: CollectionData = { name: "", description: "", legacy_id: null, lessons: [], published: true };
 
+/** What the server falls back to while no slug is stored (domain/slugs.py). */
+const slugify = (name: string) =>
+  name
+    .normalize("NFKD")
+    .replace(/[^\x00-\x7f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
 const newSection = (t: (s: string, v?: Record<string, number>) => string, count: number): Lesson => ({
   key: String(Date.now()),
   name: t("Section {n}", { n: count + 1 }),
@@ -70,6 +79,7 @@ export function OrderingPage() {
   // A new ordering opens in edit mode with one empty section to type kanji into.
   const [draft, setDraft] = useState<CollectionData | null>(isNew ? { ...structuredClone(blank), lessons: [newSection(t, 0)] } : null);
   const [title, setTitle] = useState("");
+  const [mergeNow, setMergeNow] = useState(true);
 
   const original = entity.data?.data;
   const doc = draft ?? original;
@@ -119,6 +129,11 @@ export function OrderingPage() {
               <input type="checkbox" checked={doc.published} onChange={(e) => setDraft({ ...draft!, published: e.target.checked })} />
               {t("Published in Downloads")}
             </label>
+            <label className="stack" style={{ gap: 2 }}>
+              <span className="faint">{t("Link name")}</span>
+              <input className="input" value={doc.slug ?? ""} placeholder={slugify(doc.name)} onChange={(e) => setDraft({ ...draft!, slug: e.target.value || null })} />
+              <span className="faint">{t("Used in public download links. Changing it breaks existing links; old names do not redirect.")}</span>
+            </label>
           </div>
         ) : (
           <div>
@@ -139,12 +154,24 @@ export function OrderingPage() {
       </div>
 
       <div className="stack">
+        {editing && (
+          <details className="panel">
+            <summary>{t("Words without kanji")}</summary>
+            <div className="stack" style={{ marginTop: 8 }}>
+              <span>{t("Sections list kanji only. A word written without kanji joins an ordering in one of two ways:")}</span>
+              <span>{t("Give it an anchor kanji: it then appears in whichever section has that kanji.")}</span>
+              <span>{t("When building a pack, choose to put all kana words at the start or end. This also includes words with no anchor, which appear no other way.")}</span>
+              <span className="faint">{t("Manage these words on the Kana words page, or add one under a kanji: it gets that kanji as its anchor.")}</span>
+            </div>
+          </details>
+        )}
         {lessons.map((l, i) => (
           <section key={editing ? i : l.key} className="panel">
             {editing ? (
               <div className="stack">
                 <div className="row">
                   <input className="input" style={{ flex: 1, width: "auto" }} value={l.name} onChange={(e) => setLesson(i, { name: e.target.value })} aria-label={t("Section name")} />
+                  <input className="input" style={{ flex: 1, width: "auto" }} value={l.slug ?? ""} placeholder={slugify(l.name)} onChange={(e) => setLesson(i, { slug: e.target.value || null })} aria-label={t("Link name")} title={t("Link name")} />
                   <label className="check">
                     <input type="checkbox" checked={l.hidden} onChange={(e) => setLesson(i, { hidden: e.target.checked })} />
                     {t("Hidden")}
@@ -198,14 +225,15 @@ export function OrderingPage() {
         <div className="bulk">
           <input className="input" style={{ flex: 1, minWidth: 160, background: "transparent", color: "inherit" }} placeholder={t("Summary of the change")} value={title} onChange={(e) => setTitle(e.target.value)} />
           <div className="row">
-            <button className="btn primary" disabled={!changed || !doc.name || propose.isPending} onClick={() => propose.mutate(false)}>
-              {t("Propose changes")}
-            </button>
             {isReviewer && (
-              <button className="btn" disabled={!changed || !doc.name || propose.isPending} onClick={() => propose.mutate(true)}>
-                {t("Propose and merge")}
-              </button>
+              <label className="check" title={t("Open the proposal and merge it right away")}>
+                <input type="checkbox" checked={mergeNow} onChange={(e) => setMergeNow(e.target.checked)} />
+                <span>{t("Merge right away")}</span>
+              </label>
             )}
+            <button className="btn primary" disabled={!changed || !doc.name || propose.isPending} onClick={() => propose.mutate(isReviewer && mergeNow)}>
+              {isReviewer && mergeNow ? t("Propose and merge") : t("Propose changes")}
+            </button>
             <button className="btn ghost" onClick={() => (isNew ? navigate("/orderings") : setDraft(null))}>
               {t("Cancel")}
             </button>

@@ -26,7 +26,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 from kanjibase.domain import furigana
-from kanjibase.domain.documents import REDISTRIBUTABLE, EntityType, License
+from kanjibase.domain.documents import KANA_LABEL, REDISTRIBUTABLE, EntityType, License
 from kanjibase.domain.state import ContentState, Item
 
 
@@ -42,6 +42,14 @@ class FuriganaMode(str, enum.Enum):
     show = "show"
     hide = "hide"  # reveal on tap (screen formats); omitted on paper
     none = "none"
+
+
+class KanaPlacement(str, enum.Enum):
+    """Where words written without kanji go."""
+
+    anchored = "anchored"  # under their anchor kanji; unanchored words are left out
+    first = "first"  # every such word, in one block before the kanji
+    last = "last"  # every such word, in one block after the kanji
 
 
 class Selection(BaseModel):
@@ -65,6 +73,7 @@ class GenerateOptions(BaseModel):
     furigana: FuriganaMode = FuriganaMode.hide
     #: Highest word importance to include: 0 = only words learnable right away.
     max_significance: int = Field(2, ge=0, le=9)
+    kana: KanaPlacement = KanaPlacement.anchored
     include_kanji: bool = True
     include_vocab: bool = True
     include_examples: bool = True
@@ -100,6 +109,8 @@ class KanjiEntry:
     lesson: str | None
     words: list[WordEntry]
     assets: list[Item] = field(default_factory=list)
+    #: Not a kanji: the block of words written without kanji.
+    kana_block: bool = False
 
     @property
     def data(self) -> dict[str, Any]:
@@ -117,6 +128,11 @@ class Material:
     kanji: list[KanjiEntry]
     #: Characters asked for but not found (reported in the job result).
     missing: list[str] = field(default_factory=list)
+
+    @property
+    def real_kanji(self) -> list[KanjiEntry]:
+        """``kanji`` without the kana block, for anything that counts kanji."""
+        return [entry for entry in self.kanji if not entry.kana_block]
 
     def meaning(self, data: dict[str, Any]) -> str:
         meanings = data.get("meaning", {})
@@ -174,6 +190,18 @@ def auto_significance(tango: str, own_char: str, order: dict[str, int], lesson_i
     return level, reasons
 
 
+def _kana_block(state: ContentState, options: GenerateOptions) -> KanjiEntry | None:
+    """Every word written without kanji; there is no kanji to be early or late against."""
+    words = [
+        WordEntry(word, word.data.get("significance", 0))
+        for word in state.kana_words
+        if word.data.get("significance", 0) <= options.max_significance
+    ]
+    if not words:
+        return None
+    return KanjiEntry(Item("kana", EntityType.kanji, {"char": KANA_LABEL}), None, words, kana_block=True)
+
+
 def build_material(state: ContentState, options: GenerateOptions) -> Material:
     title, ordered, lesson_index = _ordered_kanji(state, options.selection)
     # Study order across the whole course, so later lessons count as "later".
@@ -193,6 +221,7 @@ def build_material(state: ContentState, options: GenerateOptions) -> Material:
                 for link in asset.data.get("links", []):
                     assets_by_entity.setdefault(link["entity_id"], []).append(asset)
 
+    in_block = options.kana is not KanaPlacement.anchored
     entries: list[KanjiEntry] = []
     missing: list[str] = []
     for char, lesson in ordered:
@@ -205,9 +234,15 @@ def build_material(state: ContentState, options: GenerateOptions) -> Material:
         words = []
         if options.include_vocab:
             for word in state.vocab_by_kanji.get(char, []):
+                if in_block and not word.data.get("kanji"):
+                    continue
                 level, reasons = auto_significance(word.data["tango"], char, order, lesson_index)
                 total = level + word.data.get("significance", 0)
                 if total <= options.max_significance:
                     words.append(WordEntry(word, total, reasons))
         entries.append(KanjiEntry(kanji, lesson, words, assets_by_entity.get(kanji.id, [])))
+    if in_block and options.include_vocab:
+        block = _kana_block(state, options)
+        if block is not None:
+            entries.insert(0 if options.kana is KanaPlacement.first else len(entries), block)
     return Material(options.title or title, options, entries, missing)

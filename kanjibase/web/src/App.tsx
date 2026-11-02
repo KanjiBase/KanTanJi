@@ -9,8 +9,10 @@ import { LanguageMenu } from "./components/language";
 import { PasswordDialog } from "./components/password";
 import { BrowsePage } from "./pages/Browse";
 import { KanjiPage, EntityRedirect } from "./pages/Kanji";
+import { KanaPage } from "./pages/Kana";
 import { ProposalsPage } from "./pages/Proposals";
 import { ProposalPage } from "./pages/Proposal";
+import { MyProposalsPage } from "./pages/MyProposals";
 import { HealthPage } from "./pages/Health";
 import { ImportPage } from "./pages/Import";
 import { BuildPage } from "./pages/Build";
@@ -36,7 +38,7 @@ function Shell() {
   const stats = useQuery({ queryKey: ["stats"], queryFn: () => get<Stats>("/stats"), refetchInterval: 60_000 });
 
   const item = (to: string, label: string, badge?: number) => (
-    <NavLink to={to} className={({ isActive }) => `item ${isActive ? "active" : ""}`} onClick={() => setOpen(false)} end={to === "/"}>
+    <NavLink to={to} className={({ isActive }) => `item ${isActive ? "active" : ""}`} onClick={() => setOpen(false)} end={to === "/" || to === "/proposals"}>
       <span>{label}</span>
       {!!badge && <span className="pill indigo">{badge}</span>}
     </NavLink>
@@ -62,9 +64,11 @@ function Shell() {
           </span>
         </NavLink>
         {item("/", t("Kanji"))}
+        {item("/kana", t("Kana words"))}
         {item("/orderings", t("Orderings"))}
         {item("/catalog", t("Downloads"))}
         {item("/build", t("Build a pack"))}
+        {item("/proposals/mine", t("My proposals"))}
         {user && (
           <>
             <div className="group">{t("Editing")}</div>
@@ -126,11 +130,13 @@ export default function App() {
         <Route index element={<BrowsePage />} />
         <Route path="kanji/new" element={<NewKanjiPage />} />
         <Route path="kanji/:char" element={<KanjiPage />} />
+        <Route path="kana" element={<KanaPage />} />
         <Route path="entity/:id" element={<EntityRedirect />} />
         <Route path="orderings" element={<OrderingsPage />} />
         <Route path="orderings/:id" element={<OrderingPage />} />
         <Route path="collections/*" element={<Navigate to="/orderings" replace />} />
         <Route path="proposals" element={<SignedIn><ProposalsPage /></SignedIn>} />
+        <Route path="proposals/mine" element={<MyProposalsPage />} />
         <Route path="proposals/:id" element={<ProposalPage />} />
         <Route path="health" element={<SignedIn><HealthPage /></SignedIn>} />
         <Route path="import" element={<SignedIn><ImportPage /></SignedIn>} />

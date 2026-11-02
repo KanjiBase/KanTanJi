@@ -44,7 +44,7 @@ def validated(entity_type: EntityType, data: dict[str, Any] | None) -> dict[str,
             details=[{"loc": list(e["loc"]), "msg": e["msg"]} for e in exc.errors(include_url=False)],
         ) from exc
     if entity_type is EntityType.vocab and not doc.get("anki_guid"):
-        doc["anki_guid"] = legacy_anki_guid(doc["kanji"], doc["tango"])
+        doc["anki_guid"] = legacy_anki_guid(doc.get("kanji"), doc["tango"])
     return doc
 
 

@@ -13,7 +13,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
-from kanjibase.domain.documents import EntityType
+from kanjibase.domain.documents import EntityType, word_home
 
 
 @dataclass(frozen=True)
@@ -41,7 +41,10 @@ class ContentState:
 
     def _index(self) -> None:
         self.kanji_by_char: dict[str, Item] = {}
+        #: Words listed under each kanji, anchored words included.
         self.vocab_by_kanji: dict[str, list[Item]] = defaultdict(list)
+        #: Words written without kanji, anchored or not.
+        self.kana_words: list[Item] = []
         self._by_type: dict[EntityType, list[Item]] = defaultdict(list)
         for item in self._items.values():
             self._by_type[item.type].append(item)
@@ -49,8 +52,12 @@ class ContentState:
                 # First one wins; duplicates are what the checks report.
                 self.kanji_by_char.setdefault(item.data["char"], item)
             elif item.type is EntityType.vocab:
-                self.vocab_by_kanji[item.data["kanji"]].append(item)
-        for words in self.vocab_by_kanji.values():
+                home = word_home(item.data)
+                if home:
+                    self.vocab_by_kanji[home].append(item)
+                if not item.data.get("kanji"):
+                    self.kana_words.append(item)
+        for words in (*self.vocab_by_kanji.values(), self.kana_words):
             words.sort(key=lambda w: (w.data.get("position", 0), w.data["tango"]))
 
     # -- access ----------------------------------------------------------

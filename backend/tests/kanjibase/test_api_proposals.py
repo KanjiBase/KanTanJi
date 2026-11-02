@@ -19,6 +19,7 @@ async def test_anonymous_proposal_merged_by_reviewer(client, reviewer_headers):
             "changes": [
                 {"op": "create", "entity_type": "kanji", "data": kanji_doc()},
                 {"op": "create", "entity_type": "vocab", "data": vocab_doc(meaning="Jedna")},
+                {"op": "create", "entity_type": "vocab", "data": vocab_doc(tango="一<ひと>つ", meaning="Jeden")},
             ],
         },
         headers=ANON,
@@ -26,7 +27,7 @@ async def test_anonymous_proposal_merged_by_reviewer(client, reviewer_headers):
     assert created.status_code == 201, created.text
     summary = created.json()
     assert summary["author"]["anonymous"] and summary["author"]["name"] == "Jana"
-    assert summary["counts"]["create"] == 2
+    assert summary["counts"]["create"] == 3
     # The capitalised meaning is flagged before anyone merges.
     assert summary["check_summary"]["warning"] >= 1
 
@@ -231,6 +232,27 @@ async def test_inbox_filters_sorting_and_bulk(client, reviewer_headers, contribu
     assert all(r["ok"] for r in results)
     assert (await client.get("/proposals", params={"open": True})).json()["total"] == 2
     assert (await client.get("/stats")).json()["counts"]["kanji"] == 2
+
+
+async def test_my_proposals_for_guests_and_accounts(client, contributor_headers):
+    for i, headers in enumerate([ANON, ANON, ANON_OTHER, contributor_headers]):
+        char = "一二三四"[i]
+        response = await client.post(
+            "/proposals",
+            json={"changes": [{"op": "create", "entity_type": "kanji", "data": kanji_doc(char, f"m{i}", onyomi=[], kunyomi=[])}]},
+            headers=headers,
+        )
+        assert response.status_code == 201
+
+    def titles(page):
+        return sorted(p["keys"][0] for p in page["items"])
+
+    # Guests see what they proposed from this browser, and nothing without a token.
+    assert titles((await client.get("/proposals", params={"author": "me"}, headers=ANON)).json()) == ["一", "二"]
+    assert titles((await client.get("/proposals", params={"author": "me"}, headers=ANON_OTHER)).json()) == ["三"]
+    assert (await client.get("/proposals", params={"author": "me"})).json() == {"total": 0, "items": []}
+    # Signed-in users see their account's proposals.
+    assert titles((await client.get("/proposals", params={"author": "me"}, headers=contributor_headers)).json()) == ["四"]
 
 
 async def test_bulk_reports_individual_failures(client, reviewer_headers):
