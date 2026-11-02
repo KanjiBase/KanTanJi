@@ -284,12 +284,20 @@ class Publication(Base):
     """The full set of ready-made downloads for one revision."""
 
     __tablename__ = "publication"
-    __table_args__ = (UniqueConstraint("revision_id", "generator_version", name="uq_publication_revision_version"),)
+    __table_args__ = (
+        UniqueConstraint("revision_id", "generator_version", "generation", name="uq_publication_revision_version"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     revision_id: Mapped[int] = mapped_column(ForeignKey("revision.id"), nullable=False)
     #: ``GENERATOR_VERSION`` that built it; raising that rebuilds the same revision.
     generator_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: Counts builds of the same revision someone asked for by hand.
+    generation: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    #: Rebuild every file instead of reusing the unchanged ones.
+    force: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    #: What is being built, for the Downloads page.
+    progress: Mapped[dict[str, Any]] = mapped_column(JsonType, default=dict, nullable=False)
     status: Mapped[JobStatus] = mapped_column(
         _enum(JobStatus, "kb_job_status"), default=JobStatus.running, nullable=False, index=True
     )

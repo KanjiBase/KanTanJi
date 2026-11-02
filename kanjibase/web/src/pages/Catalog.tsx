@@ -5,22 +5,16 @@ import { get } from "../api/client";
 import type { Catalog, DownloadLinks } from "../api/types";
 import { useI18n } from "../i18n";
 import { Cell, Empty, ErrorBox, Loading, useToast } from "../components/ui";
+import { PublishingPanel, formatSize } from "../components/publishing";
 
-const ORDER = ["anki", "anki-advanced", "pdf", "html", "json", "lively"];
+type Formats = Catalog["download_formats"];
 
-function Downloads({ collectionId, lesson, links }: { collectionId: string; lesson?: string; links: DownloadLinks }) {
+function Downloads({ collectionId, lesson, links, formats }: { collectionId: string; lesson?: string; links: DownloadLinks; formats: Formats }) {
   const { t } = useI18n();
   const toast = useToast();
   const [showLinks, setShowLinks] = useState(false);
-  const labels: Record<string, string> = {
-    anki: "Anki",
-    "anki-advanced": t("Anki advanced"),
-    pdf: "PDF",
-    html: t("Web pages"),
-    json: t("App"),
-    lively: "LivelyKanji",
-  };
-  const ready = ORDER.filter((f) => links[f]);
+  const labels = Object.fromEntries(formats.map((f) => [f.key, t(f.title)]));
+  const ready = formats.map((f) => f.key).filter((f) => links[f]);
   const copy = async (url: string) => {
     await navigator.clipboard.writeText(url);
     toast(t("Link copied."));
@@ -30,8 +24,8 @@ function Downloads({ collectionId, lesson, links }: { collectionId: string; less
       <div className="row" style={{ gap: 4, flexWrap: "wrap" }}>
         {ready.map((f) => (
           // Web pages open in place; everything else is a file to keep.
-          <a key={f} className="btn small" href={links[f]} {...(f === "html" ? { target: "_blank", rel: "noreferrer" } : { download: true })}>
-            {labels[f]}
+          <a key={f} className="btn small" href={links[f].url} title={t(formats.find((x) => x.key === f)!.description)} {...(f === "html" ? { target: "_blank", rel: "noreferrer" } : { download: true })}>
+            {labels[f]} <span className="faint">{formatSize(links[f].size)}</span>
           </a>
         ))}
         {ready.length > 0 && (
@@ -40,12 +34,12 @@ function Downloads({ collectionId, lesson, links }: { collectionId: string; less
           </button>
         )}
         <Link className="btn small ghost" to={`/build?ordering=${collectionId}${lesson ? `&section=${lesson}` : ""}`}>
-          {t("Customise")}
+          {t("Custom pack…")}
         </Link>
       </div>
       {showLinks &&
         ready.map((f) => {
-          const url = window.location.origin + links[f];
+          const url = window.location.origin + links[f].url;
           return (
             <div key={f} className="row" style={{ gap: 4 }}>
               <code className="faint" style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{url}</code>
@@ -56,6 +50,23 @@ function Downloads({ collectionId, lesson, links }: { collectionId: string; less
           );
         })}
     </div>
+  );
+}
+
+function Legend({ formats }: { formats: Formats }) {
+  const { t } = useI18n();
+  return (
+    <section className="panel" style={{ marginBottom: 18 }}>
+      <b>{t("What each download contains")}</b>
+      <dl style={{ margin: "8px 0 0" }}>
+        {formats.map((f) => (
+          <div key={f.key} className="row" style={{ alignItems: "baseline", gap: 8, marginBottom: 4 }}>
+            <dt style={{ minWidth: 130, fontWeight: 600 }}>{t(f.title)}</dt>
+            <dd className="muted" style={{ margin: 0, flex: 1, minWidth: 0 }}>{t(f.description)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 
@@ -71,8 +82,9 @@ export function CatalogPage() {
         {t("Ready-made study material for each ordering and section: Anki decks, printable sheets and decks for the KanTanJi app.")}
         {c?.release && ` ${t("From release {tag}.", { tag: c.release })}`}
       </p>
-      {c?.publishing && <p className="faint">{t("New files are being prepared. The links below keep working and switch over when they are ready.")}</p>}
+      <PublishingPanel />
       <ErrorBox error={catalog.error} />
+      {c && <Legend formats={c.download_formats} />}
       {!c?.collections.length && <Empty>{t("No published orderings yet.")}</Empty>}
       {c?.collections.map((col) => (
         <section key={col.id} className="panel" style={{ marginBottom: 18 }}>
@@ -84,7 +96,7 @@ export function CatalogPage() {
             </div>
             <div>
               <div className="faint" style={{ marginBottom: 4 }}>{t("Whole ordering")}</div>
-              <Downloads collectionId={col.id} links={col.downloads} />
+              <Downloads collectionId={col.id} links={col.downloads} formats={c.download_formats} />
             </div>
           </div>
           <table className="table" style={{ marginTop: 12 }}>
@@ -93,6 +105,7 @@ export function CatalogPage() {
                 <tr key={l.key}>
                   <td style={{ width: "30%" }}>
                     <b>{l.name}</b>
+                    <div className="faint">{t("{n} kanji", { n: l.kanji.length })}</div>
                   </td>
                   <td>
                     <div className="lesson-strip" style={{ marginTop: 0 }}>
@@ -104,7 +117,7 @@ export function CatalogPage() {
                     </div>
                   </td>
                   <td style={{ width: 320 }}>
-                    <Downloads collectionId={col.id} lesson={l.key} links={l.downloads} />
+                    <Downloads collectionId={col.id} lesson={l.key} links={l.downloads} formats={c.download_formats} />
                   </td>
                 </tr>
               ))}

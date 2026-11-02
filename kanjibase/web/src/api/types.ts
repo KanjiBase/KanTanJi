@@ -116,7 +116,10 @@ export interface Fix {
   label: string;
   entity_type: EntityType;
   entity_id: string;
-  data: Record<string, unknown>;
+  /** The document after the fix; null deletes the entry. */
+  data: Record<string, unknown> | null;
+  /** False for a judgement call, which is never applied in bulk. */
+  safe: boolean;
 }
 
 export interface Finding {
@@ -132,6 +135,8 @@ export interface Finding {
   related: string[];
   /** Kanji page the finding belongs to (health dashboard only). */
   kanji?: string | null;
+  /** Open proposal already changing this entry (health dashboard only). */
+  proposal?: number | null;
 }
 
 export type SeverityCount = Record<Severity, number>;
@@ -329,8 +334,42 @@ export interface Job {
   download: string | null;
 }
 
-/** Link name of a ready-made file -> its public path. */
-export type DownloadLinks = Record<string, string>;
+/** Link name of a ready-made file -> its public path and size. */
+export type DownloadLinks = Record<string, { url: string; size: number }>;
+
+export interface PublishingItem {
+  ordering: string;
+  section: string | null;
+  format: string;
+  state: "waiting" | "building" | "built" | "reused" | "kept" | "failed" | "skipped";
+  seconds: number | null;
+}
+
+export interface PublishingProgress {
+  total: number;
+  done: number;
+  reused: number;
+  kept?: number;
+  failed: number;
+  current: string | null;
+  items: PublishingItem[];
+}
+
+export interface PublishingStatus {
+  enabled: boolean;
+  release: string | null;
+  revision_id: number | null;
+  current: {
+    revision_id: number;
+    finished_at: string | null;
+    size: number;
+    error_count: number;
+    stale_count?: number;
+    progress: PublishingProgress;
+    errors?: string[];
+  } | null;
+  build: { status: string; force: boolean; revision_id: number; started_at: string; progress: PublishingProgress } | null;
+}
 
 export interface CatalogCollection {
   id: string;
@@ -346,6 +385,7 @@ export interface Catalog {
   revision_id: number | null;
   collections: CatalogCollection[];
   formats: { format: Format; title: string; description: string }[];
+  download_formats: { key: string; title: string; description: string }[];
   attribution: string;
   publishing: boolean;
 }

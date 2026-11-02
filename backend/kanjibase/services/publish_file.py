@@ -20,11 +20,28 @@ from typing import Any
 from kanjibase.core.config import Settings, get_settings
 from kanjibase.domain.documents import EntityType
 from kanjibase.domain.state import ContentState, Item
+from kanjibase.external.reference import get_reference
 from kanjibase.generators import kanji_page
 from kanjibase.generators.material import Format, FuriganaMode, GenerateOptions, Selection, build_material
 from kanjibase.services.generation import EXTENSIONS, produce
 
 RESULT = "result.json"
+
+#: Pages hold contributed text and share a host, and so ``localStorage``, with the
+#: web UI's login. Only the published script files may run, so markup that got
+#: through escaping can do nothing. No ``frame-ancestors``: pages are meant to be
+#: embedded. Files store the policy they were built for, so editing this applies
+#: to new pages only, and old ones keep working until those replace them.
+PAGE_POLICY = (
+    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; "
+    "img-src 'self' data:; base-uri 'none'; form-action 'none'"
+)
+#: For pages published before files stored their policy. Never change this: those
+#: pages depend on it. Change ``PAGE_POLICY`` instead.
+DEFAULT_PAGE_POLICY = (
+    "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; "
+    "img-src 'self' data:; base-uri 'none'; form-action 'none'"
+)
 
 #: Link name -> how that file differs from the default options.
 PACKS: dict[str, dict[str, Any]] = {
@@ -67,15 +84,19 @@ def _pack(state: ContentState, fmt: str, options: GenerateOptions, settings: Set
 
 def _pages(state: ContentState, options: GenerateOptions, settings: Settings, out: Path) -> dict[str, Any]:
     material = build_material(state, options)
+    reference = get_reference(settings.data_dir, settings.primary_language)
     pages_size = 0
     for entry in material.real_kanji:
-        raw = kanji_page.render_page(entry, material, settings.data_dir)
+        raw = kanji_page.render_page(entry, material, settings.data_dir, reference)
         (out / kanji_page.page_name(entry.char)).write_bytes(raw)
         pages_size += len(raw)
 
     order = kanji_page.render_order(material)
     (out / kanji_page.ORDER_FILE).write_bytes(order)
     files = {f"html/{kanji_page.ORDER_FILE}": _file(kanji_page.ORDER_FILE, None, JSON_MIME, len(order))}
+    script = kanji_page.PAGE_JS.encode("utf-8")
+    (out / kanji_page.PAGE_SCRIPT).write_bytes(script)
+    files[f"html/{kanji_page.PAGE_SCRIPT}"] = _file(kanji_page.PAGE_SCRIPT, None, "text/javascript", len(script))
     library = kanji_page.stroke_library(settings.data_dir)
     if library is not None:
         raw = library.read_bytes()
@@ -83,8 +104,8 @@ def _pages(state: ContentState, options: GenerateOptions, settings: Settings, ou
         files[f"html/{kanji_page.STROKE_LIBRARY}"] = _file(kanji_page.STROKE_LIBRARY, None, "text/javascript", len(raw))
     index = kanji_page.render_index(material)
     (out / "index.html").write_bytes(index)
-    files["html"] = _file("index.html", None, HTML_MIME, len(index) + pages_size)
-    return {"files": files, "pages": [entry.char for entry in material.real_kanji]}
+    files["html"] = {**_file("index.html", None, HTML_MIME, len(index) + pages_size), "policy": PAGE_POLICY}
+    return {"files": files, "pages": [entry.char for entry in material.real_kanji], "policy": PAGE_POLICY}
 
 
 def run(job: dict[str, Any], settings: Settings) -> None:

@@ -22,10 +22,13 @@ BAND_LABELS = {
 
 CSS = """
 @page { size: A4; margin: 12mm; @bottom-right { content: counter(page); font-size: 8pt; color: #888; } }
-:root { --ink: #1d1b19; --muted: #77716a; --line: #e4ddd3; --accent: #b4442f; --paper: #fffdf9; }
+:root { --ink: #1d1b19; --muted: #77716a; --line: #e4ddd3; --accent: #b4442f; --paper: #fffdf9;
+  /* Latin first: Japanese fonts lack letters like č and misplace their accents. */
+  --text-font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "DejaVu Sans",
+    "Noto Sans JP", "Hiragino Sans", "Yu Gothic", "Noto Sans CJK JP", sans-serif; }
 * { box-sizing: border-box; }
 body { margin: 0; color: var(--ink); background: var(--paper);
-  font-family: "Noto Sans JP", "Hiragino Sans", "Yu Gothic", "Noto Sans CJK JP", sans-serif; font-size: 10.5pt; }
+  font-family: var(--text-font); font-size: 10.5pt; }
 header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid var(--ink);
   padding-bottom: 4px; margin-bottom: 10px; }
 header h1 { font-size: 16pt; margin: 0; }
@@ -107,7 +110,7 @@ def _kanji_block(entry: KanjiEntry, material: Material, labels: dict[str, str], 
     notes = ""
     if material.options.include_notes:
         notes = "".join(
-            f"<div class='note'><b>{html.escape(n['label'])}</b>: {_ruby(n['text'], material, paper)}</div>"
+            f"<div class='note'><b>{_ruby(n['label'], material, paper)}</b>: {_ruby(n['text'], material, paper)}</div>"
             for n in data.get("notes", [])
         )
     lesson = f"<div class='lesson'>{html.escape(entry.lesson)}</div>" if entry.lesson else ""

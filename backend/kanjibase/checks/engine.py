@@ -5,9 +5,9 @@ A rule is a function over the whole :class:`ContentState` that yields
 on the live data (health dashboard), on head + a proposal (review), and on an
 import preview.
 
-Findings may carry a :class:`Fix`: a complete replacement document. Applying a
-fix is just another proposed change, so autofixes go through review like
-everything else.
+Findings may carry a :class:`Fix`: a complete replacement document, or ``None``
+to delete the entity. Applying a fix is just another proposed change, so
+autofixes go through review like everything else.
 """
 
 from __future__ import annotations
@@ -38,7 +38,11 @@ class Fix:
     label: str
     entity_type: EntityType
     entity_id: str
-    data: dict[str, Any]
+    #: The document after the fix; ``None`` deletes the entity.
+    data: dict[str, Any] | None
+    #: ``False`` for a judgement call (one of several readings, undoing something
+    #: that may be intended). Those are offered, but never applied in bulk.
+    safe: bool = True
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -46,6 +50,7 @@ class Fix:
             "entity_type": self.entity_type.value,
             "entity_id": self.entity_id,
             "data": self.data,
+            "safe": self.safe,
         }
 
 
@@ -89,6 +94,9 @@ class CheckContext:
     reference: ReferenceData
     language: str = "cs"
 
+    def has_assets(self, entity_id: str) -> bool:
+        return any(link["entity_id"] == entity_id for a in self.state.assets for link in a.data.get("links", []))
+
     def finding(
         self,
         rule: Rule,
@@ -116,6 +124,23 @@ class CheckContext:
             fix=fix,
             related=tuple(related),
         )
+
+
+#: Fields that say nothing about the content of an entry.
+_BOOKKEEPING = {"position", "anki_guid"}
+
+
+def covered_by(copy: dict[str, Any], keep: dict[str, Any], *, same_text: Callable[[str, str], bool]) -> bool:
+    """Would deleting ``copy`` lose nothing that ``keep`` does not have?
+
+    Meanings are compared with ``same_text``; every language ``copy`` fills in
+    must be there in ``keep``. Everything else has to match exactly.
+    """
+    for name in (copy.keys() | keep.keys()) - _BOOKKEEPING - {"meaning", "tango"}:
+        if copy.get(name) != keep.get(name):
+            return False
+    theirs = keep.get("meaning", {})
+    return all(not text.strip() or same_text(text, theirs.get(lang, "")) for lang, text in copy.get("meaning", {}).items())
 
 
 RuleFn = Callable[["Rule", CheckContext], Iterable[Finding]]

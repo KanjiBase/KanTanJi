@@ -173,6 +173,52 @@ async def test_author_can_edit_and_withdraw_but_strangers_cannot(client, reviewe
     assert withdrawn.json()["status"] == "withdrawn"
 
 
+async def test_every_reviewer_edit_shows_in_the_proposal(client, reviewer_headers):
+    await seed(client, reviewer_headers, [{"op": "create", "entity_type": "kanji", "data": kanji_doc()}])
+    entity_id = (await client.get("/kanji/一")).json()["kanji"]["id"]
+    created = await client.post(
+        "/proposals",
+        json={"changes": [{"op": "update", "entity_type": "kanji", "entity_id": entity_id, "data": kanji_doc(meaning="první")}]},
+        headers=ANON,
+    )
+    proposal_id = created.json()["id"]
+    change_id = (await client.get(f"/proposals/{proposal_id}")).json()["changes"][0]["id"]
+
+    for meaning in ("jednička", "jedinka"):
+        edited = await client.put(
+            f"/proposals/{proposal_id}/changes/{change_id}", json={"data": kanji_doc(meaning=meaning)}, headers=reviewer_headers
+        )
+        assert edited.status_code == 200, edited.text
+        change = (await client.get(f"/proposals/{proposal_id}")).json()["changes"][0]
+        assert change["data"]["meaning"]["cs"] == change["result"]["meaning"]["cs"] == meaning
+        assert [d["after"] for d in change["diff"]] == [meaning]
+
+    assert (await client.post(f"/proposals/{proposal_id}/merge", json={}, headers=reviewer_headers)).status_code == 200
+    assert (await client.get("/kanji/一")).json()["kanji"]["data"]["meaning"]["cs"] == "jedinka"
+
+
+async def test_saving_a_resolved_document_clears_the_conflict(client, reviewer_headers):
+    await seed(client, reviewer_headers, [{"op": "create", "entity_type": "kanji", "data": kanji_doc()}])
+    entity_id = (await client.get("/kanji/一")).json()["kanji"]["id"]
+
+    def update(meaning):
+        return {"changes": [{"op": "update", "entity_type": "kanji", "entity_id": entity_id, "data": kanji_doc(meaning=meaning)}]}
+
+    created = await client.post("/proposals", json=update("první"), headers=ANON)
+    proposal_id = created.json()["id"]
+    await seed(client, reviewer_headers, update("jednička")["changes"])
+    change = (await client.get(f"/proposals/{proposal_id}")).json()["changes"][0]
+    assert change["state"] == "conflict"
+
+    out = await client.put(
+        f"/proposals/{proposal_id}/changes/{change['id']}", json={"data": kanji_doc(meaning="jedinka")}, headers=reviewer_headers
+    )
+    assert out.status_code == 200, out.text
+    change = (await client.get(f"/proposals/{proposal_id}")).json()["changes"][0]
+    assert change["state"] == "clean" and [d["after"] for d in change["diff"]] == ["jedinka"]
+    assert (await client.post(f"/proposals/{proposal_id}/merge", json={}, headers=reviewer_headers)).status_code == 200
+
+
 async def test_invalid_documents_are_rejected(client):
     bad = await client.post(
         "/proposals",

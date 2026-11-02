@@ -447,7 +447,7 @@ export function KanjiEditor({
   const issuesFor = (id: string) => introduced.filter((f) => f.entity_id === id);
 
   const applyFix = (f: Finding) => {
-    if (!f.fix) return;
+    if (!f.fix?.data) return;
     const data = f.fix.data;
     if (f.entity_type === "kanji") setKanji(data as unknown as KanjiData);
     else setRows((rs) => rs.map((r) => (r.id === f.entity_id ? { ...r, data: data as unknown as VocabData } : r)));
@@ -623,7 +623,7 @@ export function KanjiEditor({
                   key={`${f.id}${f.entity_id}`}
                   finding={f}
                   actions={
-                    f.fix && (
+                    f.fix?.data && (
                       <button type="button" className="btn small" onClick={() => applyFix(f)} title={f.fix.label}>
                         {t("Fix")}
                       </button>
