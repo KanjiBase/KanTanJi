@@ -183,6 +183,52 @@ async def _backfill_slugs(args) -> None:
         print(f"Merged as revision {await service.merge(proposal, author)}")
 
 
+async def _backfill_sheets(args) -> None:
+    """Add what older imports of these sheets lost; never overwrites (see importers.backfill)."""
+    from kanjibase.external.reference import get_reference
+    from kanjibase.importers.backfill import plan_backfill
+
+    settings = get_settings()
+    sheets = {}
+    for path in args.files:
+        sheets.update(read_upload(Path(path).name, Path(path).read_bytes()))
+    async with session_scope() as session:
+        content = ContentRepository(session)
+        parsed = parse_sheets(sheets, language=settings.primary_language)
+        for issue in parsed.issues:
+            if issue.severity != "info":
+                print(f"  [{issue.severity}] {issue.sheet} row {issue.row}: {issue.message}")
+        plan = plan_backfill(parsed, await content.load_state(), language=settings.primary_language)
+        for kind, items in plan.added.items():
+            print(f"{kind} ({len(items)}):")
+            for item in items:
+                print(f"  {item}")
+        print(f"Kept from the database ({len(plan.kept)}):")
+        for item in plan.kept:
+            print(f"  {item}")
+        print(f"{len(plan.changes)} entries to change")
+        if args.dry_run or not plan.changes:
+            return
+        user = await UserRepository(session).by_username(args.merge_as) if args.merge_as else None
+        if args.merge_as and user is None:
+            sys.exit(f"No user {args.merge_as!r}")
+        reference = get_reference(settings.data_dir, settings.primary_language)
+        checks = CheckService(content, SuppressionRepository(session), reference, language=settings.primary_language)
+        service = ProposalService(ProposalRepository(session), content, ContentService(content, reference), checks, settings)
+        author = Author(user=user, name="backfill-sheets")
+        proposal = await service.create(
+            title=args.title or "Doplnění dat ztracených při importu",
+            description="Written by kanjibase backfill-sheets: only adds what earlier imports dropped; "
+            "values edited since are kept.\n\n" + plan.summary(),
+            changes=plan.changes,
+            author=author,
+            source=ProposalSource.api,
+        )
+        print(f"Opened proposal #{proposal.id}")
+        if user is not None:
+            print(f"Merged as revision {await service.merge(proposal, author)}")
+
+
 async def _publish(_args) -> None:
     from kanjibase.services.publishing import publish_once
 
@@ -250,6 +296,13 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("backfill-slugs")
     p.add_argument("--merge-as", required=True, help="Reviewer who merges the change.")
     p.set_defaults(run=_backfill_slugs)
+
+    p = sub.add_parser("backfill-sheets", help="Add data that earlier imports of these sheets dropped.")
+    p.add_argument("files", nargs="+")
+    p.add_argument("--title")
+    p.add_argument("--dry-run", action="store_true", help="Only print what would be added.")
+    p.add_argument("--merge-as", help="Merge right away as this reviewer; otherwise the proposal stays open.")
+    p.set_defaults(run=_backfill_sheets)
 
     p = sub.add_parser("reference")
     p.add_argument("action", choices=["build"])

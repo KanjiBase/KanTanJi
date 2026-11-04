@@ -8,6 +8,7 @@ import { Cell, Empty, ErrorBox, Loading, Reading, Ruby, Tabs, timeAgo } from "..
 import { FieldDiffTable } from "../components/diff";
 import { FindingList } from "../components/findings";
 import { KanjiEditor } from "../components/editor";
+import { readingList } from "../lib/readings";
 
 function History({ id }: { id: string }) {
   const { t, lang } = useI18n();
@@ -72,6 +73,8 @@ export function KanjiPage() {
   const files = (assets.data?.items ?? []).filter((a) => a.data.links.some((l) => ids.has(l.entity_id)));
   const ref = d.reference;
   const meaning = k.meaning[lang] ?? Object.values(k.meaning)[0];
+  const onyomi = readingList(k.onyomi);
+  const kunyomi = readingList(k.kunyomi);
 
   return (
     <>
@@ -95,9 +98,9 @@ export function KanjiPage() {
             ))}
           <dl className="kv">
             <dt>{t("On'yomi")}</dt>
-            <dd className="readings">{k.onyomi.length ? k.onyomi.map((r) => <span key={r}><Reading value={r} /></span>) : "—"}</dd>
+            <dd className="readings">{onyomi.length ? onyomi.map((r) => <span key={r.text} className={r.significance ? "minor" : undefined} title={r.significance ? t("Minor reading") : undefined}><Reading value={r.text} /></span>) : "—"}</dd>
             <dt>{t("Kun'yomi")}</dt>
-            <dd className="readings">{k.kunyomi.length ? k.kunyomi.map((r) => <span key={r}><Reading value={r} /></span>) : "—"}</dd>
+            <dd className="readings">{kunyomi.length ? kunyomi.map((r) => <span key={r.text} className={r.significance ? "minor" : undefined} title={r.significance ? t("Minor reading") : undefined}><Reading value={r.text} /></span>) : "—"}</dd>
             {ref.radical && (
               <>
                 <dt>{t("Radical")}</dt>
@@ -128,6 +131,16 @@ export function KanjiPage() {
             )}
           </dl>
           {k.significance > 0 && <span className="pill warning">{t("Kept out of generated material")}</span>}
+          {k.notes.length > 0 && (
+            <div className="note-list">
+              {k.notes.map((n, i) => (
+                <p key={i} className={n.significance ? "minor" : undefined}>
+                  {n.label && <b>{n.label}: </b>}
+                  {n.text}
+                </p>
+              ))}
+            </div>
+          )}
           {d.open_proposals.length > 0 && (
             <div className="row">
               <span className="pill indigo">{t("Pending proposals")}</span>

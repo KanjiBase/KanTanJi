@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from kanjibase.domain.documents import reading_texts
 from kanjibase.generators.material import Material
 
 
@@ -20,8 +21,8 @@ def deck_document(material: Material) -> list[dict[str, Any]]:
         out.append(
             {
                 "kanji": entry.char,
-                "kunyomi": ", ".join(entry.data.get("kunyomi", [])),
-                "onyomi": ", ".join(entry.data.get("onyomi", [])),
+                "kunyomi": ", ".join(reading_texts(entry.data, "kunyomi")),
+                "onyomi": ", ".join(reading_texts(entry.data, "onyomi")),
                 "vocab": [{"tango": w.data["tango"], "imi": material.meaning(w.data)} for w in entry.words],
             }
         )
@@ -57,8 +58,8 @@ def app_library_document(material: Material, collection: Any, *, release: str | 
                 "id": entry.item.id,
                 "char": entry.char,
                 "meaning": dict(entry.data.get("meaning", {})),
-                "onyomi": list(entry.data.get("onyomi", [])),
-                "kunyomi": list(entry.data.get("kunyomi", [])),
+                "onyomi": reading_texts(entry.data, "onyomi"),
+                "kunyomi": reading_texts(entry.data, "kunyomi"),
                 "lesson": lesson_key,
                 "words": [
                     {

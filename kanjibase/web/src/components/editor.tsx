@@ -12,13 +12,16 @@ import type {
   KanjiData,
   KanjidicEntry,
   Meta,
+  Note,
   ProposalSummary,
+  Reading,
   VocabData,
   WordReading,
 } from "../api/types";
 import { useI18n } from "../i18n";
 import { useAuth } from "../lib/auth";
 import { isKanji, parse, surface } from "../lib/furigana";
+import { normalizeKanji, parseReadings } from "../lib/readings";
 import { Cell, ErrorBox, Ruby, SeverityPills, useToast } from "./ui";
 import { FindingRow } from "./findings";
 
@@ -48,13 +51,6 @@ export function emptyWord(char: string | null, position: number): VocabData {
   return { kanji: char, tango: "", meaning: {}, labels: [], examples: [], significance: 0, position, notes: [], anki_guid: null };
 }
 
-function splitReadings(text: string): string[] {
-  return text
-    .split(/[,、]+/)
-    .map((r) => r.trim().replace(/\./g, "・"))
-    .filter(Boolean);
-}
-
 export function useDebounced<T>(value: T, ms: number): T {
   const [out, setOut] = useState(value);
   useEffect(() => {
@@ -64,21 +60,109 @@ export function useDebounced<T>(value: T, ms: number): T {
   return out;
 }
 
-/** Text field that shows a list joined by "、" and splits it back on blur. */
-function ReadingsInput({ value, onChange, label, placeholder }: { value: string[]; onChange: (v: string[]) => void; label: string; placeholder: string }) {
-  const [text, setText] = useState(value.join("、"));
-  useEffect(() => setText(value.join("、")), [value]);
+const IMPORTANCE = ["normal", "advanced (−)", "rare (−−)"];
+
+function ImportanceSelect({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const { t } = useI18n();
   return (
-    <label className="field">
-      <span>{label}</span>
-      <input
-        className="input jp"
-        value={text}
-        placeholder={placeholder}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => onChange(splitReadings(text))}
-      />
+    <label className="row faint">
+      {t("Importance")}
+      <select className="select" style={{ width: "auto" }} value={value} onChange={(e) => onChange(Number(e.target.value))}>
+        {IMPORTANCE.map((label, i) => (
+          <option key={label} value={i}>
+            {t(label)}
+          </option>
+        ))}
+      </select>
     </label>
+  );
+}
+
+/** Text field that shows a list joined by "、" and splits it back on blur;
+ * below it, one chip per reading that cycles its importance. */
+function ReadingsInput({ value, onChange, label, placeholder }: { value: Reading[]; onChange: (v: Reading[]) => void; label: string; placeholder: string }) {
+  const { t } = useI18n();
+  const joined = value.map((r) => r.text).join("、");
+  const [text, setText] = useState(joined);
+  useEffect(() => setText(joined), [joined]);
+  return (
+    <div className="stack" style={{ gap: 4 }}>
+      <label className="field">
+        <span>{label}</span>
+        <input
+          className="input jp"
+          value={text}
+          placeholder={placeholder}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => onChange(parseReadings(text, value))}
+        />
+      </label>
+      {value.length > 1 && (
+        <div className="row" style={{ gap: 4 }} aria-label={t("Importance of readings")}>
+          {value.map((r, i) => (
+            <button
+              key={`${r.text}-${i}`}
+              type="button"
+              className={`btn small ${r.significance ? "ghost minor" : ""}`}
+              title={t("Importance") + ": " + t(IMPORTANCE[r.significance] ?? IMPORTANCE[2])}
+              onClick={() => onChange(value.map((x, j) => (j === i ? { ...x, significance: (x.significance + 1) % 3 } : x)))}
+            >
+              <span className="jp">{r.text}</span>
+              {r.significance > 0 && <span className="faint"> {"−".repeat(r.significance)}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Free-form notes (the sheets' extra columns such as 備考). */
+function NotesEditor({ notes, onChange, disabled = false }: { notes: Note[]; onChange: (v: Note[]) => void; disabled?: boolean }) {
+  const { t } = useI18n();
+  const set = (i: number, patch: Partial<Note>) => onChange(notes.map((n, j) => (j === i ? { ...n, ...patch } : n)));
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      {notes.map((note, i) => (
+        <div key={i} className="stack panel" style={{ gap: 4, padding: 8 }}>
+          <div className="row" style={{ alignItems: "flex-start" }}>
+            <input
+              className="input jp"
+              style={{ flex: 1, width: "auto" }}
+              value={note.label}
+              placeholder={t("Note heading (optional)")}
+              aria-label={t("Note heading (optional)")}
+              disabled={disabled}
+              onChange={(e) => set(i, { label: e.target.value })}
+            />
+            <button type="button" className="btn small ghost danger" disabled={disabled} onClick={() => onChange(notes.filter((_, j) => j !== i))} aria-label={t("Remove note")}>
+              ✕
+            </button>
+          </div>
+          <textarea
+            className="textarea jp"
+            style={{ minHeight: 60 }}
+            value={note.text}
+            placeholder={t("Note")}
+            aria-label={t("Note")}
+            disabled={disabled}
+            onChange={(e) => set(i, { text: e.target.value })}
+          />
+          <div className="row">
+            <label className="check faint">
+              <input type="checkbox" checked={note.format === "markdown"} disabled={disabled} onChange={(e) => set(i, { format: e.target.checked ? "markdown" : "plain" })} />
+              <span>Markdown</span>
+            </label>
+            <ImportanceSelect value={note.significance ?? 0} onChange={(significance) => set(i, { significance })} />
+          </div>
+        </div>
+      ))}
+      <div>
+        <button type="button" className="btn small" disabled={disabled} onClick={() => onChange([...notes, { label: "", text: "", format: "plain", significance: 0 }])}>
+          {t("Add note")}
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -137,7 +221,7 @@ export function WordEditor({
   const d = row.data;
   const set = (patch: Partial<VocabData>) => onChange({ ...row, data: { ...d, ...patch } });
   const parsed = parse(d.tango);
-  const [open, setOpen] = useState(row.isNew || d.examples.length > 0);
+  const [open, setOpen] = useState(row.isNew || d.examples.length > 0 || d.notes.length > 0);
 
   return (
     <div className={`word-row ${row.removed ? "removed" : ""}`} id={`w-${row.id}`}>
@@ -232,15 +316,9 @@ export function WordEditor({
               <button type="button" className="btn small" onClick={() => set({ examples: [...d.examples, { text: "", translation: "" } as Example] })}>
                 {t("Add example")}
               </button>
-              <label className="row faint">
-                {t("Importance")}
-                <select className="select" style={{ width: "auto" }} value={d.significance} onChange={(e) => set({ significance: Number(e.target.value) })}>
-                  <option value={0}>{t("normal")}</option>
-                  <option value={1}>{t("advanced (−)")}</option>
-                  <option value={2}>{t("rare (−−)")}</option>
-                </select>
-              </label>
+              <ImportanceSelect value={d.significance} onChange={(significance) => set({ significance })} />
             </div>
+            <NotesEditor notes={d.notes} onChange={(notes) => set({ notes })} />
           </div>
         )}
         {issues.length > 0 && (
@@ -379,7 +457,7 @@ export function computeChanges(
 ): ChangeInput[] {
   const changes: ChangeInput[] = [];
   if (!original) changes.push({ op: "create", entity_type: "kanji", entity_id: kanjiId, data: kanji as unknown as Record<string, unknown> });
-  else if (!same(original.data, kanji)) changes.push({ op: "update", entity_type: "kanji", entity_id: original.id, data: kanji as unknown as Record<string, unknown> });
+  else if (!same(normalizeKanji(original.data), kanji)) changes.push({ op: "update", entity_type: "kanji", entity_id: original.id, data: kanji as unknown as Record<string, unknown> });
   const byId = new Map(originalWords.map((w) => [w.id, w]));
   let position = 0;
   for (const row of rows) {
@@ -422,7 +500,7 @@ export function KanjiEditor({
   const meta = useQuery({ queryKey: ["meta"], queryFn: () => get<Meta>("/meta"), staleTime: Infinity });
   const kanjiId = useRef(original?.id ?? crypto.randomUUID()).current;
 
-  const [kanji, setKanji] = useState<KanjiData>(() => structuredClone(original?.data ?? emptyKanji(initialChar)));
+  const [kanji, setKanji] = useState<KanjiData>(() => normalizeKanji(structuredClone(original?.data ?? emptyKanji(initialChar))));
   const [rows, setRows] = useState<WordRow[]>(() => words.map((w) => ({ id: w.id, isNew: false, removed: false, data: structuredClone(w.data) })));
   const [assets, setAssets] = useState<PendingAsset[]>([]);
   const [title, setTitle] = useState("");
@@ -538,7 +616,13 @@ export function KanjiEditor({
                   <button
                     type="button"
                     className="btn small"
-                    onClick={() => setKanji({ ...kanji, onyomi: [...kanjidic.on], kunyomi: kanjidic.kun.map((k) => k.replace("-", "～")) })}
+                    onClick={() =>
+                      setKanji({
+                        ...kanji,
+                        onyomi: kanjidic.on.map((text) => ({ text, significance: 0 })),
+                        kunyomi: kanjidic.kun.map((k) => ({ text: k.replace("-", "～"), significance: 0 })),
+                      })
+                    }
                   >
                     {t("Use these")}
                   </button>
@@ -551,6 +635,10 @@ export function KanjiEditor({
                   <div className="faint">{t("The kanji stays in the data but is not put into packs (the sheets' “kanji-”).")}</div>
                 </span>
               </label>
+              <div className="stack" style={{ gap: 4 }}>
+                <span className="muted">{t("Notes")}</span>
+                <NotesEditor notes={kanji.notes} onChange={(notes) => setKanji({ ...kanji, notes })} />
+              </div>
             </div>
           </div>
         </section>

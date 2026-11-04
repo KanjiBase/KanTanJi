@@ -12,6 +12,7 @@ import html
 from datetime import date
 
 from kanjibase.domain import furigana
+from kanjibase.domain.documents import readings_of
 from kanjibase.external.reference import ATTRIBUTION, ReferenceData
 from kanjibase.generators.material import FuriganaMode, KanjiEntry, Material, WordEntry
 
@@ -76,11 +77,23 @@ def _ruby(text: str, material: Material, paper: bool) -> str:
     return furigana.to_html(text)
 
 
-def _reading(value: str) -> str:
+#: Less important readings and notes (``onyomi-``, ``備考-``) are greyed out.
+MINOR_STYLE = " style='opacity: 0.55'"
+
+
+def _reading(reading: dict) -> str:
+    value = reading["text"]
+    minor = MINOR_STYLE if reading.get("significance") else ""
     stem, dot, rest = value.partition("・")
     if dot:
-        return f"<b>{html.escape(stem)}</b><span class='ok'>・{html.escape(rest)}</span>"
-    return f"<b>{html.escape(value)}</b>"
+        return f"<b{minor}>{html.escape(stem)}</b><span class='ok'{minor}>・{html.escape(rest)}</span>"
+    return f"<b{minor}>{html.escape(value)}</b>"
+
+
+def _note(note: dict, material: Material, paper: bool) -> tuple[str, str, str]:
+    """(label, text, style attribute) of a note; the text keeps its line breaks."""
+    text = _ruby(note["text"], material, paper).replace("\n", "<br>")
+    return _ruby(note["label"], material, paper), text, MINOR_STYLE if note.get("significance") else ""
 
 
 def _word_row(word: WordEntry, material: Material, paper: bool) -> str:
@@ -97,8 +110,8 @@ def _word_row(word: WordEntry, material: Material, paper: bool) -> str:
 
 def _kanji_block(entry: KanjiEntry, material: Material, labels: dict[str, str], paper: bool) -> str:
     data = entry.data
-    on = "、".join(map(_reading, data.get("onyomi", []))) or "–"
-    kun = "、".join(map(_reading, data.get("kunyomi", []))) or "–"
+    on = "、".join(map(_reading, readings_of(data, "onyomi"))) or "–"
+    kun = "、".join(map(_reading, readings_of(data, "kunyomi"))) or "–"
     rows = []
     previous_band = "now"
     for word in sorted(entry.words, key=lambda w: min(w.significance, 2)):
@@ -109,10 +122,8 @@ def _kanji_block(entry: KanjiEntry, material: Material, labels: dict[str, str], 
         rows.append(_word_row(word, material, paper))
     notes = ""
     if material.options.include_notes:
-        notes = "".join(
-            f"<div class='note'><b>{_ruby(n['label'], material, paper)}</b>: {_ruby(n['text'], material, paper)}</div>"
-            for n in data.get("notes", [])
-        )
+        for label, text, minor in (_note(n, material, paper) for n in data.get("notes", [])):
+            notes += f"<div class='note'{minor}>" + (f"<b>{label}</b>: " if label else "") + f"{text}</div>"
     lesson = f"<div class='lesson'>{html.escape(entry.lesson)}</div>" if entry.lesson else ""
     if entry.kana_block:
         # An empty kanji slot: these words have no kanji, so no readings or meaning either.

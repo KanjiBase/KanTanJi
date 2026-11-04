@@ -11,7 +11,7 @@ from __future__ import annotations
 import enum
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from kanjibase.domain import furigana
 from kanjibase.domain.slugs import SLUG_MAX_LENGTH, SLUG_PATTERN
@@ -63,13 +63,36 @@ class Note(_Doc):
     label: str
     text: str
     format: TextFormat = TextFormat.plain
+    #: 0 = shown normally; higher = less important (``備考-``).
+    significance: int = 0
+
+
+class Reading(_Doc):
+    """One on'yomi or kun'yomi reading."""
+
+    text: NonEmpty
+    #: 0 = main reading; higher = less important (``onyomi-``).
+    significance: int = 0
+
+
+def readings_of(data: dict[str, Any], key: str) -> list[dict[str, Any]]:
+    """``onyomi`` / ``kunyomi`` of a stored document as reading dicts.
+
+    Documents written before readings carried an importance hold plain strings;
+    they are read as main readings.
+    """
+    return [{"text": r, "significance": 0} if isinstance(r, str) else r for r in data.get(key) or []]
+
+
+def reading_texts(data: dict[str, Any], key: str) -> list[str]:
+    return [r["text"] for r in readings_of(data, key)]
 
 
 class KanjiDoc(_Doc):
     char: Annotated[str, StringConstraints(min_length=1, max_length=1)]
     meaning: Meanings = Field(default_factory=dict)
-    onyomi: list[str] = Field(default_factory=list)
-    kunyomi: list[str] = Field(default_factory=list)
+    onyomi: list[Reading] = Field(default_factory=list)
+    kunyomi: list[Reading] = Field(default_factory=list)
     #: Kangxi radical number. ``None`` = derived from KANJIDIC2.
     radical: int | None = None
     #: 0 = shown. Higher = defined but kept out of generated material
@@ -77,6 +100,13 @@ class KanjiDoc(_Doc):
     significance: int = 0
     notes: list[Note] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
+
+    @field_validator("onyomi", "kunyomi", mode="before")
+    @classmethod
+    def _plain_readings(cls, value: Any) -> Any:
+        if isinstance(value, list):
+            return [{"text": r, "significance": 0} if isinstance(r, str) else r for r in value]
+        return value
 
 
 class Example(_Doc):

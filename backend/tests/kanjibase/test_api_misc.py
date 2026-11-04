@@ -138,7 +138,7 @@ async def test_kana_words(client, contributor_headers, reviewer_headers):
 async def test_import_reports_row_problems(client, contributor_headers):
     sheet = b"kanji,\xe4\xb8\x80,imi\nkanji,\xe4\xb8\x80,imi,jedna\n"
     body = (await client.post("/imports/preview", files=_files(("bad.csv", sheet)), headers=contributor_headers)).json()
-    assert body["issues"][0]["row"] == 1 and "Odd number" in body["issues"][0]["message"]
+    assert body["issues"][0]["row"] == 1 and "has no value" in body["issues"][0]["message"]
 
 
 # -- checks -----------------------------------------------------------------
