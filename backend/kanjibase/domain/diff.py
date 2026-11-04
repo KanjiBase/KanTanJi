@@ -30,8 +30,19 @@ class FieldChange:
         return out
 
 
+#: Lists of small objects that are still shown as added / removed items.
+ITEM_LISTS = ("onyomi", "kunyomi")
+
+
 def _is_scalar_list(value: Any) -> bool:
     return isinstance(value, list) and all(not isinstance(v, (dict, list)) for v in value)
+
+
+def _readings(value: Any) -> Any:
+    """Readings stored before they had an importance are plain strings."""
+    if not isinstance(value, list):
+        return value
+    return [{"text": v, "significance": 0} if isinstance(v, str) else v for v in value]
 
 
 def _both(old: Any, new: Any, kind: type) -> bool:
@@ -48,6 +59,8 @@ def diff(before: dict[str, Any] | None, after: dict[str, Any] | None) -> list[Fi
     changes: list[FieldChange] = []
     for key in dict.fromkeys([*after, *before]):
         old, new = before.get(key), after.get(key)
+        if key in ITEM_LISTS:
+            old, new = _readings(old), _readings(new)
         if old == new:
             continue
         if _both(old, new, dict):
@@ -56,7 +69,7 @@ def diff(before: dict[str, Any] | None, after: dict[str, Any] | None) -> list[Fi
                 if old_d.get(sub) != new_d.get(sub):
                     changes.append(FieldChange(f"{key}.{sub}", old_d.get(sub), new_d.get(sub)))
             continue
-        if _both(old, new, list) and _is_scalar_list(old or []) and _is_scalar_list(new or []):
+        if _both(old, new, list) and (key in ITEM_LISTS or (_is_scalar_list(old or []) and _is_scalar_list(new or []))):
             old_l, new_l = old or [], new or []
             changes.append(
                 FieldChange(

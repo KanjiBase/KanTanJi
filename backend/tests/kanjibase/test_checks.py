@@ -218,7 +218,7 @@ def test_duplicate_kanji(empty_reference):
 # -- kanji readings ---------------------------------------------------------
 def test_reading_script_fix(empty_reference):
     [f] = findings([K(onyomi=["いち"], kunyomi=["ひと・つ"])], empty_reference, "kanji.reading_script")
-    assert f.fix.data["onyomi"] == ["イチ"]
+    assert f.fix.data["onyomi"] == [{"text": "イチ", "significance": 0}]
 
 
 def test_reading_dots(empty_reference):
@@ -234,7 +234,7 @@ def test_kanji_reading_unknown(reference):
 
 def test_readings_missing_filled_from_kanjidic(reference):
     [f] = findings([K("日", "slunce", onyomi=[], kunyomi=[])], reference, "kanji.readings_missing")
-    assert "ニチ" in f.fix.data["onyomi"]
+    assert {"text": "ニチ", "significance": 0} in f.fix.data["onyomi"]
 
 
 def test_radical_override_and_unknown(reference):

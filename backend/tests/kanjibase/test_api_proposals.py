@@ -78,7 +78,13 @@ async def test_edit_creates_field_diff_and_rebases(client, reviewer_headers):
     detail = (await client.get(f"/proposals/{second_id}")).json()
     assert detail["overlapping_proposals"] == [first_id]
     assert detail["changes"][0]["diff"] == [
-        {"field": "onyomi", "before": ["イチ"], "after": ["イチ", "イツ"], "added": ["イツ"], "removed": []}
+        {
+            "field": "onyomi",
+            "before": [{"text": "イチ", "significance": 0}],
+            "after": [{"text": "イチ", "significance": 0}, {"text": "イツ", "significance": 0}],
+            "added": [{"text": "イツ", "significance": 0}],
+            "removed": [],
+        }
     ]
 
     assert (await client.post(f"/proposals/{first_id}/merge", json={}, headers=reviewer_headers)).status_code == 200
@@ -87,7 +93,7 @@ async def test_edit_creates_field_diff_and_rebases(client, reviewer_headers):
     assert (await client.post(f"/proposals/{second_id}/merge", json={}, headers=reviewer_headers)).status_code == 200
 
     data = (await client.get("/kanji/一")).json()["kanji"]["data"]
-    assert data["meaning"]["cs"] == "jedna, první" and data["onyomi"] == ["イチ", "イツ"]
+    assert data["meaning"]["cs"] == "jedna, první" and [r["text"] for r in data["onyomi"]] == ["イチ", "イツ"]
 
 
 async def test_conflict_blocks_merge_until_resolved(client, reviewer_headers):

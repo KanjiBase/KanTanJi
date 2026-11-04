@@ -1,6 +1,7 @@
 import { parse, reading, surface } from "../lib/furigana";
 import { diffChars } from "../lib/textdiff";
 import { docDiff } from "../lib/docdiff";
+import { parseReadings } from "../lib/readings";
 import { computeChanges, emptyKanji, type WordRow } from "../components/editor";
 import { computeKanaChanges } from "../pages/Kana";
 import type { Entity, KanjiData, VocabData } from "../api/types";
@@ -30,7 +31,25 @@ describe("diffs", () => {
   it("diffs documents field by field", () => {
     const d = docDiff({ meaning: { cs: "a" }, onyomi: ["イチ"] }, { meaning: { cs: "b", en: "one" }, onyomi: ["イチ", "イツ"] });
     expect(d.map((x) => x.field)).toEqual(["meaning.cs", "meaning.en", "onyomi"]);
-    expect(d[2].added).toEqual(["イツ"]);
+    expect(d[2].added).toEqual([{ text: "イツ", significance: 0 }]);
+  });
+
+  it("ignores readings that only changed their stored form", () => {
+    expect(docDiff({ onyomi: ["イチ"] }, { onyomi: [{ text: "イチ", significance: 0 }] })).toEqual([]);
+    const [d] = docDiff({ onyomi: ["イチ", "イツ"] }, { onyomi: [{ text: "イチ", significance: 0 }, { text: "イツ", significance: 1 }] });
+    expect(d.added).toEqual([{ text: "イツ", significance: 1 }]);
+    expect(d.removed).toEqual([{ text: "イツ", significance: 0 }]);
+  });
+});
+
+describe("readings", () => {
+  it("keeps the importance of readings that stay", () => {
+    expect(parseReadings("ヒャク、ビャク, ピャク", [{ text: "ビャク", significance: 1 }])).toEqual([
+      { text: "ヒャク", significance: 0 },
+      { text: "ビャク", significance: 1 },
+      { text: "ピャク", significance: 0 },
+    ]);
+    expect(parseReadings("もう.し-", [])).toEqual([{ text: "もう・し-", significance: 0 }]);
   });
 });
 

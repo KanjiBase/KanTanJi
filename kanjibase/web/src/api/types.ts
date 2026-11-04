@@ -8,13 +8,22 @@ export interface Note {
   label: string;
   text: string;
   format: "plain" | "markdown";
+  /** 0 = normal; higher = less important (the sheets' "備考-"). */
+  significance?: number;
+}
+
+export interface Reading {
+  text: string;
+  /** 0 = main reading; higher = less important (the sheets' "onyomi-"). */
+  significance: number;
 }
 
 export interface KanjiData {
   char: string;
   meaning: Record<string, string>;
-  onyomi: string[];
-  kunyomi: string[];
+  /** Entries saved before readings had an importance hold plain strings; read them with readingList(). */
+  onyomi: Reading[];
+  kunyomi: Reading[];
   radical: number | null;
   significance: number;
   notes: Note[];

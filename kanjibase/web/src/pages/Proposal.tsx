@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, get, post, put, query } from "../api/client";
 import type { ProposalChange, ProposalDetail } from "../api/types";
 import { useI18n } from "../i18n";
-import { DocumentView, FieldDiffTable, fieldName } from "../components/diff";
+import { DocumentView, FieldDiffTable, describe, fieldName } from "../components/diff";
 import { FindingList, entityLink } from "../components/findings";
 import { Empty, ErrorBox, Loading, SeverityPills, Tabs, Who, timeAgo, useToast } from "../components/ui";
 import { ChangeCounts } from "./Proposals";
@@ -52,7 +52,7 @@ function ConflictResolver({
                 <span>
                   <span className="faint">{c === "head" ? t("Current data") : t("This proposal")}</span>
                   <div className="jp" style={{ whiteSpace: "pre-wrap" }}>
-                    {JSON.stringify(c === "head" ? head[f] : proposed[f], null, 1)}
+                    {describe(c === "head" ? head[f] : proposed[f])}
                   </div>
                 </span>
               </label>

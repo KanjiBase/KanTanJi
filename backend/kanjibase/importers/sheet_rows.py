@@ -13,6 +13,7 @@ Conventions carried over from the old generator:
 * keys are case-insensitive, a leading ``$`` is ignored;
 * trailing dashes lower importance — ``tango-`` = 1, ``tango--`` = 2;
   ``kanji-`` / ``setto-`` hide the entry from published material;
+  ``onyomi-`` / ``kunyomi-`` mark minor readings, ``備考-`` a minor note;
 * a ``[md]`` prefix marks a Markdown value (``[md]poznámka``);
 * ``onyomi`` / ``kunyomi`` split on ``,`` or ``、``; ``.`` becomes ``・``;
 * ``tsukaikata`` (repeatable) is an example sentence; its translation follows
@@ -20,7 +21,9 @@ Conventions carried over from the old generator:
 * a word without kanji needs no ``kanji`` key; ``anchor`` names the kanji it
   travels with. A ``kanji`` key is taken as written, so a kana spelling under
   it stays a word of that kanji for the checks to flag — likely a typo;
-* unknown keys become notes.
+* unknown keys become notes (repeatable). A last cell without a value is a
+  note without a label; a known key without a value is skipped with a warning;
+* ``<br>`` in a note is a line break.
 
 Unlike the old script, problems are collected as :class:`RowIssue` objects with
 row numbers instead of being printed, so the import preview can show them.
@@ -38,6 +41,14 @@ from kanjibase.domain.documents import VOCAB_LABELS, legacy_anki_guid
 
 FORMAT_PREFIX = re.compile(r"^\s*\[([^\]]*?)\]\s*")
 READING_SPLIT = re.compile(r"[,、]+")
+LINE_BREAK = re.compile(r"\s*<br\s*/?>\s*", re.IGNORECASE)
+#: Keys with a meaning of their own; everything else is a note.
+KNOWN_KEYS = frozenset(
+    {"kanji", "imi", "onyomi", "kunyomi", "ref", "strokes", "tango", "anchor", "raberu", "tsukaikata"}
+    | {"setto", "subid", "id", "ids", "junban", "kijutsu", "radical"}
+)
+#: Keys a row may carry more than once.
+REPEATABLE_KEYS = frozenset({"onyomi", "kunyomi", "tsukaikata", "raberu"})
 
 
 @dataclass(frozen=True)
@@ -69,6 +80,9 @@ class ParsedSheets:
     issues: list[RowIssue] = field(default_factory=list)
     #: Kanji that have a row of their own (others only appear via words).
     defined_kanji: set[str] = field(default_factory=set)
+    #: Anki GUIDs of words whose row needed repairs (stray or missing cells);
+    #: older versions of this parser skipped such rows.
+    repaired_words: set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -100,6 +114,25 @@ def split_readings(value: str) -> list[str]:
     return [r.strip().replace(".", "・") for r in READING_SPLIT.split(value) if r.strip()]
 
 
+def note_text(value: str) -> str:
+    return LINE_BREAK.sub("\n", value).strip()
+
+
+def _parse_key(cell: str) -> tuple[str, str, int, str | None]:
+    """``$[md]備考-`` -> (key, original, significance, format or None)."""
+    original = cell
+    key = original.lower()
+    if key.startswith("$"):
+        key, original = key[1:], original[1:]
+    fmt = None
+    match = FORMAT_PREFIX.match(key)
+    if match:
+        fmt = match.group(1).strip().lower()
+        key, original = key[match.end() :], original[match.end() :]
+    stripped = key.rstrip("-")
+    return stripped, original.rstrip("-"), len(key) - len(stripped), fmt
+
+
 class SheetParser:
     def __init__(self, *, language: str = "cs") -> None:
         self.language = language
@@ -122,48 +155,53 @@ class SheetParser:
     def _issue(self, sheet: str, row: int, severity: str, message: str, cells: Sequence[str] = ()) -> None:
         self.result.issues.append(RowIssue(sheet, row, severity, message, tuple(cells)))
 
-    def _fields(self, sheet: str, index: int, cells: list[str]) -> list[_Field] | None:
-        if len(cells) % 2:
-            self._issue(sheet, index, "error", "Odd number of cells — every key needs a value. Row skipped.", cells)
-            return None
+    def _fields(self, sheet: str, index: int, cells: list[str]) -> list[_Field]:
+        """Pair cells into fields. Sheets have gaps and stray cells, so a value is
+        the next cell unless that one is a known key."""
         fields = []
-        for i in range(0, len(cells), 2):
-            original = cells[i]
-            key = original.lower()
-            if key.startswith("$"):
-                key, original = key[1:], original[1:]
-            markdown = False
-            match = FORMAT_PREFIX.match(key)
-            if match:
-                fmt = match.group(1).strip().lower()
-                key, original = key[match.end() :], original[match.end() :]
-                if fmt in ("md", "markdown"):
-                    markdown = True
-                else:
-                    self._issue(sheet, index, "warning", f"Unknown format [{fmt}] — value kept as plain text.", cells)
-            stripped = key.rstrip("-")
-            significance = len(key) - len(stripped)
-            original = original.rstrip("-")
-            if stripped:
-                fields.append(_Field(stripped, original, cells[i + 1], significance, markdown))
+        i = 0
+        while i < len(cells):
+            key, original, significance, fmt = _parse_key(cells[i])
+            value = cells[i + 1] if i + 1 < len(cells) else None
+            if value is not None and _parse_key(value)[0] in KNOWN_KEYS:
+                value = None
+            if value is None:
+                if key in KNOWN_KEYS:
+                    self._issue(sheet, index, "warning", f"Key '{key}' has no value — skipped.", cells)
+                else:  # a note written in one cell
+                    fields.append(_Field("", "", cells[i], 0, False))
+                i += 1
+                continue
+            i += 2
+            markdown = fmt in ("md", "markdown")
+            if fmt is not None and not markdown:
+                self._issue(sheet, index, "warning", f"Unknown format [{fmt}] — value kept as plain text.", cells)
+            if key:
+                fields.append(_Field(key, original, value, significance, markdown))
         return fields
 
     def _row(self, sheet: str, index: int, row: Sequence[Any]) -> None:
         cells = [c for c in (_cell(v) for v in row) if c]
         if not cells:
             return
+        issues_before = len(self.result.issues)
+        words_before = len(self.result.vocab)
         fields = self._fields(sheet, index, cells)
-        if fields is None:
-            return
+        repaired = len(self.result.issues) > issues_before or any(not f.key for f in fields)
         by_key: dict[str, _Field] = {}
         for f in fields:
-            if f.key in by_key and f.key not in ("onyomi", "kunyomi", "tsukaikata", "raberu"):
+            if f.key not in KNOWN_KEYS:
+                continue
+            if f.key in by_key and f.key not in REPEATABLE_KEYS:
                 self._issue(sheet, index, "error", f"Key '{f.key}' appears twice; the first value is used.", cells)
                 continue
             by_key.setdefault(f.key, f)
 
         if "tango" in by_key:
             self._vocab_row(sheet, index, cells, fields, by_key)
+            repaired = repaired or "imi" not in by_key
+            if repaired and len(self.result.vocab) > words_before:
+                self.result.repaired_words.add(self.result.vocab[-1]["anki_guid"])
         elif "kanji" in by_key:
             self._kanji_row(sheet, index, cells, fields, by_key)
         elif "radical" in by_key:
@@ -177,9 +215,20 @@ class SheetParser:
 
     def _notes(self, fields: list[_Field], known: set[str]) -> list[dict[str, Any]]:
         return [
-            {"label": f.original_key, "text": f.value, "format": "markdown" if f.markdown else "plain"}
+            {
+                "label": f.original_key,
+                "text": note_text(f.value),
+                "format": "markdown" if f.markdown else "plain",
+                "significance": f.significance,
+            }
             for f in fields
             if f.key not in known
+        ]
+
+    @staticmethod
+    def _readings(fields: list[_Field], key: str) -> list[dict[str, Any]]:
+        return [
+            {"text": r, "significance": f.significance} for f in fields if f.key == key for r in split_readings(f.value)
         ]
 
     def _kanji_char(self, sheet: str, index: int, cells: list[str], value: str) -> str | None:
@@ -204,17 +253,21 @@ class SheetParser:
         doc = self._ensure_kanji(char)
         if "imi" in by_key:
             doc["meaning"] = {self.language: by_key["imi"].value}
-        doc["onyomi"] = [r for f in fields if f.key == "onyomi" for r in split_readings(f.value)]
-        doc["kunyomi"] = [r for f in fields if f.key == "kunyomi" for r in split_readings(f.value)]
+        else:
+            self._issue(sheet, index, "warning", f"Kanji {char} has no meaning (imi).", cells)
+        doc["onyomi"] = self._readings(fields, "onyomi")
+        doc["kunyomi"] = self._readings(fields, "kunyomi")
         doc["significance"] = by_key["kanji"].significance
         doc["notes"] = self._notes(fields, {"kanji", "imi", "onyomi", "kunyomi", "ref", "strokes"})
 
     def _vocab_row(self, sheet, index, cells, fields, by_key) -> None:
         tango = by_key["tango"].value
         has_kanji = bool(furigana.kanji_in(furigana.strip(tango)))
-        if "imi" not in by_key or ("kanji" not in by_key and has_kanji):
-            self._issue(sheet, index, "error", "Word rows need both 'kanji' and 'imi'. Row skipped.", cells)
+        if "kanji" not in by_key and has_kanji:
+            self._issue(sheet, index, "error", "Word rows need a 'kanji'. Row skipped.", cells)
             return
+        if "imi" not in by_key:
+            self._issue(sheet, index, "warning", "Word has no meaning (imi).", cells)
         if "kanji" in by_key and "anchor" in by_key:
             self._issue(sheet, index, "error", "Word rows take 'kanji' or 'anchor', not both. Row skipped.", cells)
             return
@@ -226,11 +279,13 @@ class SheetParser:
                 return
             self._ensure_kanji(char)
         labels = []
+        stray = []
         for f in fields:
             if f.key != "raberu":
                 continue
             if f.value not in VOCAB_LABELS:
-                self._issue(sheet, index, "warning", f"Unknown label '{f.value}' dropped.", cells)
+                self._issue(sheet, index, "warning", f"Unknown label '{f.value}' kept as a note.", cells)
+                stray.append({"label": f.original_key, "text": f.value, "format": "plain", "significance": f.significance})
             elif f.value not in labels:
                 labels.append(f.value)
         position = self._positions.get(char or "", 0)
@@ -240,12 +295,12 @@ class SheetParser:
                 "kanji": char if "kanji" in by_key else None,
                 "anchor": char if "anchor" in by_key else None,
                 "tango": tango,
-                "meaning": {self.language: by_key["imi"].value},
+                "meaning": {self.language: by_key["imi"].value} if "imi" in by_key else {},
                 "labels": labels,
                 "examples": [split_example(f.value) for f in fields if f.key == "tsukaikata"],
                 "significance": by_key["tango"].significance,
                 "position": position,
-                "notes": self._notes(fields, {"kanji", "anchor", "tango", "imi", "raberu", "tsukaikata", "ref"}),
+                "notes": self._notes(fields, {"kanji", "anchor", "tango", "imi", "raberu", "tsukaikata", "ref"}) + stray,
                 "anki_guid": legacy_anki_guid(char if "kanji" in by_key else None, tango),
             }
         )

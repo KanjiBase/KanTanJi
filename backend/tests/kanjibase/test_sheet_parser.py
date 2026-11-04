@@ -10,7 +10,7 @@ from kanjibase.importers.sources import read_csv
 def test_real_sheet_fixture_parses_cleanly():
     parsed = parse_sheets({"real": load_fixture("real-set-test-data.json")})
     assert "一" in parsed.kanji and parsed.kanji["一"]["meaning"] == {"cs": "jedna, první"}
-    assert parsed.kanji["一"]["kunyomi"] == ["ひと・つ"]
+    assert parsed.kanji["一"]["kunyomi"] == [{"text": "ひと・つ", "significance": 0}]
     words = [v for v in parsed.vocab if v["kanji"] == "一"]
     assert [w["tango"] for w in words][:2] == ["一<いち>", "一<いち>年<ねん>生<せい>"]
     assert [w["position"] for w in words] == list(range(len(words)))
@@ -33,13 +33,68 @@ def test_keys_dashes_markdown_and_labels():
         }
     )
     big = parsed.kanji["大"]
-    assert big["onyomi"] == ["ダイ", "タイ"] and big["kunyomi"] == ["おお・きい"]
-    assert big["notes"] == [{"label": "note", "text": "**x**", "format": "markdown"}]
+    assert [r["text"] for r in big["onyomi"]] == ["ダイ", "タイ"] and big["kunyomi"] == [{"text": "おお・きい", "significance": 0}]
+    assert big["notes"] == [{"label": "note", "text": "**x**", "format": "markdown", "significance": 0}]
     word = parsed.vocab[0]
     assert word["significance"] == 2 and word["labels"] == ["meishi"]
     assert word["anki_guid"] == "大.大学tango"
     assert parsed.kanji["犬"]["significance"] == 1
     assert any("bogus" in i.message for i in parsed.issues)
+    assert {"label": "raberu", "text": "bogus", "format": "plain", "significance": 0} in word["notes"]
+
+
+def test_minor_readings_and_notes_keep_their_importance():
+    parsed = parse_sheets(
+        {
+            "s": [
+                ["kanji", "百", "imi", "sto", "onyomi", "ヒャク", "onyomi-", "ビャク、ピャク", "kunyomi--", "もも", "備考-", "a<br>b"],
+            ]
+        }
+    )
+    hundred = parsed.kanji["百"]
+    assert hundred["onyomi"] == [
+        {"text": "ヒャク", "significance": 0},
+        {"text": "ビャク", "significance": 1},
+        {"text": "ピャク", "significance": 1},
+    ]
+    assert hundred["kunyomi"] == [{"text": "もも", "significance": 2}]
+    assert hundred["notes"] == [{"label": "備考", "text": "a\nb", "format": "plain", "significance": 1}]
+    validate_document("kanji", hundred)
+
+
+def test_stray_cells_do_not_lose_the_row():
+    parsed = parse_sheets(
+        {
+            "s": [
+                # a note written in one cell, without a label
+                ["kanji", "刀", "imi", "meč", "onyomi", "トウ", "Podobný se 力."],
+                # a key without a value, at the end and in the middle
+                ["kanji", "刀", "tango", "刀<かたな>", "imi", "meč", "tsukaikata", "刀<かたな>だ。Je to meč.", "tsukaikata"],
+                ["kanji", "例", "tango", "例<たと>える", "imi", "přirovnat", "raberu", "raberu", "ichidan"],
+                # an empty meaning
+                ["kanji", "積", "imi", "", "onyomi", "セキ"],
+                # the same note label twice
+                ["kanji", "丸", "tango", "丸<まる>", "imi", "kruh", "備考", "a", "備考", "b"],
+            ]
+        }
+    )
+    assert parsed.kanji["刀"]["meaning"] == {"cs": "meč"}
+    assert parsed.kanji["刀"]["notes"] == [{"label": "", "text": "Podobný se 力.", "format": "plain", "significance": 0}]
+    words = {w["tango"]: w for w in parsed.vocab}
+    assert len(words["刀<かたな>"]["examples"]) == 1
+    assert words["例<たと>える"]["labels"] == ["ichidan"]
+    assert "積" in parsed.defined_kanji and parsed.kanji["積"]["onyomi"] == [{"text": "セキ", "significance": 0}]
+    assert [n["text"] for n in words["丸<まる>"]["notes"]] == ["a", "b"]
+    assert not [i for i in parsed.issues if i.severity == "error"]
+    messages = " | ".join(i.message for i in parsed.issues)
+    assert "'tsukaikata' has no value" in messages and "'raberu' has no value" in messages
+    assert "Kanji 積 has no meaning" in messages
+
+
+def test_legacy_plain_readings_still_validate():
+    doc = validate_document("kanji", {"char": "一", "onyomi": ["イチ"], "kunyomi": ["ひと・つ"]})
+    assert doc["onyomi"] == [{"text": "イチ", "significance": 0}]
+    assert doc["kunyomi"] == [{"text": "ひと・つ", "significance": 0}]
 
 
 def test_words_without_kanji():
@@ -136,7 +191,7 @@ def test_bad_rows_become_issues():
     parsed = parse_sheets(
         {
             "s": [
-                ["kanji", "一", "imi"],
+                ["kanji", "二", "imi"],
                 ["kanji", "一二", "imi", "x"],
                 ["kanji", "一", "tango", "一<いち>"],
                 ["foo", "bar"],
@@ -146,9 +201,9 @@ def test_bad_rows_become_issues():
         }
     )
     messages = " | ".join(i.message for i in parsed.issues)
-    assert "Odd number" in messages
+    assert "'imi' has no value" in messages
     assert "single character" in messages
-    assert "need both" in messages
+    assert "Word has no meaning" in messages
     assert "not recognised" in messages
     assert "defined twice" in messages
     assert parsed.kanji["一"]["meaning"] == {"cs": "a"}

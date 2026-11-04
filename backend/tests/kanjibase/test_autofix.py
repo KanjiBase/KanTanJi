@@ -72,7 +72,7 @@ def test_broken_markup_is_rebuilt_from_the_dictionary(reference):
 
 def test_reading_dots_use_kanjidic(reference):
     f = findings([K("一", kunyomi=["ひ・と・つ"])], reference, "kanji.reading_dots")[0]
-    assert f.fix.data["kunyomi"] == ["ひと・つ"]
+    assert f.fix.data["kunyomi"] == [{"text": "ひと・つ", "significance": 0}]
     assert findings([K("一", kunyomi=["あ・い・う"])], reference, "kanji.reading_dots")[0].fix is None
 
 

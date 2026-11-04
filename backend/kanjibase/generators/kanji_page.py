@@ -22,7 +22,8 @@ from kanjibase.external.reference import ATTRIBUTION, ReferenceData, load_stroke
 from kanjibase.generators.anki import _LABEL_KEYS, LABEL_COLORS, _strings
 from kanjibase.generators.anki_templates import escape_json_for_html_script
 from kanjibase.generators.material import KanjiEntry, Material, WordEntry
-from kanjibase.generators.sheet import CSS, _reading, _ruby
+from kanjibase.domain.documents import readings_of
+from kanjibase.generators.sheet import CSS, _note, _reading, _ruby
 
 STROKE_LIBRARY = "hanziwriter.js"
 PAGE_SCRIPT = "page.js"
@@ -314,8 +315,8 @@ def _radical(entry: KanjiEntry, material: Material, text: dict[str, str], refere
 
 def _head(entry: KanjiEntry, material: Material, text: dict[str, str], data_dir: Path, reference: ReferenceData) -> str:
     data = entry.data
-    on = ",&emsp;".join(map(_reading, data.get("onyomi", []))) or "–"
-    kun = ",&emsp;".join(map(_reading, data.get("kunyomi", []))) or "–"
+    on = ",&emsp;".join(map(_reading, readings_of(data, "onyomi"))) or "–"
+    kun = ",&emsp;".join(map(_reading, readings_of(data, "kunyomi"))) or "–"
     return f"""<section class="head">
   <button class="gear" id="toggleControls" type="button" aria-controls="controls" aria-label="{html.escape(text['settings'])}">{GEAR}</button>
   {_strokes(entry, text, data_dir)}
@@ -352,10 +353,8 @@ def _card(word: WordEntry, material: Material, strings: dict[str, str], text: di
                 + "</div>"
             )
     if material.options.include_notes:
-        parts.extend(
-            f'<div class="word-note"><b>{_ruby(note["label"], material, False)}</b>: {_ruby(note["text"], material, False)}</div>'
-            for note in data.get("notes", [])
-        )
+        for label, note_text, minor in (_note(n, material, False) for n in data.get("notes", [])):
+            parts.append(f'<div class="word-note"{minor}>' + (f"<b>{label}</b>: " if label else "") + f"{note_text}</div>")
     if data.get("labels"):
         pills = "".join(_property(label, strings) for label in data["labels"])
         parts.append(f'<div class="properties">{pills}</div>')
@@ -384,8 +383,8 @@ def _notes(entry: KanjiEntry, material: Material) -> str:
     if not notes:
         return ""
     paragraphs = "".join(
-        f'<p><span class="title">{_ruby(note["label"], material, False)}</span>: {_ruby(note["text"], material, False)}</p>'
-        for note in notes
+        f"<p{minor}>" + (f'<span class="title">{label}</span>: ' if label else "") + f"{note_text}</p>"
+        for label, note_text, minor in (_note(n, material, False) for n in notes)
     )
     return f'<aside class="notes">{paragraphs}</aside>'
 
