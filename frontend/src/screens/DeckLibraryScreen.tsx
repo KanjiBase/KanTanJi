@@ -6,6 +6,7 @@ import { fetchDeck, listDecks } from '../api/decks';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
+import LessonPicker from '../components/LessonPicker';
 import Checkbox from '../components/Checkbox';
 import OptionRow from '../components/OptionRow';
 import PageHeader from '../components/PageHeader';
@@ -149,11 +150,6 @@ export default function DeckLibraryScreen() {
       cancelled = true;
     };
   }, [selected, selectedDeck?.lesson_count]);
-
-  const toggleLesson = (key: string) =>
-    setChosenLessons((current) =>
-      current.includes(key) ? current.filter((value) => value !== key) : [...current, key],
-    );
 
   const start = () => {
     if (selected === null) return;
@@ -373,45 +369,9 @@ export default function DeckLibraryScreen() {
           <Text style={[styles.sectionTitle, { color: palette.text }]}>
             {t('practice.chooseLessons')}
           </Text>
-          <View style={styles.chips}>
-            <Pressable
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: chosenLessons.length === 0 }}
-              onPress={() => setChosenLessons([])}
-              style={[
-                styles.chip,
-                {
-                  backgroundColor: chosenLessons.length === 0 ? palette.primarySoft : palette.surface,
-                  borderColor: chosenLessons.length === 0 ? palette.primary : palette.border,
-                },
-              ]}
-            >
-              <Text style={[styles.chipText, { color: palette.text }]}>{t('practice.allLessons')}</Text>
-            </Pressable>
-            {lessons.map((lesson) => {
-              const active = chosenLessons.includes(lesson.key);
-              return (
-                <Pressable
-                  key={lesson.key}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: active }}
-                  onPress={() => toggleLesson(lesson.key)}
-                  style={[
-                    styles.chip,
-                    {
-                      backgroundColor: active ? palette.primarySoft : palette.surface,
-                      borderColor: active ? palette.primary : palette.border,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.chipText, { color: palette.text }]}>{lesson.name}</Text>
-                  <Text style={[styles.chipMeta, { color: palette.textMuted }]}>
-                    {lesson.kanji.join('')}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          {/* Names only: a lesson can hold a hundred kanji, which come up
+              in a tooltip on hover (or a long press). */}
+          <LessonPicker lessons={lessons} selected={chosenLessons} onChange={setChosenLessons} />
           <OptionRow<'all' | 'readable'>
             selected={words}
             onSelect={setWords}
@@ -502,18 +462,6 @@ const styles = StyleSheet.create({
   },
   modeText: { flex: 1, gap: 2 },
   modeTitle: { fontSize: 16, fontWeight: '700' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  chip: {
-    borderWidth: 1.5,
-    borderRadius: radius.pill,
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  chipText: { fontSize: 14, fontWeight: '600' },
-  chipMeta: { fontSize: 13 },
   rowWrap: { flexDirection: 'row', flexWrap: 'wrap' },
   deckCard: {
     borderWidth: 1.5,

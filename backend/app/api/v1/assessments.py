@@ -11,7 +11,13 @@ from app.api.deps import (
     SessionDep,
     TeacherDep,
 )
-from app.models.classroom import Assignment, Test, TestForStudent, TestForTeacher
+from app.models.classroom import (
+    Assignment,
+    AttemptRecord,
+    Test,
+    TestForStudent,
+    TestForTeacher,
+)
 from app.schemas.classroom import (
     AnswerPreviewRequest,
     AnswerPreviewResponse,
@@ -63,6 +69,7 @@ async def create_test(
             description=payload.description,
             classroom_ids=payload.classroom_ids,
             available_from=payload.available_from,
+            due_at=payload.due_at,
             questions=[q.model_dump() for q in payload.questions],
         )
     except AssessmentError as exc:
@@ -122,6 +129,17 @@ async def start_test_attempt(
     return QuizSessionPublic.from_session(session)
 
 
+@router.get("/tests/{test_id}/attempts", response_model=list[AttemptRecord])
+async def list_test_attempts(
+    test_id: str, student_id: str, assessments: AssessmentServiceDep, teacher: TeacherDep
+) -> list[AttemptRecord]:
+    """Every time one student sat this test, newest first. For its author."""
+    try:
+        return await assessments.test_attempts(test_id, teacher, student_id)
+    except AssessmentError as exc:
+        raise _failed(exc) from exc
+
+
 @router.get("/tests/{test_id}", response_model=Test)
 async def get_test(
     test_id: str, assessments: AssessmentServiceDep, user: CurrentUserDep
@@ -150,6 +168,8 @@ async def update_test(
             classroom_ids=payload.classroom_ids,
             available_from=payload.available_from,
             clear_available_from=payload.clear_available_from,
+            due_at=payload.due_at,
+            clear_due_at=payload.clear_due_at,
             questions=(
                 None if payload.questions is None else [q.model_dump() for q in payload.questions]
             ),
@@ -200,13 +220,35 @@ async def get_assignment(
         raise _failed(exc) from exc
 
 
+@router.post("/assignments", response_model=Assignment, status_code=status.HTTP_201_CREATED)
+async def create_assignment(
+    payload: CreateAssignmentRequest,
+    assessments: AssessmentServiceDep,
+    session: SessionDep,
+    teacher: TeacherDep,
+) -> Assignment:
+    """Set homework for every class in `classroom_ids`."""
+    return await _create_assignment(payload.classroom_ids, payload, assessments, session, teacher)
+
+
 @router.post(
     "/classrooms/{classroom_id}/assignments",
     response_model=Assignment,
     status_code=status.HTTP_201_CREATED,
 )
-async def create_assignment(
+async def create_classroom_assignment(
     classroom_id: str,
+    payload: CreateAssignmentRequest,
+    assessments: AssessmentServiceDep,
+    session: SessionDep,
+    teacher: TeacherDep,
+) -> Assignment:
+    """Set homework for this one class."""
+    return await _create_assignment([classroom_id], payload, assessments, session, teacher)
+
+
+async def _create_assignment(
+    classroom_ids: list[str],
     payload: CreateAssignmentRequest,
     assessments: AssessmentServiceDep,
     session: SessionDep,
@@ -214,7 +256,7 @@ async def create_assignment(
 ) -> Assignment:
     try:
         assignment = await assessments.create_assignment(
-            classroom_id,
+            classroom_ids,
             teacher,
             title=payload.title,
             instructions=payload.instructions,
@@ -248,7 +290,16 @@ async def update_assignment(
             teacher,
             title=payload.title,
             instructions=payload.instructions,
+            classroom_ids=payload.classroom_ids,
+            kind=payload.kind,
+            deck_id=payload.deck_id,
+            mode=payload.mode,
+            question_count=payload.question_count,
+            lesson_keys=payload.lesson_keys,
+            max_level=payload.max_level,
+            test_id=payload.test_id,
             due_at=payload.due_at,
+            clear_due_at=payload.clear_due_at,
             min_pass_rate=payload.min_pass_rate,
         )
     except AssessmentError as exc:
@@ -270,6 +321,20 @@ async def delete_assignment(
         raise _failed(exc) from exc
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/assignments/{assignment_id}/attempts", response_model=list[AttemptRecord])
+async def list_attempts(
+    assignment_id: str,
+    student_id: str,
+    assessments: AssessmentServiceDep,
+    teacher: TeacherDep,
+) -> list[AttemptRecord]:
+    """Every attempt one student made at this homework, newest first."""
+    try:
+        return await assessments.assignment_attempts(assignment_id, teacher, student_id)
+    except AssessmentError as exc:
+        raise _failed(exc) from exc
 
 
 @router.post(

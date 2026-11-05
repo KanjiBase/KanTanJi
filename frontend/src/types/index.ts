@@ -297,6 +297,8 @@ export type Test = {
   questions: TestQuestion[];
   /** ISO timestamp, or null for "open as soon as it is set". */
   available_from: string | null;
+  /** After this nobody can start it; null means it never closes. */
+  due_at?: string | null;
   created_at: string;
 };
 
@@ -323,6 +325,8 @@ export type TestForTeacher = Test & {
 export type TestForStudent = Test & {
   /** False while the test exists but has not opened yet. */
   is_open: boolean;
+  /** True once its deadline passed (as the server saw it when the list was fetched). */
+  is_closed?: boolean;
   best_score: number | null;
   attempts: number;
 };
@@ -330,6 +334,21 @@ export type TestForStudent = Test & {
 /** A test with no classes is kept only to copy from. */
 export function isTemplate(test: Test): boolean {
   return test.classroom_ids.length === 0;
+}
+
+/**
+ * The classes homework is set for, as parallel id and name lists.
+ *
+ * Homework used to belong to one class; a copy cached on the device before
+ * that changed still carries `classroom_id`, and is read the same way.
+ */
+export function assignmentClasses(item: Assignment): { ids: string[]; names: string[] } {
+  if (item.classroom_ids?.length) {
+    return { ids: item.classroom_ids, names: item.classroom_names ?? [] };
+  }
+  return item.classroom_id
+    ? { ids: [item.classroom_id], names: [item.classroom_name ?? ''] }
+    : { ids: [], names: [] };
 }
 
 export type AssignmentKind = 'deck_practice' | 'test';
@@ -348,10 +367,25 @@ export type SubmissionSummary = {
   offline?: boolean;
 };
 
+/** One attempt by one student, in the teacher's attempt history. */
+export type AttemptRecord = {
+  submitted_at: string;
+  score: number;
+  max_score: number;
+  /** Homework only: a test has no pass mark or lateness. */
+  passed: boolean | null;
+  late: boolean | null;
+  offline: boolean;
+};
+
 export type Assignment = {
   id: string;
-  classroom_id: string;
-  classroom_name: string;
+  /** Every class it is set for; a student is told only about their own. */
+  classroom_ids: string[];
+  classroom_names: string[];
+  /** The single class of homework cached by an older version of the app. */
+  classroom_id?: string;
+  classroom_name?: string;
   title: string;
   instructions: string;
   kind: AssignmentKind;

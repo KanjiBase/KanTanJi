@@ -8,12 +8,14 @@ import Button from '../components/Button';
 import Card from '../components/Card';
 import Checkbox from '../components/Checkbox';
 import Screen from '../components/Screen';
+import SearchSelect from '../components/SearchSelect';
 import TextField from '../components/TextField';
 import TypedAnswerFields from '../components/TypedAnswerFields';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
+import { badWhen, inputWhen, parseWhen } from '../lib/when';
 import { useNavigation } from '../navigation/NavigationContext';
-import { radius, spacing, useTheme } from '../theme';
+import { spacing, useTheme } from '../theme';
 import { isTemplate, type Classroom, type Test } from '../types';
 
 type Props = {
@@ -47,26 +49,6 @@ function blankQuestion(answerType: 'choice' | 'text'): QuestionDraft {
   };
 }
 
-/** Parses `YYYY-MM-DD HH:MM` (or an ISO string) into an ISO timestamp. */
-function parseWhen(value: string): string | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const parsed = new Date(trimmed.includes('T') ? trimmed : trimmed.replace(' ', 'T'));
-  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
-}
-
-/** Renders an ISO timestamp back into the format the field above accepts. */
-function formatWhen(iso: string | null): string {
-  if (!iso) return '';
-  const when = new Date(iso);
-  if (Number.isNaN(when.getTime())) return '';
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return (
-    `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())} ` +
-    `${pad(when.getHours())}:${pad(when.getMinutes())}`
-  );
-}
-
 /**
  * Writing or editing one test.
  *
@@ -94,6 +76,7 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
     classroomId ? [classroomId] : [],
   );
   const [availableFrom, setAvailableFrom] = useState('');
+  const [dueAt, setDueAt] = useState('');
   const [questions, setQuestions] = useState<QuestionDraft[]>([blankQuestion('choice')]);
 
   const draftFrom = useCallback((test: Test) => {
@@ -126,17 +109,21 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
       try {
         const classList = await teaching.listClassrooms(controller.signal);
         if (controller.signal.aborted) return;
-        setClassrooms(classList.filter((item) => !item.archived));
-
         const source = testId ?? templateId;
-        if (source) {
-          const test = await teaching.fetchTest(source, controller.signal);
-          if (controller.signal.aborted) return;
+        const test = source ? await teaching.fetchTest(source, controller.signal) : null;
+        if (controller.signal.aborted) return;
+        // An archived class is offered only when the test is already set for
+        // it, so editing does not silently drop it.
+        const keep = new Set(testId && test ? test.classroom_ids : []);
+        setClassrooms(classList.filter((item) => !item.archived || keep.has(item.id)));
+
+        if (test) {
           draftFrom(test);
           if (testId) {
-            // Editing: keep where it is set and when it opens.
+            // Editing: keep where it is set, when it opens and when it closes.
             setSelectedClasses(test.classroom_ids);
-            setAvailableFrom(formatWhen(test.available_from));
+            setAvailableFrom(inputWhen(test.available_from));
+            setDueAt(inputWhen(test.due_at));
           } else {
             // From a template: the questions come across, the targeting does
             // not — the whole point is to set this copy somewhere new.
@@ -180,11 +167,6 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
       }),
     );
 
-  const toggleClass = (id: string) =>
-    setSelectedClasses((current) =>
-      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
-    );
-
   const save = async () => {
     setError(null);
     if (!title.trim()) {
@@ -192,7 +174,7 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
       return;
     }
     // Checked before the round trip so a typo in the time is caught in place.
-    if (availableFrom.trim() && parseWhen(availableFrom) === null) {
+    if (badWhen(availableFrom) || badWhen(dueAt)) {
       setError(t('tests.badTime'));
       return;
     }
@@ -204,12 +186,13 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
         description: description.trim(),
         classroom_ids: selectedClasses,
         available_from: parseWhen(availableFrom),
+        due_at: parseWhen(dueAt),
         questions,
       };
       // A template is only ever read from; saving from one creates a new test.
       if (testId) await teaching.updateTest(testId, draft);
       else await teaching.createTest(draft);
-      navigate('tests');
+      navigate('homework', { tab: 'tests' });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('common.unknownError'));
     } finally {
@@ -257,41 +240,26 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
             editable={!busy}
           />
 
-          <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>
-            {t('tests.forClasses')}
-          </Text>
           {classrooms.length === 0 ? (
             <Banner>{t('tests.noClasses')}</Banner>
           ) : (
-            <View style={styles.classList}>
-              {classrooms.map((item) => {
-                const picked = selectedClasses.includes(item.id);
-                return (
-                  <Pressable
-                    key={item.id}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: picked }}
-                    onPress={() => toggleClass(item.id)}
-                    style={({ hovered }: any) => [
-                      styles.classRow,
-                      {
-                        backgroundColor: picked ? palette.primarySoft : palette.surface,
-                        borderColor: picked
-                          ? palette.primary
-                          : hovered
-                            ? palette.textMuted
-                            : palette.border,
-                      },
-                    ]}
-                  >
-                    <Checkbox state={picked ? 'checked' : 'unchecked'} size={20} />
-                    <Text style={[styles.className, { color: palette.text }]} numberOfLines={1}>
-                      {item.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <SearchSelect
+              label={t('tests.forClasses')}
+              options={classrooms.map((item) => ({
+                value: item.id,
+                label: item.name,
+                hint: item.archived
+                  ? t('classes.archived')
+                  : t('classes.members', { count: item.member_count }),
+              }))}
+              selected={selectedClasses}
+              onChange={setSelectedClasses}
+              placeholder={t('select.chooseClassesOrTemplate')}
+              searchPlaceholder={t('select.searchClasses')}
+              noMatches={t('select.noMatches')}
+              removeLabel={(name) => t('select.remove', { name })}
+              disabled={busy}
+            />
           )}
 
           {/* Picking no class is a real choice, not an oversight, so it is
@@ -310,6 +278,16 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
           <Text style={[styles.hint, { color: palette.textMuted }]}>
             {t('tests.availableFromHint')}
           </Text>
+
+          <TextField
+            label={t('tests.dueAt', { optional: t('common.optional') })}
+            value={dueAt}
+            onChangeText={setDueAt}
+            placeholder={t('tests.availableFromPlaceholder')}
+            errorText={badWhen(dueAt) ? t('tests.badTime') : null}
+            editable={!busy}
+          />
+          <Text style={[styles.hint, { color: palette.textMuted }]}>{t('tests.dueAtHint')}</Text>
         </View>
       </Card>
 
@@ -442,7 +420,7 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
         <Button
           label={t('common.cancel')}
           variant="secondary"
-          onPress={() => navigate('tests')}
+          onPress={() => navigate('homework', { tab: 'tests' })}
           fullWidth={!isWide}
         />
       </View>
@@ -464,17 +442,6 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
     textTransform: 'uppercase',
   },
-  classList: { gap: spacing.sm },
-  classRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    borderWidth: 1.5,
-    borderRadius: radius.md,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.lg,
-  },
-  className: { fontSize: 15, fontWeight: '600', flexShrink: 1 },
   questionHead: {
     flexDirection: 'row',
     alignItems: 'center',

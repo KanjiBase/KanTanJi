@@ -6,10 +6,17 @@ import * as teaching from '../api/teaching';
 import AssignmentCard, { isAssignmentDone } from '../components/AssignmentCard';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
+import ConfirmDialog from '../components/ConfirmDialog';
 import OptionRow from '../components/OptionRow';
 import PageHeader from '../components/PageHeader';
 import Screen from '../components/Screen';
-import TaskCard, { Badge, TaskGrid, gridItem } from '../components/TaskCard';
+import { TaskGrid, gridItem } from '../components/TaskCard';
+import {
+  StudentTestCard,
+  TeacherTestCard,
+  isTestClosed,
+  isTestDoneByClass,
+} from '../components/TestCards';
 import { useAuth } from '../context/AuthContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
@@ -19,40 +26,46 @@ import { cachedAssignments, cachedTests } from '../offline/cache';
 import { pending } from '../offline/outbox';
 import { useNavigation } from '../navigation/NavigationContext';
 import { spacing, useTheme } from '../theme';
-import { canTeach, type Assignment, type TestForStudent } from '../types';
+import {
+  assignmentClasses,
+  canTeach,
+  isTemplate,
+  type Assignment,
+  type TestForStudent,
+  type TestForTeacher,
+} from '../types';
 
 type Tab = 'homework' | 'tests';
 type Status = 'all' | 'todo' | 'done';
 
 type Props = { tab?: Tab };
 
-/** An ISO timestamp as a short local date and time. */
-function formatWhen(iso: string, language: string): string {
-  return new Date(iso).toLocaleString(language === 'cs' ? 'cs-CZ' : 'en-GB', {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
+/** Something waiting on a yes before it is deleted. */
+type Deleting =
+  | { kind: 'homework'; id: string; title: string }
+  | { kind: 'test'; id: string; title: string };
 
 /**
- * What has been set for you: homework on one tab, tests on the other.
+ * Homework on one tab, tests on the other — for students and teachers alike.
  *
  * They are separate because they behave differently — homework has a deadline
- * and a pass mark and is chased, a test simply opens at a time and is sat.
- * Folding them into one list meant every card had to explain which kind it was.
- * They do share one card shape and one set of filters (class, done or not),
- * which carry over when you switch tabs.
+ * and a pass mark and is chased, a test opens at a time and closes at another
+ * and is simply sat. They do share one card shape and one set of filters
+ * (class, done or not), which carry over when you switch tabs.
  *
- * Offline-first: both lists come from the device straight away and are
- * refreshed when a sync brings new copies. Deck homework is played on the
- * device and handed in by the next sync; a teacher's test needs a connection,
- * because its answer key never leaves the server.
+ * A student sees what has been set for them and starts it from here. A teacher
+ * sees what they have set, with each class's results folded into the card, and
+ * edits, copies or deletes it; writing new homework or a new test is a page of
+ * its own, reached from the button in the header.
+ *
+ * Offline-first for students: both lists come from the device straight away
+ * and are refreshed when a sync brings new copies. Deck homework is played on
+ * the device and handed in by the next sync; a teacher's test needs a
+ * connection, because its answer key never leaves the server.
  */
 export default function HomeworkScreen({ tab }: Props) {
   const { palette } = useTheme();
-  const { t, language } = useI18n();
+  const { t } = useI18n();
   const { navigate } = useNavigation();
   const { user } = useAuth();
   const { isOnline } = useNetwork();
@@ -67,8 +80,16 @@ export default function HomeworkScreen({ tab }: Props) {
   const [status, setStatus] = useState<Status>('all');
   const [assignments, setAssignments] = useState<Assignment[] | null>(null);
   const [tests, setTests] = useState<TestForStudent[] | null>(null);
+  const [ownTests, setOwnTests] = useState<TestForTeacher[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<Deleting | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (tab) setActive(tab);
+  }, [tab]);
 
   // The device's copies first, so the page is never empty offline…
   useEffect(() => {
@@ -99,14 +120,23 @@ export default function HomeworkScreen({ tab }: Props) {
   const load = useCallback(
     async (signal?: AbortSignal) => {
       try {
-        const [homework, available] = await Promise.all([
+        const [homework, available, own] = await Promise.all([
           teaching.listAssignments(undefined, signal),
-          // A teacher has no tests "set for them"; the call would just return [].
+          // A teacher has no tests "set for them"; they have tests they wrote.
           teacher ? Promise.resolve([]) : teaching.listAvailableTests(signal),
+          // Not kept on the device, so offline there are none to show — which
+          // must not stop the homework tab from refreshing.
+          teacher
+            ? teaching.listTests(signal).catch((err) => {
+                if (signal?.aborted || !(err instanceof ApiError && err.isNetworkError)) throw err;
+                return null;
+              })
+            : Promise.resolve(null),
         ]);
         if (signal?.aborted) return;
         setAssignments(homework);
         setTests(available);
+        setOwnTests(own);
       } catch (err) {
         if (signal?.aborted || (err as Error)?.name === 'AbortError') return;
         setError(err instanceof ApiError ? err.message : t('common.unknownError'));
@@ -161,53 +191,100 @@ export default function HomeworkScreen({ tab }: Props) {
     }
   };
 
+  const confirmDelete = async () => {
+    if (!deleting) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (deleting.kind === 'homework') await teaching.deleteAssignment(deleting.id);
+      else await teaching.deleteTest(deleting.id);
+      setNotice(t('tests.deleted', { title: deleting.title }));
+      setDeleting(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('common.unknownError'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const testList: (TestForStudent | TestForTeacher)[] | null = teacher ? ownTests : tests;
+
   // The classes to filter by: every class something has been set in, so the
   // filter works offline from the cached copies alone.
   const classes = useMemo(() => {
     const names = new Map<string, string>();
-    for (const item of assignments ?? []) names.set(item.classroom_id, item.classroom_name);
-    for (const test of tests ?? []) {
+    for (const item of assignments ?? []) {
+      const { ids, names: labels } = assignmentClasses(item);
+      ids.forEach((id, index) => names.set(id, labels[index] ?? id));
+    }
+    for (const test of testList ?? []) {
       test.classroom_ids.forEach((id, index) => names.set(id, test.classroom_names[index] ?? id));
     }
     return [...names]
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [assignments, tests]);
+  }, [assignments, testList]);
   // A class that has dropped out of the list (left, or archived) filters nothing.
   const inClass = classes.some((item) => item.id === classFilter) ? classFilter : 'all';
 
   const shownAssignments = (assignments ?? []).filter(
     (item) =>
-      (inClass === 'all' || item.classroom_id === inClass) &&
+      (inClass === 'all' || assignmentClasses(item).ids.includes(inClass)) &&
       (status === 'all' || isAssignmentDone(item, teacher) === (status === 'done')),
   );
-  // A test is done once it has been sat; it has no pass mark.
-  const shownTests = (tests ?? []).filter(
+  // For a student a test is done once sat, and no longer to do once closed.
+  // For the teacher it is done once everyone has sat it; a template is
+  // neither, so it shows only under "All".
+  const testDone = (test: TestForStudent | TestForTeacher): boolean | null =>
+    teacher
+      ? isTemplate(test)
+        ? null
+        : isTestDoneByClass(test as TestForTeacher)
+      : (test as TestForStudent).attempts > 0
+        ? true
+        : isTestClosed(test)
+          ? null
+          : false;
+  const shownTests = (testList ?? []).filter(
     (test) =>
       (inClass === 'all' || test.classroom_ids.includes(inClass)) &&
-      (status === 'all' || test.attempts > 0 === (status === 'done')),
+      (status === 'all' || testDone(test) === (status === 'done')),
   );
+
+  const templates = teacher ? (ownTests ?? []).filter(isTemplate).length : 0;
 
   return (
     <Screen>
       <PageHeader
         title={t('homework.title')}
-        subtitle={teacher ? t('homework.subtitleTeacher') : t('homework.subtitleStudent')}
+        subtitle={
+          teacher
+            ? active === 'tests' && templates > 0
+              ? `${t('homework.subtitleTeacher')} ${t('tests.newHintTemplates', { count: templates })}`
+              : t('homework.subtitleTeacher')
+            : t('homework.subtitleStudent')
+        }
+        action={
+          teacher ? (
+            active === 'homework' ? (
+              <Button label={t('homework.new')} onPress={() => navigate('homeworkEditor')} />
+            ) : (
+              <Button label={t('tests.new')} onPress={() => navigate('testEditor')} />
+            )
+          ) : null
+        }
       />
 
       <View style={styles.toolbar}>
-        {/* Teachers set tests rather than sit them, so the tab would always be
-            empty for them — one list is the honest shape of their page. */}
-        {teacher ? null : (
-          <OptionRow<Tab>
-            selected={active}
-            onSelect={setActive}
-            choices={[
-              { value: 'homework', label: t('homework.tabHomework') },
-              { value: 'tests', label: t('homework.tabTests') },
-            ]}
-          />
-        )}
+        <OptionRow<Tab>
+          selected={active}
+          onSelect={setActive}
+          choices={[
+            { value: 'homework', label: t('homework.tabHomework') },
+            { value: 'tests', label: t('homework.tabTests') },
+          ]}
+        />
         <View style={styles.filters}>
           {/* With one class there is nothing to choose between. */}
           {classes.length > 1 ? (
@@ -244,7 +321,11 @@ export default function HomeworkScreen({ tab }: Props) {
                 },
                 {
                   value: 'done',
-                  label: teacher ? t('homework.statusDoneTeacher') : t('homework.statusDone'),
+                  label: teacher
+                    ? active === 'tests'
+                      ? t('homework.statusSatTeacher')
+                      : t('homework.statusDoneTeacher')
+                    : t('homework.statusDone'),
                 },
               ]}
             />
@@ -253,8 +334,9 @@ export default function HomeworkScreen({ tab }: Props) {
       </View>
 
       {error ? <Banner tone="error">{error}</Banner> : null}
+      {notice ? <Banner tone="success">{notice}</Banner> : null}
 
-      {active === 'homework' || teacher ? (
+      {active === 'homework' ? (
         assignments === null ? (
           <ActivityIndicator color={palette.primary} />
         ) : assignments.length === 0 ? (
@@ -269,7 +351,6 @@ export default function HomeworkScreen({ tab }: Props) {
                 style={isWide ? gridItem : undefined}
                 assignment={item}
                 isTeacher={teacher}
-                showClass
                 queued={queued[item.id] ?? 0}
                 unavailableReason={
                   !teacher && !isOnline && item.kind === 'test'
@@ -281,79 +362,74 @@ export default function HomeworkScreen({ tab }: Props) {
                     ? undefined
                     : () => startAssignment(item)
                 }
+                onEdit={
+                  teacher ? () => navigate('homeworkEditor', { assignmentId: item.id }) : undefined
+                }
+                onDelete={
+                  teacher
+                    ? () => {
+                        setNotice(null);
+                        setDeleting({ kind: 'homework', id: item.id, title: item.title });
+                      }
+                    : undefined
+                }
               />
             ))}
           </TaskGrid>
         )
-      ) : tests === null ? (
-        <ActivityIndicator color={palette.primary} />
-      ) : tests.length === 0 ? (
-        <Banner>{t('homework.noTests')}</Banner>
+      ) : testList === null ? (
+        teacher && !isOnline ? (
+          <Banner>{t('homework.testsNeedConnection')}</Banner>
+        ) : (
+          <ActivityIndicator color={palette.primary} />
+        )
+      ) : testList.length === 0 ? (
+        <Banner>{teacher ? t('tests.none') : t('homework.noTests')}</Banner>
       ) : shownTests.length === 0 ? (
         <Banner>{t('homework.noneMatching')}</Banner>
       ) : (
         <TaskGrid wide={isWide}>
-          {shownTests.map((test) => (
-            <TaskCard
-              key={test.id}
-              style={isWide ? gridItem : undefined}
-              eyebrow={test.classroom_names.join(', ')}
-              title={test.title}
-              badges={
-                <>
-                  {test.attempts > 0 ? <Badge tone="success" label={t('homework.satBadge')} /> : null}
-                  {test.is_open ? null : <Badge tone="warning" label={t('homework.notOpenYet')} />}
-                </>
-              }
-              actions={
-                test.is_open && isOnline ? (
-                  <Button
-                    size="sm"
-                    label={test.attempts > 0 ? t('homework.retake') : t('homework.start')}
-                    onPress={() => startTest(test)}
-                    loading={starting === test.id}
-                    disabled={starting !== null}
-                  />
-                ) : null
-              }
-            >
-              {test.description ? (
-                <Text style={[styles.description, { color: palette.textMuted }]} numberOfLines={3}>
-                  {test.description}
-                </Text>
-              ) : null}
-
-              <TaskCard.Meta>
-                {t('tests.summary', { count: test.question_count, points: test.total_points })}
-              </TaskCard.Meta>
-
-              {/* Before it opens the student can see that it exists and when
-                  — that is the point of showing a closed test at all. */}
-              {test.available_from ? (
-                <TaskCard.Meta tone={test.is_open ? 'muted' : 'warning'}>
-                  {test.is_open
-                    ? t('homework.openedAt', { when: formatWhen(test.available_from, language) })
-                    : t('homework.opensAt', { when: formatWhen(test.available_from, language) })}
-                </TaskCard.Meta>
-              ) : null}
-
-              <TaskCard.Meta tone={test.attempts > 0 ? 'success' : 'muted'}>
-                {test.attempts > 0
-                  ? t('homework.testBest', {
-                      score: test.best_score ?? 0,
-                      max: test.total_points,
-                      count: test.attempts,
-                    })
-                  : t('homework.notAttempted')}
-              </TaskCard.Meta>
-
-              {test.is_open && !isOnline ? (
-                <TaskCard.Meta tone="warning">{t('homework.testNeedsConnection')}</TaskCard.Meta>
-              ) : null}
-            </TaskCard>
-          ))}
+          {shownTests.map((test) =>
+            teacher ? (
+              <TeacherTestCard
+                key={test.id}
+                style={isWide ? gridItem : undefined}
+                test={test as TestForTeacher}
+                onEdit={() => navigate('testEditor', { testId: test.id })}
+                onUseTemplate={() => navigate('testEditor', { templateId: test.id })}
+                onDelete={() => {
+                  setNotice(null);
+                  setDeleting({ kind: 'test', id: test.id, title: test.title });
+                }}
+              />
+            ) : (
+              <StudentTestCard
+                key={test.id}
+                style={isWide ? gridItem : undefined}
+                test={test as TestForStudent}
+                isOnline={isOnline}
+                starting={starting === test.id}
+                busy={starting !== null}
+                onStart={() => startTest(test as TestForStudent)}
+              />
+            ),
+          )}
         </TaskGrid>
       )}
+
+      <ConfirmDialog
+        visible={deleting !== null}
+        title={deleting?.kind === 'test' ? t('tests.deleteTitle') : t('homework.deleteTitle')}
+        message={
+          deleting?.kind === 'test'
+            ? t('tests.deleteConfirm', { title: deleting.title })
+            : t('homework.deleteConfirm', { title: deleting?.title ?? '' })
+        }
+        confirmLabel={busy ? t('common.loading') : t('common.delete')}
+        destructive
+        onCancel={() => setDeleting(null)}
+        onConfirm={confirmDelete}
+      />
     </Screen>
   );
 }
@@ -370,5 +446,4 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
     textTransform: 'uppercase',
   },
-  description: { fontSize: 14, lineHeight: 20 },
 });

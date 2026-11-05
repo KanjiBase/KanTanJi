@@ -4,6 +4,7 @@ import type {
   AcceptedAnswer,
   Assignment,
   AssignmentKind,
+  AttemptRecord,
   Classroom,
   ClassroomDetail,
   QuizSession,
@@ -141,6 +142,8 @@ export type TestDraft = {
   classroom_ids: string[];
   /** ISO timestamp, or null to open it straight away. */
   available_from: string | null;
+  /** ISO timestamp after which nobody can start it, or null for never. */
+  due_at: string | null;
   questions: QuestionDraft[];
 };
 
@@ -156,8 +159,16 @@ export function updateTest(id: string, input: Partial<TestDraft>): Promise<Test>
     body: {
       ...input,
       clear_available_from: 'available_from' in input && input.available_from === null,
+      clear_due_at: 'due_at' in input && input.due_at === null,
     },
   });
+}
+
+/** Every time one student sat this test, newest first. */
+export function listTestAttempts(testId: string, studentId: string): Promise<AttemptRecord[]> {
+  return apiRequest<AttemptRecord[]>(
+    `/tests/${encodeURIComponent(testId)}/attempts?student_id=${encodeURIComponent(studentId)}`,
+  );
 }
 
 /** Tests set for a class this student is in, answer keys stripped. */
@@ -195,6 +206,8 @@ export async function listAssignments(
 export type AssignmentDraft = {
   title: string;
   instructions: string;
+  /** At least one class. */
+  classroom_ids: string[];
   kind: AssignmentKind;
   deck_id?: string | null;
   mode?: string | null;
@@ -207,13 +220,32 @@ export type AssignmentDraft = {
   min_pass_rate: number;
 };
 
-export function createAssignment(
-  classroomId: string,
-  input: AssignmentDraft,
-): Promise<Assignment> {
-  return apiRequest<Assignment>(
-    `/classrooms/${encodeURIComponent(classroomId)}/assignments`,
-    { method: 'POST', body: input },
+export function createAssignment(input: AssignmentDraft): Promise<Assignment> {
+  return apiRequest<Assignment>('/assignments', { method: 'POST', body: input });
+}
+
+export function fetchAssignment(id: string, signal?: AbortSignal): Promise<Assignment> {
+  return apiRequest<Assignment>(`/assignments/${encodeURIComponent(id)}`, { signal });
+}
+
+/**
+ * Change homework. Sending `kind` replaces the whole exercise with the fields
+ * sent alongside it, so the editor always sends the full draft.
+ */
+export function updateAssignment(id: string, input: AssignmentDraft): Promise<Assignment> {
+  return apiRequest<Assignment>(`/assignments/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: { ...input, clear_due_at: !input.due_at },
+  });
+}
+
+/** Every attempt one student made at this homework, newest first. */
+export function listAssignmentAttempts(
+  assignmentId: string,
+  studentId: string,
+): Promise<AttemptRecord[]> {
+  return apiRequest<AttemptRecord[]>(
+    `/assignments/${encodeURIComponent(assignmentId)}/attempts?student_id=${encodeURIComponent(studentId)}`,
   );
 }
 

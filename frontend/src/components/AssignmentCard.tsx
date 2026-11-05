@@ -1,9 +1,12 @@
 import React from 'react';
-import { StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { StyleSheet, Text, type ViewStyle } from 'react-native';
 
+import * as teaching from '../api/teaching';
 import { useI18n } from '../i18n';
-import { spacing, useTheme } from '../theme';
-import type { Assignment } from '../types';
+import { isPast, shortWhen } from '../lib/when';
+import { useTheme } from '../theme';
+import { assignmentClasses, type Assignment } from '../types';
+import AttemptsPanel from './AttemptsPanel';
 import Button from './Button';
 import TaskCard, { Badge } from './TaskCard';
 
@@ -11,24 +14,14 @@ type Props = {
   assignment: Assignment;
   isTeacher: boolean;
   onStart?: () => void;
+  onEdit?: () => void;
   onDelete?: () => void;
   /** Attempts finished on this device that have not reached the server yet. */
   queued?: number;
   /** Why it cannot be started right now (for example, it needs a connection). */
   unavailableReason?: string | null;
-  /** Name the class above the title: on a list mixing classes, not inside one. */
-  showClass?: boolean;
   style?: ViewStyle;
 };
-
-function formatDate(value: string, language: string): string {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString(language === 'cs' ? 'cs-CZ' : 'en-GB', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
-}
 
 /** Whether the homework counts as done: passed, or for the teacher, passed by the whole class. */
 export function isAssignmentDone(assignment: Assignment, isTeacher: boolean): boolean {
@@ -43,26 +36,24 @@ export default function AssignmentCard({
   assignment,
   isTeacher,
   onStart,
+  onEdit,
   onDelete,
   queued = 0,
   unavailableReason = null,
-  showClass = false,
   style,
 }: Props) {
   const { palette } = useTheme();
   const { t, language } = useI18n();
 
   const submission = assignment.my_submission;
-  const overdue =
-    assignment.due_at !== null &&
-    new Date(assignment.due_at).getTime() < Date.now() &&
-    !submission?.passed;
+  const overdue = isPast(assignment.due_at) && !submission?.passed;
+  const submissions = assignment.submissions ?? [];
 
   return (
     <TaskCard
       style={style}
-      eyebrow={showClass ? assignment.classroom_name : null}
       title={assignment.title}
+      tags={assignmentClasses(assignment).names}
       badges={
         <>
           {submission?.passed ? (
@@ -75,7 +66,7 @@ export default function AssignmentCard({
         </>
       }
       actions={
-        onStart || onDelete ? (
+        onStart || onEdit || onDelete ? (
           <>
             {onStart ? (
               <Button
@@ -84,30 +75,30 @@ export default function AssignmentCard({
                 onPress={onStart}
               />
             ) : null}
+            {onEdit ? (
+              <Button size="sm" variant="secondary" label={t('common.edit')} onPress={onEdit} />
+            ) : null}
             {onDelete ? (
-              <Button size="sm" label={t('common.delete')} variant="ghost" onPress={onDelete} />
+              <Button size="sm" variant="danger" label={t('common.delete')} onPress={onDelete} />
             ) : null}
           </>
         ) : null
       }
       footer={
-        isTeacher && assignment.submissions && assignment.submissions.length > 0 ? (
-          <View style={[styles.results, { borderTopColor: palette.border }]}>
-            {assignment.submissions.map((row) => (
-              <View key={row.student_id} style={styles.resultRow}>
-                <Text style={[styles.resultName, { color: palette.text }]}>{row.display_name}</Text>
-                <Text
-                  style={[styles.resultScore, { color: row.passed ? palette.success : palette.textMuted }]}
-                >
-                  {row.best_score} / {row.max_score} ·{' '}
-                  {t('homework.attempts', { count: row.attempts })}
-                  {/* Its time came from the student's device, so lateness
-                      rests on that clock — the teacher should know. */}
-                  {row.offline ? ` · ${t('homework.doneOffline')}` : ''}
-                </Text>
-              </View>
-            ))}
-          </View>
+        isTeacher && submissions.length > 0 ? (
+          <AttemptsPanel
+            rows={submissions.map((row) => ({
+              student_id: row.student_id,
+              display_name: row.display_name,
+              summary:
+                `${row.best_score} / ${row.max_score} · ${t('homework.attempts', { count: row.attempts })}` +
+                // The latest attempt's time came from the student's device, so
+                // lateness rests on that clock — the teacher should know.
+                (row.offline ? ` · ${t('homework.doneOffline')}` : ''),
+              good: row.passed,
+            }))}
+            loadAttempts={(studentId) => teaching.listAssignmentAttempts(assignment.id, studentId)}
+          />
         ) : null
       }
     >
@@ -127,7 +118,7 @@ export default function AssignmentCard({
 
       <TaskCard.Meta tone={overdue ? 'danger' : 'muted'}>
         {assignment.due_at
-          ? t('homework.due', { date: formatDate(assignment.due_at, language) })
+          ? t('homework.due', { date: shortWhen(assignment.due_at, language) })
           : t('homework.noDeadline')}
       </TaskCard.Meta>
 
@@ -137,9 +128,7 @@ export default function AssignmentCard({
             passed: assignment.passed_count ?? 0,
             total: assignment.class_size ?? 0,
           })}
-          {assignment.submissions && assignment.submissions.length > 0
-            ? ''
-            : ` · ${t('homework.noSubmissions')}`}
+          {submissions.length > 0 ? '' : ` · ${t('homework.noSubmissions')}`}
         </TaskCard.Meta>
       ) : (
         <TaskCard.Meta>
@@ -163,8 +152,4 @@ export default function AssignmentCard({
 
 const styles = StyleSheet.create({
   instructions: { fontSize: 14, lineHeight: 20 },
-  results: { borderTopWidth: 1, paddingTop: spacing.sm, gap: spacing.xs },
-  resultRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
-  resultName: { fontSize: 14, fontWeight: '600', flexShrink: 1 },
-  resultScore: { fontSize: 13 },
 });

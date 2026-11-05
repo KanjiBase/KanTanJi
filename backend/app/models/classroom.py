@@ -92,6 +92,8 @@ class Test(BaseModel):
     questions: list[TestQuestion] = []
     #: When students may start it. ``None`` means "as soon as it is set".
     available_from: datetime | None = None
+    #: After this nobody can start it. ``None`` means it never closes.
+    due_at: datetime | None = None
     created_at: datetime
 
     @property
@@ -101,6 +103,9 @@ class Test(BaseModel):
 
     def is_open_at(self, moment: datetime) -> bool:
         return self.available_from is None or moment >= self.available_from
+
+    def is_closed_at(self, moment: datetime) -> bool:
+        return self.due_at is not None and moment >= self.due_at
 
 
 class TestResultSummary(BaseModel):
@@ -134,6 +139,8 @@ class TestForStudent(Test):
 
     #: False while the test exists but has not opened yet.
     is_open: bool = True
+    #: True once its deadline has passed: it can no longer be started.
+    is_closed: bool = False
     #: The student's best score so far, if they have sat it.
     best_score: float | None = None
     attempts: int = 0
@@ -159,10 +166,27 @@ class SubmissionSummary(BaseModel):
     offline: bool = False
 
 
+class AttemptRecord(BaseModel):
+    """One attempt by one student, for the teacher's attempt history.
+
+    Shared by homework and tests; a test has no pass mark or lateness, so those
+    fields stay ``None`` there.
+    """
+
+    submitted_at: datetime
+    score: float
+    max_score: float
+    passed: bool | None = None
+    late: bool | None = None
+    offline: bool = False
+
+
 class Assignment(BaseModel):
     id: str
-    classroom_id: str
-    classroom_name: str
+    #: Every class it is set for (at least one). A student is only told about
+    #: the ones they are in.
+    classroom_ids: list[str] = []
+    classroom_names: list[str] = []
     title: str
     instructions: str = ""
     kind: AssignmentKind

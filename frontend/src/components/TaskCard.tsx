@@ -11,6 +11,8 @@ type Props = {
   eyebrow?: string | null;
   title: string;
   badges?: React.ReactNode;
+  /** Short labels under the title, such as the classes it is set for. */
+  tags?: string[];
   /** The details under the title: short lines of `TaskCard.Meta`. */
   children?: React.ReactNode;
   /** Buttons, kept on the right of the text so the card stays short. */
@@ -27,7 +29,16 @@ type Props = {
  * the text. They now share this shape, so homework and tests look alike and a
  * card is only as tall as its text.
  */
-export default function TaskCard({ eyebrow, title, badges, children, actions, footer, style }: Props) {
+export default function TaskCard({
+  eyebrow,
+  title,
+  badges,
+  tags,
+  children,
+  actions,
+  footer,
+  style,
+}: Props) {
   const { palette } = useTheme();
 
   return (
@@ -45,6 +56,13 @@ export default function TaskCard({ eyebrow, title, badges, children, actions, fo
             </Text>
             {badges}
           </View>
+          {tags && tags.length > 0 ? (
+            <View style={styles.tags}>
+              {tags.map((tag, index) => (
+                <Tag key={`${tag}-${index}`} label={tag} />
+              ))}
+            </View>
+          ) : null}
           {children}
         </View>
         {actions ? <View style={styles.actions}>{actions}</View> : null}
@@ -83,6 +101,18 @@ export function Badge({ tone, label }: { tone: BadgeTone; label: string }) {
   );
 }
 
+/** A neutral label, such as a class name. Not a status: that is a `Badge`. */
+export function Tag({ label }: { label: string }) {
+  const { palette } = useTheme();
+  return (
+    <View style={[styles.tag, { backgroundColor: palette.surfaceAlt, borderColor: palette.border }]}>
+      <Text style={[styles.tagText, { color: palette.textMuted }]} numberOfLines={1}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
 TaskCard.Meta = Meta;
 
 /** A list of cards: two columns when there is room for them. */
@@ -109,6 +139,15 @@ const styles = StyleSheet.create({
   actions: { alignItems: 'stretch', gap: spacing.xs },
   badge: { borderRadius: radius.pill, paddingVertical: 2, paddingHorizontal: spacing.sm },
   badgeText: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  tag: {
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    paddingVertical: 1,
+    paddingHorizontal: spacing.sm,
+    maxWidth: '100%',
+  },
+  tagText: { fontSize: 12, fontWeight: '600' },
   grid: { gap: spacing.md },
   gridWide: { flexDirection: 'row', flexWrap: 'wrap' },
 });

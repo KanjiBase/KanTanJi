@@ -1,0 +1,416 @@
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+
+import { ApiError } from '../api/client';
+import { fetchDeck, listDecks } from '../api/decks';
+import * as teaching from '../api/teaching';
+import Banner from '../components/Banner';
+import Button from '../components/Button';
+import Card from '../components/Card';
+import LessonPicker from '../components/LessonPicker';
+import OptionRow from '../components/OptionRow';
+import PageHeader from '../components/PageHeader';
+import Screen from '../components/Screen';
+import SearchSelect from '../components/SearchSelect';
+import TextField from '../components/TextField';
+import { useResponsive } from '../hooks/useResponsive';
+import { useI18n } from '../i18n';
+import { badWhen, inputWhen, parseWhen } from '../lib/when';
+import { useNavigation } from '../navigation/NavigationContext';
+import { spacing, useTheme } from '../theme';
+import {
+  isTemplate,
+  type AssignmentKind,
+  type Classroom,
+  type DeckMeta,
+  type Lesson,
+  type TestForTeacher,
+} from '../types';
+
+type Props = {
+  /** Editing this homework. Without it, new homework is written. */
+  assignmentId?: string;
+  /** Arrived from a class page: start with that class chosen. */
+  classroomId?: string;
+};
+
+/**
+ * Writing or editing one piece of homework.
+ *
+ * Its own page, like the test editor, rather than a form at the bottom of a
+ * class: homework can now be set for several classes at once, so it does not
+ * belong to any one class's page.
+ *
+ * Everything can be changed after it is set, the exercise included. Attempts
+ * already handed in keep the marks they were given.
+ */
+export default function HomeworkEditorScreen({ assignmentId, classroomId }: Props) {
+  const { palette } = useTheme();
+  const { t } = useI18n();
+  const { isWide } = useResponsive();
+  const { navigate } = useNavigation();
+
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [classrooms, setClassrooms] = useState<Classroom[]>([]);
+  const [decks, setDecks] = useState<DeckMeta[]>([]);
+  const [tests, setTests] = useState<TestForTeacher[]>([]);
+  //-- How many students had handed the homework in when it was opened here.
+  const [handedIn, setHandedIn] = useState(0);
+
+  const [title, setTitle] = useState('');
+  const [instructions, setInstructions] = useState('');
+  const [classIds, setClassIds] = useState<string[]>(classroomId ? [classroomId] : []);
+  const [kind, setKind] = useState<AssignmentKind>('deck_practice');
+  const [deckId, setDeckId] = useState<string | null>(null);
+  const [mode, setMode] = useState('tango_to_imi');
+  const [questionCount, setQuestionCount] = useState('10');
+  //-- Course decks: the lessons covered (none chosen = all) and whether only
+  //-- words the class can already read are asked.
+  const [lessons, setLessons] = useState<Lesson[]>([]);
+  const [lessonKeys, setLessonKeys] = useState<string[]>([]);
+  const [readableOnly, setReadableOnly] = useState(false);
+  const [testId, setTestId] = useState<string | null>(null);
+  const [dueAt, setDueAt] = useState('');
+  const [passMark, setPassMark] = useState('60');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    (async () => {
+      setLoading(true);
+      try {
+        const [classList, deckList, testList, existing] = await Promise.all([
+          teaching.listClassrooms(controller.signal),
+          listDecks(controller.signal),
+          teaching.listTests(controller.signal),
+          assignmentId ? teaching.fetchAssignment(assignmentId, controller.signal) : null,
+        ]);
+        if (controller.signal.aborted) return;
+        setDecks(deckList);
+        setTests(testList);
+        // An archived class is offered only when the homework is already
+        // set for it, so editing does not silently drop it.
+        const keep = new Set(existing?.classroom_ids ?? []);
+        setClassrooms(classList.filter((item) => !item.archived || keep.has(item.id)));
+        if (existing) {
+          setTitle(existing.title);
+          setInstructions(existing.instructions);
+          setClassIds(existing.classroom_ids);
+          setKind(existing.kind);
+          setDeckId(existing.deck_id);
+          setMode(existing.mode ?? 'tango_to_imi');
+          setQuestionCount(String(existing.question_count ?? 10));
+          setLessonKeys(existing.lesson_keys ?? []);
+          setReadableOnly(existing.max_level === 0);
+          setTestId(existing.test_id);
+          setDueAt(inputWhen(existing.due_at));
+          setPassMark(String(Math.round(existing.min_pass_rate * 100)));
+          setHandedIn(existing.submissions?.length ?? 0);
+        }
+      } catch (err) {
+        if (controller.signal.aborted || (err as Error)?.name === 'AbortError') return;
+        setError(err instanceof ApiError ? err.message : t('common.unknownError'));
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [assignmentId, t]);
+
+  // The chosen deck's lessons, if it is a course.
+  useEffect(() => {
+    setLessons([]);
+    if (!deckId) return;
+    let cancelled = false;
+    fetchDeck(deckId)
+      .then((deck) => {
+        if (!cancelled) setLessons(deck.lessons ?? []);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [deckId]);
+
+  const chooseDeck = (id: string | null) => {
+    if (id === deckId) return;
+    // Lessons belong to a deck; another deck's keys mean nothing.
+    setLessonKeys([]);
+    setReadableOnly(false);
+    setDeckId(id);
+  };
+
+  const save = async () => {
+    setError(null);
+    if (!title.trim()) {
+      setError(t('homework.needTitle'));
+      return;
+    }
+    if (classIds.length === 0) {
+      setError(t('homework.needClass'));
+      return;
+    }
+    if (badWhen(dueAt)) {
+      setError(t('tests.badTime'));
+      return;
+    }
+    setBusy(true);
+    try {
+      const deck = kind === 'deck_practice';
+      const draft: teaching.AssignmentDraft = {
+        title: title.trim(),
+        instructions: instructions.trim(),
+        classroom_ids: classIds,
+        kind,
+        deck_id: deck ? deckId : null,
+        mode: deck ? mode : null,
+        question_count: deck ? Math.max(1, Math.min(50, Number(questionCount) || 10)) : null,
+        lesson_keys: deck && lessons.length > 0 && lessonKeys.length > 0 ? lessonKeys : null,
+        max_level: deck && lessons.length > 0 && readableOnly ? 0 : null,
+        test_id: deck ? null : testId,
+        due_at: parseWhen(dueAt),
+        min_pass_rate: Math.max(0, Math.min(100, Number(passMark) || 0)) / 100,
+      };
+      if (assignmentId) await teaching.updateAssignment(assignmentId, draft);
+      else await teaching.createAssignment(draft);
+      navigate('homework', { tab: 'homework' });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('common.unknownError'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <Screen centerContent>
+        <ActivityIndicator size="large" color={palette.primary} />
+      </Screen>
+    );
+  }
+
+  const canSave =
+    title.trim().length > 0 &&
+    classIds.length > 0 &&
+    (kind === 'deck_practice' ? Boolean(deckId) : Boolean(testId));
+
+  return (
+    <Screen>
+      <PageHeader
+        title={assignmentId ? t('homework.edit') : t('homework.new')}
+        subtitle={t('homework.editorHint')}
+      />
+
+      {error ? <Banner tone="error">{error}</Banner> : null}
+      {assignmentId && handedIn > 0 ? (
+        <Banner tone="info">{t('homework.editHandedIn', { count: handedIn })}</Banner>
+      ) : null}
+
+      <Card>
+        <View style={styles.form}>
+          <TextField
+            label={t('homework.homeworkTitle')}
+            value={title}
+            onChangeText={setTitle}
+            placeholder={t('homework.homeworkTitlePlaceholder')}
+            editable={!busy}
+          />
+          <TextField
+            label={t('homework.instructions', { optional: t('common.optional') })}
+            value={instructions}
+            onChangeText={setInstructions}
+            editable={!busy}
+          />
+          {classrooms.length === 0 ? (
+            <Banner>{t('homework.noClasses')}</Banner>
+          ) : (
+            <SearchSelect
+              label={t('homework.forClasses')}
+              options={classrooms.map((item) => ({
+                value: item.id,
+                label: item.name,
+                hint: item.archived
+                  ? t('classes.archived')
+                  : t('classes.members', { count: item.member_count }),
+              }))}
+              selected={classIds}
+              onChange={setClassIds}
+              placeholder={t('select.chooseClasses')}
+              searchPlaceholder={t('select.searchClasses')}
+              noMatches={t('select.noMatches')}
+              removeLabel={(name) => t('select.remove', { name })}
+              disabled={busy}
+            />
+          )}
+        </View>
+      </Card>
+
+      <Card>
+        <View style={styles.form}>
+          <View style={styles.field}>
+            <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>{t('homework.kind')}</Text>
+            <OptionRow<AssignmentKind>
+              selected={kind}
+              onSelect={setKind}
+              choices={[
+                { value: 'deck_practice', label: t('homework.kindDeck') },
+                { value: 'test', label: t('homework.kindTest') },
+              ]}
+            />
+          </View>
+
+          {kind === 'deck_practice' ? (
+            <>
+              <SearchSelect
+                multiple={false}
+                label={t('homework.chooseDeck')}
+                options={decks.map((deck) => ({ value: deck.id, label: deck.title }))}
+                selected={deckId ? [deckId] : []}
+                onChange={(values) => chooseDeck(values[0] ?? null)}
+                placeholder={t('select.chooseDeck')}
+                searchPlaceholder={t('select.searchDecks')}
+                noMatches={t('select.noMatches')}
+                disabled={busy}
+              />
+              <View style={styles.field}>
+                <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>
+                  {t('homework.chooseMode')}
+                </Text>
+                <OptionRow
+                  selected={mode}
+                  onSelect={setMode}
+                  choices={[
+                    { value: 'tango_to_imi', label: t('home.pickMeanings') },
+                    { value: 'tango_to_reading', label: t('home.typeReadings') },
+                    { value: 'imi_to_tango', label: t('home.pickWords') },
+                  ]}
+                />
+              </View>
+              {lessons.length > 0 ? (
+                <View style={styles.field}>
+                  <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>
+                    {t('homework.chooseLessons')}
+                  </Text>
+                  <LessonPicker lessons={lessons} selected={lessonKeys} onChange={setLessonKeys} />
+                  <Text style={[styles.hint, { color: palette.textMuted }]}>
+                    {lessonKeys.length === 0
+                      ? t('homework.allLessons')
+                      : t('homework.someLessons', { count: lessonKeys.length })}
+                  </Text>
+                  <OptionRow<'all' | 'readable'>
+                    selected={readableOnly ? 'readable' : 'all'}
+                    onSelect={(value) => setReadableOnly(value === 'readable')}
+                    choices={[
+                      { value: 'all', label: t('practice.wordsAll') },
+                      { value: 'readable', label: t('practice.wordsReadable') },
+                    ]}
+                  />
+                </View>
+              ) : null}
+              <TextField
+                label={t('homework.questionCount')}
+                value={questionCount}
+                onChangeText={setQuestionCount}
+                keyboardType="number-pad"
+                editable={!busy}
+              />
+            </>
+          ) : (
+            <View style={styles.field}>
+              {tests.length === 0 ? (
+                <Banner>{t('tests.none')}</Banner>
+              ) : (
+                <SearchSelect
+                  multiple={false}
+                  label={t('homework.chooseTest')}
+                  options={tests.map((test) => ({
+                    value: test.id,
+                    label: test.title,
+                    hint: [
+                      t('tests.summary', { count: test.question_count, points: test.total_points }),
+                      isTemplate(test) ? t('tests.templateTag') : test.classroom_names.join(', '),
+                    ]
+                      .filter(Boolean)
+                      .join(' · '),
+                  }))}
+                  selected={testId ? [testId] : []}
+                  onChange={(values) => setTestId(values[0] ?? null)}
+                  placeholder={t('select.chooseTest')}
+                  searchPlaceholder={t('select.searchTests')}
+                  noMatches={t('select.noMatches')}
+                  disabled={busy}
+                />
+              )}
+              <View style={styles.inlineAction}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  label={t('tests.new')}
+                  onPress={() => navigate('testEditor', { classroomId: classIds[0] })}
+                />
+              </View>
+            </View>
+          )}
+        </View>
+      </Card>
+
+      <Card>
+        <View style={[styles.twoUp, !isWide && styles.stack]}>
+          <View style={styles.grow}>
+            <TextField
+              label={t('homework.dueDateOptional', { optional: t('common.optional') })}
+              value={dueAt}
+              onChangeText={setDueAt}
+              placeholder={t('homework.dueDatePlaceholder')}
+              errorText={badWhen(dueAt) ? t('tests.badTime') : null}
+              editable={!busy}
+            />
+          </View>
+          <View style={styles.grow}>
+            <TextField
+              label={t('homework.passMark')}
+              value={passMark}
+              onChangeText={setPassMark}
+              keyboardType="number-pad"
+              editable={!busy}
+            />
+          </View>
+        </View>
+      </Card>
+
+      <View style={styles.rowActions}>
+        <Button
+          label={assignmentId ? t('common.save') : t('homework.set')}
+          onPress={save}
+          loading={busy}
+          disabled={!canSave}
+          fullWidth={!isWide}
+        />
+        <Button
+          label={t('common.cancel')}
+          variant="secondary"
+          onPress={() => navigate('homework', { tab: 'homework' })}
+          fullWidth={!isWide}
+        />
+      </View>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  form: { gap: spacing.lg },
+  field: { gap: spacing.sm },
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    letterSpacing: 0.3,
+    textTransform: 'uppercase',
+  },
+  hint: { fontSize: 13, lineHeight: 19 },
+  inlineAction: { flexDirection: 'row' },
+  twoUp: { flexDirection: 'row', gap: spacing.md },
+  stack: { flexDirection: 'column' },
+  grow: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
+  rowActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+});

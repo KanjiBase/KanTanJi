@@ -3,7 +3,8 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View, type ViewStyle } 
 
 import { radius, spacing, useTheme } from '../theme';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost';
+/** `danger` is soft red, for deleting: the same weight as `secondary`, not a red alarm. */
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 /** `sm` is for a button that sits beside text in a list row, not under it. */
 export type ButtonSize = 'md' | 'sm';
 
@@ -35,11 +36,13 @@ export default function Button({
     primary: palette.primary,
     secondary: palette.surfaceAlt,
     ghost: 'transparent',
+    danger: palette.dangerSoft,
   };
   const foreground: Record<ButtonVariant, string> = {
     primary: palette.primaryText,
     secondary: palette.text,
     ghost: palette.primary,
+    danger: palette.danger,
   };
 
   return (
@@ -53,7 +56,8 @@ export default function Button({
         size === 'sm' && styles.small,
         {
           backgroundColor: background[variant],
-          borderColor: variant === 'ghost' ? 'transparent' : palette.border,
+          borderColor:
+            variant === 'ghost' ? 'transparent' : variant === 'danger' ? palette.dangerSoft : palette.border,
           opacity: isDisabled ? 0.55 : pressed ? 0.85 : hovered ? 0.92 : 1,
           width: fullWidth ? '100%' : undefined,
         },

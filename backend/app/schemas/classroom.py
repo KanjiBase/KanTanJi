@@ -120,6 +120,8 @@ class CreateTestRequest(BaseModel):
     classroom_ids: list[str] = []
     #: When students may start it. ``None`` opens it straight away.
     available_from: datetime | None = None
+    #: After this nobody can start it. ``None``: it never closes.
+    due_at: datetime | None = None
     questions: list[TestQuestionInput]
 
 
@@ -138,6 +140,9 @@ class UpdateTestRequest(BaseModel):
     available_from: datetime | None = None
     #: Set when `available_from` of `null` means "clear it" rather than "skip".
     clear_available_from: bool = False
+    due_at: datetime | None = None
+    #: The same for the deadline.
+    clear_due_at: bool = False
     questions: list[TestQuestionInput] | None = None
 
 
@@ -151,6 +156,9 @@ class TestListResponse(BaseModel):
 class CreateAssignmentRequest(BaseModel):
     title: str = Field(min_length=1, max_length=128)
     instructions: str = ""
+    #: Every class to set it for (`POST /assignments`). On
+    #: `POST /classrooms/{id}/assignments` the class in the path is used instead.
+    classroom_ids: list[str] = []
     kind: AssignmentKind
     #: deck_practice
     deck_id: str | None = None
@@ -167,9 +175,26 @@ class CreateAssignmentRequest(BaseModel):
 
 
 class UpdateAssignmentRequest(BaseModel):
+    """Every field is optional; omitted ones are left alone.
+
+    `kind` is the switch for the exercise: send it and the deck, exercise
+    type, lessons, length or test are all replaced by the fields sent with it.
+    """
+
     title: str | None = Field(default=None, min_length=1, max_length=128)
     instructions: str | None = None
+    #: At least one; homework has no template form.
+    classroom_ids: list[str] | None = None
+    kind: AssignmentKind | None = None
+    deck_id: str | None = None
+    mode: str | None = None
+    question_count: int | None = Field(default=None, ge=1, le=50)
+    lesson_keys: list[str] | None = Field(default=None, max_length=200)
+    max_level: int | None = Field(default=None, ge=0, le=2)
+    test_id: str | None = None
     due_at: datetime | None = None
+    #: Set when the deadline should be removed.
+    clear_due_at: bool = False
     min_pass_rate: float | None = Field(default=None, ge=0.0, le=1.0)
 
 

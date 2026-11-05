@@ -311,9 +311,6 @@ class Classroom(Base, TimestampMixin):
     members: Mapped[list["ClassroomMember"]] = relationship(
         back_populates="classroom", cascade="all, delete-orphan"
     )
-    assignments: Mapped[list["Assignment"]] = relationship(
-        back_populates="classroom", cascade="all, delete-orphan"
-    )
 
 
 class ClassroomMember(Base):
@@ -362,6 +359,9 @@ class Test(Base, TimestampMixin):
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     #: When students may start it. NULL means "as soon as it is set".
     available_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: The deadline: after it nobody can start the test. An attempt already
+    #: under way may still be handed in. NULL means it never closes.
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     classrooms: Mapped[list["Classroom"]] = relationship(secondary=test_classrooms)
     questions: Mapped[list["TestQuestion"]] = relationship(
@@ -451,17 +451,33 @@ class TestSubmission(Base):
     student: Mapped[User] = relationship(lazy="joined")
 
 
+#: Which classes a piece of homework is set for. Unlike a test, homework always
+#: has at least one: a class deleted from under it takes it along once it is
+#: the last (`ClassroomRepository.delete`).
+assignment_classrooms = Table(
+    "assignment_classrooms",
+    Base.metadata,
+    Column(
+        "assignment_id", Uuid, ForeignKey("assignments.id", ondelete="CASCADE"), primary_key=True
+    ),
+    Column(
+        "classroom_id",
+        Uuid,
+        ForeignKey("classrooms.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
+)
+
+
 class Assignment(Base, TimestampMixin):
     """Homework: something to do, by when, and how well."""
 
     __tablename__ = "assignments"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    classroom_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False, index=True
-    )
     teacher_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     title: Mapped[str] = mapped_column(String(128), nullable=False)
     instructions: Mapped[str] = mapped_column(Text, nullable=False, default="")
@@ -490,7 +506,7 @@ class Assignment(Base, TimestampMixin):
     #: Fraction of the available points needed to pass, 0..1.
     min_pass_rate: Mapped[float] = mapped_column(Float, nullable=False, default=0.6)
 
-    classroom: Mapped[Classroom] = relationship(back_populates="assignments")
+    classrooms: Mapped[list[Classroom]] = relationship(secondary=assignment_classrooms)
     test: Mapped["Test | None"] = relationship()
     submissions: Mapped[list["AssignmentSubmission"]] = relationship(
         back_populates="assignment", cascade="all, delete-orphan"
