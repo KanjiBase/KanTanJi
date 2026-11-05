@@ -8,6 +8,9 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 from app.api.deps import CurrentUserDep, DeckCatalogDep, OptionalUserDep, SessionDep
 from app.schemas.deck import (
     CreateCustomDeckRequest,
+    CsvDeckRequest,
+    CsvDeckResponse,
+    CsvIssuePublic,
     CustomDeckResponse,
     DeckDetailResponse,
     DeckListResponse,
@@ -17,6 +20,7 @@ from app.schemas.deck import (
     UpdateCustomDeckRequest,
 )
 from app.services.deck_catalog import DeckCatalog, DeckCatalogError
+from app.services.deck_csv import DeckCsvError, parse_deck_csv
 from app.services.deck_io import deck_to_document
 
 logger = logging.getLogger(__name__)
@@ -91,6 +95,31 @@ async def import_deck(
         deck=DeckSummary.from_meta(meta),
         imported_kanji=meta.kanji_count,
         imported_vocab=meta.vocab_count,
+    )
+
+
+@router.post("/import/csv", response_model=CsvDeckResponse)
+async def read_csv_deck(payload: CsvDeckRequest, _: CurrentUserDep) -> CsvDeckResponse:
+    """Read a sheet in the original spreadsheet format, exported as CSV.
+
+    Nothing is saved: the answer is the deck document, plus any rows that
+    could not be read, for the import screen to show before importing it
+    with ``POST /decks/import``. CSV and JSON therefore share one way into the
+    database. Signed-in only, like the import itself.
+    """
+    try:
+        deck = parse_deck_csv(payload.text)
+    except DeckCsvError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return CsvDeckResponse(
+        entries=deck.entries,
+        kanji_count=deck.kanji_count,
+        word_count=deck.word_count,
+        issues=[
+            CsvIssuePublic(row=item.row, severity=item.severity, message=item.message)
+            for item in deck.issues
+        ],
+        issue_count=deck.issue_count,
     )
 
 

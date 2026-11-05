@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import enum
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from pydantic import BaseModel, Field
 
@@ -31,6 +31,20 @@ class CareStage(str, enum.Enum):
     wilted = "wilted"
 
 
+class Rarity(str, enum.Enum):
+    """How rarely an item drops from a chest, rarest last.
+
+    Only a chest's odds depend on it: every item is still in the shop at its
+    price. The chance of each rarity lives with the prices, in
+    ``data/plants.json``.
+    """
+
+    common = "common"
+    rare = "rare"
+    epic = "epic"
+    legendary = "legendary"
+
+
 class Plant(BaseModel):
     """A catalogue entry in the shop."""
 
@@ -39,6 +53,7 @@ class Plant(BaseModel):
     name_ja: str
     emoji: str
     cost: int = Field(ge=0)
+    rarity: Rarity = Rarity.common
     category: str = "plants"
     description: str = ""
 
@@ -60,6 +75,9 @@ class GardenItem(BaseModel):
     planted_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     #: Set when the item was placed offline: the id the device knows it by.
     client_id: str | None = None
+    #: Placed from the inventory (a chest drop) rather than bought: removing it
+    #: puts it back on the shelf instead of refunding bamboo.
+    from_inventory: bool = False
 
 
 class GardenCare(BaseModel):
@@ -76,12 +94,41 @@ class GardenCare(BaseModel):
     last_practised_at: datetime | None = None
 
 
+class StreakDay(BaseModel):
+    """The practices finished on one local day that count towards the streak."""
+
+    day: date
+    #: Finished without a single mistake.
+    perfect: int = 0
+    #: Finished at the half-right mark or better, perfect ones included.
+    qualifying: int = 0
+
+
+class StreakOutcome(BaseModel):
+    """What one finished practice did to the streak."""
+
+    day: date
+    #: Whether that day now counts as practised.
+    day_complete: bool
+    #: True only for the practice that tipped the day over.
+    became_complete: bool = False
+    #: Chests this practice earned, by completing a run of seven days.
+    chests_awarded: int = 0
+
+
 class Garden(BaseModel):
     user_id: str
     bamboo: int = 0
     ground: Ground = Ground.grass
     items: list[GardenItem] = []
     care: GardenCare
+    #: Items owned but not in the scene: chest drops, and those taken back out.
+    inventory: dict[str, int] = {}
+    #: Chests earned and not opened yet.
+    chests: int = 0
+    #: Recent days with streak practice, oldest first. The device works out
+    #: "today" and the current run from these, in its own time zone.
+    streak_days: list[StreakDay] = []
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
@@ -101,3 +148,14 @@ class GardenRules(BaseModel):
     max_scale: float
     idle_hours: int
     recovery_sessions: int
+    #: The chest: the relative chance of each rarity, read from ``plants.json``.
+    drop_rates: dict[Rarity, float] = {}
+    #: Days in a row that earn a chest.
+    streak_days: int = 7
+    #: A day counts with this many practices without a mistake…
+    streak_perfect: int = 1
+    #: …or this many at ``streak_half_ratio`` or better.
+    streak_half_sessions: int = 3
+    streak_half_ratio: float = 0.5
+    #: Shorter practices do not count towards the streak.
+    streak_min_questions: int = 5

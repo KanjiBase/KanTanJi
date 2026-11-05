@@ -3,14 +3,22 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.db import models
-from app.models.garden import Garden, GardenCare, GardenItem, Ground, Plant
+from app.models.garden import (
+    Garden,
+    GardenCare,
+    GardenItem,
+    Ground,
+    Plant,
+    Rarity,
+    StreakDay,
+)
 
 
 class GardenRepository:
@@ -34,6 +42,7 @@ class GardenRepository:
             name_ja=row.name_ja,
             emoji=row.emoji,
             cost=row.cost,
+            rarity=Rarity(row.rarity) if row.rarity in Rarity._value2member_map_ else Rarity.common,
             category=row.category,
             description=row.description,
         )
@@ -42,11 +51,12 @@ class GardenRepository:
         """Upsert the shop catalogue, leaving plants that are still in use alone."""
         existing = {row.id: row for row in await self._session.scalars(select(models.Plant))}
         for plant in plants:
+            fields = plant.model_dump(mode="json")
             row = existing.get(plant.id)
             if row is None:
-                self._session.add(models.Plant(**plant.model_dump()))
+                self._session.add(models.Plant(**fields))
             else:
-                for field, value in plant.model_dump().items():
+                for field, value in fields.items():
                     setattr(row, field, value)
         await self._session.flush()
         return len(plants)
@@ -60,7 +70,7 @@ class GardenRepository:
         stmt = (
             select(models.Garden)
             .where(models.Garden.user_id == parsed)
-            .options(selectinload(models.Garden.items))
+            .options(selectinload(models.Garden.items), selectinload(models.Garden.inventory))
         )
         return await self._session.scalar(stmt)
 
@@ -72,6 +82,7 @@ class GardenRepository:
             user_id=uuid.UUID(user_id),
             bamboo=bamboo,
             items=[],
+            inventory=[],
             # A new garden starts healthy with the idle clock running: the care
             # streak begins at the recovery target, so nobody opens the garden
             # for the first time and finds it already needing to be rescued.
@@ -83,13 +94,22 @@ class GardenRepository:
         return garden
 
     @staticmethod
-    def to_domain(garden: models.Garden, care: GardenCare) -> Garden:
+    def to_domain(
+        garden: models.Garden, care: GardenCare, streak_days: list[StreakDay] | None = None
+    ) -> Garden:
         return Garden(
             user_id=str(garden.user_id),
             bamboo=garden.bamboo,
             ground=Ground(garden.ground),
             updated_at=garden.updated_at,
             care=care,
+            inventory={
+                row.plant_id: row.count
+                for row in sorted(garden.inventory, key=lambda r: r.plant_id)
+                if row.count > 0
+            },
+            chests=garden.chests,
+            streak_days=streak_days or [],
             items=[
                 GardenItem(
                     id=item.id,
@@ -100,6 +120,7 @@ class GardenRepository:
                     z=item.z,
                     planted_at=item.planted_at,
                     client_id=str(item.client_id) if item.client_id else None,
+                    from_inventory=item.from_inventory,
                 )
                 # Back to front, so the client can paint them in order.
                 for item in sorted(garden.items, key=lambda i: (i.z, i.id))
@@ -127,6 +148,7 @@ class GardenRepository:
         scale: float,
         z: int,
         client_id: uuid.UUID | None = None,
+        from_inventory: bool = False,
     ) -> models.GardenItem:
         item = models.GardenItem(
             user_id=garden.user_id,
@@ -136,6 +158,7 @@ class GardenRepository:
             scale=scale,
             z=z,
             client_id=client_id,
+            from_inventory=from_inventory,
         )
         garden.items.append(item)
         await self._session.flush()
@@ -147,6 +170,46 @@ class GardenRepository:
             delete(models.GardenItem).where(models.GardenItem.id == item.id)
         )
         await self._session.flush()
+
+    # -- inventory -------------------------------------------------------
+    def owned(self, garden: models.Garden, plant_id: str) -> int:
+        row = next((r for r in garden.inventory if r.plant_id == plant_id), None)
+        return row.count if row else 0
+
+    def add_owned(self, garden: models.Garden, plant_id: str, delta: int) -> None:
+        """Change how many of an item are on the shelf. Never below zero."""
+        row = next((r for r in garden.inventory if r.plant_id == plant_id), None)
+        if row is None:
+            row = models.GardenInventory(user_id=garden.user_id, plant_id=plant_id, count=0)
+            garden.inventory.append(row)
+        row.count = max(0, row.count + delta)
+
+    async def add_chest_drop(self, user_id: uuid.UUID, plant: Plant) -> None:
+        self._session.add(
+            models.ChestDrop(user_id=user_id, plant_id=plant.id, rarity=plant.rarity.value)
+        )
+        await self._session.flush()
+
+    # -- streak days ------------------------------------------------------
+    async def practice_day(self, user_id: uuid.UUID, day: date) -> models.PracticeDay:
+        row = await self._session.get(models.PracticeDay, (user_id, day))
+        if row is None:
+            row = models.PracticeDay(user_id=user_id, day=day, perfect=0, qualifying=0)
+            self._session.add(row)
+        return row
+
+    async def practice_days(
+        self, user_id: uuid.UUID, *, limit: int | None = None
+    ) -> list[models.PracticeDay]:
+        """A learner's practised days, newest first (all of them, or the latest few)."""
+        stmt = (
+            select(models.PracticeDay)
+            .where(models.PracticeDay.user_id == user_id)
+            .order_by(models.PracticeDay.day.desc())
+        )
+        if limit is not None:
+            stmt = stmt.limit(limit)
+        return list(await self._session.scalars(stmt))
 
     async def flush(self) -> None:
         await self._session.flush()

@@ -1,13 +1,14 @@
 import { meaningOf } from '../lib/meaning';
 import type { DeckDetail, QuizOption, QuizQuestion, VocabItem } from '../types';
 import { containsKanji, isTypableReading } from './kana';
+import { pickDistractors, type LessonOf } from './similarity';
 
 /**
  * Port of `backend/app/services/generators/`.
  *
- * Mirrors `tango_to_imi.py` and `tango_to_reading.py`. Keep the two in step —
- * in particular the distinct-meaning rule below, which is the thing that stops
- * a distractor from accidentally being a second correct answer.
+ * Mirrors `tango_to_imi.py`, `imi_to_tango.py` and `tango_to_reading.py`. Keep
+ * the two in step — in particular how distractors are chosen (`similarity.ts`),
+ * which is also what stops one from accidentally being a second right answer.
  */
 
 /** The answer the client must not show until the question has been answered. */
@@ -72,9 +73,13 @@ export function deckVocab(deck: DeckDetail, pool: PoolOptions = {}): VocabItem[]
     .filter((item) => meaningOf(item, pool.language) && item.surface);
 }
 
-/** Key used to detect meanings that would make an option indistinguishable. */
-function normaliseMeaning(meaning: string): string {
-  return meaning.toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+/** Which lesson each word of a course is taught in, for the similarity score. */
+function lessonLookup(deck: DeckDetail): LessonOf {
+  const lessons = new Map<string, string | null>();
+  for (const entry of deck.entries) {
+    for (const item of entry.vocab) lessons.set(item.id, entry.lesson ?? null);
+  }
+  return (item) => lessons.get(item.id) ?? null;
 }
 
 function promptFor(item: VocabItem, hideReading: boolean): QuizQuestion['prompt'] {
@@ -89,40 +94,36 @@ function promptFor(item: VocabItem, hideReading: boolean): QuizQuestion['prompt'
   };
 }
 
-export function tangoToImi(
-  deck: DeckDetail,
-  questionCount: number,
+/**
+ * One multiple-choice question per prompt word: the right option and the
+ * look-alikes `pickDistractors` finds for it. A word nothing can be told apart
+ * from (a deck of near-synonyms) is skipped rather than asked with one option.
+ */
+function choiceQuestions(
+  prompts: VocabItem[],
+  pool: VocabItem[],
   choiceCount: number,
-  poolOptions: PoolOptions = {},
+  meaning: (item: VocabItem) => string,
+  lessonOf: LessonOf,
+  build: (item: VocabItem) => Omit<QuizOption, 'id'>,
+  promptOf: (item: VocabItem) => QuizQuestion['prompt'],
 ): GeneratedOffline {
-  const pool = deckVocab(deck, poolOptions);
-  const meaning = (item: VocabItem) => meaningOf(item, poolOptions.language);
   const keys = new Map<string, AnswerKey>();
-  if (pool.length < 2) return { questions: [], keys };
+  const questions: QuizQuestion[] = [];
 
-  // One representative per distinct meaning, so distractors can never be a
-  // second correct answer.
-  const byMeaning = new Map<string, VocabItem>();
-  for (const item of pool) {
-    const key = normaliseMeaning(meaning(item));
-    if (!byMeaning.has(key)) byMeaning.set(key, item);
-  }
-
-  const options = Math.max(2, Math.min(choiceCount, byMeaning.size));
-  const prompts = sample(pool, questionCount);
-
-  const questions = prompts.map((prompt, index) => {
-    const correctKey = normaliseMeaning(meaning(prompt));
-    const distractors = sample(
-      [...byMeaning.keys()].filter((key) => key !== correctKey),
-      options - 1,
+  for (const prompt of prompts) {
+    const picked = pickDistractors(
+      prompt,
+      pool,
+      Math.max(1, choiceCount - 1),
+      meaning,
+      Math.random,
+      lessonOf,
     );
+    if (picked.length === 0) continue;
 
-    const correct: QuizOption = { id: newId(), text: meaning(prompt) };
-    const all = shuffle([
-      correct,
-      ...distractors.map((key) => ({ id: newId(), text: meaning(byMeaning.get(key)!) })),
-    ]);
+    const correct: QuizOption = { id: newId(), ...build(prompt) };
+    const options = shuffle([correct, ...picked.map((item) => ({ id: newId(), ...build(item) }))]);
 
     const id = newId();
     keys.set(id, {
@@ -133,18 +134,75 @@ export function tangoToImi(
       expectedText: null,
       points: 1,
     });
-
-    return {
+    questions.push({
       id,
-      index,
-      answer_type: 'choice' as const,
+      index: questions.length,
+      answer_type: 'choice',
       points: 1,
-      prompt: promptFor(prompt, false),
-      options: all,
-    };
-  });
-
+      prompt: promptOf(prompt),
+      options,
+    });
+  }
   return { questions, keys };
+}
+
+export function tangoToImi(
+  deck: DeckDetail,
+  questionCount: number,
+  choiceCount: number,
+  poolOptions: PoolOptions = {},
+): GeneratedOffline {
+  const pool = deckVocab(deck, poolOptions);
+  if (pool.length < 2) return { questions: [], keys: new Map() };
+  const meaning = (item: VocabItem) => meaningOf(item, poolOptions.language);
+
+  return choiceQuestions(
+    sample(pool, questionCount),
+    pool,
+    choiceCount,
+    meaning,
+    lessonLookup(deck),
+    (item) => ({ text: meaning(item) }),
+    (item) => promptFor(item, false),
+  );
+}
+
+/** The words meaning → word asks for: those with kanji to tell apart. */
+export function meaningToWordPool(deck: DeckDetail, pool: PoolOptions = {}): VocabItem[] {
+  return deckVocab(deck, pool).filter((item) => containsKanji(item.surface));
+}
+
+/**
+ * Meaning → word: the meaning is shown, the word is picked from look-alikes.
+ * Mirrors `imi_to_tango.py`. The options carry their furigana for after the
+ * answer; the prompt carries nothing of the word, which is the answer.
+ */
+export function imiToTango(
+  deck: DeckDetail,
+  questionCount: number,
+  choiceCount: number,
+  poolOptions: PoolOptions = {},
+): GeneratedOffline {
+  const pool = meaningToWordPool(deck, poolOptions);
+  if (pool.length < 2) return { questions: [], keys: new Map() };
+  const meaning = (item: VocabItem) => meaningOf(item, poolOptions.language);
+
+  return choiceQuestions(
+    sample(pool, questionCount),
+    pool,
+    choiceCount,
+    meaning,
+    lessonLookup(deck),
+    (item) => ({ text: item.surface, segments: item.segments }),
+    (item) => ({
+      vocab_id: item.id,
+      kanji: '',
+      surface: '',
+      reading: '',
+      segments: [],
+      meaning: meaning(item),
+    }),
+  );
 }
 
 export function tangoToReading(
@@ -184,7 +242,7 @@ export function tangoToReading(
   return { questions, keys };
 }
 
-export const OFFLINE_MODES = ['tango_to_imi', 'tango_to_reading'] as const;
+export const OFFLINE_MODES = ['tango_to_imi', 'tango_to_reading', 'imi_to_tango'] as const;
 export type OfflineMode = (typeof OFFLINE_MODES)[number];
 
 export function isOfflineMode(mode: string): mode is OfflineMode {

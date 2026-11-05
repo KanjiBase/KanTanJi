@@ -11,8 +11,10 @@ from sqlalchemy.orm import selectinload
 
 from app.db import models
 from app.models.classroom import (
+    AcceptedAnswer,
     AnswerType,
     Assignment,
+    AttemptRecord,
     AssignmentKind,
     SubmissionSummary,
     Test,
@@ -63,6 +65,7 @@ class AssessmentRepository:
         title: str,
         description: str,
         available_from: datetime | None,
+        due_at: datetime | None = None,
     ) -> models.Test:
         # `questions=[]` and `classrooms=[]` are set while the object is still
         # transient, which marks both collections loaded; assigning them after
@@ -72,6 +75,7 @@ class AssessmentRepository:
             title=title,
             description=description,
             available_from=available_from,
+            due_at=due_at,
             questions=[],
             classrooms=[],
         )
@@ -191,6 +195,23 @@ class AssessmentRepository:
         )
         return list(await self._session.scalars(stmt))
 
+    async def test_attempts(
+        self, test_id: uuid.UUID, student_id: uuid.UUID
+    ) -> list[AttemptRecord]:
+        """Every time one student sat one test directly, newest first."""
+        stmt = (
+            select(models.TestSubmission)
+            .where(
+                models.TestSubmission.test_id == test_id,
+                models.TestSubmission.student_id == student_id,
+            )
+            .order_by(models.TestSubmission.submitted_at.desc())
+        )
+        return [
+            AttemptRecord(submitted_at=row.submitted_at, score=row.score, max_score=row.max_score)
+            for row in await self._session.scalars(stmt)
+        ]
+
     async def replace_questions(self, test: models.Test, questions: list[dict]) -> models.Test:
         """Swap the whole question set. Editing a test always rewrites it.
 
@@ -211,6 +232,8 @@ class AssessmentRepository:
                 prompt=item["prompt"],
                 prompt_note=item.get("prompt_note", ""),
                 expected_text=item.get("expected_text"),
+                kana_answer=item.get("kana_answer"),
+                accepted_answers=list(item.get("accepted_answers") or []),
                 points=float(item.get("points", 1.0)),
             )
             self._session.add(question)
@@ -235,7 +258,14 @@ class AssessmentRepository:
         await self._session.flush()
 
     @staticmethod
-    def test_to_domain(test: models.Test, *, include_answers: bool) -> Test:
+    def test_to_domain(
+        test: models.Test,
+        *,
+        include_answers: bool,
+        visible_classrooms: set[uuid.UUID] | None = None,
+    ) -> Test:
+        """``visible_classrooms`` limits the classes named to these: a student
+        is told about the classes they are in, not every class it is set for."""
         questions = [
             TestQuestion(
                 id=str(question.id),
@@ -245,6 +275,12 @@ class AssessmentRepository:
                 prompt_note=question.prompt_note,
                 points=question.points,
                 expected_text=question.expected_text if include_answers else None,
+                kana_answer=question.kana_answer if include_answers else None,
+                accepted_answers=(
+                    [AcceptedAnswer(**item) for item in question.accepted_answers or []]
+                    if include_answers
+                    else []
+                ),
                 options=[
                     TestOption(
                         id=str(option.id),
@@ -256,17 +292,19 @@ class AssessmentRepository:
             )
             for question in test.questions
         ]
+        rooms = _named(test.classrooms, visible_classrooms)
         return Test(
             id=str(test.id),
             title=test.title,
             description=test.description,
             teacher_id=str(test.teacher_id),
-            classroom_ids=[str(room.id) for room in test.classrooms],
-            classroom_names=[room.name for room in test.classrooms],
+            classroom_ids=[str(room.id) for room in rooms],
+            classroom_names=[room.name for room in rooms],
             question_count=len(questions),
             total_points=sum(question.points for question in questions),
             questions=questions,
             available_from=test.available_from,
+            due_at=test.due_at,
             created_at=test.created_at,
         )
 
@@ -281,31 +319,44 @@ class AssessmentRepository:
             select(models.Assignment)
             .where(models.Assignment.id == parsed)
             .options(
-                selectinload(models.Assignment.classroom),
+                selectinload(models.Assignment.classrooms),
                 selectinload(models.Assignment.test),
             )
         )
         return await self._session.scalar(stmt)
 
     async def for_classrooms(self, classroom_ids: list[uuid.UUID]) -> list[models.Assignment]:
+        """Homework set for any of these classes, each once."""
         if not classroom_ids:
             return []
+        set_for = select(models.assignment_classrooms.c.assignment_id).where(
+            models.assignment_classrooms.c.classroom_id.in_(classroom_ids)
+        )
         stmt = (
             select(models.Assignment)
-            .where(models.Assignment.classroom_id.in_(classroom_ids))
+            .where(models.Assignment.id.in_(set_for))
             .options(
-                selectinload(models.Assignment.classroom),
+                selectinload(models.Assignment.classrooms),
                 selectinload(models.Assignment.test),
             )
             .order_by(models.Assignment.due_at.nulls_last(), models.Assignment.created_at)
         )
         return list(await self._session.scalars(stmt))
 
-    async def create_assignment(self, **fields) -> models.Assignment:
-        assignment = models.Assignment(**fields, submissions=[])
+    async def create_assignment(
+        self, classrooms: list[models.Classroom], **fields
+    ) -> models.Assignment:
+        # Both collections set while transient, so neither lazy-loads later.
+        assignment = models.Assignment(**fields, classrooms=list(classrooms), submissions=[])
         self._session.add(assignment)
         await self._session.flush()
         return assignment
+
+    async def set_assignment_classrooms(
+        self, assignment: models.Assignment, classrooms: list[models.Classroom]
+    ) -> None:
+        assignment.classrooms = list(classrooms)
+        await self._session.flush()
 
     async def delete_assignment(self, assignment: models.Assignment) -> None:
         await self._session.delete(assignment)
@@ -393,6 +444,30 @@ class AssessmentRepository:
             for assignment_id, students in grouped.items()
         }
 
+    async def attempts(
+        self, assignment_id: uuid.UUID, student_id: uuid.UUID
+    ) -> list[AttemptRecord]:
+        """Every attempt one student made at one piece of homework, newest first."""
+        stmt = (
+            select(models.AssignmentSubmission)
+            .where(
+                models.AssignmentSubmission.assignment_id == assignment_id,
+                models.AssignmentSubmission.student_id == student_id,
+            )
+            .order_by(models.AssignmentSubmission.submitted_at.desc())
+        )
+        return [
+            AttemptRecord(
+                submitted_at=row.submitted_at,
+                score=row.score,
+                max_score=row.max_score,
+                passed=row.passed,
+                late=row.late,
+                offline=row.completed_offline,
+            )
+            for row in await self._session.scalars(stmt)
+        ]
+
     async def attempt_count(self, assignment_id: uuid.UUID, student_id: uuid.UUID) -> int:
         stmt = (
             select(func.count())
@@ -414,11 +489,13 @@ class AssessmentRepository:
         my_submission: SubmissionSummary | None = None,
         submissions: list[SubmissionSummary] | None = None,
         class_size: int | None = None,
+        visible_classrooms: set[uuid.UUID] | None = None,
     ) -> Assignment:
+        rooms = _named(assignment.classrooms, visible_classrooms)
         return Assignment(
             id=str(assignment.id),
-            classroom_id=str(assignment.classroom_id),
-            classroom_name=assignment.classroom.name if assignment.classroom else "",
+            classroom_ids=[str(room.id) for room in rooms],
+            classroom_names=[room.name for room in rooms],
             title=assignment.title,
             instructions=assignment.instructions,
             kind=AssignmentKind(assignment.kind.value),
@@ -443,3 +520,11 @@ class AssessmentRepository:
                 sum(1 for item in submissions if item.passed) if submissions is not None else None
             ),
         )
+
+
+def _named(
+    rooms: list[models.Classroom], visible: set[uuid.UUID] | None
+) -> list[models.Classroom]:
+    """The classes to name, alphabetically: all of them, or those in ``visible``."""
+    shown = [room for room in rooms if visible is None or room.id in visible]
+    return sorted(shown, key=lambda room: room.name.lower())

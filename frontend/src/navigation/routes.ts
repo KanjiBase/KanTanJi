@@ -9,13 +9,13 @@ import DeckImportScreen from '../screens/DeckImportScreen';
 import DeckLibraryScreen from '../screens/DeckLibraryScreen';
 import GardenScreen from '../screens/GardenScreen';
 import HomeScreen from '../screens/HomeScreen';
+import HomeworkEditorScreen from '../screens/HomeworkEditorScreen';
 import HomeworkScreen from '../screens/HomeworkScreen';
 import LoginScreen from '../screens/LoginScreen';
 import QuizScreen from '../screens/QuizScreen';
 import ReaderScreen from '../screens/ReaderScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import TestEditorScreen from '../screens/TestEditorScreen';
-import TestsScreen from '../screens/TestsScreen';
 
 /**
  * Route table. Adding a screen = adding one entry here plus the component;
@@ -45,12 +45,14 @@ export type RouteParamList = {
   garden: undefined;
   classes: undefined;
   classroom: { classroomId?: string } | undefined;
-  tests: undefined;
   /**
    * The test editor. With no `testId` it creates; `templateId` prefills a copy,
    * and `classroomId` preselects the class you came from.
    */
   testEditor: { testId?: string; templateId?: string; classroomId?: string } | undefined;
+  /** The homework editor: `assignmentId` edits, and `classroomId` preselects a class. */
+  homeworkEditor: { assignmentId?: string; classroomId?: string } | undefined;
+  /** Homework and tests, on two tabs — for students and teachers alike. */
   homework: { tab?: 'homework' | 'tests' } | undefined;
   settings: undefined;
 };
@@ -86,14 +88,14 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
   homework: { component: HomeworkScreen, requiresAuth: true },
   garden: { component: GardenScreen, requiresAuth: true },
   classroom: { component: ClassroomScreen, requiresAuth: true, requiresOnline: true },
-  tests: {
-    component: TestsScreen,
+  // The editors are reached from the Homework page rather than the menu: you
+  // always arrive knowing whether you are creating or editing.
+  homeworkEditor: {
+    component: HomeworkEditorScreen,
     requiresAuth: true,
     requiresOnline: true,
     roles: ['teacher', 'admin'],
   },
-  // Reached from the Tests list rather than the menu: you always arrive here
-  // knowing whether you are creating or editing.
   testEditor: {
     component: TestEditorScreen,
     requiresAuth: true,
@@ -122,7 +124,7 @@ export type MenuGroup = {
  * "what is it called" are one decision instead of two that can disagree. The
  * routes deliberately missing are `quiz` (reached by choosing a deck, so you
  * always know what you are about to practise), `classroom` (opened from the
- * class list) and `login`.
+ * class list), the two editors (opened from the Homework page) and `login`.
  *
  * Grouping is for legibility: a teacher has ten entries, and four short lists
  * scan far better than one long one.
@@ -147,8 +149,7 @@ const MENU_GROUPS: MenuGroup[] = [
     titleKey: 'nav.groupClass',
     items: [
       { route: 'classes', labelKey: 'nav.classes' },
-      // Teachers only — `roles` on the route filters this out for everyone else.
-      { route: 'tests', labelKey: 'tests.title' },
+      // Homework and tests share one page, on two tabs.
       { route: 'homework', labelKey: 'nav.homework' },
     ],
   },

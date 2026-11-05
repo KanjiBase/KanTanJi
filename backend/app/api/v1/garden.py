@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import CurrentUserDep, GardenServiceDep, SessionDep
 from app.schemas.garden import (
+    ChestResponse,
     GardenResponse,
     GroundRequest,
     PlaceItemRequest,
@@ -47,7 +48,12 @@ async def place_item(
 ) -> GardenResponse:
     try:
         updated = await garden.place(
-            user.id, plant_id=payload.plant_id, x=payload.x, y=payload.y, scale=payload.scale
+            user.id,
+            plant_id=payload.plant_id,
+            x=payload.x,
+            y=payload.y,
+            scale=payload.scale,
+            from_inventory=payload.from_inventory,
         )
     except GardenError as exc:
         raise _bad_request(exc) from exc
@@ -103,6 +109,23 @@ async def clear_garden(
     updated = await garden.clear_all(user.id)
     await session.commit()
     return GardenResponse.from_garden(updated)
+
+
+@router.post("/chests/open", response_model=ChestResponse)
+async def open_chest(
+    user: CurrentUserDep, garden: GardenServiceDep, session: SessionDep
+) -> ChestResponse:
+    """Open one chest. The roll happens here, never on the device, so a chest
+    needs a connection — and a retried request cannot open the same one twice,
+    because each opening takes a chest."""
+    try:
+        plant, updated = await garden.open_chest(user.id)
+    except GardenError as exc:
+        raise _bad_request(exc) from exc
+    await session.commit()
+    return ChestResponse(
+        plant=plant, rarity=plant.rarity, garden=GardenResponse.from_garden(updated)
+    )
 
 
 @router.put("/ground", response_model=GardenResponse)

@@ -8,17 +8,16 @@ created when missing. Library decks are not seeded: they come from KanjiBase
 
 from __future__ import annotations
 
-import json
 import logging
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.models.garden import Plant
 from app.models.user import UserRole
 from app.repositories.garden_repository import GardenRepository
 from app.repositories.user_repository import UserRepository
 from app.services.auth_service import AuthError, AuthService
+from app.services.garden_catalogue import CatalogueError, load_catalogue
 
 logger = logging.getLogger(__name__)
 
@@ -29,19 +28,12 @@ async def seed_plants(session: AsyncSession, settings: Settings) -> int:
         logger.warning("Plant catalogue %s does not exist", path)
         return 0
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        logger.error("Could not read plant catalogue %s: %s", path, exc)
+        catalogue = load_catalogue(path)
+    except CatalogueError as exc:
+        logger.error("%s", exc)
         return 0
 
-    plants: list[Plant] = []
-    for item in raw:
-        try:
-            plants.append(Plant.model_validate(item))
-        except ValueError as exc:
-            logger.error("Skipping malformed plant entry: %s", exc)
-
-    count = await GardenRepository(session).replace_catalogue(plants)
+    count = await GardenRepository(session).replace_catalogue(catalogue.plants)
     logger.info("Seeded %d plant(s)", count)
     return count
 

@@ -38,6 +38,8 @@ export type SyncReport = {
   pulled: boolean;
   /** Bamboo the server actually paid for synced practice. */
   bambooAwarded: number;
+  /** Chests the synced practice earned, by completing a streak. */
+  chestsAwarded: number;
 };
 
 /** Signed out or the session expired: the queue is kept for the next sign-in. */
@@ -50,6 +52,7 @@ type OperationResult = {
   replayed: boolean;
   reason: string | null;
   bamboo_awarded: number;
+  streak?: { chests_awarded: number } | null;
 };
 
 type SyncResponse = { results: OperationResult[]; garden: GardenState; server_time: string };
@@ -81,6 +84,7 @@ async function push(report: SyncReport): Promise<void> {
         });
       } else {
         report.bambooAwarded += result.bamboo_awarded ?? 0;
+        report.chestsAwarded += result.streak?.chests_awarded ?? 0;
       }
     }
     // An entry so malformed the server could not read its id comes back with
@@ -137,7 +141,13 @@ export function runSync(options: {
   if (running) return running;
 
   const work = async (): Promise<SyncReport> => {
-    const report: SyncReport = { pushed: 0, rejected: [], pulled: false, bambooAwarded: 0 };
+    const report: SyncReport = {
+      pushed: 0,
+      rejected: [],
+      pulled: false,
+      bambooAwarded: 0,
+      chestsAwarded: 0,
+    };
     try {
       if (options.signedIn) await push(report);
       if (options.pull) {

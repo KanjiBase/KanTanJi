@@ -21,6 +21,10 @@ httpx==0.28.1
 gspread==6.1.4
 google-auth==2.40.3
 
+# teachers' regular expressions in typed test answers: unlike `re`, it can
+# time out (app/services/answer_matching.py)
+regex==2026.9.29
+
 # generators
 anki==25.9.2
 weasyprint==66.0

@@ -10,6 +10,7 @@ from __future__ import annotations
 from testlib import library_deck  # isort: skip
 
 import asyncio
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -478,6 +479,174 @@ with TestClient(app) as client:
     # A student must never see the results sheet.
     assert client.get("/api/v1/tests", headers=student["auth"]).status_code == 403
 
+    # ------------------------------------- typed answers, several right --
+    print()
+    print("--- typed answers that accept more than one form ---")
+    several = {
+        "title": "Several right answers",
+        "classroom_ids": [classroom["id"]],
+        "questions": [
+            {
+                "answer_type": "text",
+                "prompt": "student",
+                "expected_text": "学生",
+                "accept_kana": True,  # left for the server to work out
+                "accepted_answers": [
+                    {"text": "生徒"},
+                    {"text": "   "},  # the editor's spare row
+                    {"text": "生徒"},  # the same again
+                    {"text": "（学|がく）せい", "is_pattern": True},
+                ],
+            },
+            {
+                "answer_type": "text",
+                "prompt": "prvák",
+                "expected_text": "first-year student",
+                "accept_kana": True,  # no kanji, so nothing to do
+                "accepted_answers": [
+                    {"text": "(first[- ]year|freshman)( student)?", "is_pattern": True}
+                ],
+            },
+        ],
+    }
+    made = client.post("/api/v1/tests", json=several, headers=teacher["auth"])
+    assert made.status_code == 201, made.text
+    several_test = made.json()
+    kana_question, english_question = several_test["questions"]
+    assert kana_question["kana_answer"] == "がくせい", kana_question
+    assert [row["text"] for row in kana_question["accepted_answers"]] == ["生徒", "（学|がく）せい"]
+    assert english_question["kana_answer"] is None
+    print(
+        f"saved: kana form {kana_question['kana_answer']}, "
+        f"{len(kana_question['accepted_answers'])} more answers (blank and repeated rows dropped)"
+    )
+
+    as_student = client.get(f"/api/v1/tests/{several_test['id']}", headers=student["auth"]).json()
+    for question in as_student["questions"]:
+        assert question["kana_answer"] is None and question["accepted_answers"] == [], question
+    print("students see none of the accepted answers")
+
+    def sit(student_answers: dict[str, str]) -> dict[str, dict]:
+        """Hand in one paper; the results keyed by prompt."""
+        paper = client.post(
+            f"/api/v1/tests/{several_test['id']}/attempts", headers=student["auth"]
+        ).json()
+        prompt_of = {q["id"]: q["prompt"]["surface"] for q in paper["questions"]}
+        response = client.post(
+            f"/api/v1/quiz/sessions/{paper['id']}/submit",
+            json={
+                "answers": [
+                    {"question_id": qid, "text": student_answers[prompt]}
+                    for qid, prompt in prompt_of.items()
+                ]
+            },
+            headers=student["auth"],
+        )
+        assert response.status_code == 200, response.text
+        return {prompt_of[r["question_id"]]: r for r in response.json()["results"]}
+
+    # The answer box: kana for 学生 (romaji converts, an IME enters kanji), a
+    # plain box for an answer in Latin letters, which kana would garble.
+    paper = client.post(f"/api/v1/tests/{several_test['id']}/attempts", headers=student["auth"]).json()
+    boxes = {q["prompt"]["surface"]: q["typed_input"] for q in paper["questions"]}
+    assert boxes == {"student": "kana", "prvák": "text"}, boxes
+    print(f"answer boxes: {boxes}")
+
+    for kana_typed, english_typed, expected in [
+        ("学生", "Freshman", (1.0, "学生", 1.0)),
+        ("ガクセイ", "first year student", (1.0, "がくせい", 1.0)),
+        ("生徒", "First-Year", (1.0, "生徒", 1.0)),
+        ("学せい", "second-year student", (1.0, "学生", 0.0)),
+        ("がくせー", "first-year studnt", (0.5, "がくせい", 0.5)),
+    ]:
+        marked = sit({"student": kana_typed, "prvák": english_typed})
+        kana_result, english_result = marked["student"], marked["prvák"]
+        got = (kana_result["score"], kana_result["expected_text"], english_result["score"])
+        print(f"{kana_typed} / {english_typed} -> {got}")
+        assert got == expected, (kana_typed, english_typed, got)
+        # A pattern is never shown as the right answer.
+        for result in marked.values():
+            assert "|" not in (result["expected_text"] or ""), result
+
+    for bad, why in [
+        ([{"text": "(がく", "is_pattern": True}], "a pattern that does not compile"),
+        ([{"text": "がくせい|", "is_pattern": True}], "a pattern that matches an empty answer"),
+    ]:
+        payload = {
+            **several,
+            "questions": [{**several["questions"][0], "accepted_answers": bad}],
+        }
+        response = client.post("/api/v1/tests", json=payload, headers=teacher["auth"])
+        assert response.status_code == 400, (why, response.text)
+        print(f"rejected ({why}): {response.json()['detail']}")
+    for question, why in [
+        ({"expected_text": "鬱", "accept_kana": True}, "kana asked for, reading not known"),
+        ({"accept_kana": True, "kana_answer": "学せい"}, "a kana form with kanji in it"),
+    ]:
+        payload = {
+            **several,
+            "questions": [{**several["questions"][0], "accepted_answers": [], **question}],
+        }
+        response = client.post("/api/v1/tests", json=payload, headers=teacher["auth"])
+        assert response.status_code == 400, (why, response.text)
+        print(f"rejected ({why}): {response.json()['detail']}")
+
+    # A form the teacher typed is kept as typed.
+    typed_kana = client.post(
+        "/api/v1/tests",
+        json={
+            **several,
+            "questions": [{**several["questions"][0], "kana_answer": "がくせい "}],
+        },
+        headers=teacher["auth"],
+    )
+    assert typed_kana.json()["questions"][0]["kana_answer"] == "がくせい", typed_kana.text
+
+    # The editor's preview: the same grading, before anything is saved.
+    def preview(**body) -> dict:
+        response = client.post("/api/v1/tests/answer-preview", json=body, headers=teacher["auth"])
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    draft = {
+        "expected_text": "学生",
+        "accept_kana": True,
+        "accepted_answers": [{"text": "(がく", "is_pattern": True}, {"text": "生徒"}],
+    }
+    shown = preview(**draft, sample="生徒")
+    assert shown["has_kanji"] and shown["kana_form"] == "がくせい" and shown["guessed"] == []
+    assert [p["index"] for p in shown["pattern_problems"]] == [0], shown
+    assert shown["sample"] == {
+        "credit": 1.0, "matched_by": "accepted", "matched_index": 1, "compared_with": "生徒"
+    }, shown["sample"]
+    assert preview(**draft, sample="ガクセイ")["sample"]["matched_by"] == "kana"
+    near = preview(**draft, sample="がくせー")["sample"]
+    assert near["credit"] == 0.5 and near["compared_with"] == "がくせい", near
+    assert preview(**draft, sample="ねこ")["sample"]["credit"] == 0.0
+    pattern = preview(
+        expected_text="学生",
+        accepted_answers=[{"text": "生徒"}, {"text": "(がく|学)(せい|生)", "is_pattern": True}],
+        sample="がく生",
+    )["sample"]
+    assert pattern["matched_by"] == "pattern" and pattern["matched_index"] == 1, pattern
+    print(f"preview: kana form {shown['kana_form']}, a broken pattern flagged, samples scored")
+
+    # 天 is no word of its own in the course, so its reading is a guess; a
+    # kanji the library does not have leaves no kana form at all.
+    guess = preview(expected_text="天", accept_kana=True)
+    assert guess["kana_form"] == "てん" and guess["guessed"] == [
+        {"character": "天", "reading": "てん"}
+    ], guess
+    unknown = preview(expected_text="鬱", accept_kana=True)
+    assert unknown["kana_form"] is None and unknown["unknown"] == ["鬱"], unknown
+    print("preview: a lone kanji's reading is flagged as a guess, an unknown one has none")
+
+    refused = client.post(
+        "/api/v1/tests/answer-preview", json={"expected_text": "学生"}, headers=student["auth"]
+    )
+    assert refused.status_code == 403, refused.status_code
+    print("students cannot use the preview")
+
     # ---------------------------------------------------------- homework --
     print("\n--- homework ---")
     due = datetime.now(timezone.utc) + timedelta(days=7)
@@ -617,6 +786,192 @@ with TestClient(app) as client:
         f"/api/v1/assignments/{assignment['id']}/attempts", headers=other_teacher["auth"]
     ).status_code == 404
 
+    # ------------------------------- many classes, editing, history --
+    print("\n--- homework for many classes, editing, attempt history ---")
+    both_classes = client.post(
+        "/api/v1/assignments",
+        json={
+            "title": "Shared drill",
+            "classroom_ids": [second["id"], classroom["id"]],
+            "kind": "test",
+            "test_id": test["id"],
+            "min_pass_rate": 0.5,
+        },
+        headers=teacher["auth"],
+    )
+    assert both_classes.status_code == 201, both_classes.text
+    shared = both_classes.json()
+    assert shared["classroom_names"] == sorted(
+        [classroom["name"], second["name"]], key=str.lower
+    ), shared["classroom_names"]
+    print(f"set one piece of homework for {shared['classroom_names']}")
+
+    nowhere = client.post(
+        "/api/v1/assignments",
+        json={"title": "x", "classroom_ids": [], "kind": "test", "test_id": test["id"]},
+        headers=teacher["auth"],
+    )
+    assert nowhere.status_code == 400, nowhere.text
+    print(f"homework for no class -> {nowhere.status_code}: {nowhere.json()['detail']}")
+
+    # The student is in one of the two classes and is told only about that one.
+    seen = {item["id"]: item for item in client.get(
+        "/api/v1/assignments", headers=student["auth"]
+    ).json()["assignments"]}
+    assert seen[shared["id"]]["classroom_names"] == [classroom["name"]], seen[shared["id"]]
+    tests_seen = {item["id"]: item for item in client.get(
+        "/api/v1/tests/available", headers=student["auth"]
+    ).json()}
+    assert tests_seen[test["id"]]["classroom_names"] == [classroom["name"]]
+    print("a student is told only about their own class, for homework and tests alike")
+
+    # Everything can be changed: turn it into deck practice, change the deadline.
+    deadline = (datetime.now(timezone.utc) + timedelta(days=3)).isoformat()
+    edited = client.patch(
+        f"/api/v1/assignments/{shared['id']}",
+        json={
+            "title": "Shared drill, revised",
+            "kind": "deck_practice",
+            "deck_id": deck_id,
+            "mode": "tango_to_imi",
+            "question_count": 6,
+            "due_at": deadline,
+            "min_pass_rate": 0.7,
+        },
+        headers=teacher["auth"],
+    )
+    assert edited.status_code == 200, edited.text
+    edited = edited.json()
+    assert edited["kind"] == "deck_practice" and edited["test_id"] is None
+    assert edited["test_title"] is None and edited["deck_title"], edited
+    assert edited["question_count"] == 6 and edited["min_pass_rate"] == 0.7
+    print(f"edited into deck practice on {edited['deck_title']!r}, {edited['question_count']} questions")
+
+    back = client.patch(
+        f"/api/v1/assignments/{shared['id']}",
+        json={"kind": "test", "test_id": test["id"], "clear_due_at": True},
+        headers=teacher["auth"],
+    ).json()
+    assert back["kind"] == "test" and back["deck_id"] is None and back["mode"] is None
+    assert back["test_title"] == test["title"] and back["due_at"] is None
+    print("and back into the test, with the deadline cleared")
+
+    # Taking a class away hides it from that class's students.
+    narrowed = client.patch(
+        f"/api/v1/assignments/{shared['id']}",
+        json={"classroom_ids": [second["id"]]},
+        headers=teacher["auth"],
+    )
+    assert narrowed.status_code == 200 and narrowed.json()["classroom_ids"] == [second["id"]]
+    ids = {item["id"] for item in client.get(
+        "/api/v1/assignments", headers=student["auth"]
+    ).json()["assignments"]}
+    assert shared["id"] not in ids
+    print("moved to the other class only: the student no longer sees it")
+    for body, why in [
+        ({"classroom_ids": []}, "no class at all"),
+        ({"kind": "deck_practice", "deck_id": deck_id, "mode": "nope"}, "an unknown exercise"),
+    ]:
+        refused = client.patch(
+            f"/api/v1/assignments/{shared['id']}", json=body, headers=teacher["auth"]
+        )
+        assert refused.status_code == 400, (why, refused.text)
+        print(f"edit refused ({why})")
+    assert client.patch(
+        f"/api/v1/assignments/{shared['id']}",
+        json={"title": "mine now"},
+        headers=other_teacher["auth"],
+    ).status_code == 404
+    client.patch(
+        f"/api/v1/assignments/{shared['id']}",
+        json={"classroom_ids": [classroom["id"], second["id"]]},
+        headers=teacher["auth"],
+    )
+
+    # Every attempt, not just the best one, newest first.
+    history = client.get(
+        f"/api/v1/assignments/{assignment['id']}/attempts",
+        params={"student_id": student["id"]},
+        headers=teacher["auth"],
+    )
+    assert history.status_code == 200, history.text
+    rows = history.json()
+    assert len(rows) == 2, rows
+    assert rows[0]["submitted_at"] >= rows[1]["submitted_at"]
+    assert [row["score"] for row in rows] == [2.0, 3.0], "the worse retry, then the first try"
+    print(f"homework history: {[(row['score'], row['passed']) for row in rows]}")
+    test_history = client.get(
+        f"/api/v1/tests/{test['id']}/attempts",
+        params={"student_id": student["id"]},
+        headers=teacher["auth"],
+    ).json()
+    assert len(test_history) == 2 and all(row["passed"] is None for row in test_history)
+    print(f"test history: {[row['score'] for row in test_history]}")
+    assert client.get(
+        f"/api/v1/assignments/{assignment['id']}/attempts",
+        params={"student_id": student["id"]},
+        headers=student["auth"],
+    ).status_code == 403
+    assert client.get(
+        f"/api/v1/tests/{test['id']}/attempts",
+        params={"student_id": student["id"]},
+        headers=other_teacher["auth"],
+    ).status_code == 404
+    print("only the author reads the history")
+
+    # ------------------------------------------------- test deadlines --
+    print("\n--- test deadlines ---")
+    past = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    for body, why in [
+        ({"due_at": past}, "a deadline in the past"),
+        (
+            {
+                "available_from": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
+                "due_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+            },
+            "a deadline before it opens",
+        ),
+    ]:
+        refused = client.patch(f"/api/v1/tests/{test['id']}", json=body, headers=teacher["auth"])
+        assert refused.status_code == 400, (why, refused.text)
+        print(f"refused ({why}): {refused.json()['detail']}")
+    refused = client.post(
+        "/api/v1/tests",
+        json={**test_payload, "classroom_ids": [classroom["id"]], "due_at": past},
+        headers=teacher["auth"],
+    )
+    assert refused.status_code == 400, refused.text
+
+    # A deadline two seconds away, then wait for it.
+    soon = datetime.now(timezone.utc) + timedelta(seconds=2)
+    timed = client.patch(
+        f"/api/v1/tests/{test['id']}", json={"due_at": soon.isoformat()}, headers=teacher["auth"]
+    )
+    assert timed.status_code == 200 and timed.json()["due_at"], timed.text
+    listed = {item["id"]: item for item in client.get(
+        "/api/v1/tests/available", headers=student["auth"]
+    ).json()}
+    assert listed[test["id"]]["is_closed"] is False and listed[test["id"]]["due_at"]
+    time.sleep(2.5)
+    listed = {item["id"]: item for item in client.get(
+        "/api/v1/tests/available", headers=student["auth"]
+    ).json()}
+    assert listed[test["id"]]["is_closed"] is True
+    late_start = client.post(f"/api/v1/tests/{test['id']}/attempts", headers=student["auth"])
+    assert late_start.status_code == 400, late_start.text
+    print(f"after the deadline: is_closed, and starting -> {late_start.json()['detail']}")
+
+    # A passed deadline left alone does not block other edits; clearing reopens.
+    renamed = client.patch(
+        f"/api/v1/tests/{test['id']}", json={"title": test["title"]}, headers=teacher["auth"]
+    )
+    assert renamed.status_code == 200, renamed.text
+    reopened = client.patch(
+        f"/api/v1/tests/{test['id']}", json={"clear_due_at": True}, headers=teacher["auth"]
+    )
+    assert reopened.status_code == 200 and reopened.json()["due_at"] is None
+    print("other edits still go through; clearing the deadline reopens it")
+
     # ---------------------------------------------------------- clean up --
     print("\n--- removal ---")
     removed = client.delete(
@@ -628,7 +983,12 @@ with TestClient(app) as client:
 
     assert client.delete(f"/api/v1/classrooms/{classroom['id']}", headers=teacher["auth"]).status_code == 204
     assert client.get(f"/api/v1/classrooms/{classroom['id']}", headers=teacher["auth"]).status_code == 404
-    print("deleting the class removed it and its homework")
+    left = {item["id"]: item for item in client.get(
+        "/api/v1/assignments", headers=teacher["auth"]
+    ).json()["assignments"]}
+    assert assignment["id"] not in left, "homework set for that class alone went with it"
+    assert left[shared["id"]]["classroom_ids"] == [second["id"]], left[shared["id"]]
+    print("deleting the class removed it and its homework; shared homework stays with the other class")
 
 
 # ------------------------------------------------------- the shared library --

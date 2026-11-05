@@ -104,6 +104,32 @@ class ImportDeckRequest(BaseModel):
     )
 
 
+class CsvDeckRequest(BaseModel):
+    """A sheet in the original spreadsheet format, exported as CSV."""
+
+    #: The file's text. Roughly 2 MB, far more than any real sheet.
+    text: str = Field(min_length=1, max_length=2_000_000)
+
+
+class CsvIssuePublic(BaseModel):
+    #: The spreadsheet row, from 1; 0 for a note about the whole sheet.
+    row: int
+    #: error (row skipped) | warning (row used, partly) | info.
+    severity: str
+    message: str
+
+
+class CsvDeckResponse(BaseModel):
+    """The sheet as a deck document, ready for ``POST /decks/import``."""
+
+    entries: list[dict[str, Any]]
+    kanji_count: int
+    word_count: int
+    #: The first problems found; `issue_count` says how many there were.
+    issues: list[CsvIssuePublic]
+    issue_count: int
+
+
 class ImportDeckResponse(BaseModel):
     deck: DeckSummary
     imported_kanji: int

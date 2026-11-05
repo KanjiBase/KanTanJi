@@ -16,11 +16,12 @@ from __future__ import annotations
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     Boolean,
     Column,
+    Date,
     DateTime,
     Enum,
     Float,
@@ -35,6 +36,7 @@ from sqlalchemy import (
     Uuid,
     func,
 )
+from sqlalchemy import false as sa_false
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -309,9 +311,6 @@ class Classroom(Base, TimestampMixin):
     members: Mapped[list["ClassroomMember"]] = relationship(
         back_populates="classroom", cascade="all, delete-orphan"
     )
-    assignments: Mapped[list["Assignment"]] = relationship(
-        back_populates="classroom", cascade="all, delete-orphan"
-    )
 
 
 class ClassroomMember(Base):
@@ -360,6 +359,9 @@ class Test(Base, TimestampMixin):
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     #: When students may start it. NULL means "as soon as it is set".
     available_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: The deadline: after it nobody can start the test. An attempt already
+    #: under way may still be handed in. NULL means it never closes.
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     classrooms: Mapped[list["Classroom"]] = relationship(secondary=test_classrooms)
     questions: Mapped[list["TestQuestion"]] = relationship(
@@ -384,9 +386,19 @@ class TestQuestion(Base):
     prompt: Mapped[str] = mapped_column(Text, nullable=False)
     #: Optional context printed under the prompt.
     prompt_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    #: The expected answer for a typed question. Graded like the reading
-    #: exercise, so one character off is still worth half.
+    #: The model answer for a typed question, shown to students once the paper
+    #: is in. Graded like the reading exercise, so one character off is still
+    #: worth half.
     expected_text: Mapped[str | None] = mapped_column(String(128))
+    #: The model answer written in kana (学生 → がくせい), also accepted. Worked
+    #: out when the test is saved and kept, so grading never changes under a
+    #: library update. NULL when the teacher did not ask for it.
+    kana_answer: Mapped[str | None] = mapped_column(String(128))
+    #: Further accepted answers: ``[{"text": ..., "is_pattern": bool}]``. A
+    #: pattern is a regular expression matched against the whole answer.
+    accepted_answers: Mapped[list[dict]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
     points: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
 
     test: Mapped[Test] = relationship(back_populates="questions")
@@ -439,17 +451,33 @@ class TestSubmission(Base):
     student: Mapped[User] = relationship(lazy="joined")
 
 
+#: Which classes a piece of homework is set for. Unlike a test, homework always
+#: has at least one: a class deleted from under it takes it along once it is
+#: the last (`ClassroomRepository.delete`).
+assignment_classrooms = Table(
+    "assignment_classrooms",
+    Base.metadata,
+    Column(
+        "assignment_id", Uuid, ForeignKey("assignments.id", ondelete="CASCADE"), primary_key=True
+    ),
+    Column(
+        "classroom_id",
+        Uuid,
+        ForeignKey("classrooms.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
+)
+
+
 class Assignment(Base, TimestampMixin):
     """Homework: something to do, by when, and how well."""
 
     __tablename__ = "assignments"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    classroom_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False, index=True
-    )
     teacher_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     title: Mapped[str] = mapped_column(String(128), nullable=False)
     instructions: Mapped[str] = mapped_column(Text, nullable=False, default="")
@@ -478,7 +506,7 @@ class Assignment(Base, TimestampMixin):
     #: Fraction of the available points needed to pass, 0..1.
     min_pass_rate: Mapped[float] = mapped_column(Float, nullable=False, default=0.6)
 
-    classroom: Mapped[Classroom] = relationship(back_populates="assignments")
+    classrooms: Mapped[list[Classroom]] = relationship(secondary=assignment_classrooms)
     test: Mapped["Test | None"] = relationship()
     submissions: Mapped[list["AssignmentSubmission"]] = relationship(
         back_populates="assignment", cascade="all, delete-orphan"
@@ -533,6 +561,10 @@ class Plant(Base):
     name_ja: Mapped[str] = mapped_column(String(64), nullable=False)
     emoji: Mapped[str] = mapped_column(String(16), nullable=False)
     cost: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: How rarely it drops from a chest: common, rare, epic or legendary.
+    rarity: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="common", server_default="common"
+    )
     category: Mapped[str] = mapped_column(String(32), nullable=False, default="plants")
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
@@ -558,12 +590,24 @@ class Garden(Base):
     #: target. Below the target means the garden is still coming back.
     care_streak: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
+    # -- streak chests ------------------------------------------------------
+    #: Chests earned and not opened yet.
+    chests: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    #: Every chest ever earned. Chests owed are recomputed from the practised
+    #: days and only the difference is paid, so a day is never paid twice.
+    chests_earned: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
 
     user: Mapped[User] = relationship(back_populates="garden")
     items: Mapped[list["GardenItem"]] = relationship(
+        back_populates="garden", cascade="all, delete-orphan"
+    )
+    inventory: Mapped[list["GardenInventory"]] = relationship(
         back_populates="garden", cascade="all, delete-orphan"
     )
 
@@ -599,9 +643,68 @@ class GardenItem(Base):
     planted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
+    #: Placed from the inventory rather than bought: taking it out of the
+    #: scene puts it back there instead of refunding bamboo.
+    from_inventory: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=sa_false()
+    )
 
     garden: Mapped[Garden] = relationship(back_populates="items")
     plant: Mapped[Plant] = relationship(lazy="joined")
+
+
+class GardenInventory(Base):
+    """Items someone owns but has not put in the scene: chest drops, so far."""
+
+    __tablename__ = "garden_inventory"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("gardens.user_id", ondelete="CASCADE"), primary_key=True
+    )
+    plant_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("plants.id", ondelete="RESTRICT"), primary_key=True
+    )
+    count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    garden: Mapped[Garden] = relationship(back_populates="inventory")
+
+
+class PracticeDay(Base):
+    """One learner's streak practice on one of their local days.
+
+    A day counts once it has a perfect practice or enough half-right ones
+    (see ``GardenService.record_streak``). Kept per day rather than as a
+    running counter because practices played offline arrive late and out of
+    order: a late one can still fill in a day that was missing.
+    """
+
+    __tablename__ = "practice_days"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    #: The learner's local date, from the offset their device reported.
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    perfect: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    qualifying: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class ChestDrop(Base):
+    """One opened chest and what came out of it."""
+
+    __tablename__ = "chest_drops"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    plant_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("plants.id", ondelete="RESTRICT"), nullable=False
+    )
+    rarity: Mapped[str] = mapped_column(String(16), nullable=False)
+    opened_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
 
 
 # --------------------------------------------------------------------------

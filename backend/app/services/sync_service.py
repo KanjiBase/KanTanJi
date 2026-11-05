@@ -53,13 +53,14 @@ from app.services.deck_catalog import DeckCatalog
 from app.services.garden_service import GardenError, GardenService
 from app.services.generators import FULL_CREDIT, credit_for
 from app.services.generators.base import GeneratorContext, usable_vocab
+from app.services.generators.imi_to_tango import meaning_to_word_pool
 from app.services.kana import contains_kanji, diff_readings, is_typable_reading, normalise_reading
 
 logger = logging.getLogger(__name__)
 
 #: The exercises a device can play on its own. Tests are not among them: their
 #: answer key never leaves the server.
-OFFLINE_MODES = ("tango_to_imi", "tango_to_reading")
+OFFLINE_MODES = ("tango_to_imi", "tango_to_reading", "imi_to_tango")
 
 #: How far ahead of the server's clock a device may be and still be believed.
 CLOCK_SKEW = timedelta(minutes=5)
@@ -149,6 +150,7 @@ class SyncService:
                 y=operation.y,
                 scale=operation.scale,
                 client_id=operation.client_item_id,
+                from_inventory=operation.from_inventory,
             )
         elif isinstance(operation, GardenUpdate):
             await self._garden.update_item(
@@ -202,7 +204,14 @@ class SyncService:
                 # Both mean the session can no longer be checked honestly.
                 raise Rejected("The deck has changed since this practice, so it was not counted.")
             credits.append(
-                _grade(item, op.mode, answer.chosen_meaning, answer.text, op.meaning_language)
+                _grade(
+                    item,
+                    op.mode,
+                    answer.chosen_meaning,
+                    answer.text,
+                    op.meaning_language,
+                    chosen_word=answer.chosen_word,
+                )
             )
 
         score = float(sum(credits))
@@ -219,6 +228,12 @@ class SyncService:
         for credit in credits:
             awarded += await self._garden.award_bamboo(user.id, credit)
         await self._garden.record_practice(user.id, at=completed_at)
+        # The streak counts the learner's own day: the device says how far
+        # from UTC it was, and an older client that does not say gets UTC.
+        offset = timedelta(minutes=op.utc_offset_minutes or 0)
+        streak = await self._garden.record_streak(
+            user.id, day=(completed_at + offset).date(), score=score, max_score=max_score
+        )
 
         submission = None
         if assignment is not None:
@@ -234,6 +249,7 @@ class SyncService:
             score=score,
             max_score=max_score,
             submission=submission,
+            streak=streak,
         )
 
     async def _homework_for(
@@ -286,6 +302,8 @@ def _eligible(
     context = GeneratorContext(
         question_count=0, choice_count=0, lesson_keys=lesson_keys, max_level=max_level, language=language
     )
+    if mode == "imi_to_tango":
+        return {item.id: item for item in meaning_to_word_pool(deck, context)}
     pool = usable_vocab(deck, context)
     if mode == "tango_to_reading":
         pool = [
@@ -302,7 +320,14 @@ def _grade(
     chosen: str | None,
     typed: str | None,
     language: str | None = None,
+    *,
+    chosen_word: str | None = None,
 ) -> float:
+    if mode == "imi_to_tango":
+        # The options were words; the right one is written the same as the word
+        # asked for. By surface, not by row: the same word listed under another
+        # of its kanji is just as right.
+        return FULL_CREDIT if chosen_word and chosen_word.strip() == item.surface else 0.0
     if mode == "tango_to_imi":
         # The options were meanings, in the language the learner chose; one is
         # right exactly when it means the same as the word. Compared the way

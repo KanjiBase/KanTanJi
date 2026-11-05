@@ -3,12 +3,16 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View, type ViewStyle } 
 
 import { radius, spacing, useTheme } from '../theme';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost';
+/** `danger` is soft red, for deleting: the same weight as `secondary`, not a red alarm. */
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
+/** `sm` is for a button that sits beside text in a list row, not under it. */
+export type ButtonSize = 'md' | 'sm';
 
 type Props = {
   label: string;
   onPress: () => void;
   variant?: ButtonVariant;
+  size?: ButtonSize;
   disabled?: boolean;
   loading?: boolean;
   fullWidth?: boolean;
@@ -19,6 +23,7 @@ export default function Button({
   label,
   onPress,
   variant = 'primary',
+  size = 'md',
   disabled = false,
   loading = false,
   fullWidth = false,
@@ -31,11 +36,13 @@ export default function Button({
     primary: palette.primary,
     secondary: palette.surfaceAlt,
     ghost: 'transparent',
+    danger: palette.dangerSoft,
   };
   const foreground: Record<ButtonVariant, string> = {
     primary: palette.primaryText,
     secondary: palette.text,
     ghost: palette.primary,
+    danger: palette.danger,
   };
 
   return (
@@ -46,9 +53,11 @@ export default function Button({
       onPress={onPress}
       style={({ pressed, hovered }: any) => [
         styles.base,
+        size === 'sm' && styles.small,
         {
           backgroundColor: background[variant],
-          borderColor: variant === 'ghost' ? 'transparent' : palette.border,
+          borderColor:
+            variant === 'ghost' ? 'transparent' : variant === 'danger' ? palette.dangerSoft : palette.border,
           opacity: isDisabled ? 0.55 : pressed ? 0.85 : hovered ? 0.92 : 1,
           width: fullWidth ? '100%' : undefined,
         },
@@ -57,7 +66,10 @@ export default function Button({
     >
       <View style={styles.content}>
         {loading ? <ActivityIndicator size="small" color={foreground[variant]} /> : null}
-        <Text style={[styles.label, { color: foreground[variant] }]} numberOfLines={1}>
+        <Text
+          style={[styles.label, size === 'sm' && styles.smallLabel, { color: foreground[variant] }]}
+          numberOfLines={1}
+        >
           {label}
         </Text>
       </View>
@@ -74,6 +86,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  small: {
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.sm,
+  },
   content: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -84,4 +101,5 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textAlign: 'center',
   },
+  smallLabel: { fontSize: 14 },
 });

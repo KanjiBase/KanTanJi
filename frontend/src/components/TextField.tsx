@@ -4,7 +4,8 @@ import { StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-na
 import { radius, spacing, useTheme } from '../theme';
 
 type Props = TextInputProps & {
-  label: string;
+  /** Left out for a field that explains itself, like a search box. */
+  label?: string;
   errorText?: string | null;
 };
 
@@ -16,8 +17,9 @@ export default function TextField({ label, errorText, style, ...inputProps }: Pr
 
   return (
     <View style={styles.wrapper}>
-      <Text style={[styles.label, { color: palette.textMuted }]}>{label}</Text>
+      {label ? <Text style={[styles.label, { color: palette.textMuted }]}>{label}</Text> : null}
       <TextInput
+        accessibilityLabel={label}
         {...inputProps}
         onFocus={(event) => {
           setFocused(true);

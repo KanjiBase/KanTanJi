@@ -20,6 +20,11 @@ type Props = {
   onChange?: (reading: string) => void;
   submitLabel?: string;
   hideSubmit?: boolean;
+  /**
+   * Off for a teacher's question answered in Latin letters ("freshman"): the
+   * box then takes text as typed instead of turning it into kana.
+   */
+  convertRomaji?: boolean;
 };
 
 /**
@@ -34,6 +39,7 @@ export default function ReadingInput({
   onChange,
   submitLabel,
   hideSubmit = false,
+  convertRomaji = true,
 }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
@@ -46,8 +52,8 @@ export default function ReadingInput({
     if (value !== undefined) setRaw(value);
   }, [value]);
 
-  const kana = romajiToKana(raw);
-  const finalKana = romajiToKana(raw, { final: true });
+  const kana = convertRomaji ? romajiToKana(raw) : raw;
+  const finalKana = convertRomaji ? romajiToKana(raw, { final: true }) : raw;
   const canSubmit = finalKana.trim().length > 0 && !disabled && !submitting;
 
   const submit = () => {
@@ -65,7 +71,7 @@ export default function ReadingInput({
           // The field shows kana, so anything the user appends is romaji to
           // convert on the next keystroke.
           setRaw(next);
-          onChange?.(romajiToKana(next, { final: true }));
+          onChange?.(convertRomaji ? romajiToKana(next, { final: true }) : next);
         }}
         onSubmitEditing={submit}
         onFocus={() => setFocused(true)}
@@ -76,9 +82,9 @@ export default function ReadingInput({
         autoComplete="off"
         spellCheck={false}
         returnKeyType="done"
-        placeholder={t('quiz.typePlaceholder')}
+        placeholder={convertRomaji ? t('quiz.typePlaceholder') : t('quiz.answerPlaceholder')}
         placeholderTextColor={palette.textMuted}
-        accessibilityLabel="Reading in hiragana"
+        accessibilityLabel={convertRomaji ? 'Reading in hiragana' : 'Answer'}
         style={[
           styles.input,
           {
@@ -90,9 +96,11 @@ export default function ReadingInput({
       />
 
       <Text style={[styles.hint, { color: palette.textMuted }]}>
-        {isFullyConverted(kana) || kana.length === 0
-          ? t('quiz.typeHint')
-          : t('quiz.typeIncomplete', { value: kana })}
+        {!convertRomaji
+          ? t('quiz.answerHint')
+          : isFullyConverted(kana) || kana.length === 0
+            ? t('quiz.typeHint')
+            : t('quiz.typeIncomplete', { value: kana })}
       </Text>
 
       {hideSubmit ? null : (

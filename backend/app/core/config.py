@@ -103,6 +103,20 @@ class Settings(BaseSettings):
     #: Finished practice sessions needed to bring a neglected garden back.
     garden_recovery_sessions: int = 3
 
+    # --- streak chests -----------------------------------------------------
+    #: Days of practice in a row that earn a chest (and again every as many).
+    streak_days: int = 7
+    #: A day counts once this many practices were finished without a mistake…
+    streak_perfect_sessions: int = 1
+    #: …or once this many were finished at ``streak_half_ratio`` or better.
+    streak_half_sessions: int = 3
+    streak_half_ratio: float = 0.5
+    #: Practices shorter than this do not count, so a one-question round cannot
+    #: keep a streak alive. 1 turns the guard off.
+    streak_min_questions: int = 5
+    #: How many recent practised days the garden sends the device.
+    streak_history_days: int = 21
+
     # --- text analyser ---------------------------------------------------
     max_analyze_length: int = 5000
 

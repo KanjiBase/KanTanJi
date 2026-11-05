@@ -212,6 +212,17 @@ async def main() -> None:
         ok("meanings are graded in the language they were shown in")
         ok("a session cannot answer words outside its lessons or level")
 
+        # Meaning -> word draws from the same lessons and is graded by the word.
+        results = await sync_ops(
+            [
+                practice([{"vocab_id": one["id"], "chosen_word": "一"}], mode="imi_to_tango", lesson_keys=["1"]),
+                practice([{"vocab_id": san["id"], "chosen_word": "三"}], mode="imi_to_tango", lesson_keys=["1"]),
+            ]
+        )
+        assert results[0]["status"] == "applied" and results[0]["score"] == 1.0, results[0]
+        assert results[1]["status"] == "rejected", results[1]
+        ok("meaning -> word keeps to its lessons too")
+
         teacher = await api.post("/auth/register", json={"username": f"t_{uuid.uuid4().hex[:8]}", "password": "password123", "role": "teacher"})
         teacher_auth = {"Authorization": f"Bearer {teacher.json()['access_token']}"}
         room = (await api.post("/classrooms", json={"name": "Lessons"}, headers=teacher_auth)).json()
@@ -243,6 +254,27 @@ async def main() -> None:
         assert results[0]["status"] == "applied" and results[0]["submission"]["passed"], results[0]
         assert results[1]["status"] == "rejected" and "lessons" in results[1]["reason"], results[1]
         ok("homework covers chosen lessons and a level; an attempt on other lessons is refused")
+
+        # Meaning -> word can be set as homework too, and is filed by the word picked.
+        words_homework = await api.post(
+            f"/classrooms/{room['id']}/assignments",
+            json={"title": "Lesson 1, pick the word", "kind": "deck_practice", "deck_id": slug,
+                  "mode": "imi_to_tango", "question_count": 10, "lesson_keys": ["1"], "max_level": 0},
+            headers=teacher_auth,
+        )
+        assert words_homework.status_code == 201, words_homework.text
+        word_paper = [{"vocab_id": w["id"], "chosen_word": w["surface"]} for w in pool]
+        results = await sync_ops(
+            [
+                practice(word_paper, mode="imi_to_tango", assignment_id=words_homework.json()["id"],
+                         lesson_keys=["1"], max_level=0),
+                # The right paper, played as the other exercise.
+                practice(paper, assignment_id=words_homework.json()["id"], lesson_keys=["1"], max_level=0),
+            ]
+        )
+        assert results[0]["status"] == "applied" and results[0]["submission"]["passed"], results[0]
+        assert results[1]["status"] == "rejected", results[1]
+        ok("meaning -> word homework is filed; the same lessons as another exercise are refused")
         assert (await api.delete(f"/classrooms/{room['id']}", headers=teacher_auth)).status_code in (200, 204)
 
         # ------------------------------------- a learner builds on it --
