@@ -416,6 +416,23 @@ export const cs: Dictionary = {
   'tests.alsoAcceptPlaceholder': 'Další správná odpověď',
   'tests.patternPlaceholder': '(がく|学)(せい|生)',
   'tests.isPattern': 'Regex',
+  'tests.regexGuideToggle': 'Jak psát regex',
+  'tests.regexIntro':
+    'Zaškrtnete-li Regex, odpověď se stane vzorem: zkratkou, jak přijmout více zápisů najednou. Stačí pár symbolů:',
+  'tests.regexOr': 'Jedna, nebo druhá strana svislítka.',
+  'tests.regexGroup': 'Závorky seskupí část, takže volba nebo ? platí jen pro ni.',
+  'tests.regexOptional': 'Znak (nebo skupina) před ním může chybět.',
+  'tests.regexOneOf': 'Libovolný jeden ze znaků uvnitř.',
+  'tests.regexRepeat': '* opakuje to, co stojí před ním, kolikrát chce, i nulakrát; + aspoň jednou.',
+  'tests.regexAny': 'Libovolný jeden znak.',
+  'tests.regexLiteral': 'Zpětné lomítko udělá z dalšího symbolu obyčejný znak: \\? je skutečný otazník.',
+  'tests.regexTipsTitle': 'Dobré vědět',
+  'tests.regexTipWhole':
+    'Vzoru musí odpovídat celá odpověď, ne jen její část. Na velikosti písmen nezáleží, katakana se počítá jako hiragana a znaky plné šířky (（｜）) fungují jako obyčejné.',
+  'tests.regexTipAnything':
+    'Vyhněte se .* — propustí skoro cokoli. Vzor, který by přijal i prázdnou odpověď, se neuloží.',
+  'tests.regexTipNoHalf': 'Vzor dává plné body, nebo žádné; půl bodu za jeden špatný znak platí jen pro obyčejné odpovědi.',
+  'tests.regexTipTry': 'Do pole „Vyzkoušet odpověď“ níže pište odpovědi a uvidíte, co váš vzor přijme.',
   'tests.removeAnswer': 'Odebrat odpověď',
   'tests.addAnswer': 'Přidat další odpověď',
   'tests.tryAnswer': 'Vyzkoušet odpověď',

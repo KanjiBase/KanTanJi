@@ -416,6 +416,23 @@ export const en = {
   'tests.alsoAcceptPlaceholder': 'Another right answer',
   'tests.patternPlaceholder': '(がく|学)(せい|生)',
   'tests.isPattern': 'Regex',
+  'tests.regexGuideToggle': 'How to write a regex',
+  'tests.regexIntro':
+    'Tick Regex and the answer becomes a pattern: a short way to accept many spellings at once. A few symbols do the work:',
+  'tests.regexOr': 'Either side of the bar.',
+  'tests.regexGroup': 'Brackets group a part, so a choice or a ? applies to just that part.',
+  'tests.regexOptional': 'The character (or group) before it may be left out.',
+  'tests.regexOneOf': 'Any one of the characters inside.',
+  'tests.regexRepeat': '* repeats what is before it any number of times, even none; + at least once.',
+  'tests.regexAny': 'Any single character.',
+  'tests.regexLiteral': 'A backslash makes the next symbol an ordinary character: \\? is a real question mark.',
+  'tests.regexTipsTitle': 'Good to know',
+  'tests.regexTipWhole':
+    'The whole answer must match, not just a part of it. Capital letters do not matter, katakana counts as hiragana, and full-width symbols (（｜）) work like ordinary ones.',
+  'tests.regexTipAnything':
+    'Avoid .* — it lets almost anything through. A pattern that would accept an empty answer is refused.',
+  'tests.regexTipNoHalf': 'A pattern gives full points or none; the half point for one character off is only for plain answers.',
+  'tests.regexTipTry': 'Type answers into “Try an answer” below to see what your pattern accepts.',
   'tests.removeAnswer': 'Remove answer',
   'tests.addAnswer': 'Add another answer',
   'tests.tryAnswer': 'Try an answer',

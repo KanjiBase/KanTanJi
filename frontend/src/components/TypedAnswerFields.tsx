@@ -6,6 +6,7 @@ import { useI18n } from '../i18n';
 import { spacing, useTheme } from '../theme';
 import Button from './Button';
 import Checkbox from './Checkbox';
+import RegexGuide from './RegexGuide';
 import TextField from './TextField';
 
 type Props = {
@@ -229,6 +230,7 @@ export default function TypedAnswerFields({ question, onChange, busy }: Props) {
           }
         />
         <Text style={[styles.hint, { color: palette.textMuted }]}>{t('tests.expectedHint')}</Text>
+        <RegexGuide />
       </View>
 
       <View style={styles.field}>
