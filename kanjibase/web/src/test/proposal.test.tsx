@@ -79,7 +79,7 @@ function show() {
 
 async function edit(meaning: string) {
   fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
-  fireEvent.change(screen.getByLabelText("Document"), { target: { value: JSON.stringify(doc(meaning)) } });
+  fireEvent.change(screen.getByLabelText("Meaning (Czech)"), { target: { value: meaning } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
 }
 
@@ -97,7 +97,7 @@ test("a reviewer sees every edit, each one starting from the last", async () => 
   expect(screen.queryByText("první")).not.toBeInTheDocument();
 
   fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
-  expect(screen.getByLabelText("Document")).toHaveValue(JSON.stringify(doc("jednička"), null, 2));
+  expect(screen.getByLabelText("Meaning (Czech)")).toHaveValue("jednička");
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
   await edit("jedinka");
@@ -113,7 +113,7 @@ test("a rejected edit stays in the editor with the reason", async () => {
 
   await edit("jednička");
   expect(await screen.findAllByText("Invalid kanji.")).not.toHaveLength(0);
-  expect(screen.getByLabelText("Document")).toHaveValue(JSON.stringify(doc("jednička")));
+  expect(screen.getByLabelText("Meaning (Czech)")).toHaveValue("jednička");
 });
 
 test("an edit of a deleted entry is held for the merge and still shown", async () => {
@@ -123,4 +123,17 @@ test("an edit of a deleted entry is held for the merge and still shown", async (
   await edit("jednička");
   expect(await screen.findByText("jednička")).toBeInTheDocument();
   expect(api.put).not.toHaveBeenCalled();
+});
+
+test("a reading whose importance changed shows as one edited reading", async () => {
+  const { FieldValueDiff } = await import("../components/diff");
+  const reading = (significance: number) => ({ text: "きわ・める", significance });
+  render(
+    <I18nProvider language="en">
+      <FieldValueDiff change={{ field: "kunyomi", before: [reading(0)], after: [reading(1)], added: [reading(1)], removed: [reading(0)] }} />
+    </I18nProvider>,
+  );
+  expect(screen.getAllByText("きわ・める")).toHaveLength(1);
+  expect(screen.getByText("(−)", { exact: false }).tagName).toBe("INS");
+  expect(document.querySelector("del")).toBeNull();
 });

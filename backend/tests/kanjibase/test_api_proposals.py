@@ -406,3 +406,123 @@ async def test_rate_limit_survives_rotating_browser_tokens(client, settings, mon
             headers={"X-KB-Client": f"fresh-token-{i}"},
         )
         assert r.status_code == (201 if i < 2 else 429)
+
+
+async def _words(client, char):
+    return {w["data"]["tango"]: w for w in (await client.get(f"/kanji/{char}")).json()["vocab"]}
+
+
+async def _moving_setup(client, reviewer_headers):
+    await seed(
+        client,
+        reviewer_headers,
+        [
+            {"op": "create", "entity_type": "kanji", "data": kanji_doc()},
+            {"op": "create", "entity_type": "kanji", "data": kanji_doc("二", "dva")},
+            {"op": "create", "entity_type": "vocab", "data": vocab_doc(position=0)},
+            {"op": "create", "entity_type": "vocab", "data": vocab_doc(tango="一<ひと>つ", meaning="jeden", position=1)},
+            {"op": "create", "entity_type": "vocab", "data": vocab_doc("二", "二<に>", "dva", position=0)},
+            {"op": "create", "entity_type": "vocab", "data": vocab_doc("二", "二<ふた>つ", "dva kusy", position=1)},
+        ],
+    )
+    return (await _words(client, "一"))["一<ひと>つ"]
+
+
+async def test_moving_a_word_to_another_kanji(client, reviewer_headers):
+    word = await _moving_setup(client, reviewer_headers)
+    moved = {**word["data"], "kanji": "二"}
+    created = await client.post(
+        "/proposals",
+        json={"changes": [{"op": "update", "entity_type": "vocab", "entity_id": word["id"], "data": moved}]},
+        headers=ANON,
+    )
+    assert created.status_code == 201, created.text
+    detail = (await client.get(f"/proposals/{created.json()['id']}")).json()
+    assert [d["field"] for d in detail["changes"][0]["diff"]] == ["kanji"]
+
+    merged = await client.post(f"/proposals/{created.json()['id']}/merge", json={}, headers=reviewer_headers)
+    assert merged.status_code == 200, merged.text
+    assert "一<ひと>つ" not in await _words(client, "一")
+    target = (await client.get("/kanji/二")).json()["vocab"]
+    # Goes to the end of its new kanji's list, and keeps its Anki note.
+    assert [w["data"]["tango"] for w in target] == ["二<に>", "二<ふた>つ", "一<ひと>つ"]
+    assert target[-1]["id"] == word["id"] and target[-1]["data"]["position"] == 2
+    assert target[-1]["data"]["anki_guid"] == word["data"]["anki_guid"]
+
+
+async def test_a_moved_word_without_a_guid_keeps_the_one_it_was_exported_with(client, reviewer_headers):
+    word = await _moving_setup(client, reviewer_headers)
+    moved = {**word["data"], "kanji": "二", "anki_guid": None}
+    await seed(client, reviewer_headers, [{"op": "update", "entity_type": "vocab", "entity_id": word["id"], "data": moved}])
+    assert (await _words(client, "二"))["一<ひと>つ"]["data"]["anki_guid"] == word["data"]["anki_guid"]
+
+
+async def test_a_word_cannot_move_to_a_missing_kanji(client, reviewer_headers):
+    word = await _moving_setup(client, reviewer_headers)
+    created = await client.post(
+        "/proposals",
+        json={"changes": [{"op": "update", "entity_type": "vocab", "entity_id": word["id"], "data": {**word["data"], "kanji": "三"}}]},
+        headers=ANON,
+    )
+    assert created.status_code == 422 and "三" in created.text
+
+    # ...unless the same proposal adds that kanji.
+    created = await client.post(
+        "/proposals",
+        json={
+            "changes": [
+                {"op": "update", "entity_type": "vocab", "entity_id": word["id"], "data": {**word["data"], "kanji": "三"}},
+                {"op": "create", "entity_type": "kanji", "data": kanji_doc("三", "tři")},
+            ]
+        },
+        headers=ANON,
+    )
+    assert created.status_code == 201, created.text
+    detail = (await client.get(f"/proposals/{created.json()['id']}")).json()
+    move = next(c for c in detail["changes"] if c["entity_type"] == "vocab")
+    # Merging the move alone would leave the word under nothing.
+    alone = await client.post(f"/proposals/{detail['id']}/merge", json={"change_ids": [move["id"]]}, headers=reviewer_headers)
+    assert alone.status_code == 409 and "三" in alone.text
+    merged = await client.post(f"/proposals/{detail['id']}/merge", json={}, headers=reviewer_headers)
+    assert merged.status_code == 200, merged.text
+    assert (await _words(client, "三"))["一<ひと>つ"]["data"]["position"] == 0
+
+
+async def test_editing_a_change_into_a_move_checks_the_target(client, reviewer_headers):
+    word = await _moving_setup(client, reviewer_headers)
+    created = await client.post(
+        "/proposals",
+        json={"changes": [{"op": "update", "entity_type": "vocab", "entity_id": word["id"], "data": {**word["data"], "meaning": {"cs": "jeden kus"}}}]},
+        headers=ANON,
+    )
+    proposal_id = created.json()["id"]
+    change_id = (await client.get(f"/proposals/{proposal_id}")).json()["changes"][0]["id"]
+    url = f"/proposals/{proposal_id}/changes/{change_id}"
+    missing = await client.put(url, json={"data": {**word["data"], "kanji": "三"}}, headers=ANON)
+    assert missing.status_code == 422
+    edited = await client.put(url, json={"data": {**word["data"], "kanji": "二"}}, headers=ANON)
+    assert edited.status_code == 200, edited.text
+    merged = await client.post(f"/proposals/{proposal_id}/merge", json={}, headers=reviewer_headers)
+    assert merged.status_code == 200, merged.text
+    assert "一<ひと>つ" in await _words(client, "二")
+
+
+async def test_a_move_to_a_kanji_deleted_meanwhile_conflicts(client, reviewer_headers):
+    word = await _moving_setup(client, reviewer_headers)
+    created = await client.post(
+        "/proposals",
+        json={"changes": [{"op": "update", "entity_type": "vocab", "entity_id": word["id"], "data": {**word["data"], "kanji": "二"}}]},
+        headers=ANON,
+    )
+    kanji_id = await _kanji_id(client, "二")
+    await seed(client, reviewer_headers, [{"op": "delete", "entity_type": "kanji", "entity_id": kanji_id}])
+    merged = await client.post(f"/proposals/{created.json()['id']}/merge", json={}, headers=reviewer_headers)
+    assert merged.status_code == 409
+    assert "一<ひと>つ" in await _words(client, "一")
+
+
+async def test_a_word_moved_with_a_position_of_its_own_keeps_it(client, reviewer_headers):
+    word = await _moving_setup(client, reviewer_headers)
+    moved = {**word["data"], "kanji": "二", "position": 0}
+    await seed(client, reviewer_headers, [{"op": "update", "entity_type": "vocab", "entity_id": word["id"], "data": moved}])
+    assert (await _words(client, "二"))["一<ひと>つ"]["data"]["position"] == 0
