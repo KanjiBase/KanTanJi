@@ -2,7 +2,7 @@ import { parse, reading, surface } from "../lib/furigana";
 import { diffChars } from "../lib/textdiff";
 import { docDiff } from "../lib/docdiff";
 import { parseReadings } from "../lib/readings";
-import { computeChanges, emptyKanji, type WordRow } from "../components/editor";
+import { computeChanges, emptyKanji, withHome, wordHome, type WordRow } from "../components/editor";
 import { computeKanaChanges } from "../pages/Kana";
 import type { Entity, KanjiData, VocabData } from "../api/types";
 
@@ -96,6 +96,31 @@ describe("editor change set", () => {
     const kana = { ...words[0], data: { ...words[0].data, kanji: null, anchor: kanji.data.char, tango: "あっさり" } };
     const row = { id: kana.id, isNew: false, removed: false, data: structuredClone(kana.data) };
     expect(computeChanges(kanji, kanji.data, [kana], [row], [], "k1")).toEqual([]);
+  });
+
+  it("moves a word to another kanji without renumbering the rest", () => {
+    const r = rows();
+    r[0] = { ...r[0], data: { ...r[0].data, kanji: "二" } };
+    const changes = computeChanges(kanji, kanji.data, words, r, [], "k1");
+    expect(changes.map((c) => c.entity_id)).toEqual(["w1", "w2"]);
+    const moved = changes[0].data as unknown as VocabData;
+    // The server places it at the end of its new kanji's list.
+    expect([moved.kanji, moved.position]).toEqual(["二", words[0].data.position]);
+    expect((changes[1].data as unknown as VocabData).position).toBe(0);
+  });
+
+  it("moves a kana word by its anchor", () => {
+    const kana = { ...words[0], data: { ...words[0].data, kanji: null, anchor: kanji.data.char, tango: "あっさり" } };
+    const row = { id: kana.id, isNew: false, removed: false, data: withHome(kana.data, "味") };
+    const data = computeChanges(kanji, kanji.data, [kana], [row], [], "k1")[0].data as unknown as VocabData;
+    expect([data.kanji, data.anchor]).toEqual([null, "味"]);
+    expect(wordHome(data)).toBe("味");
+  });
+
+  it("keeps a word here when its kanji is cleared", () => {
+    const r = rows();
+    r[0] = { ...r[0], data: withHome(r[0].data, null) };
+    expect(computeChanges(kanji, kanji.data, words, r, [], "k1")).toEqual([]);
   });
 
   it("proposes only what changed on the kana page", () => {

@@ -2,9 +2,11 @@ import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, get, post, put, query } from "../api/client";
-import type { ProposalChange, ProposalDetail } from "../api/types";
+import type { KanjiData, Meta, ProposalChange, ProposalDetail, VocabData } from "../api/types";
 import { useI18n } from "../i18n";
 import { DocumentView, FieldDiffTable, describe, fieldName } from "../components/diff";
+import { KanjiPanel, WordEditor, emptyKanji, emptyWord, wordHome, type WordRow } from "../components/editor";
+import { normalizeKanji } from "../lib/readings";
 import { FindingList, entityLink } from "../components/findings";
 import { Empty, ErrorBox, Loading, SeverityPills, Tabs, Who, timeAgo, useToast } from "../components/ui";
 import { ChangeCounts } from "./Proposals";
@@ -69,22 +71,47 @@ function ConflictResolver({
   );
 }
 
-function JsonEdit({
+/** Edits a proposed document with the same forms used to write it; entity types
+ * without a form (assets, orderings...) fall back to the raw document. */
+function ChangeEditor({
+  change,
   value,
   onSave,
   onCancel,
 }: {
+  change: ProposalChange;
   value: Record<string, unknown>;
   onSave: (v: Record<string, unknown>) => void | Promise<void>;
   onCancel: () => void;
 }) {
   const { t } = useI18n();
+  const meta = useQuery({ queryKey: ["meta"], queryFn: () => get<Meta>("/meta"), staleTime: Infinity });
+  const [kanji, setKanji] = useState<KanjiData>(() => normalizeKanji({ ...emptyKanji(), ...structuredClone(value) } as KanjiData));
+  const [word, setWord] = useState<WordRow>(() => ({
+    id: change.entity_id,
+    isNew: change.op === "create",
+    removed: false,
+    data: { ...emptyWord(null, 0), ...structuredClone(value) } as VocabData,
+  }));
   const [text, setText] = useState(JSON.stringify(value, null, 2));
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
+  const kind = change.entity_type === "kanji" || change.entity_type === "vocab" ? change.entity_type : "json";
+  const current = (): Record<string, unknown> =>
+    kind === "kanji" ? (kanji as unknown as Record<string, unknown>) : kind === "vocab" ? (word.data as unknown as Record<string, unknown>) : JSON.parse(text);
   return (
     <div className="stack" style={{ padding: 14 }}>
-      <textarea className="textarea jp" style={{ minHeight: 220, fontSize: 14 }} value={text} onChange={(e) => setText(e.target.value)} aria-label={t("Document")} />
+      {kind === "kanji" && (
+        <KanjiPanel kanji={kanji} onChange={setKanji} onCharChange={change.op === "create" ? (char) => setKanji({ ...kanji, char }) : undefined} />
+      )}
+      {kind === "vocab" && (
+        <section className="panel">
+          <WordEditor row={word} index={0} count={1} meta={meta.data} issues={[]} onChange={setWord} homeField home={wordHome(change.base as Partial<VocabData> | null)} />
+        </section>
+      )}
+      {kind === "json" && (
+        <textarea className="textarea jp" style={{ minHeight: 220, fontSize: 14 }} value={text} onChange={(e) => setText(e.target.value)} aria-label={t("Document")} />
+      )}
       <ErrorBox error={error} />
       <div className="row">
         <button
@@ -94,9 +121,9 @@ function JsonEdit({
             setError(null);
             setSaving(true);
             try {
-              await onSave(JSON.parse(text));
+              await onSave(current());
             } catch (e) {
-              // The editor stays open with the text, so a rejected document is not lost.
+              // The editor stays open with the edits, so a rejected document is not lost.
               setError(e);
               setSaving(false);
             }
@@ -178,7 +205,8 @@ function ChangeCard({
         )}
       </div>
       {editing ? (
-        <JsonEdit
+        <ChangeEditor
+          change={change}
           value={override ?? change.result ?? change.data ?? {}}
           onCancel={() => setEditing(false)}
           onSave={async (doc) => {
@@ -233,6 +261,9 @@ export function ProposalPage() {
     qc.invalidateQueries({ queryKey: ["proposal", id] });
     qc.invalidateQueries({ queryKey: ["proposals"] });
     qc.invalidateQueries({ queryKey: ["stats"] });
+    // Merged changes show on kanji pages (a moved word on two of them).
+    qc.invalidateQueries({ queryKey: ["kanji"] });
+    qc.invalidateQueries({ queryKey: ["kana"] });
   };
 
   const act = useMutation({

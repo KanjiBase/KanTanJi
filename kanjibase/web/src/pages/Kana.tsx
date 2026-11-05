@@ -5,7 +5,7 @@ import { get, getGuestName, post, setGuestName } from "../api/client";
 import type { ChangeInput, Delta, Meta, ProposalSummary, VocabData } from "../api/types";
 import { useI18n } from "../i18n";
 import { useAuth } from "../lib/auth";
-import { emptyWord, same, useDebounced, WordEditor, type WordRow } from "../components/editor";
+import { emptyWord, same, useDebounced, WordEditor, wordHome, type WordRow } from "../components/editor";
 import { Empty, ErrorBox, Loading, useToast } from "../components/ui";
 
 interface KanaWord {
@@ -75,6 +75,8 @@ export function KanaPage() {
       toast(merge ? t("Merged.") : t("Proposal #{id} opened. A reviewer will look at it.", { id: proposal.id }));
       setTitle("");
       client.invalidateQueries({ queryKey: ["kana"] });
+      // A word anchored elsewhere now shows on that kanji's page.
+      if (merge) client.invalidateQueries({ queryKey: ["kanji"] });
     },
   });
 
@@ -109,7 +111,8 @@ export function KanaPage() {
               issues={introduced.filter((f) => f.entity_id === row.id)}
               onChange={(next) => setRows(rows.map((r) => (r.id === row.id ? next : r)))}
               onMove={() => undefined}
-              anchorField
+              homeField
+              home={wordHome(words.data?.find((w) => w.id === row.id)?.data)}
             />
           ))}
           {!rows.length && <Empty>{t("No words yet.")}</Empty>}

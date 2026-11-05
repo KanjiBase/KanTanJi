@@ -23,6 +23,7 @@ const FIELD_NAMES: Record<string, string> = {
   attribution: "Attribution",
   links: "Attached to",
   kanji: "Listed under",
+  anchor: "Anchor kanji",
   anki_guid: "Anki ID",
 };
 
@@ -61,6 +62,33 @@ function Value({ field, value }: { field: string; value: unknown }) {
   return <span style={{ whiteSpace: "pre-wrap" }}>{text}</span>;
 }
 
+/** What makes two list items "the same item": a reading by its text, a note by
+ * its heading, an example by its sentence. Null when the item has no identity. */
+function itemIdentity(v: unknown): string | null {
+  if (typeof v === "string") return v;
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  if ("label" in o) return o.label ? `label:${o.label}` : null;
+  if ("text" in o) return `text:${o.text}`;
+  if ("name" in o) return `name:${o.name}`;
+  return null;
+}
+
+/** Removed and added items that are the same item edited (a reading whose
+ * importance changed, a note whose text changed) are paired up. */
+function pairItems(removed: unknown[], added: unknown[]) {
+  const left = [...added];
+  const changed: [unknown, unknown][] = [];
+  const gone: unknown[] = [];
+  for (const r of removed) {
+    const id = itemIdentity(r);
+    const j = id === null ? -1 : left.findIndex((a) => itemIdentity(a) === id);
+    if (j < 0) gone.push(r);
+    else changed.push([r, left.splice(j, 1)[0]]);
+  }
+  return { changed, gone, fresh: left };
+}
+
 /** One changed field, rendered for what it is: ruby for words, inline character
  * diff for text, added/removed chips for lists, before/after for the rest. */
 export function FieldValueDiff({ change }: { change: FieldChange }) {
@@ -69,6 +97,7 @@ export function FieldValueDiff({ change }: { change: FieldChange }) {
     const key = (v: unknown) => JSON.stringify(v);
     const added = new Set((change.added ?? []).map(key));
     const kept = ((after as unknown[]) ?? []).filter((v) => !added.has(key(v)));
+    const { changed, gone, fresh } = pairItems(change.removed ?? [], change.added ?? []);
     return (
       <span className="row" style={{ gap: 4 }}>
         {kept.map((v, i) => (
@@ -76,12 +105,17 @@ export function FieldValueDiff({ change }: { change: FieldChange }) {
             {describeItem(v)}
           </span>
         ))}
-        {change.removed?.map((v, i) => (
+        {changed.map(([b, a], i) => (
+          <span key={`c${i}`} className="pill jp">
+            <InlineDiff before={describeItem(b)} after={describeItem(a)} />
+          </span>
+        ))}
+        {gone.map((v, i) => (
           <del key={`r${i}`} className="d jp">
             {describeItem(v)}
           </del>
         ))}
-        {change.added?.map((v, i) => (
+        {fresh.map((v, i) => (
           <ins key={`a${i}`} className="d jp">
             {describeItem(v)}
           </ins>

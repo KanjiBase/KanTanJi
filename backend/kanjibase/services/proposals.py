@@ -35,7 +35,7 @@ from kanjibase.domain.documents import EntityType, entity_key
 from kanjibase.domain.state import Overlay
 from kanjibase.repositories import ContentRepository, ProposalRepository
 from kanjibase.services.checks import CheckService, delta_out
-from kanjibase.services.content import ContentService, PlannedChange, validated
+from kanjibase.services.content import ContentService, PlannedChange, moved_home, validated
 
 
 @dataclass(frozen=True)
@@ -149,7 +149,24 @@ class ProposalService:
         return proposal
 
     # -- creating --------------------------------------------------------
-    async def _prepare(self, inputs: Sequence[ChangeInput]) -> list[ProposalChange]:
+    async def _check_moves(self, changes: Sequence[ProposalChange]) -> None:
+        """A word can only move to a kanji that exists or that the proposal creates.
+
+        Checked again on merge, when the kanji may have gone meanwhile.
+        """
+        homes = {
+            home
+            for c in changes
+            if c.op is ChangeOp.update and (home := moved_home(EntityType(c.entity_type), c.base, c.data))
+        }
+        planned = [PlannedChange(c.entity_id, EntityType(c.entity_type), c.op, c.data) for c in changes]
+        missing = await self.content_service.missing_kanji(homes, planned)
+        if missing:
+            raise InvalidData(f"Kanji {', '.join(sorted(missing))} is not in the database; add it before moving words to it.")
+
+    async def _prepare(
+        self, inputs: Sequence[ChangeInput], context: Sequence[ProposalChange] = ()
+    ) -> list[ProposalChange]:
         if not inputs:
             raise InvalidData("A proposal needs at least one change.")
         heads = await self.content.get_many(i.entity_id for i in inputs if i.entity_id)
@@ -171,7 +188,7 @@ class ProposalService:
                 if head.type != item.entity_type.value:
                     raise InvalidData(f"Entry {entity_id} is a {head.type}, not a {item.entity_type.value}.")
                 base = head.data
-                data = None if item.op is ChangeOp.delete else validated(item.entity_type, item.data)
+                data = None if item.op is ChangeOp.delete else validated(item.entity_type, item.data, base)
                 if item.op is ChangeOp.update and data == base:
                     continue  # nothing changed — not worth a reviewer's time
             changes.append(
@@ -186,6 +203,7 @@ class ProposalService:
             )
         if not changes:
             raise InvalidData("The proposal does not change anything.")
+        await self._check_moves([*context, *changes])
         return changes
 
     async def _rate_limit(self, author: Author) -> None:
@@ -242,12 +260,12 @@ class ProposalService:
             raise NotFound("Pending change not found.")
         if change.op is ChangeOp.delete:
             raise InvalidData("A deletion has no document to edit.")
-        change.data = validated(EntityType(change.entity_type), data)
-        if change.op is ChangeOp.update:
+        head = await self.content.get(change.entity_id) if change.op is ChangeOp.update else None
+        change.data = validated(EntityType(change.entity_type), data, head.data if head else change.base)
+        if head is not None:
             # Re-based on the current head: the editor saw the latest version.
-            head = await self.content.get(change.entity_id)
-            if head is not None:
-                change.base = head.data
+            change.base = head.data
+        await self._check_moves([c for c in proposal.changes if c.status is ChangeStatus.pending])
         proposal.status = ProposalStatus.open
         proposal.updated_at = datetime.now(timezone.utc)
         await self._refresh_summary(proposal)
@@ -259,7 +277,8 @@ class ProposalService:
         if clash:
             raise InvalidData("These entries are already part of the proposal; edit those changes instead.")
         offset = max((c.position for c in proposal.changes), default=-1) + 1
-        for change in await self._prepare(inputs):
+        pending = [c for c in proposal.changes if c.status is ChangeStatus.pending]
+        for change in await self._prepare(inputs, pending):
             change.position += offset
             proposal.changes.append(change)
         proposal.status = ProposalStatus.open
@@ -353,6 +372,7 @@ class ProposalService:
             raise InvalidData("No pending changes to merge.")
         overrides = overrides or {}
         resolutions = await self._resolutions(selected)
+        heads = await self.content.get_many(c.entity_id for c in selected if c.id in overrides)
 
         planned: list[PlannedChange] = []
         blocked = []
@@ -360,7 +380,8 @@ class ProposalService:
             resolution = resolutions[change.id]
             entity_type = EntityType(change.entity_type)
             if change.id in overrides:
-                data = validated(entity_type, overrides[change.id])
+                head = heads.get(change.entity_id)
+                data = validated(entity_type, overrides[change.id], head.data if head else change.base)
                 op = ChangeOp.create if change.op is ChangeOp.create and resolution.state != ChangeState.exists else ChangeOp.update
                 if resolution.state == ChangeState.gone:
                     op = ChangeOp.create
