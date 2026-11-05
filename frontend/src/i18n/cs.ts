@@ -665,6 +665,8 @@ export const cs: Dictionary = {
   // --- KanjiBase courses: lessons, meaning language ---
   'decks.lessonCount': 'Lekcí: {count}',
   'decks.lessonKanji': 'Kandži: {count}',
+  'decks.expandLesson': 'Zobrazit kandži lekce',
+  'decks.collapseLesson': 'Skrýt kandži lekce',
   'practice.chooseLessons': 'Které lekce?',
   'practice.allLessons': 'Všechny lekce',
   'practice.lessonKanji': 'Kanji v této lekci: {kanji}',

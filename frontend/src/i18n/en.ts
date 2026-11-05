@@ -663,6 +663,8 @@ export const en = {
   // --- KanjiBase courses: lessons, meaning language ---
   'decks.lessonCount': '{count} lessons',
   'decks.lessonKanji': '{count} kanji',
+  'decks.expandLesson': 'Show the kanji in this lesson',
+  'decks.collapseLesson': 'Hide the kanji in this lesson',
   'practice.chooseLessons': 'Which lessons?',
   'practice.allLessons': 'All lessons',
   'practice.lessonKanji': 'Kanji in this lesson: {kanji}',
