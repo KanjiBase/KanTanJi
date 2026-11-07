@@ -13,11 +13,14 @@ from __future__ import annotations
 from testlib import library_deck  # isort: skip
 
 import asyncio
+import csv
+import io
 import json
 import sys
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import jwt
 from sqlalchemy import func, select
@@ -32,11 +35,18 @@ from app.repositories.deck_repository import DeckRepository
 from app.services.deck_catalog import DeckCatalog
 from app.services.deck_io import deck_to_document, parse_deck_document
 from app.services.furigana import parse_tango, reading_of, surface_of
-from app.services.generators import FULL_CREDIT, PARTIAL_CREDIT, GeneratorContext
+from app.services import answer_matching, deck_csv
+from app.services.generators import FULL_CREDIT, PARTIAL_CREDIT, GeneratorContext, credit_for
 from app.services.garden_service import GardenService
+from app.models.deck import VocabItem
+from app.services.generators import similarity
+from app.services.generators.imi_to_tango import ImiToTangoGenerator
+from app.services.generators.tango_to_imi import TangoToImiGenerator
 from app.services.generators.tango_to_reading import TangoToReadingGenerator
-from app.services.kana import diff_readings, normalise_reading
+from app.services.kana import diff_readings, is_kanji, normalise_reading
 from app.services.quiz_service import QuizService
+# Only to check the CSV reader against KanjiBase's reading of the same sheets.
+from kanjibase.importers.sheet_rows import parse_sheets
 
 settings = get_settings()
 #: The sample course's library deck, synced from KanjiBase (see testlib.py).
@@ -82,6 +92,166 @@ for case in FIXTURES:
     print(f"{typed:<14} vs {expected:<10} distance={distance:<2} credit={credit:<4} {marks}")
     assert distance == case["distance"], (typed, expected, distance, case["distance"])
     assert credit == case["credit"], (typed, expected, credit, case["credit"])
+
+# ---------------------------------------------------------- distractors ----
+# The rule that picks look-alike wrong options, checked against the same cases
+# as its TypeScript port (`frontend/scripts/check-offline-quiz.mts`).
+DISTRACTORS = json.loads(
+    (settings.data_dir / "distractor-fixtures.json").read_text(encoding="utf-8")
+)
+
+
+def fixture_item(word: dict) -> VocabItem:
+    return VocabItem(
+        id=word["id"],
+        deck_id="",
+        kanji="",
+        tango_raw=word["surface"],
+        surface=word["surface"],
+        reading=word["reading"],
+        segments=[],
+        imi=word["meaning"],
+        labels=word["labels"],
+    )
+
+
+print("\n--- distractors (shared fixtures) ---")
+WORDS = {word["id"]: word for word in DISTRACTORS["words"]}
+ITEMS = [fixture_item(word) for word in DISTRACTORS["words"]]
+BY_ID = {item.id: item for item in ITEMS}
+fixture_lesson = lambda item: WORDS[item.id]["lesson"]  # noqa: E731
+
+for case in DISTRACTORS["word_type"]:
+    got = similarity.word_type(fixture_item({**case, "id": "x", "reading": "", "meaning": ""}))
+    assert got == case["type"], (case, got)
+for case in DISTRACTORS["score"]:
+    got = similarity.score(
+        fixture_item(case["candidate"]), fixture_item(case["prompt"]), lambda item: (
+            case["candidate"]["lesson"] if item.id == case["candidate"]["id"] else case["prompt"]["lesson"]
+        )
+    )
+    assert got == case["score"], (case["prompt"]["surface"], case["candidate"]["surface"], got)
+for case in DISTRACTORS["too_close"]:
+    assert similarity.meanings_too_close(case["a"], case["b"]) == case["close"], case
+for case in DISTRACTORS["picks"]:
+    picked = similarity.pick_distractors(
+        BY_ID[case["prompt"]], ITEMS, case["count"], lambda item: item.imi, None, fixture_lesson
+    )
+    assert [item.id for item in picked] == case["expected"], (case, [i.surface for i in picked])
+    print(
+        f"{BY_ID[case['prompt']].surface:<6} -> "
+        + ", ".join(f"{item.surface} ({item.imi})" for item in picked)
+    )
+print(
+    f"{len(DISTRACTORS['word_type'])} word types, {len(DISTRACTORS['score'])} scores, "
+    f"{len(DISTRACTORS['too_close'])} meaning pairs, {len(DISTRACTORS['picks'])} picks agree"
+)
+
+# ------------------------------------------------------- typed test answers --
+# A teacher's typed question can accept its kana form and further answers,
+# plain or regular expressions. Graded only on the server (tests are never
+# played offline), so there is no port to share fixtures with.
+print("\n--- typed test answers ---")
+ACCEPTED = [
+    answer_matching.AcceptedAnswer("生徒"),
+    answer_matching.AcceptedAnswer("（がく|学）（せい|生）", is_pattern=True),
+    answer_matching.AcceptedAnswer("first[- ]year +student", is_pattern=True),
+]
+for typed, credit, matched_by, shown in [
+    ("学生", FULL_CREDIT, "model", "学生"),
+    ("ガクセイ", FULL_CREDIT, "kana", "がくせい"),
+    (" 生徒 ", FULL_CREDIT, "accepted", "生徒"),
+    ("がく生", FULL_CREDIT, "pattern", "学生"),  # full-width brackets work as brackets
+    ("First-year  student", FULL_CREDIT, "pattern", "学生"),  # case and spacing folded
+    ("がくせー", PARTIAL_CREDIT, "kana", "がくせい"),  # nearest plain form, one off
+    ("ねこ", 0.0, "model", "学生"),
+]:
+    grade = answer_matching.grade_typed(typed, "学生", kana="がくせい", accepted=ACCEPTED)
+    assert (grade.credit, grade.matched_by, grade.compared_with) == (credit, matched_by, shown), (
+        typed,
+        grade,
+    )
+    print(f"  {typed!r:<24} -> {grade.credit} ({grade.matched_by}, shown {grade.compared_with})")
+
+# Only a model answer: exactly the reading exercise's grading.
+for typed, truth in [("がくせい", "がくせい"), ("がくせ", "がくせい"), ("がくせいい", "がくせい"), ("がっこう", "がくせい")]:
+    distance, _ = diff_readings(normalise_reading(typed), truth)
+    assert answer_matching.grade_typed(typed, truth).credit == credit_for(distance), typed
+
+for bad in ["(がく", "がくせい|", ".*", "x" * 201, "  "]:
+    try:
+        answer_matching.compile_pattern(bad)
+    except answer_matching.PatternError as exc:
+        print(f"  refused {bad[:12]!r}: {exc}")
+    else:
+        raise AssertionError(f"{bad!r} should be refused")
+
+# A pattern that backtracks without end gives up rather than stalling the server.
+started = time.perf_counter()
+assert not answer_matching.matches_pattern("(a|aa)+$", "a" * 60 + "b")
+spent = time.perf_counter() - started
+assert spent < 1.0, spent
+print(f"  a runaway pattern gave up after {spent:.2f}s and counted as no match")
+
+# ------------------------------------------------------------ CSV decks ----
+# A deck exported from the original spreadsheet. KanjiBase reads the same
+# sheets with its own parser; the real fixture must come out the same from both.
+print("\n--- decks from a CSV sheet ---")
+SHEET = json.loads(
+    (Path(__file__).parent / "tests/kanjibase/fixtures/real-set-test-data.json").read_text(encoding="utf-8")
+)
+for delimiter, bom in [(";", "﻿"), (",", ""), ("\t", "")]:
+    buffer = io.StringIO()
+    csv.writer(buffer, delimiter=delimiter).writerows(SHEET)
+    from_csv = deck_csv.parse_deck_csv(bom + buffer.getvalue())
+    from_kanjibase = parse_sheets({"sheet": SHEET})
+    assert sorted((e["kanji"], v["tango"], v["imi"]) for e in from_csv.entries for v in e["vocab"]) == sorted(
+        (v["kanji"], v["tango"], v["meaning"]["cs"]) for v in from_kanjibase.vocab
+    ), delimiter
+    for entry in from_csv.entries:
+        kanji = from_kanjibase.kanji[entry["kanji"]]
+        assert entry["onyomi"] == ", ".join(kanji["onyomi"]), entry
+        assert entry["kunyomi"] == ", ".join(kanji["kunyomi"]), entry
+    assert from_csv.issues == [], from_csv.issues
+print(
+    f"  the real sheet: {from_csv.kanji_count} kanji, {from_csv.word_count} words, "
+    "the same as KanjiBase reads it (; with a BOM, comma, tab)"
+)
+# The result is a deck document the JSON import accepts as it stands.
+assert parse_deck_document(from_csv.entries, slug="sheet").vocab_count == from_csv.word_count
+
+messy = deck_csv.parse_deck_csv(
+    "$Kanji;大;imi;velký;onyomi;ダイ、タイ;kunyomi;おお.きい\n"
+    "kanji;大;tango--;大<だい>学<がく>;imi;univerzita;raberu;meishi\n"
+    'kanji;大;tango;大<おお>きい;imi;"velký; obrovský"\n'
+    "kanji;大;imi;znovu\n"  # defined twice
+    "kanji;犬;imi\n"  # odd cells
+    "kanji;?;tango;?;imi;pes\n"  # what plain-"CSV" Excel makes of Japanese
+    "ID;1;setto;Sada;subid;1;IDS;大\n"
+    "foo;bar\n"
+    "kanji;山;onyomi;サン\n"  # a kanji with no words
+    ";;;\n"
+)
+big = messy.entries[0]
+assert [entry["kanji"] for entry in messy.entries] == ["大"], messy.entries
+assert big["onyomi"] == "ダイ, タイ" and big["kunyomi"] == "おお・きい", big
+assert big["vocab"] == [
+    {"tango": "大<だい>学<がく>", "imi": "univerzita"},
+    {"tango": "大<おお>きい", "imi": "velký; obrovský"},  # a quoted delimiter stays in the cell
+], big["vocab"]
+found = {(issue.row, issue.severity) for issue in messy.issues}
+assert {(4, "warning"), (5, "error"), (6, "error"), (8, "error")} <= found, messy.issues
+messages = " | ".join(issue.message for issue in messy.issues)
+assert "CSV UTF-8" in messages and "set or lesson row" in messages and "no words" in messages, messages
+for issue in messy.issues:
+    print(f"  row {issue.row} {issue.severity}: {issue.message}")
+for bad in ["", "   \n"]:
+    try:
+        deck_csv.parse_deck_csv(bad)
+    except deck_csv.DeckCsvError:
+        pass
+    else:
+        raise AssertionError("an empty sheet should be refused")
 
 # ------------------------------------------------------------------- JWT ----
 print("\n--- json web tokens ---")
@@ -164,6 +334,40 @@ async def _check_grading() -> None:
         )
         assert all(question.expected_text for question in pool)
         print(f"{len(pool)} of {len(deck.vocab)} words are usable for the reading exercise")
+
+        # Both multiple-choice exercises: one right answer per question — no
+        # wrong option that means the same as any listing of the word, under
+        # any of its own listings — and mostly look-alikes sharing a kanji.
+        meanings_of: dict[str, list[str]] = {}
+        for item in deck.vocab:
+            meanings_of.setdefault(item.surface, []).append(item.imi)
+        context = GeneratorContext(question_count=500, choice_count=4)
+        for generator in (TangoToImiGenerator(), ImiToTangoGenerator()):
+            questions = generator.generate(deck, context)
+            sharing = 0
+            for question in questions:
+                word = question.prompt.surface
+                texts = [option.text for option in question.options]
+                assert len(texts) == 4 and len(set(texts)) == 4, texts
+                right = next(o for o in question.options if o.id == question.correct_option_id)
+                wrong = [o.text for o in question.options if o is not right]
+                if generator.key == "imi_to_tango":
+                    assert right.text == word and question.prompt_meaning
+                    assert all(option.segments for option in question.options)
+                    wrong_meanings = [m for text in wrong for m in meanings_of[text]]
+                    sharing += any(c in "".join(wrong) for c in word if is_kanji(c))
+                else:
+                    assert right.text == question.prompt.imi
+                    wrong_meanings = wrong
+                assert not any(
+                    similarity.meanings_too_close(m, answer)
+                    for m in wrong_meanings
+                    for answer in meanings_of[word]
+                ), (word, wrong_meanings)
+            print(f"{generator.key}: {len(questions)} questions, each with one right answer")
+            if generator.key == "imi_to_tango":
+                print(f"  {sharing} of {len(questions)} offer a look-alike sharing a kanji")
+                assert sharing > len(questions) * 0.6, sharing
 
 
 asyncio.run(check_grading())
@@ -271,6 +475,96 @@ for case in fixtures["next_streak"]:
     assert service.next_streak(last, case["streak"], now) == case["next"], case
 print(f"  shared care fixtures: {len(fixtures['care'])} states, {len(fixtures['next_streak'])} streak steps agree")
 
+# ----------------------------------------------------------- streak chests --
+print("\n--- streak chests ---")
+from collections import Counter  # noqa: E402
+import random  # noqa: E402
+
+from app.models.garden import Plant, Rarity  # noqa: E402
+from app.services.garden_catalogue import (  # noqa: E402
+    CatalogueError,
+    load_catalogue,
+    parse_drop_rates,
+)
+from app.services.garden_service import chests_from_days, classify_practice, pick_drop  # noqa: E402
+
+# The catalogue: every item has a rarity, and the drop rates sit next to the prices.
+catalogue = load_catalogue(settings.plants_path)
+assert catalogue.plants and all(isinstance(p.rarity, Rarity) for p in catalogue.plants)
+assert set(catalogue.drop_rates) == set(Rarity)
+assert abs(sum(catalogue.drop_rates.values()) - 1.0) < 1e-9, catalogue.drop_rates
+assert {p.rarity for p in catalogue.plants} == set(Rarity), "every rarity has at least one item"
+print("rarities:", dict(Counter(p.rarity.value for p in catalogue.plants)))
+print("drop rates:", {r.value: round(v, 3) for r, v in catalogue.drop_rates.items()})
+assert parse_drop_rates({"common": 3, "rare": 1, "epic": 0, "legendary": 0}) == {
+    Rarity.common: 0.75, Rarity.rare: 0.25, Rarity.epic: 0.0, Rarity.legendary: 0.0,
+}, "rates are weights, normalised"
+for bad, why in [
+    ({"common": 1, "rare": 1, "epic": 1}, "a rarity is missing"),
+    ({"common": 1, "rare": -1, "epic": 1, "legendary": 1}, "a negative chance"),
+    ({"common": 0, "rare": 0, "epic": 0, "legendary": 0}, "every chance is 0"),
+    ({"common": 1, "rare": 1, "epic": 1, "legendary": 1, "mythic": 1}, "an unknown rarity"),
+    ({"common": "lots", "rare": 1, "epic": 1, "legendary": 1}, "not a number"),
+    ([0.6, 0.3], "not an object"),
+]:
+    try:
+        parse_drop_rates(bad)
+    except CatalogueError:
+        print(f"  refused: {why}")
+    else:
+        raise AssertionError(f"accepted a bad drop_rates block: {why}")
+
+# A chest rolls a rarity by its rate, then an item of that rarity.
+rng = random.Random(20261101)
+ROLLS = 10_000
+rolled = Counter(pick_drop(catalogue.plants, catalogue.drop_rates, rng).rarity for _ in range(ROLLS))
+for rarity, rate in catalogue.drop_rates.items():
+    share = rolled[rarity] / ROLLS
+    print(f"  {rarity.value:<9} expected {rate:.3f}, rolled {share:.3f}")
+    assert abs(share - rate) < 0.02, (rarity, share, rate)
+# A rarity no item has hands its chance to the others: a chest always drops something.
+commons = [p for p in catalogue.plants if p.rarity is Rarity.common]
+assert {pick_drop(commons, catalogue.drop_rates, rng).rarity for _ in range(200)} == {Rarity.common}
+assert pick_drop([], catalogue.drop_rates, rng) is None
+# Within a rarity every item is equally likely.
+legendary = [p for p in catalogue.plants if p.rarity is Rarity.legendary]
+spread = Counter(pick_drop(legendary, catalogue.drop_rates, rng).id for _ in range(2_000))
+assert all(abs(n / 2_000 - 1 / len(legendary)) < 0.05 for n in spread.values()), spread
+
+# The streak rules, from the table the device is checked against too.
+streak = json.loads((settings.data_dir / "streak-fixtures.json").read_text(encoding="utf-8"))
+rules = streak["rules"]
+assert (
+    rules["streak_days"], rules["streak_perfect"], rules["streak_half_sessions"],
+    rules["streak_half_ratio"], rules["streak_min_questions"],
+) == (
+    settings.streak_days, settings.streak_perfect_sessions, settings.streak_half_sessions,
+    settings.streak_half_ratio, settings.streak_min_questions,
+), "streak-fixtures.json was written for different settings"
+for case in streak["practices"]:
+    kind = classify_practice(
+        case["score"], case["max_score"],
+        min_questions=rules["streak_min_questions"], half_ratio=rules["streak_half_ratio"],
+    )
+    assert (kind is not None) == case["counts"], case
+    if kind is not None:
+        assert kind == (case["perfect"], case["qualifying"]), (case, kind)
+for case in streak["days"]:
+    assert service.day_complete(case["perfect"], case["qualifying"]) == case["complete"], case
+for case in streak["chests"]:
+    days = [datetime.fromisoformat(day).date() for day in case["days"]]
+    assert chests_from_days(days, rules["streak_days"]) == case["chests"], case
+print(
+    f"  shared streak fixtures: {len(streak['practices'])} practices, {len(streak['days'])} days, "
+    f"{len(streak['chests'])} chest cases agree"
+)
+# Adding a day never takes a chest away, whatever order the days arrive in.
+pool = [datetime(2026, 10, 1).date() + timedelta(days=i) for i in range(40) if i % 9 != 4]
+shuffled = random.Random(7).sample(pool, len(pool))
+earned = [chests_from_days(shuffled[: n + 1], 7) for n in range(len(shuffled))]
+assert earned == sorted(earned), "chests earned must never go down as days are added"
+assert earned[-1] == chests_from_days(pool, 7)
+
 # ------------------------------------------------------------------- api ----
 print("\n--- api ---")
 with TestClient(app) as client:
@@ -284,7 +578,7 @@ with TestClient(app) as client:
     assert decks[0]["id"] == DECK
 
     modes = client.get("/api/v1/quiz/modes").json()["modes"]
-    assert {m["key"] for m in modes} == {"tango_to_imi", "tango_to_reading"}
+    assert {m["key"] for m in modes} == {"tango_to_imi", "tango_to_reading", "imi_to_tango"}
 
     # The seeded demo account must work — it is what the login screen advertises.
     login = client.post("/api/v1/auth/login", json={"username": "demo", "password": "demo1234"})
@@ -423,6 +717,34 @@ with TestClient(app) as client:
     assert bad.status_code == 400, bad.text
     print("rejected a malformed document:", bad.json()["detail"])
 
+    # A CSV sheet is read by the server, then imported like any JSON document.
+    sheet = io.StringIO()
+    csv.writer(sheet, delimiter=";").writerows(SHEET)
+    read = client.post("/api/v1/decks/import/csv", json={"text": sheet.getvalue()}, headers=auth)
+    assert read.status_code == 200, read.text
+    sheet_deck = read.json()
+    assert (sheet_deck["kanji_count"], sheet_deck["word_count"], sheet_deck["issue_count"]) == (
+        from_csv.kanji_count,
+        from_csv.word_count,
+        0,
+    ), sheet_deck
+    from_sheet = client.post(
+        "/api/v1/decks/import",
+        json={"slug": "smoke-csv", "title": "From a sheet", "entries": sheet_deck["entries"]},
+        headers=auth,
+    )
+    assert from_sheet.status_code == 201, from_sheet.text
+    assert from_sheet.json()["imported_vocab"] == sheet_deck["word_count"], from_sheet.json()
+    print(f"imported a CSV sheet: {sheet_deck['kanji_count']} kanji, {sheet_deck['word_count']} words")
+    assert client.post("/api/v1/decks/import/csv", json={"text": "kanji;一"}).status_code == 401
+    assert (
+        client.post("/api/v1/decks/import/csv", json={"text": "  "}, headers=auth).status_code == 400
+    )
+    assert (
+        client.delete(f"/api/v1/decks/{from_sheet.json()['deck']['id']}", headers=auth).status_code
+        == 204
+    )
+
     assert client.delete(f"/api/v1/decks/{imported_deck['id']}", headers=auth).status_code == 204
     assert client.delete(f"/api/v1/decks/{DECK}", headers=auth).status_code == 404, (
         "the shared library must not be deletable through the API"
@@ -466,6 +788,26 @@ with TestClient(app) as client:
     ).json()
     print(f"typed answer for {question['prompt']['surface']}: expected {typed['expected_text']}")
     assert typed["diff"]
+
+    # Meaning -> word: the prompt is only the meaning; the word is the answer.
+    words = client.post(
+        "/api/v1/quiz/sessions",
+        json={"deck_id": DECK, "mode": "imi_to_tango", "question_count": 2, "choice_count": 4},
+        headers=auth,
+    )
+    assert words.status_code == 201, words.text
+    question = words.json()["questions"][0]
+    prompt = question["prompt"]
+    assert prompt["meaning"] and prompt["surface"] == prompt["reading"] == "" and prompt["segments"] == []
+    assert len(question["options"]) == 4 and all(o["segments"] for o in question["options"])
+    marked = client.post(
+        f"/api/v1/quiz/sessions/{words.json()['id']}/answers",
+        json={"question_id": question["id"], "option_id": question["options"][0]["id"]},
+        headers=auth,
+    ).json()
+    right = next(o["text"] for o in question["options"] if o["id"] == marked["correct_option_id"])
+    options = [o["text"] for o in question["options"]]
+    print(f"meaning -> word: '{prompt['meaning']}' is {right}; options {options}")
 
     # -- custom decks -------------------------------------------------------
     print("\n--- custom decks ---")

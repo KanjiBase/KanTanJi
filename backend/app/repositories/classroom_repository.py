@@ -108,7 +108,6 @@ class ClassroomRepository:
             description=description,
             join_code=code,
             members=[],
-            assignments=[],
         )
         self._session.add(classroom)
         await self._session.flush()
@@ -135,6 +134,22 @@ class ClassroomRepository:
         return result.rowcount > 0
 
     async def delete(self, classroom: models.Classroom) -> None:
+        """Delete the class, and any homework that was set for it alone.
+
+        Homework set for other classes too stays with them; the join table's
+        cascade just drops this class from it.
+        """
+        sole = (
+            select(models.assignment_classrooms.c.assignment_id)
+            .group_by(models.assignment_classrooms.c.assignment_id)
+            .having(
+                func.count() == 1,
+                func.bool_and(models.assignment_classrooms.c.classroom_id == classroom.id),
+            )
+        )
+        await self._session.execute(
+            delete(models.Assignment).where(models.Assignment.id.in_(sole))
+        )
         await self._session.delete(classroom)
         await self._session.flush()
 
@@ -159,9 +174,12 @@ class ClassroomRepository:
         assignments = dict(
             (
                 await self._session.execute(
-                    select(models.Assignment.classroom_id, func.count(models.Assignment.id))
-                    .where(models.Assignment.classroom_id.in_(classroom_ids))
-                    .group_by(models.Assignment.classroom_id)
+                    select(
+                        models.assignment_classrooms.c.classroom_id,
+                        func.count(models.assignment_classrooms.c.assignment_id),
+                    )
+                    .where(models.assignment_classrooms.c.classroom_id.in_(classroom_ids))
+                    .group_by(models.assignment_classrooms.c.classroom_id)
                 )
             ).all()
         )

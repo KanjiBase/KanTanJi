@@ -21,7 +21,7 @@ from typing import Literal
 from app.models.deck import RubySegment, VocabItem
 from app.repositories.deck_repository import DeckRepository
 from app.services.furigana import reading_of, surface_of
-from app.services.kana import contains_kanji, is_kanji
+from app.services.kana import contains_kanji, is_kanji, to_hiragana
 
 logger = logging.getLogger(__name__)
 
@@ -146,14 +146,74 @@ class DictionaryEntry:
     item: VocabItem
 
 
+@dataclass
+class GuessedReading:
+    character: str
+    reading: str
+
+
+@dataclass
+class KanaForm:
+    """A piece of text written entirely in kana, as far as the library knows."""
+
+    #: ``None`` when some kanji's reading is not known at all.
+    kana: str | None
+    #: Kanji outside any known word: their first listed reading was used, which
+    #: may not be the one this text takes.
+    guessed: list[GuessedReading] = field(default_factory=list)
+    unknown: list[str] = field(default_factory=list)
+
+
+def _bare_reading(reading: str) -> str:
+    """``ひと・つ`` → ``ひと``, ``イチ`` → ``いち``: the kanji's own part, in hiragana."""
+    stem = reading.split("・")[0]
+    return to_hiragana(stem).replace("～", "").replace("-", "").replace(".", "")
+
+
 class TextAnalyzer:
     def __init__(self, decks: DeckRepository) -> None:
         self._decks = decks
+        #: The library index, built on first use. One analyser lives for one
+        #: request, so this never goes stale.
+        self._index: tuple[dict[str, list[DictionaryEntry]], dict, int] | None = None
+
+    async def _library_index(self) -> tuple[dict[str, list[DictionaryEntry]], dict, int]:
+        if self._index is None:
+            dictionary = self._build_dictionary(await self._decks.library_vocab())
+            readings = await self._decks.kanji_readings()
+            longest = max((len(surface) for surface in dictionary), default=0)
+            self._index = (dictionary, readings, longest)
+        return self._index
+
+    async def kana_form(self, text: str) -> KanaForm:
+        """The text written in kana: 学生です → がくせいです.
+
+        Known words take their reading. A kanji outside any known word takes
+        its first listed reading, and is reported as a guess. A kanji with no
+        reading at all leaves no kana form.
+        """
+        result = await self.analyze(text)
+        parts: list[str] = []
+        guessed: list[GuessedReading] = []
+        unknown: list[str] = []
+        for token in result.tokens:
+            if token.kind == "word":
+                parts.append(token.reading or "")
+            elif token.kind == "kanji":
+                reading = _bare_reading(token.reading) if token.reading else ""
+                if not token.known or not reading:
+                    unknown.append(token.surface)
+                else:
+                    parts.append(reading)
+                    guessed.append(GuessedReading(character=token.surface, reading=reading))
+            else:
+                parts.append(token.surface)
+        if unknown:
+            return KanaForm(kana=None, guessed=guessed, unknown=list(dict.fromkeys(unknown)))
+        return KanaForm(kana="".join(parts), guessed=guessed)
 
     async def analyze(self, text: str, language: str | None = None) -> AnalysisResult:
-        dictionary = self._build_dictionary(await self._decks.library_vocab())
-        readings = await self._decks.kanji_readings()
-        longest = max((len(surface) for surface in dictionary), default=0)
+        dictionary, readings, longest = await self._library_index()
 
         tokens: list[AnalyzedToken] = []
         occurrences: dict[str, int] = {}

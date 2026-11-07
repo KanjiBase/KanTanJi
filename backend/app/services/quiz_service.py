@@ -17,6 +17,7 @@ from typing import Protocol
 from app.core.config import Settings
 from app.db import models
 from app.models.deck import RubySegment, VocabItem
+from app.services.answer_matching import AcceptedAnswer, grade_typed, typed_input_for
 from app.services.deck_catalog import DeckCatalog
 from app.services.generators import (
     DEFAULT_MODE,
@@ -24,10 +25,9 @@ from app.services.generators import (
     GeneratedQuestion,
     GeneratorContext,
     QuestionOption,
-    credit_for,
     get_generator,
 )
-from app.services.kana import diff_readings, normalise_reading
+from app.services.kana import normalise_reading
 
 
 #: `mode` of a session built from a teacher's stored questions.
@@ -229,6 +229,12 @@ class QuizService:
                     options=options,
                     correct_option_id=correct_option_id,
                     expected_text=row.expected_text,
+                    kana_answer=row.kana_answer,
+                    accepted_answers=[
+                        AcceptedAnswer(text=item["text"], is_pattern=bool(item.get("is_pattern")))
+                        for item in row.accepted_answers or []
+                    ],
+                    typed_input=typed_input_for(row.expected_text or ""),
                     points=row.points,
                 )
             )
@@ -349,15 +355,21 @@ class QuizService:
 
     @staticmethod
     def _grade_text(question: GeneratedQuestion, text: str | None) -> None:
-        expected = question.expected_text or ""
-        answer = normalise_reading(text or "")
-        if not answer:
+        if not normalise_reading(text or ""):
             raise QuizError("Type the reading before submitting.")
 
-        distance, cells = diff_readings(answer, expected)
-        question.answered_text = answer
-        question.diff = cells
-        question.credit = credit_for(distance)
+        # With only a model answer (every generated exercise) this is the
+        # reading exercise's grading; a teacher's question may accept more.
+        grade = grade_typed(
+            text or "",
+            question.expected_text or "",
+            kana=question.kana_answer,
+            accepted=question.accepted_answers,
+        )
+        question.answered_text = grade.answer
+        question.diff = grade.diff
+        question.credit = grade.credit
+        question.shown_answer = grade.compared_with
 
     # -- rewards ---------------------------------------------------------
     async def _reward(self, session: QuizSession, score: float) -> tuple[int, int | None]:

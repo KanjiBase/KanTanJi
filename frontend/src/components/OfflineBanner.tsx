@@ -8,10 +8,10 @@ import { useNavigation } from '../navigation/NavigationContext';
 import { spacing, useTheme } from '../theme';
 
 /**
- * A persistent strip under the header for the two things worth interrupting
- * for: the backend is unreachable, or a sync came back with changes the server
- * refused. Everything else about sync lives quietly in the header pill and in
- * Settings.
+ * A persistent strip under the header for the things worth interrupting for:
+ * the backend is unreachable, a sync came back with changes the server
+ * refused, or a sync earned a chest. Everything else about sync lives quietly
+ * in the header pill and in Settings.
  *
  * Deliberately always mounted and conditionally empty rather than mounted
  * conditionally, so appearing and disappearing does not remount the page below.
@@ -21,9 +21,26 @@ export default function OfflineBanner() {
   const { t } = useI18n();
   const { navigate } = useNavigation();
   const { isOnline, isForcedOffline } = useNetwork();
-  const { notices } = useSync();
+  const { notices, chestsEarned, dismissChests } = useSync();
 
-  if (isOnline && notices.length === 0) return null;
+  if (isOnline && notices.length === 0 && chestsEarned === 0) return null;
+
+  if (isOnline && notices.length === 0) {
+    return (
+      <Pressable
+        accessibilityRole="alert"
+        onPress={() => {
+          dismissChests();
+          navigate('garden');
+        }}
+        style={[styles.bar, { backgroundColor: palette.successSoft, borderBottomColor: palette.border }]}
+      >
+        <Text style={[styles.text, { color: palette.success }]}>
+          {t('streak.chestEarnedBanner', { count: chestsEarned })}
+        </Text>
+      </Pressable>
+    );
+  }
 
   if (isOnline) {
     return (

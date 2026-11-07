@@ -6,11 +6,14 @@ import BambooBadge, { BambooIcon } from '../components/Bamboo';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
+import ChestDialog, { ChestArt } from '../components/ChestDialog';
 import ConfirmDialog from '../components/ConfirmDialog';
 import GardenCanvas from '../components/GardenCanvas';
 import OptionRow from '../components/OptionRow';
 import Screen from '../components/Screen';
 import { useGarden } from '../context/GardenContext';
+import { useNetwork } from '../context/NetworkContext';
+import { useSync } from '../context/SyncContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n, type TranslationKey } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
@@ -61,10 +64,20 @@ export default function GardenScreen() {
     clearAll,
     chooseGround,
     dismissError,
+    streak,
+    chests,
+    inventory,
+    rules,
+    openChest,
   } = useGarden();
+  const { isOnline } = useNetwork();
+  const { chestsEarned, dismissChests } = useSync();
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [placingId, setPlacingId] = useState<string | null>(null);
+  //-- Whether the armed placement takes an item off the shelf rather than buying one.
+  const [fromShelf, setFromShelf] = useState(false);
+  const [chestOpen, setChestOpen] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [measured, setMeasured] = useState<number | null>(null);
@@ -117,11 +130,24 @@ export default function GardenScreen() {
   const placeAt = async (x: number, y: number) => {
     if (!placing) return;
     setNote(null);
-    await place(placing.id, x, y);
+    await place(placing.id, x, y, { fromInventory: fromShelf });
     // One tap, one item: staying armed makes it far too easy to spend a whole
     // balance by tapping around.
     setPlacingId(null);
+    setFromShelf(false);
   };
+
+  const arm = (plantId: string, shelf: boolean) => {
+    const already = placingId === plantId && fromShelf === shelf;
+    setNote(null);
+    setSelectedId(null);
+    setPlacingId(already ? null : plantId);
+    setFromShelf(!already && shelf);
+  };
+
+  const shelf = Object.entries(inventory)
+    .map(([plantId, count]) => ({ plant: plantById(plantId), count }))
+    .filter((entry): entry is { plant: Plant; count: number } => Boolean(entry.plant) && entry.count > 0);
 
   const care = garden.care;
   const careTone = care.stage === 'thriving' ? 'success' : care.stage === 'recovering' ? 'info' : 'error';
@@ -150,6 +176,77 @@ export default function GardenScreen() {
 
       {error ? <Banner tone="error">{error}</Banner> : null}
       {note ? <Banner>{note}</Banner> : null}
+
+      {/* The streak towards the next chest. Practice still waiting to sync
+          already counts here; the chest itself is earned on the server. */}
+      <Card>
+        <View style={styles.gap}>
+          <View style={styles.streakHead}>
+            <View style={styles.titleBlock}>
+              <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('streak.title')}</Text>
+              <Text style={[styles.hintLeft, { color: palette.textMuted }]}>
+                {t('streak.howTo', {
+                  days: rules.streak_days,
+                  half: rules.streak_half_sessions,
+                  percent: Math.round(rules.streak_half_ratio * 100),
+                })}
+              </Text>
+            </View>
+            <Button
+              size="sm"
+              label={chests > 0 ? t('streak.openChestCount', { count: chests }) : t('streak.noChest')}
+              disabled={chests <= 0 || !isOnline}
+              onPress={() => {
+                dismissChests();
+                setChestOpen(true);
+              }}
+            />
+          </View>
+
+          <View style={styles.week} accessibilityLabel={t('streak.weekLabel', { filled: streak.filled, days: rules.streak_days })}>
+            {Array.from({ length: rules.streak_days }, (_, index) => {
+              const done = index < streak.filled;
+              const isToday = !streak.todayComplete && index === streak.filled;
+              const last = index === rules.streak_days - 1;
+              return (
+                <View
+                  key={index}
+                  style={[
+                    styles.slot,
+                    {
+                      backgroundColor: done ? palette.successSoft : palette.surfaceAlt,
+                      borderColor: done ? palette.success : isToday ? palette.primary : palette.border,
+                      borderStyle: isToday ? 'dashed' : 'solid',
+                    },
+                  ]}
+                >
+                  {last ? (
+                    <ChestArt size={26} />
+                  ) : (
+                    <Text style={[styles.slotText, { color: done ? palette.success : palette.textMuted }]}>
+                      {done ? '✓' : index + 1}
+                    </Text>
+                  )}
+                </View>
+              );
+            })}
+          </View>
+
+          <Text style={[styles.hintLeft, { color: streak.todayComplete ? palette.success : palette.text }]}>
+            {streak.todayComplete
+              ? t('streak.todayDone')
+              : t('streak.todayProgress', {
+                  count: streak.todayQualifying,
+                  half: rules.streak_half_sessions,
+                })}
+            {' · '}
+            {t('streak.run', { count: streak.run })}
+          </Text>
+          {chests > 0 && !isOnline ? (
+            <Text style={[styles.hintLeft, { color: palette.warning }]}>{t('streak.chestNeedsConnection')}</Text>
+          ) : null}
+        </View>
+      </Card>
 
       <Card>
         <View
@@ -234,6 +331,52 @@ export default function GardenScreen() {
         </View>
       </Card>
 
+      {shelf.length > 0 ? (
+        <View style={styles.categoryBlock}>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('streak.shelf')}</Text>
+          <Text style={[styles.hintLeft, { color: palette.textMuted }]}>{t('streak.shelfHint')}</Text>
+          <View style={styles.shopGrid}>
+            {shelf.map(({ plant, count }) => {
+              const armed = placingId === plant.id && fromShelf;
+              return (
+                <Pressable
+                  key={plant.id}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: armed }}
+                  accessibilityLabel={t('streak.shelfItem', { name: plant.name, count })}
+                  onPress={() => arm(plant.id, true)}
+                  style={({ hovered }: any) => [
+                    styles.plantCard,
+                    {
+                      backgroundColor: armed ? palette.primarySoft : palette.surface,
+                      borderColor: armed ? palette.primary : hovered ? palette.textMuted : palette.border,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[styles.plantWell, { backgroundColor: palette.surfaceAlt, borderColor: palette.border }]}
+                  >
+                    <PlantArt plantId={plant.id} size={42} fallbackEmoji={plant.emoji} />
+                  </View>
+                  <View style={styles.plantText}>
+                    <Text style={[styles.plantName, { color: palette.text }]} numberOfLines={1}>
+                      {plant.name}
+                    </Text>
+                    <Text style={[styles.plantJa, { color: palette.textMuted }]} numberOfLines={1}>
+                      {plant.name_ja}
+                    </Text>
+                  </View>
+                  <View style={styles.price}>
+                    <Text style={[styles.priceText, { color: palette.success }]}>{t('streak.free')}</Text>
+                    <Text style={[styles.count, { color: palette.textMuted }]}>×{count}</Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
+
       <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('garden.shop')}</Text>
 
       {grouped.map(([category, plants]) => (
@@ -243,7 +386,7 @@ export default function GardenScreen() {
           </Text>
           <View style={styles.shopGrid}>
             {plants.map((item) => {
-              const armed = placingId === item.id;
+              const armed = placingId === item.id && !fromShelf;
               const affordable = bamboo >= item.cost;
               return (
                 <Pressable
@@ -251,11 +394,7 @@ export default function GardenScreen() {
                   accessibilityRole="button"
                   accessibilityState={{ selected: armed, disabled: !affordable }}
                   disabled={!affordable}
-                  onPress={() => {
-                    setNote(null);
-                    setSelectedId(null);
-                    setPlacingId(armed ? null : item.id);
-                  }}
+                  onPress={() => arm(item.id, false)}
                   style={({ hovered }: any) => [
                     styles.plantCard,
                     {
@@ -309,6 +448,17 @@ export default function GardenScreen() {
           <Button label={t('garden.practiseNow')} onPress={() => navigate('decks')} />
         </View>
       </Card>
+
+      <ChestDialog
+        visible={chestOpen}
+        chests={chests}
+        onOpen={openChest}
+        onClose={() => setChestOpen(false)}
+        onPlace={(plant) => {
+          setChestOpen(false);
+          arm(plant.id, true);
+        }}
+      />
 
       <ConfirmDialog
         visible={confirmingClear}
@@ -425,4 +575,23 @@ const styles = StyleSheet.create({
   priceText: { fontSize: 15, fontWeight: '700' },
   muted: { fontSize: 15, lineHeight: 22 },
   hint: { fontSize: 14, lineHeight: 20, textAlign: 'center' },
+  hintLeft: { fontSize: 14, lineHeight: 20 },
+  streakHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: spacing.md,
+  },
+  week: { flexDirection: 'row', gap: spacing.sm, flexWrap: 'wrap' },
+  slot: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  slotText: { fontSize: 15, fontWeight: '800' },
+  count: { fontSize: 13, fontWeight: '700' },
 });

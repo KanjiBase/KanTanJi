@@ -121,11 +121,18 @@ export type QuestionPrompt = {
   /** Empty for reading exercises — the client must not know the answer. */
   reading: string;
   segments: RubySegment[];
+  /**
+   * Meaning → word: the meaning asked about. Then the word is the answer, so
+   * `kanji`, `surface`, `reading` and `segments` are empty.
+   */
+  meaning?: string | null;
 };
 
 export type QuizOption = {
   id: string;
   text: string;
+  /** An option that is a Japanese word: its furigana, shown after answering. */
+  segments?: RubySegment[] | null;
 };
 
 export type QuizQuestion = {
@@ -136,6 +143,11 @@ export type QuizQuestion = {
   points: number;
   prompt: QuestionPrompt;
   options: QuizOption[];
+  /**
+   * Typed questions: `kana` turns romaji into kana as you type (the default),
+   * `text` is a plain box, for a teacher's answer in Latin letters.
+   */
+  typed_input?: 'kana' | 'text';
 };
 
 export type SessionProgress = {
@@ -258,7 +270,18 @@ export type TestQuestion = {
   prompt_note: string;
   points: number;
   options: TestOption[];
+  /** The model answer. Like the two below, null / empty for students. */
   expected_text: string | null;
+  /** The model answer in kana, also accepted. Null when not asked for. */
+  kana_answer: string | null;
+  accepted_answers: AcceptedAnswer[];
+};
+
+/** One more answer a typed test question accepts. */
+export type AcceptedAnswer = {
+  text: string;
+  /** A regular expression matched against the whole answer. */
+  is_pattern: boolean;
 };
 
 export type Test = {
@@ -274,6 +297,8 @@ export type Test = {
   questions: TestQuestion[];
   /** ISO timestamp, or null for "open as soon as it is set". */
   available_from: string | null;
+  /** After this nobody can start it; null means it never closes. */
+  due_at?: string | null;
   created_at: string;
 };
 
@@ -300,6 +325,8 @@ export type TestForTeacher = Test & {
 export type TestForStudent = Test & {
   /** False while the test exists but has not opened yet. */
   is_open: boolean;
+  /** True once its deadline passed (as the server saw it when the list was fetched). */
+  is_closed?: boolean;
   best_score: number | null;
   attempts: number;
 };
@@ -307,6 +334,21 @@ export type TestForStudent = Test & {
 /** A test with no classes is kept only to copy from. */
 export function isTemplate(test: Test): boolean {
   return test.classroom_ids.length === 0;
+}
+
+/**
+ * The classes homework is set for, as parallel id and name lists.
+ *
+ * Homework used to belong to one class; a copy cached on the device before
+ * that changed still carries `classroom_id`, and is read the same way.
+ */
+export function assignmentClasses(item: Assignment): { ids: string[]; names: string[] } {
+  if (item.classroom_ids?.length) {
+    return { ids: item.classroom_ids, names: item.classroom_names ?? [] };
+  }
+  return item.classroom_id
+    ? { ids: [item.classroom_id], names: [item.classroom_name ?? ''] }
+    : { ids: [], names: [] };
 }
 
 export type AssignmentKind = 'deck_practice' | 'test';
@@ -325,10 +367,25 @@ export type SubmissionSummary = {
   offline?: boolean;
 };
 
+/** One attempt by one student, in the teacher's attempt history. */
+export type AttemptRecord = {
+  submitted_at: string;
+  score: number;
+  max_score: number;
+  /** Homework only: a test has no pass mark or lateness. */
+  passed: boolean | null;
+  late: boolean | null;
+  offline: boolean;
+};
+
 export type Assignment = {
   id: string;
-  classroom_id: string;
-  classroom_name: string;
+  /** Every class it is set for; a student is told only about their own. */
+  classroom_ids: string[];
+  classroom_names: string[];
+  /** The single class of homework cached by an older version of the app. */
+  classroom_id?: string;
+  classroom_name?: string;
   title: string;
   instructions: string;
   kind: AssignmentKind;
@@ -396,12 +453,19 @@ export type AnalyzeResult = {
 
 // --- garden ----------------------------------------------------------------
 
+/** How rarely an item drops from a chest, rarest last. Only the chest cares. */
+export type Rarity = 'common' | 'rare' | 'epic' | 'legendary';
+
+export const RARITIES: Rarity[] = ['common', 'rare', 'epic', 'legendary'];
+
 export type Plant = {
   id: string;
   name: string;
   name_ja: string;
   emoji: string;
   cost: number;
+  /** Missing from a catalogue cached before rarities existed: common. */
+  rarity?: Rarity;
   category: string;
   description: string;
 };
@@ -424,6 +488,8 @@ export type GardenItem = {
   planted_at: string;
   /** Set when it was placed offline: the id the device gave it. */
   client_id?: string | null;
+  /** Placed from the inventory: removing it puts it back there, not refunded. */
+  from_inventory?: boolean;
 };
 
 export type GardenCare = {
@@ -448,6 +514,25 @@ export type GardenRules = {
   max_scale: number;
   idle_hours: number;
   recovery_sessions: number;
+  /** The chest: each rarity's share of the drops. */
+  drop_rates: Partial<Record<Rarity, number>>;
+  /** Days in a row that earn a chest. */
+  streak_days: number;
+  /** A day counts with this many practices without a mistake… */
+  streak_perfect: number;
+  /** …or this many at `streak_half_ratio` or better. */
+  streak_half_sessions: number;
+  streak_half_ratio: number;
+  /** Shorter practices do not count towards the streak. */
+  streak_min_questions: number;
+};
+
+/** The practices on one local day that count towards the streak. */
+export type StreakDay = {
+  /** The learner's local date, YYYY-MM-DD. */
+  day: string;
+  perfect: number;
+  qualifying: number;
 };
 
 export type GardenState = {
@@ -456,4 +541,10 @@ export type GardenState = {
   items: GardenItem[];
   care: GardenCare;
   grounds: Ground[];
+  /** Items owned but not in the scene, by plant id. Missing on an old copy. */
+  inventory?: Record<string, number>;
+  /** Chests earned and not opened yet. */
+  chests?: number;
+  /** Recent days with streak practice, oldest first. */
+  streak_days?: StreakDay[];
 };

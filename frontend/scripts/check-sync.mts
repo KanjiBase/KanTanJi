@@ -59,7 +59,7 @@ async function main(): Promise<void> {
   console.log(`deck ${deck.id}, ${perPoint} bamboo per point\n`);
 
   let rounds = 0;
-  for (const mode of ['tango_to_imi', 'tango_to_reading']) {
+  for (const mode of ['tango_to_imi', 'tango_to_reading', 'imi_to_tango']) {
     console.log(`--- ${mode} ---`);
     for (let round = 0; round < 3; round += 1) {
       const session = buildOfflineSession(deck, mode, 12, 4, { bambooPerPoint: perPoint });
@@ -73,9 +73,11 @@ async function main(): Promise<void> {
         // in katakana, or left empty. Varies by round so the mix changes.
         const pick = (index + round) % 4;
         let result;
-        if (mode === 'tango_to_imi') {
-          const right = question.options.find((option) => option.text === item.imi);
-          const wrong = question.options.find((option) => option.text !== item.imi);
+        if (mode !== 'tango_to_reading') {
+          // Word -> meaning offers meanings; meaning -> word offers words.
+          const shows = mode === 'imi_to_tango' ? item.surface : item.imi;
+          const right = question.options.find((option) => option.text === shows);
+          const wrong = question.options.find((option) => option.text !== shows);
           result = gradeOffline(session.id, question.id, {
             optionId: (pick === 0 || pick === 3 ? right : wrong ?? right)!.id,
           });
@@ -123,7 +125,7 @@ async function main(): Promise<void> {
     const courseVocab = new Map(
       courseDeck.entries.flatMap((entry) => entry.vocab).map((item) => [item.id, item]),
     );
-    for (const mode of ['tango_to_imi', 'tango_to_reading']) {
+    for (const mode of ['tango_to_imi', 'tango_to_reading', 'imi_to_tango']) {
       const session = buildOfflineSession(courseDeck, mode, 8, 4, {
         bambooPerPoint: perPoint,
         lessonKeys: firstLesson ? [firstLesson] : null,
@@ -134,7 +136,7 @@ async function main(): Promise<void> {
       session.questions.forEach((question, index) => {
         const item = courseVocab.get(question.prompt.vocab_id)!;
         const result =
-          mode === 'tango_to_imi'
+          mode !== 'tango_to_reading'
             ? gradeOffline(session.id, question.id, { optionId: question.options[index % question.options.length].id })
             : gradeOffline(session.id, question.id, { text: index % 2 ? item.reading : item.reading.slice(0, -1) });
         shownScore += result.score;

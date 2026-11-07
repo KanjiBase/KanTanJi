@@ -20,10 +20,11 @@ The top bar holds no page links. Navigation lives in a **hideable sidebar** — 
 desktop window, a drawer with a backdrop on a phone — grouped into Learn / Create / Classroom /
 More so a teacher's ten entries stay readable.
 
-Practice is deliberately **not** in the menu. You reach it from the **Decks** page, which lists
-every deck you can study and asks for two things before starting: *which deck* and *which exercise*.
-That way you always know what you are about to practise, and the deck list is also where you edit a
-deck. Every deck in it is downloaded to the device by the next sync, marked *on this device*.
+Practice starts from the **Practise** page, which asks for two things before starting: *which
+exercise* (one per line, each with an example) and *which deck*. The deck list can be searched by
+title and filtered to *Yours*, *Shared with you* or *KanjiBase* courses. That way you always know
+what you are about to practise, and the deck list is also where you edit a deck. Every deck in it is downloaded to the device by the next sync; one that is not there yet is
+flagged *Not on this device yet*.
 
 `src/navigation/routes.ts` is the only file that knows the menu: labels live with the menu entries
 rather than on the routes, so "is it in the menu" and "what is it called" are one decision instead
@@ -35,6 +36,17 @@ of two that can disagree. `quiz`, `classroom` and `login` are simply absent from
 | ---- | ------- | ---------- | ------- |
 | **Word → meaning** | 一年生 (with furigana) | pick 1 of 4 meanings | 1 point |
 | **Word → reading** | 一年生 (no furigana) | type いちねんせい | 1 point, or **½ point if you are one character off** |
+| **Meaning → word** (*Pick the word*) | “student prvního ročníku, prvák” | pick 1 of 4 words, without furigana until you answer (or switch it on) | 1 point |
+
+The wrong options are **look-alikes**, not random words: words sharing a kanji come first (火曜日
+among 月曜日, 水曜日, 日曜日), then words of the same kind (a verb among verbs). A wrong option never
+means the same as the answer, so there is always exactly one right one. The rule lives in
+`backend/app/services/generators/similarity.py` and its port `frontend/src/offline/similarity.ts`,
+held together by `data/distractor-fixtures.json`.
+
+After each answer the right one is shown, the last question included: the results only open on
+*See results*. On a computer, **Space** does the same as the Next button (except while typing in
+the answer box).
 
 Typed answers are aligned against the correct reading, so the exact characters you got wrong are
 highlighted — and so are the ones you left out. You can type romaji (`ichinensei`) and it is
@@ -74,8 +86,34 @@ stored and a student's standing is their **best** one, so retaking can only help
 stamped at submission time rather than derived later, so moving a deadline afterwards does not
 retroactively change who was late.
 
-The answer key never reaches a student: they get the questions with `expected_text` and
-`is_correct` stripped out.
+**The teacher's Homework page** has the same two tabs a student's has, **Homework** and **Tests**,
+with the same class and status filters:
+- **Writing** either one is a page of its own, opened from the button in the header ("New homework"
+  or "New test"). A class page has a "New homework" button that preselects that class.
+- **Classes are chosen from a dropdown with a search box**, several at once, for homework as for
+  tests. On the cards they show as tags. A student is only told about the classes they are in.
+- **Homework can be set for several classes**, and **edited** afterwards: title, classes, the
+  exercise itself, deadline and pass mark. Attempts already handed in keep their marks.
+- **Every card has the same buttons**, Edit and a soft-red Delete; a template also has "Use as a
+  starting point".
+- **Results are folded away** under "Results · N students". Opening them lists each student's
+  best attempt; clicking a student lists every attempt they made, with its date, score, and
+  whether it passed, was late or was done offline.
+
+A typed question can accept **more than one answer**:
+- its model answer;
+- the model answer **written in kana**, worked out from the library when the test is saved
+  (学生 → がくせい);
+- any number of further answers, each plain text or a **regular expression**.
+
+Plain answers keep the half point for one character off. A regular expression must match the whole
+answer, case ignored, and runs with a timeout (the `regex` package), so a careless pattern cannot
+stall the server. The editor shows what a sample answer would score, graded by the server's own
+code. An answer in Latin letters gets a plain text box instead of the romaji → kana one.
+
+The answer key never reaches a student. They get the questions with `expected_text`, the kana form,
+the extra answers and `is_correct` stripped out. After handing in, they see only the answer they were
+compared with, never a pattern.
 
 ### Languages and themes
 
@@ -97,7 +135,8 @@ The shared library is **synced from KanjiBase**, the reviewed kanji database tha
 server at `/db/` (see [kanjibase/README.md](kanjibase/README.md)). Each published **course**
 becomes one library deck, with its **lessons as sections**:
 
-- On the deck page you choose lessons (or all of them) and, optionally, **"Only words I can read"**,
+- On the deck page you choose lessons (or all of them; a lesson's chip shows only its name, and its
+  kanji come up on hover or a long press) and, optionally, **"Only words I can read"**,
   meaning only words whose every kanji the course has already taught by that point. That is
   KanjiBase's importance level 0.
 - Homework can be set for chosen lessons and that same level; the server checks a student's attempt
@@ -152,7 +191,15 @@ cannot drift from its source.
 ### Importing a deck file
 
 `POST /api/v1/decks/import` turns a deck file into a **personal** deck you can practise. The page
-for it (*Create → Import JSON*) is currently hidden from the menu.
+for it (`#/import`) is currently hidden from the menu. It takes either:
+- the app's JSON;
+- a **CSV sheet** in the original spreadsheet format, as Excel exports it: rows of key/value pairs
+  such as `kanji;一;tango;一<いち>;imi;jedna`.
+
+`POST /api/v1/decks/import/csv` reads a sheet into the same JSON document. The page shows the counts
+and any broken rows, then imports it the usual way. `,`, `;` and tab separators are recognised, and a
+file is decoded as UTF-8, Shift_JIS or windows-1250. A sheet whose Japanese Excel turned into `?` is
+answered with a reminder to save as *CSV UTF-8*.
 
 The shared library is no longer reachable this way: it comes only from KanjiBase, where content is
 reviewed and released. `as_library` is refused with 403 for everyone, administrators included,
@@ -168,7 +215,7 @@ student needs and syncs it.
 | --- | --- |
 | Every deck in your list — downloaded automatically, no "save" button | Teacher tests (the answer key never leaves the server) |
 | Practice, both exercises — and **it counts**: bamboo and garden care are paid when it syncs | Deck builder, JSON import |
-| Deck homework — filed with the teacher on sync, **dated when you finished it** | Classes, the teacher's Tests page |
+| Deck homework — filed with the teacher on sync, **dated when you finished it** | Classes, the teacher's Tests tab and the editors |
 | The garden — buy, place, move, change the ground; it wilts and recovers on the device | Signing in for the first time |
 | The Reader, from the downloaded decks | |
 
@@ -199,7 +246,8 @@ trying all this without a flight-mode switch. The full design, with the reasonin
 ### Tests
 
 A teacher writes a test on its own page, chooses **which classes** sit it (any number), and
-optionally **when it opens**. A test set for no class at all is a **template**: it is tagged as one,
+optionally **when it opens** and **its deadline**. After the deadline nobody can start it; an
+attempt already under way can still be handed in. A test set for no class at all is a **template**: it is tagged as one,
 no student can see it, and it exists to be copied — starting a new test from a template prefills the
 questions and leaves the template untouched.
 
@@ -211,14 +259,14 @@ That is enforced on the server, not just in the UI — `POST /quiz/sessions/{id}
 replies with the correct option) refuses a test session outright, so the key cannot be read one
 question at a time.
 
-The teacher's Tests page shows who has sat each one — *4 of 12 have sat this*, then each student's
-best score and attempt count, the same information homework gives. Re-sitting can only help: the
-standing is the best attempt.
+The Tests tab of the teacher's Homework page shows who has sat each one — *4 of 12 have sat this*,
+then (folded away) each student's best score and attempt count, the same information homework
+gives. Re-sitting can only help: the standing is the best attempt.
 
 Students find tests on the **Tests** tab of the Homework page. Before a test opens they can see that
-it exists and when, but cannot start it; the gate is enforced on the server, so knowing a test's id
-is not enough to read the questions early. Results are recorded against the test, separately from
-homework submissions.
+it exists and when, but cannot start it, and the same after it closes; both gates are enforced on
+the server, so knowing a test's id is not enough to read the questions early or sit them late.
+Results are recorded against the test, separately from homework submissions.
 
 ### The garden
 
@@ -251,6 +299,36 @@ up, not being right.
 None of this runs on a timer or a background job. The server stores two columns — when you last
 finished a session, and the streak since the last long gap — and derives everything else from them,
 so reading the garden never writes to it and nothing decays while the app is closed.
+
+#### Streak chests
+
+The second reward is for **coming back every day**:
+- **A day counts** when you finish one practice **without a mistake**, or **three at 50% or
+  better**. Practices shorter than 5 questions don't count.
+- **Seven days in a row earn a chest**, and so does every further seven.
+- **The day is your own.** Each practice carries the device's offset from UTC, so 23:30 in
+  Prague counts for Prague's date, offline too.
+
+**Opening a chest:**
+- One item drops onto **Your items**, a shelf above the shop. Rarer items drop less often:
+
+  | Rarity | Chance |
+  | --- | --- |
+  | Common (grey) | 60% |
+  | Rare (blue) | 27% |
+  | Epic (purple) | 10% |
+  | Legendary (gold) | 3% |
+
+- Each item's `rarity` and the `drop_rates` sit in `data/plants.json`, next to the prices. The
+  rates are weights, so they need not add up to 1.
+- **The rarity's colour** shows only as a glow around the item as it comes out of the chest. On the
+  shelf and in the scene it looks like any other item.
+- **Placing a won item is free.** Taking it out of the scene puts it back on the shelf instead of
+  refunding bamboo. Every item can still be bought in the shop as before.
+- **Opening needs a connection**, because the draw happens on the server. The streak itself counts
+  queued practice straight away, and a chest arrives with the sync that completes the week.
+
+#### The artwork
 
 The artwork is **vector, drawn in code** (`src/components/art/`, using `react-native-svg`), not image
 files. That means one drawing serves a 28 px board tile and a 44 px shop card with nothing to
@@ -459,13 +537,17 @@ decks ──< deck_selected_kanji >── kanji          custom-deck selections
 decks ──< deck_selected_vocab >── vocab_items
 
 users ──1 gardens ──< garden_items >── plants
+             └──< garden_inventory >── plants      (items on the shelf)
+users ──< practice_days                            (streak, per local day)
+users ──< chest_drops >── plants                   (what each chest gave)
 
 users ──< classrooms ──< classroom_members >── users
               │  ▲
               │  └──< test_classrooms >── tests       (a test set for several classes)
               │  ▲
               │  └──────── decks.classroom_id          (shared with the class)
-              └──< assignments ──< assignment_submissions >── users
+              └──< assignment_classrooms >── assignments   (homework for several classes)
+                        assignments ──< assignment_submissions >── users
                         └── tests ──< test_questions ──< test_options
 ```
 
@@ -590,6 +672,7 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | PATCH | `/garden/items/{id}` | ✔ | Move, resize or restack — rearranging is free |
 | DELETE | `/garden/items/{id}` | ✔ | Remove one, refunding half the price |
 | DELETE | `/garden/items` | ✔ | Empty the scene, refunding everything |
+| POST | `/garden/chests/open` | ✔ | Open a streak chest: one item, rolled by rarity, onto the shelf |
 | PUT | `/garden/ground` | ✔ | Choose dirt / grass / moss / sand |
 | POST | `/analyze` | | Furigana for arbitrary text |
 | GET | `/classrooms` | ✔ | Classes you teach, or have joined |
@@ -597,19 +680,23 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | POST | `/classrooms/join` | ✔ | Join with a code |
 | GET | `/classrooms/{id}` | ✔ | Members, shared decks, join code (teacher only) |
 | PATCH | `/classrooms/{id}` | teacher | Rename, archive, or reissue the join code |
-| DELETE | `/classrooms/{id}` | teacher | Delete the class, its homework and results |
+| DELETE | `/classrooms/{id}` | teacher | Delete the class, and homework set for it alone, with its results |
 | DELETE | `/classrooms/{id}/leave` | ✔ | Leave a class |
 | DELETE | `/classrooms/{id}/members/{uid}` | teacher | Remove a student |
 | PUT/DELETE | `/classrooms/{id}/decks/{deck}` | teacher | Share / unshare one of your decks |
 | GET/POST | `/tests` | teacher | List or write tests |
 | GET | `/tests/{id}` | ✔ | The paper (answer key withheld from students) |
 | PATCH/DELETE | `/tests/{id}` | teacher | Edit or delete |
+| GET | `/tests/{id}/attempts?student_id=` | teacher | Every time one student sat it, newest first |
 | GET | `/tests/available` | ✔ | Tests set for your classes, answer keys stripped |
 | POST | `/tests/{id}/attempts` | ✔ | Sit a test directly, once it has opened |
 | POST | `/quiz/sessions/{id}/submit` | opt. | Hand in a whole test paper; marks it once |
 | GET | `/assignments` | ✔ | Your homework, or your classes' progress |
-| POST | `/classrooms/{id}/assignments` | teacher | Set homework |
-| PATCH/DELETE | `/assignments/{id}` | teacher | Edit or withdraw |
+| POST | `/assignments` | teacher | Set homework for the classes in `classroom_ids` |
+| POST | `/classrooms/{id}/assignments` | teacher | Set homework for that one class |
+| GET | `/assignments/{id}` | ✔ | One piece of homework (with the class's results, for its teacher) |
+| PATCH/DELETE | `/assignments/{id}` | teacher | Edit anything about it, or withdraw it |
+| GET | `/assignments/{id}/attempts?student_id=` | teacher | Every attempt one student made, newest first |
 | POST | `/assignments/{id}/attempts` | ✔ | Start an attempt at test homework (deck homework is played on the device) |
 | POST | `/sync` | ✔ | Hand in what a device queued offline: finished practice and homework, garden changes. One result per operation; safe to resend |
 
@@ -633,7 +720,7 @@ pair means changing that one module.
 kantanji/
 ├── data/                             # the garden catalogue and shared test fixtures
 │   ├── plants.json
-│   ├── grading-fixtures.json, care-fixtures.json
+│   ├── grading-fixtures.json, care-fixtures.json, distractor-fixtures.json
 │   └── bamboo.png
 ├── kanjibase/                        # the KanjiBase data server's web UI and reference data
 │   └── data/samples/elementary-1-80.json   # sample course, in KanjiBase's format
@@ -678,7 +765,7 @@ kantanji/
 │       │                             # and the on-device quiz, garden and reader engines
 │       ├── screens/                  # Home, Login, DeckLibrary, Quiz, Reader,
 │       │                             # DeckBuilder, DeckImport, Garden, Classes,
-│       │                             # Classroom, TestBuilder, Homework, Settings
+│       │                             # Classroom, Homework (+ its editor), TestEditor, Settings
 │       └── theme/                    # four themes × light/dark, provider
 └── docker-compose.yml
 ```
@@ -848,15 +935,16 @@ python -m pytest
 cd frontend
 npm run check:offline      # all five below
 npm run check:grading      # TS grading vs the shared fixtures
-npm run check:quiz         # generators + grading invariants, and the outbox payload
+npm run check:quiz         # generators + grading invariants, distractor fixtures, the outbox payload
 npm run check:analyzer     # offline furigana vs the server's own analyser
 npm run check:garden       # TS garden rules vs data/care-fixtures.json, and queue replay
 npm run check:sync         # sessions played by the TS engine, re-graded by the real server
 npm run check:pwa          # headless Chrome: install, stop the server, practise, recover
 ```
 
-The device runs TypeScript ports of the grading, furigana and garden rules, so they are checked
-from both sides: `data/grading-fixtures.json` and `data/care-fixtures.json` are read by
+The device runs TypeScript ports of the grading, distractor, furigana and garden rules, so they are
+checked from both sides: `data/grading-fixtures.json`, `data/distractor-fixtures.json` and
+`data/care-fixtures.json` are read by
 `smoke_test.py` *and* by the TS checks, and `check:analyzer` / `check:sync` compare the ports
 against the live backend. `check:sync` earned its place on its first run: it caught the device
 previewing half a point for an empty answer to a one-kana word, which the server scores zero.

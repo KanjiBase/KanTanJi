@@ -1,8 +1,10 @@
 import { HOMEWORK_KEY, TESTS_KEY } from '../offline/cache';
 import { cached } from '../offline/cached';
 import type {
+  AcceptedAnswer,
   Assignment,
   AssignmentKind,
+  AttemptRecord,
   Classroom,
   ClassroomDetail,
   QuizSession,
@@ -82,9 +84,47 @@ export type QuestionDraft = {
   prompt: string;
   prompt_note: string;
   expected_text: string | null;
+  /** Also accept the model answer in kana; `kana_answer` empty lets the server work it out. */
+  accept_kana: boolean;
+  kana_answer: string | null;
+  accepted_answers: AcceptedAnswer[];
   points: number;
   options: { text: string; is_correct: boolean }[];
 };
+
+export type AnswerPreviewInput = {
+  expected_text: string;
+  accept_kana: boolean;
+  kana_answer: string | null;
+  accepted_answers: AcceptedAnswer[];
+  /** An answer to try; omitted, nothing is graded. */
+  sample?: string;
+};
+
+export type AnswerPreview = {
+  has_kanji: boolean;
+  /** Null when some kanji's reading is unknown (listed in `unknown`). */
+  kana_form: string | null;
+  /** Kanji outside any known word, whose reading was guessed. */
+  guessed: { character: string; reading: string }[];
+  unknown: string[];
+  /** `index` counts the accepted answers from 0. */
+  pattern_problems: { index: number; message: string }[];
+  sample: {
+    credit: number;
+    matched_by: 'model' | 'kana' | 'accepted' | 'pattern';
+    matched_index: number | null;
+    compared_with: string;
+  } | null;
+};
+
+/**
+ * What a typed question being written accepts, and how an answer would score.
+ * Graded by the server's own code, so it is exactly what a student would get.
+ */
+export function previewAnswer(input: AnswerPreviewInput, signal?: AbortSignal): Promise<AnswerPreview> {
+  return apiRequest<AnswerPreview>('/tests/answer-preview', { method: 'POST', body: input, signal });
+}
 
 /** Your own tests, each carrying how your classes are doing on it. */
 export function listTests(signal?: AbortSignal): Promise<TestForTeacher[]> {
@@ -102,6 +142,8 @@ export type TestDraft = {
   classroom_ids: string[];
   /** ISO timestamp, or null to open it straight away. */
   available_from: string | null;
+  /** ISO timestamp after which nobody can start it, or null for never. */
+  due_at: string | null;
   questions: QuestionDraft[];
 };
 
@@ -117,8 +159,16 @@ export function updateTest(id: string, input: Partial<TestDraft>): Promise<Test>
     body: {
       ...input,
       clear_available_from: 'available_from' in input && input.available_from === null,
+      clear_due_at: 'due_at' in input && input.due_at === null,
     },
   });
+}
+
+/** Every time one student sat this test, newest first. */
+export function listTestAttempts(testId: string, studentId: string): Promise<AttemptRecord[]> {
+  return apiRequest<AttemptRecord[]>(
+    `/tests/${encodeURIComponent(testId)}/attempts?student_id=${encodeURIComponent(studentId)}`,
+  );
 }
 
 /** Tests set for a class this student is in, answer keys stripped. */
@@ -156,6 +206,8 @@ export async function listAssignments(
 export type AssignmentDraft = {
   title: string;
   instructions: string;
+  /** At least one class. */
+  classroom_ids: string[];
   kind: AssignmentKind;
   deck_id?: string | null;
   mode?: string | null;
@@ -168,13 +220,32 @@ export type AssignmentDraft = {
   min_pass_rate: number;
 };
 
-export function createAssignment(
-  classroomId: string,
-  input: AssignmentDraft,
-): Promise<Assignment> {
-  return apiRequest<Assignment>(
-    `/classrooms/${encodeURIComponent(classroomId)}/assignments`,
-    { method: 'POST', body: input },
+export function createAssignment(input: AssignmentDraft): Promise<Assignment> {
+  return apiRequest<Assignment>('/assignments', { method: 'POST', body: input });
+}
+
+export function fetchAssignment(id: string, signal?: AbortSignal): Promise<Assignment> {
+  return apiRequest<Assignment>(`/assignments/${encodeURIComponent(id)}`, { signal });
+}
+
+/**
+ * Change homework. Sending `kind` replaces the whole exercise with the fields
+ * sent alongside it, so the editor always sends the full draft.
+ */
+export function updateAssignment(id: string, input: AssignmentDraft): Promise<Assignment> {
+  return apiRequest<Assignment>(`/assignments/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: { ...input, clear_due_at: !input.due_at },
+  });
+}
+
+/** Every attempt one student made at this homework, newest first. */
+export function listAssignmentAttempts(
+  assignmentId: string,
+  studentId: string,
+): Promise<AttemptRecord[]> {
+  return apiRequest<AttemptRecord[]>(
+    `/assignments/${encodeURIComponent(assignmentId)}/attempts?student_id=${encodeURIComponent(studentId)}`,
   );
 }
 

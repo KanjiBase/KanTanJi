@@ -105,6 +105,32 @@ export function importDeck(input: ImportDeckInput): Promise<ImportedDeck> {
   });
 }
 
+export type CsvIssue = {
+  /** The spreadsheet row, from 1; 0 for a note about the whole sheet. */
+  row: number;
+  severity: 'error' | 'warning' | 'info';
+  message: string;
+};
+
+export type CsvDeck = {
+  /** The deck document, ready for `importDeck`. */
+  entries: unknown[];
+  kanji_count: number;
+  word_count: number;
+  /** The first problems found; `issue_count` says how many there were. */
+  issues: CsvIssue[];
+  issue_count: number;
+};
+
+/**
+ * Reads a sheet in the original spreadsheet format (exported from Excel as
+ * CSV) into a deck document. Nothing is saved; import the result with
+ * `importDeck`, exactly as a JSON file would be.
+ */
+export function readCsvDeck(text: string, signal?: AbortSignal): Promise<CsvDeck> {
+  return apiRequest<CsvDeck>('/decks/import/csv', { method: 'POST', body: { text }, signal });
+}
+
 /** Deletes any deck you own — imported or custom. */
 export function deleteDeck(deckId: string): Promise<void> {
   return apiRequest<void>(`/decks/${encodeURIComponent(deckId)}`, { method: 'DELETE' });

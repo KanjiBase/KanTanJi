@@ -8,14 +8,19 @@ import {
   applyGardenOp,
   DEFAULT_RULES,
   itemRef,
+  queuedPractices,
   replay,
+  streakView,
+  today,
   type GardenRefusal,
   type PendingSummary,
+  type StreakView,
 } from '../offline/garden';
 import { enqueue, newId, pending, type OutboxOp } from '../offline/outbox';
 import * as storage from '../offline/storage';
 import type { GardenRules, GardenState, Ground, Plant } from '../types';
 import { useAuth } from './AuthContext';
+import { useNetwork } from './NetworkContext';
 import { useSync } from './SyncContext';
 
 type GardenValue = {
@@ -27,10 +32,25 @@ type GardenValue = {
   bamboo: number;
   /** What the queue adds up to: unsynced practice and garden changes. */
   pending: PendingSummary;
+  /** The streak towards the next chest, queued practice included. */
+  streak: StreakView;
+  /** Chests ready to open, and the items on the shelf (by plant id). */
+  chests: number;
+  inventory: Record<string, number>;
   plantById: (plantId: string) => Plant | undefined;
   refresh: () => Promise<void>;
-  /** Buy something and drop it in the scene. `x`/`y` are fractions, 0–1. */
-  place: (plantId: string, x: number, y: number, scale?: number) => Promise<void>;
+  /**
+   * Buy something — or take one off the shelf, for free — and drop it in the
+   * scene. `x`/`y` are fractions, 0–1.
+   */
+  place: (
+    plantId: string,
+    x: number,
+    y: number,
+    options?: { scale?: number; fromInventory?: boolean },
+  ) => Promise<void>;
+  /** Open a chest, on the server. Null when it could not be opened (the error says why). */
+  openChest: () => Promise<gardenApi.OpenedChest | null>;
   move: (itemId: number, x: number, y: number) => Promise<void>;
   resize: (itemId: number, scale: number) => Promise<void>;
   restack: (itemId: number, direction: 'front' | 'back') => Promise<void>;
@@ -43,6 +63,7 @@ type GardenValue = {
 };
 
 const NO_PENDING: PendingSummary = { earned: 0, practices: 0, gardenChanges: 0 };
+const NO_STREAK: StreakView = { run: 0, todayComplete: false, todayPerfect: 0, todayQualifying: 0, filled: 0 };
 /** The care clock is re-read this often, so a garden left open still wilts. */
 const TICK = 60_000;
 
@@ -53,6 +74,7 @@ const REFUSAL_KEYS = {
   tooPoor: 'garden.refusedTooPoor',
   full: 'garden.refusedFull',
   missing: 'garden.refusedMissing',
+  notOwned: 'garden.refusedNotOwned',
 } as const satisfies Record<GardenRefusal, string>;
 
 /**
@@ -68,6 +90,7 @@ const REFUSAL_KEYS = {
 export function GardenProvider({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuth();
   const { version, requestSync } = useSync();
+  const { isOnline } = useNetwork();
   const { t } = useI18n();
 
   const [base, setBase] = useState<GardenState | null>(null);
@@ -126,7 +149,8 @@ export function GardenProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const plants = shop?.plants ?? [];
-  const rules = shop?.rules ?? DEFAULT_RULES;
+  // Rules cached before a field existed get that field's default.
+  const rules = useMemo<GardenRules>(() => ({ ...DEFAULT_RULES, ...(shop?.rules ?? {}) }), [shop]);
 
   const view = useMemo(
     () => (base ? replay(base, queue, plants, rules, now) : null),
@@ -134,6 +158,13 @@ export function GardenProvider({ children }: { children: React.ReactNode }) {
   );
   const garden = view?.garden ?? null;
 
+  const streak = useMemo(
+    () =>
+      base
+        ? streakView(base.streak_days ?? [], queuedPractices(queue), today(now), rules)
+        : NO_STREAK,
+    [base, queue, now, rules],
+  );
   /**
    * Queue a change, after checking it the way the server will. A change the
    * server would refuse is refused here instead, before it is queued — so the
@@ -164,7 +195,12 @@ export function GardenProvider({ children }: { children: React.ReactNode }) {
   const finite = (value: number) => Number.isFinite(value);
 
   const place = useCallback(
-    async (plantId: string, x: number, y: number, scale?: number) => {
+    async (
+      plantId: string,
+      x: number,
+      y: number,
+      { scale, fromInventory = false }: { scale?: number; fromInventory?: boolean } = {},
+    ) => {
       // `JSON.stringify(NaN)` is "null" — refuse it here, by name, rather
       // than have the server reject a mystery null later.
       if (!finite(x) || !finite(y) || (scale !== undefined && !finite(scale))) {
@@ -177,10 +213,28 @@ export function GardenProvider({ children }: { children: React.ReactNode }) {
         x,
         y,
         scale: scale ?? null,
+        from_inventory: fromInventory,
       });
     },
     [change, t],
   );
+
+  const openChest = useCallback(async () => {
+    setError(null);
+    if (!isOnline) {
+      setError(t('streak.chestNeedsConnection'));
+      return null;
+    }
+    try {
+      const opened = await gardenApi.openChest();
+      // The server's garden is the new base; anything still queued replays on top.
+      setBase(opened.garden);
+      return opened;
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('common.unknownError'));
+      return null;
+    }
+  }, [isOnline, t]);
 
   const find = useCallback((itemId: number) => garden?.items.find((item) => item.id === itemId), [garden]);
 
@@ -252,9 +306,13 @@ export function GardenProvider({ children }: { children: React.ReactNode }) {
       error,
       bamboo: garden?.bamboo ?? 0,
       pending: view?.pending ?? NO_PENDING,
+      streak,
+      chests: base?.chests ?? 0,
+      inventory: garden?.inventory ?? {},
       plantById,
       refresh: load,
       place,
+      openChest,
       move,
       resize,
       restack,
@@ -271,9 +329,12 @@ export function GardenProvider({ children }: { children: React.ReactNode }) {
       isLoading,
       error,
       view,
+      streak,
+      base,
       plantById,
       load,
       place,
+      openChest,
       move,
       resize,
       restack,

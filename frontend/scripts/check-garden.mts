@@ -13,8 +13,19 @@
 
 import { readFileSync } from 'node:fs';
 
-import { careFor, DEFAULT_RULES, nextStreak, replay } from '../src/offline/garden.ts';
-import type { GardenState, Plant } from '../src/types/index.ts';
+import {
+  careFor,
+  classifyPractice,
+  dayComplete,
+  DEFAULT_RULES,
+  localDay,
+  nextStreak,
+  queuedPractices,
+  replay,
+  streakView,
+  type QueuedPractice,
+} from '../src/offline/garden.ts';
+import type { GardenState, Plant, StreakDay } from '../src/types/index.ts';
 
 let failures = 0;
 function check(ok: boolean, label: string): void {
@@ -134,6 +145,94 @@ const refunded = replay(
   now,
 );
 check(refunded.garden.bamboo === 20 && refunded.garden.items.length === 0, 'removing refunds half the price');
+
+console.log('\n--- the inventory ---');
+const shelfBase: GardenState = { ...base, bamboo: 5, inventory: { torii: 1 } };
+const shelved = replay(
+  shelfBase,
+  [
+    op('garden.place', { client_item_id: 's1', plant_id: 'torii', x: 0.5, y: 0.5, from_inventory: true }),
+    op('garden.place', { client_item_id: 's2', plant_id: 'torii', x: 0.6, y: 0.5, from_inventory: true }), // none left
+  ],
+  plants,
+  rules,
+  now,
+);
+check(shelved.garden.items.length === 1 && shelved.garden.items[0].from_inventory === true, 'a shelf item is placed, and only as many as are owned');
+check(shelved.garden.bamboo === 5 && Object.keys(shelved.garden.inventory ?? {}).length === 0, 'placing from the shelf is free and empties it');
+const putBack = replay(
+  shelfBase,
+  [
+    op('garden.place', { client_item_id: 's1', plant_id: 'torii', x: 0.5, y: 0.5, from_inventory: true }),
+    op('garden.remove', { item: { client_id: 's1' } }),
+  ],
+  plants,
+  rules,
+  now,
+);
+check(putBack.garden.inventory?.torii === 1 && putBack.garden.bamboo === 5, 'removing it puts it back on the shelf, with no refund');
+const cleared = replay(
+  {
+    ...shelfBase,
+    inventory: {},
+    items: [
+      { id: 1, plant_id: 'torii', x: 0.5, y: 0.5, scale: 1, z: 1, planted_at: '', from_inventory: true },
+      { id: 2, plant_id: 'lantern', x: 0.2, y: 0.5, scale: 1, z: 2, planted_at: '' },
+    ],
+  },
+  [op('garden.clear', {})],
+  plants,
+  rules,
+  now,
+);
+check(cleared.garden.inventory?.torii === 1 && cleared.garden.bamboo === 5 + 20, 'clearing: the won item back on the shelf, the bought one refunded');
+
+console.log('\n--- the streak, against the shared fixtures ---');
+type StreakFixtures = {
+  rules: { streak_days: number; streak_perfect: number; streak_half_sessions: number; streak_half_ratio: number; streak_min_questions: number };
+  practices: { score: number; max_score: number; counts: boolean; perfect: boolean; qualifying: boolean }[];
+  days: { perfect: number; qualifying: number; complete: boolean }[];
+  views: { name: string; today: string; days: StreakDay[]; queued: QueuedPractice[]; expect: { run: number; today_complete: boolean; today_perfect: number; today_qualifying: number; filled: number } }[];
+};
+const streak = JSON.parse(
+  readFileSync(new URL('../../data/streak-fixtures.json', import.meta.url), 'utf-8'),
+) as StreakFixtures;
+const streakRules = { ...DEFAULT_RULES, ...streak.rules };
+for (const key of Object.keys(streak.rules) as (keyof StreakFixtures['rules'])[]) {
+  check(DEFAULT_RULES[key] === streak.rules[key], `the device's default ${key} matches the server's (${DEFAULT_RULES[key]})`);
+}
+for (const c of streak.practices) {
+  const kind = classifyPractice(c.score, c.max_score, streakRules);
+  check(
+    (kind !== null) === c.counts && (kind === null || (kind[0] === c.perfect && kind[1] === c.qualifying)),
+    `practice ${c.score}/${c.max_score}: ${kind === null ? 'does not count' : `perfect ${kind[0]}, qualifying ${kind[1]}`}`,
+  );
+}
+for (const c of streak.days) {
+  check(dayComplete(c.perfect, c.qualifying, streakRules) === c.complete, `day with ${c.perfect} perfect, ${c.qualifying} qualifying: ${c.complete ? 'complete' : 'not yet'}`);
+}
+for (const c of streak.views) {
+  const view = streakView(c.days, c.queued, c.today, streakRules);
+  const e = c.expect;
+  check(
+    view.run === e.run && view.todayComplete === e.today_complete && view.todayPerfect === e.today_perfect &&
+      view.todayQualifying === e.today_qualifying && view.filled === e.filled,
+    `${c.name}: run ${view.run}, today ${view.todayComplete ? 'done' : `${view.todayQualifying} qualifying`}, ${view.filled} filled`,
+  );
+}
+
+// The queue's practices land on the device's local day, as the server will count them.
+const lateNight = Date.UTC(2026, 9, 31, 23, 30);
+const local = queuedPractices([
+  op('practice.finished', { completed_at: new Date(lateNight).toISOString(), utc_offset_minutes: 60, local_score: 5, local_max_score: 5 }),
+  op('practice.finished', { completed_at: new Date(lateNight).toISOString(), utc_offset_minutes: -300, local_score: 5, local_max_score: 5 }),
+  op('practice.finished', { completed_at: new Date(lateNight).toISOString(), local_bamboo: 10 }), // an older entry, no score
+]);
+check(
+  local.length === 2 && local[0].day === '2026-11-01' && local[1].day === '2026-10-31',
+  `23:30 UTC is 1 Nov in Prague and 31 Oct in New York (${local.map((p) => p.day).join(', ')})`,
+);
+check(localDay(lateNight, 60) === '2026-11-01' && localDay(lateNight, 0) === '2026-10-31', 'localDay shifts by the offset');
 
 if (failures > 0) {
   console.error(`\n${failures} failure(s)`);

@@ -1,6 +1,7 @@
 import { GARDEN_KEY, SHOP_KEY, type Shop } from '../offline/cache';
 import { cached } from '../offline/cached';
-import type { GardenRules, GardenState, Ground, Plant } from '../types';
+import * as storage from '../offline/storage';
+import type { GardenRules, GardenState, Ground, Plant, Rarity } from '../types';
 import { apiRequest } from './client';
 
 /**
@@ -41,12 +42,16 @@ export function fetchShop(signal?: AbortSignal): Promise<Shop> {
   });
 }
 
-/** Buy something and drop it at a point in the scene. `x`/`y` are 0–1. */
+/**
+ * Buy something — or take one from the inventory, for free — and drop it at a
+ * point in the scene. `x`/`y` are 0–1.
+ */
 export function placeItem(
   plantId: string,
   x: number,
   y: number,
   scale?: number,
+  fromInventory = false,
 ): Promise<GardenState> {
   return apiRequest<GardenState>('/garden/items', {
     method: 'POST',
@@ -55,8 +60,21 @@ export function placeItem(
       x: number(x, 'x'),
       y: number(y, 'y'),
       scale: optionalNumber(scale, 'scale'),
+      from_inventory: fromInventory,
     },
   });
+}
+
+export type OpenedChest = { plant: Plant; rarity: Rarity; garden: GardenState };
+
+/**
+ * Open one chest. Rolled on the server, so it needs a connection; the garden
+ * it answers with is written through to the local copy.
+ */
+export async function openChest(): Promise<OpenedChest> {
+  const opened = await apiRequest<OpenedChest>('/garden/chests/open', { method: 'POST' });
+  await storage.write(GARDEN_KEY, opened.garden);
+  return opened;
 }
 
 export type ItemChange = {

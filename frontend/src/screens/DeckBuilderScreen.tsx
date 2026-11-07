@@ -44,6 +44,9 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
   const [title, setTitle] = useState('');
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  //-- Course lessons opened by hand. They start folded: a course can have
+  //-- dozens of lessons, each with up to a hundred kanji.
+  const [openLessons, setOpenLessons] = useState<Set<string>>(new Set());
 
   const [editingId, setEditingId] = useState<string | null>(editDeckId ?? null);
   const [loading, setLoading] = useState(true);
@@ -143,6 +146,19 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
       }))
       .filter((section) => section.entries.length > 0);
   }, [source, visibleEntries, entries]);
+
+  // Another deck, another set of lessons.
+  useEffect(() => setOpenLessons(new Set()), [sourceId]);
+
+  const toggleLessonOpen = (key: string) =>
+    setOpenLessons((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  // A search opens every lesson with a match, so nothing found stays hidden.
+  const searching = query.trim().length > 0;
 
   const toggleExpanded = (kanji: string) =>
     setExpanded((current) => {
@@ -360,37 +376,57 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
         <View style={styles.deckList}>
           {/* A course deck is shown lesson by lesson, each with a checkbox for
               the whole lesson; any other deck is one plain list. */}
-          {sections.map((section) => (
-            <View key={section.key} style={styles.lessonSection}>
-              {section.lesson ? (
-                <Pressable
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: selection.lessonState(section.lessonEntries) === 'checked' }}
-                  onPress={() => selection.toggleLesson(section.lessonEntries)}
-                  style={[styles.lessonHeader, { borderBottomColor: palette.border }]}
-                >
-                  <Checkbox state={selection.lessonState(section.lessonEntries)} />
-                  <Text style={[styles.lessonTitle, { color: palette.text }]}>{section.lesson.name}</Text>
-                  <Text style={[styles.muted, { color: palette.textMuted }]}>
-                    {t('decks.lessonKanji', { count: section.lessonEntries.length })}
-                  </Text>
-                </Pressable>
-              ) : null}
-              {section.entries.map((entry) => (
-                <KanjiPicker
-                  key={entry.kanji}
-                  entry={entry}
-                  expanded={expanded.has(entry.kanji)}
-                  onToggleExpanded={() => toggleExpanded(entry.kanji)}
-                  selectedCount={selection.selectedCountFor(entry)}
-                  wholeSelected={selection.isKanjiSelected(entry.kanji)}
-                  isVocabSelected={selection.isVocabSelected}
-                  onToggleKanji={() => selection.toggleKanji(entry)}
-                  onToggleVocab={(item) => selection.toggleVocab(entry, item)}
-                />
-              ))}
-            </View>
-          ))}
+          {sections.map((section) => {
+            const open = !section.lesson || searching || openLessons.has(section.key);
+            return (
+              <View key={section.key} style={styles.lessonSection}>
+                {section.lesson ? (
+                  <View style={[styles.lessonHeader, { borderBottomColor: palette.border }]}>
+                    {/* The checkbox takes the whole lesson; the rest of the
+                        row folds it open or shut. */}
+                    <Pressable
+                      accessibilityRole="checkbox"
+                      accessibilityLabel={section.lesson.name}
+                      accessibilityState={{ checked: selection.lessonState(section.lessonEntries) === 'checked' }}
+                      onPress={() => selection.toggleLesson(section.lessonEntries)}
+                      hitSlop={6}
+                    >
+                      <Checkbox state={selection.lessonState(section.lessonEntries)} />
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: open }}
+                      accessibilityHint={open ? t('decks.collapseLesson') : t('decks.expandLesson')}
+                      disabled={searching}
+                      onPress={() => toggleLessonOpen(section.key)}
+                      style={styles.lessonToggle}
+                    >
+                      <Text style={[styles.lessonTitle, { color: palette.text }]}>{section.lesson.name}</Text>
+                      <Text style={[styles.muted, { color: palette.textMuted }]}>
+                        {t('decks.lessonKanji', { count: section.lessonEntries.length })}
+                      </Text>
+                      <Text style={[styles.chevron, { color: palette.textMuted }]}>{open ? '▲' : '▼'}</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+                {open
+                  ? section.entries.map((entry) => (
+                      <KanjiPicker
+                        key={entry.kanji}
+                        entry={entry}
+                        expanded={expanded.has(entry.kanji)}
+                        onToggleExpanded={() => toggleExpanded(entry.kanji)}
+                        selectedCount={selection.selectedCountFor(entry)}
+                        wholeSelected={selection.isKanjiSelected(entry.kanji)}
+                        isVocabSelected={selection.isVocabSelected}
+                        onToggleKanji={() => selection.toggleKanji(entry)}
+                        onToggleVocab={(item) => selection.toggleVocab(entry, item)}
+                      />
+                    ))
+                  : null}
+              </View>
+            );
+          })}
           {visibleEntries.length === 0 ? (
             <Banner>{t('decks.noMatch', { query })}</Banner>
           ) : null}
@@ -441,7 +477,14 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     borderBottomWidth: 1,
   },
+  lessonToggle: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
   lessonTitle: { fontSize: 16, fontWeight: '700', flexShrink: 1 },
+  chevron: { marginLeft: 'auto', fontSize: 11, paddingHorizontal: spacing.lg },
   deckList: {
     gap: spacing.md,
   },

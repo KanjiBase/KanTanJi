@@ -14,10 +14,17 @@ type Props<T extends string> = {
   choices: Choice<T>[];
   selected: T;
   onSelect: (value: T) => void;
+  /** `sm` for filters, which should not look like the page's main choice. */
+  size?: 'md' | 'sm';
 };
 
 /** A row of mutually exclusive pills. Wraps on narrow screens. */
-export default function OptionRow<T extends string>({ choices, selected, onSelect }: Props<T>) {
+export default function OptionRow<T extends string>({
+  choices,
+  selected,
+  onSelect,
+  size = 'md',
+}: Props<T>) {
   const { palette } = useTheme();
 
   return (
@@ -32,6 +39,7 @@ export default function OptionRow<T extends string>({ choices, selected, onSelec
             onPress={() => onSelect(choice.value)}
             style={({ hovered }: any) => [
               styles.pill,
+              size === 'sm' && styles.smallPill,
               {
                 backgroundColor: active ? palette.primarySoft : palette.surface,
                 borderColor: active
@@ -46,7 +54,11 @@ export default function OptionRow<T extends string>({ choices, selected, onSelec
               <View style={[styles.swatch, { backgroundColor: choice.swatch }]} />
             ) : null}
             <Text
-              style={[styles.label, { color: active ? palette.primary : palette.textMuted }]}
+              style={[
+                styles.label,
+                size === 'sm' && styles.smallLabel,
+                { color: active ? palette.primary : palette.textMuted },
+              ]}
             >
               {choice.label}
             </Text>
@@ -72,6 +84,11 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.lg,
   },
+  smallPill: {
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.md,
+    borderWidth: 1,
+  },
   swatch: {
     width: 14,
     height: 14,
@@ -81,4 +98,5 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
+  smallLabel: { fontSize: 13 },
 });

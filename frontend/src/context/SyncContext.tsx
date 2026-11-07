@@ -45,6 +45,9 @@ type SyncValue = {
   /** Changes the server refused at the last syncs, with its reasons. */
   notices: SyncNotice[];
   dismissNotices: () => void;
+  /** Chests earned by the syncs since the learner last looked at the garden. */
+  chestsEarned: number;
+  dismissChests: () => void;
   /**
    * Bumped whenever the local copies may have changed — after a sync, or when
    * the queue changes — so screens showing them know to read them again.
@@ -95,6 +98,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const [pendingCount, setPendingCount] = useState(0);
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [notices, setNotices] = useState<SyncNotice[]>([]);
+  const [chestsEarned, setChestsEarned] = useState(0);
   const [version, setVersion] = useState(0);
 
   const autoAllowed = allowsAuto(policy, connection, isExpensive, isOnline);
@@ -143,6 +147,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       try {
         const report = await runSync({ pull, signedIn: authed, isStudent: student });
         if (report.rejected.length > 0) setNotices((current) => [...current, ...report.rejected]);
+        if (report.chestsAwarded > 0) setChestsEarned((current) => current + report.chestsAwarded);
         setProblem(null);
         setStatus('idle');
         return report;
@@ -207,11 +212,13 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       autoAllowed,
       notices,
       dismissNotices: () => setNotices([]),
+      chestsEarned,
+      dismissChests: () => setChestsEarned(0),
       version,
       syncNow: () => run(true),
       requestSync,
     }),
-    [policy, setPolicy, status, problem, pendingCount, lastSyncedAt, autoAllowed, notices, version, run, requestSync],
+    [policy, setPolicy, status, problem, pendingCount, lastSyncedAt, autoAllowed, notices, chestsEarned, version, run, requestSync],
   );
 
   return <SyncContext.Provider value={value}>{children}</SyncContext.Provider>;
