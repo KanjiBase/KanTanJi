@@ -46,6 +46,13 @@ mobile API alone):
 | `KANJIBASE_DATABASE_URL` | the mobile `KANTANJI_DATABASE_URL` | same URL = one shared connection pool |
 | `KANJIBASE_ADMIN_USERNAME` | `admin` | bootstrap admin account |
 | `KANJIBASE_ADMIN_PASSWORD` | empty | its initial password; empty = no admin is created |
+| `KANJIBASE_DOWNLOADS_PATH` | `data` | path of the public download links under the mount point |
+| `KANJIBASE_PUBLISH_ENABLED` | `true` | keep the public downloads built |
+| `KANJIBASE_PUBLISH_POLL_SECONDS` | `60` | how often to look for something to build |
+| `KANJIBASE_PUBLISH_STALE_MINUTES` | `5` | a build silent for this long has died; also the wait before retrying a failed one |
+| `KANJIBASE_PUBLISH_FILE_TIMEOUT_SECONDS` | `900` | time limit per file |
+| `KANJIBASE_PUBLISH_RETRY_MINUTES` | `60` | how long after a build its failed files are tried again |
+| `KANJIBASE_PUBLISH_FILE_MEMORY_MB` | `2560` | memory limit per file (Linux); keep it under the container's |
 
 The container entrypoint migrates only the enabled parts (`alembic upgrade head`
 for the app, `alembic -n kanjibase upgrade head` for the data server).
@@ -103,7 +110,11 @@ The old row format is fully supported (`backend/kanjibase/importers/sheet_rows.p
 * trailing-dash importance (`tango-`, `kanji-`, `setto-`);
 * `[md]` notes;
 * `onyomi` / `kunyomi` lists, `raberu` labels, `tsukaikata` examples;
-* `ID` / `setto` / `subid` / `junban` / `IDS` course rows.
+* `ID` / `setto` / `subid` / `junban` / `IDS` course rows;
+* words written without kanji: `tango | あっさり | imi | lehce` needs no `kanji`
+  key, and `anchor | 味 | tango | あっさり | imi | lehce` makes the word travel
+  with 味. Kana spelling under a `kanji` key stays as written and is flagged by
+  `vocab.kanji_absent`, because it is usually a typo.
 
 Problems are reported per row instead of being printed and ignored.
 
@@ -117,7 +128,8 @@ Problems are reported per row instead of being printed and ignored.
     too.
 * **Modes:**
   * `merge` adds and updates.
-  * `mirror` also deletes what the sheet no longer contains.
+  * `mirror` also deletes what the sheet no longer contains, including kana
+    words added in the UI.
 * **Fields the sheet does not own survive a re-import:** English meanings,
   radical overrides, attached files, and each word's Anki ID.
 
@@ -131,6 +143,12 @@ description and often an automatic fix. They run in four places:
 * on import previews;
 * across all data on the *Data health* page. A reviewer can mark a finding as
   intended, for example a proper noun written with a capital letter.
+
+One click on *Data health* turns every safe fix into a single proposal, narrowed
+by the current check and severity filters. Fixes that are judgement calls, such
+as picking one of several dictionary readings, are left out and can still be
+selected by hand. Findings marked as intended and entries that already have an
+open proposal are skipped. Fixes go through review like any other change.
 
 What they cover:
 
@@ -148,8 +166,10 @@ What they cover:
   * the same kanji defined twice;
   * different words with the same translation (電車 and 列車 both "vlak"), which
     makes ambiguous Anki cards.
-* **Formatting:** meanings that start with a capital letter, stray whitespace,
-  mixed bracket widths.
+* **Formatting:** meanings that start with a capital letter (for words, only
+  when all or all but one words under a kanji do, and at least two; a lone
+  capitalised word is likely a name or a place), stray whitespace, mixed
+  bracket widths.
 * **Structure:**
   * a word that does not contain its kanji;
   * a word under an undefined kanji;
@@ -193,6 +213,10 @@ The packs are built by `backend/kanjibase/generators/`:
 
 * furigana shown, hidden or left out;
 * word importance cut-off;
+* kana words (`kana`): `anchored` lists them under their anchor kanji and leaves
+  out those with no anchor; `first` and `last` gather every kana word, whatever
+  its anchor, into one block at the start or end. The mobile app's library and
+  public downloads always use `anchored`;
 * kanji cards on or off;
 * reverse cards;
 * stroke order;
@@ -210,6 +234,85 @@ GTK the PDF format fails with a clear error.
 
 Stroke-order data for the Anki cards is bundled (see *Reference data*), so
 local and Docker builds work offline.
+
+## Public downloads
+
+Every published ordering and section is built ahead of time and served from
+permanent links, without an account. Asking for a link never starts a build:
+
+```
+/db/data/{ordering}/{format}                  whole ordering
+/db/data/{ordering}/{section}/{format}        one section
+/db/data/{ordering}/{section}/html/{kanji}    one kanji's page
+/db/data/{ordering}/html/{kanji}              the same, whole ordering
+```
+
+| Format | File |
+|---|---|
+| `anki` | Anki deck, words of importance up to 1 |
+| `anki-advanced` | Anki deck, all words |
+| `pdf` | study sheet, sections only |
+| `html` | index of the kanji pages; `html/order.json` lists them for other apps |
+| `json` | KanTanJi app deck |
+| `lively` | LivelyKanji |
+
+`{ordering}` and `{section}` are slugs, set in the ordering editor. Without one the
+slug follows the name, so renaming would move the link: after installing, run
+`python -m kanjibase.cli backfill-slugs --merge-as admin` once to store them
+(sheet imports then keep section slugs by section key). Changing a slug changes
+the link, and old slugs do not redirect.
+
+The server keeps the files matching the **latest release**, or the latest data
+while there is no release; a background loop compares the two every minute. Links
+keep serving the previous files until the new set is complete, and then switch in
+one step. On empty storage they answer `503` until the first build is done.
+
+Files live in `published/files/{hash}/` in the storage directory, named by a hash of
+their options and the data that goes into them. So a merge rebuilds only the files
+it changes, a slug change rebuilds nothing, and a build interrupted by a restart
+continues where it stopped. Unchanged files keep their `ETag`. The hash cannot see
+generator code: raise `GENERATOR_VERSION` in `services/publishing.py` when output
+changes, or bundled reference data does. `python -m kanjibase.cli publish` builds
+right away.
+
+Each file is built by a process of its own (`services/publish_file.py`), at low
+priority and within a time and memory limit.
+
+**Links do not go down during builds or deploys.** What a link serves during a
+rebuild is the previous version, and the new one replaces it in one step:
+
+* a file that fails or exceeds its limits keeps its previous version, and the
+  failure is logged and kept in the manifest; it is retried after an hour or with
+  *Generate now*. Without a previous version its link is missing until a build
+  succeeds. If nothing could be built, the previous publication simply stays;
+* the publication being replaced is kept for one more round, so requests under way
+  find their files, and a file lost from the current one is served from it;
+* files store the response policy they were built for, so a deploy that changes
+  `PAGE_POLICY` cannot break pages already published. Changing it rebuilds the
+  pages. `DEFAULT_PAGE_POLICY` must never change.
+
+Only the very first build has nothing to fall back on, and a changed slug is a new
+link on purpose.
+
+The Downloads page shows the state of all this. Everyone sees how far a build is.
+Reviewers and admins also get:
+
+* **Generate now**: builds what changed or failed, reusing the rest;
+* **Rebuild everything**: builds every file again, about 25 minutes, with links
+  working until it is done;
+* **Details**: every file of the build and what happened to it.
+
+Admins can also **Create release**, which tags the current data and starts the
+build. Merged changes reach downloads and the mobile app only this way.
+`GET /db/api/v1/publishing` returns the same state (error messages for reviewers
+only), and `POST /db/api/v1/publishing/build` with `{"force": true}` or `{}`
+requests a build (reviewers, `409` while one runs).
+
+Kanji pages can be embedded in an iframe, and report their height to
+`https://elf.phil.muni.cz` as the old pages did. They share a host with the web UI,
+so they are served with a policy that forbids inline scripts (`PAGE_POLICY` in
+`services/publish_file.py`): anything a page does belongs in `PAGE_JS` in `generators/kanji_page.py`, never in an inline `<script>` or
+an `on...=` attribute.
 
 ## The mobile app's library
 

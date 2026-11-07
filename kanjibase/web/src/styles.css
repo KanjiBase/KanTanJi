@@ -297,6 +297,9 @@ ins.d { background: var(--add-bg); color: var(--add); }
 .readings { display: flex; gap: 6px; flex-wrap: wrap; font-family: var(--font-jp); font-size: 18px; }
 .readings span { padding: 1px 8px; border-radius: var(--r-s); background: var(--paper); border: 1px solid var(--rule); }
 .readings .okuri { color: var(--ink-faint); }
+.readings .minor, .minor { opacity: 0.55; }
+.note-list { display: flex; flex-direction: column; gap: 6px; }
+.note-list p { margin: 0; white-space: pre-wrap; }
 .words { width: 100%; border-collapse: collapse; }
 .words td { padding: 10px 8px; border-bottom: 1px solid var(--rule); vertical-align: top; }
 .words td.w { font-family: var(--font-jp); font-size: 22px; white-space: nowrap; }

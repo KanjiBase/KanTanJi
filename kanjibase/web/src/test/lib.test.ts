@@ -1,7 +1,9 @@
 import { parse, reading, surface } from "../lib/furigana";
 import { diffChars } from "../lib/textdiff";
 import { docDiff } from "../lib/docdiff";
-import { computeChanges, emptyKanji, type WordRow } from "../components/editor";
+import { parseReadings } from "../lib/readings";
+import { computeChanges, emptyKanji, withHome, wordHome, type WordRow } from "../components/editor";
+import { computeKanaChanges } from "../pages/Kana";
 import type { Entity, KanjiData, VocabData } from "../api/types";
 
 describe("furigana", () => {
@@ -29,7 +31,25 @@ describe("diffs", () => {
   it("diffs documents field by field", () => {
     const d = docDiff({ meaning: { cs: "a" }, onyomi: ["イチ"] }, { meaning: { cs: "b", en: "one" }, onyomi: ["イチ", "イツ"] });
     expect(d.map((x) => x.field)).toEqual(["meaning.cs", "meaning.en", "onyomi"]);
-    expect(d[2].added).toEqual(["イツ"]);
+    expect(d[2].added).toEqual([{ text: "イツ", significance: 0 }]);
+  });
+
+  it("ignores readings that only changed their stored form", () => {
+    expect(docDiff({ onyomi: ["イチ"] }, { onyomi: [{ text: "イチ", significance: 0 }] })).toEqual([]);
+    const [d] = docDiff({ onyomi: ["イチ", "イツ"] }, { onyomi: [{ text: "イチ", significance: 0 }, { text: "イツ", significance: 1 }] });
+    expect(d.added).toEqual([{ text: "イツ", significance: 1 }]);
+    expect(d.removed).toEqual([{ text: "イツ", significance: 0 }]);
+  });
+});
+
+describe("readings", () => {
+  it("keeps the importance of readings that stay", () => {
+    expect(parseReadings("ヒャク、ビャク, ピャク", [{ text: "ビャク", significance: 1 }])).toEqual([
+      { text: "ヒャク", significance: 0 },
+      { text: "ビャク", significance: 1 },
+      { text: "ピャク", significance: 0 },
+    ]);
+    expect(parseReadings("もう.し-", [])).toEqual([{ text: "もう・し-", significance: 0 }]);
   });
 });
 
@@ -55,6 +75,62 @@ describe("editor change set", () => {
 
   it("is empty when nothing changed", () => {
     expect(computeChanges(kanji, kanji.data, words, rows(), [], "k1")).toEqual([]);
+  });
+
+  it("anchors a word without kanji to the kanji it was added under", () => {
+    const r = [...rows(), { id: "w3", isNew: true, removed: false, data: { ...words[0].data, tango: "あっさり", position: 2 } }];
+    const changes = computeChanges(kanji, kanji.data, words, r, [], "k1");
+    expect(changes.map((c) => c.entity_id)).toEqual(["w3"]);
+    const data = changes[0].data as unknown as VocabData;
+    expect([data.kanji, data.anchor]).toEqual([null, kanji.data.char]);
+  });
+
+  it("clears the anchor when a kana word gains a kanji", () => {
+    const kana = { ...words[0], data: { ...words[0].data, kanji: null, anchor: kanji.data.char, tango: "あっさり" } };
+    const row = { id: kana.id, isNew: false, removed: false, data: { ...kana.data, tango: words[0].data.tango } };
+    const data = computeChanges(kanji, kanji.data, [kana], [row], [], "k1")[0].data as unknown as VocabData;
+    expect([data.kanji, data.anchor]).toEqual([kanji.data.char, null]);
+  });
+
+  it("leaves a stored kana word alone", () => {
+    const kana = { ...words[0], data: { ...words[0].data, kanji: null, anchor: kanji.data.char, tango: "あっさり" } };
+    const row = { id: kana.id, isNew: false, removed: false, data: structuredClone(kana.data) };
+    expect(computeChanges(kanji, kanji.data, [kana], [row], [], "k1")).toEqual([]);
+  });
+
+  it("moves a word to another kanji without renumbering the rest", () => {
+    const r = rows();
+    r[0] = { ...r[0], data: { ...r[0].data, kanji: "二" } };
+    const changes = computeChanges(kanji, kanji.data, words, r, [], "k1");
+    expect(changes.map((c) => c.entity_id)).toEqual(["w1", "w2"]);
+    const moved = changes[0].data as unknown as VocabData;
+    // The server places it at the end of its new kanji's list.
+    expect([moved.kanji, moved.position]).toEqual(["二", words[0].data.position]);
+    expect((changes[1].data as unknown as VocabData).position).toBe(0);
+  });
+
+  it("moves a kana word by its anchor", () => {
+    const kana = { ...words[0], data: { ...words[0].data, kanji: null, anchor: kanji.data.char, tango: "あっさり" } };
+    const row = { id: kana.id, isNew: false, removed: false, data: withHome(kana.data, "味") };
+    const data = computeChanges(kanji, kanji.data, [kana], [row], [], "k1")[0].data as unknown as VocabData;
+    expect([data.kanji, data.anchor]).toEqual([null, "味"]);
+    expect(wordHome(data)).toBe("味");
+  });
+
+  it("keeps a word here when its kanji is cleared", () => {
+    const r = rows();
+    r[0] = { ...r[0], data: withHome(r[0].data, null) };
+    expect(computeChanges(kanji, kanji.data, words, r, [], "k1")).toEqual([]);
+  });
+
+  it("proposes only what changed on the kana page", () => {
+    const stored = [{ id: "w1", data: { ...words[0].data, kanji: null, tango: "あっさり" } }];
+    const row = { id: "w1", isNew: false, removed: false, data: structuredClone(stored[0].data) };
+    expect(computeKanaChanges(stored, [row])).toEqual([]);
+    const anchored = { ...row, data: { ...row.data, anchor: "味" } };
+    const added = { id: "w2", isNew: true, removed: false, data: { ...row.data, tango: "しっかり" } };
+    expect(computeKanaChanges(stored, [anchored, added]).map((c) => `${c.op}:${c.entity_id}`)).toEqual(["update:w1", "create:w2"]);
+    expect(computeKanaChanges(stored, [{ ...row, removed: true }]).map((c) => c.op)).toEqual(["delete"]);
   });
 
   it("creates, updates, deletes and renumbers", () => {

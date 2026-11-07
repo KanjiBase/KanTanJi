@@ -35,6 +35,40 @@ def findings(items, reference, rule):
     return run_checks(ContentState(items), reference, rules=[rule]).findings
 
 
+def test_anchor_only_on_words_without_kanji():
+    with pytest.raises(ValueError):
+        V("一", "一<いち>", anchor="二")
+
+
+def test_kana_word_is_not_kanji_absent(reference):
+    assert not findings([K(), V(None, "あっさり", anchor="一")], reference, "vocab.kanji_absent")
+
+
+def test_kanji_absent_offers_anchor_for_kana_word(reference):
+    found = findings([K(), V("一", "あっさり")], reference, "vocab.kanji_absent")
+    assert found[0].fix.data["kanji"] is None and found[0].fix.data["anchor"] == "一"
+    assert findings([K(), V("一", "二<に>")], reference, "vocab.kanji_absent")[0].fix is None
+
+
+def test_kanji_required(reference):
+    assert len(findings([V(None, "一<いち>")], reference, "vocab.kanji_required")) == 1
+    assert not findings([V(None, "あっさり")], reference, "vocab.kanji_required")
+
+
+def test_kana_unanchored(reference):
+    found = findings([K(), V(None, "あっさり"), V(None, "しっかり", anchor="一")], reference, "vocab.kana_unanchored")
+    assert len(found) == 1 and found[0].severity is Severity.info
+
+
+def test_undefined_anchor_is_an_orphan(reference):
+    assert len(findings([V(None, "あっさり", anchor="味")], reference, "vocab.orphan")) == 1
+
+
+def test_kana_word_twice_is_a_duplicate_whatever_its_anchors(reference):
+    found = findings([K(), K("二", "dva"), V(None, "あっさり", anchor="一"), V(None, "あっさり", anchor="二")], reference, "vocab.duplicate")
+    assert [f.severity for f in found] == [Severity.error]
+
+
 def test_every_rule_is_documented():
     rules = all_rules()
     assert len(rules) >= 20
@@ -44,13 +78,34 @@ def test_every_rule_is_documented():
 
 # -- formatting -------------------------------------------------------------
 def test_capitalized_meaning_with_fix(empty_reference):
+    kanji = K(meaning="Jedna")
+    [f] = findings([kanji], empty_reference, "text.capitalized")
+    assert f.entity_id == kanji.id and f.field == "meaning.cs"
+    assert f.fix.data["meaning"]["cs"] == "jedna"
     word = V(meaning="Vlak")
-    [f] = findings([K(), word], empty_reference, "text.capitalized")
-    assert f.entity_id == word.id and f.field == "meaning.cs"
-    assert f.fix.data["meaning"]["cs"] == "vlak"
+    out = findings([K(), word, V(tango="一<ひと>つ", meaning="Jeden")], empty_reference, "text.capitalized")
+    assert len(out) == 2
+    f = next(f for f in out if f.entity_id == word.id)
+    assert f.field == "meaning.cs" and f.fix.data["meaning"]["cs"] == "vlak"
     assert not findings([K(), V(meaning="vlak")], empty_reference, "text.capitalized")
     # Acronyms are left alone.
-    assert not findings([K(), V(meaning="USA")], empty_reference, "text.capitalized")
+    assert not findings([K(), V(meaning="USA"), V(tango="一<ひと>つ", meaning="UK")], empty_reference, "text.capitalized")
+
+
+def test_capitalized_words_only_when_most_are(empty_reference):
+    def words(*meanings):
+        return [V(tango=f"一<{'い' * (i + 1)}>", meaning=m) for i, m in enumerate(meanings)]
+
+    # A lone capitalised word is likely a name or a place.
+    assert not findings([K(), *words("Tokio")], empty_reference, "text.capitalized")
+    assert not findings([K(), *words("Tokio", "jedna")], empty_reference, "text.capitalized")
+    assert not findings([K(), *words("Tokio", "Ósaka", "jedna", "první")], empty_reference, "text.capitalized")
+    # All, or all but one.
+    assert len(findings([K(), *words("Jedna", "První", "jeden")], empty_reference, "text.capitalized")) == 2
+    assert len(findings([K(), *words("Jedna", "První", "Jeden")], empty_reference, "text.capitalized")) == 3
+    # Counted per kanji.
+    other = [V(kanji="二", tango="二<に>", meaning="Dva"), V(kanji="二", tango="二<ふた>つ", meaning="dvě")]
+    assert not findings([K(), K(char="二", meaning="dva"), *words("Tokio", "jedna"), *other], empty_reference, "text.capitalized")
 
 
 def test_whitespace(empty_reference):
@@ -163,7 +218,7 @@ def test_duplicate_kanji(empty_reference):
 # -- kanji readings ---------------------------------------------------------
 def test_reading_script_fix(empty_reference):
     [f] = findings([K(onyomi=["いち"], kunyomi=["ひと・つ"])], empty_reference, "kanji.reading_script")
-    assert f.fix.data["onyomi"] == ["イチ"]
+    assert f.fix.data["onyomi"] == [{"text": "イチ", "significance": 0}]
 
 
 def test_reading_dots(empty_reference):
@@ -179,7 +234,7 @@ def test_kanji_reading_unknown(reference):
 
 def test_readings_missing_filled_from_kanjidic(reference):
     [f] = findings([K("日", "slunce", onyomi=[], kunyomi=[])], reference, "kanji.readings_missing")
-    assert "ニチ" in f.fix.data["onyomi"]
+    assert {"text": "ニチ", "significance": 0} in f.fix.data["onyomi"]
 
 
 def test_radical_override_and_unknown(reference):
@@ -217,12 +272,12 @@ def test_asset_rules(empty_reference):
 
 # -- deltas -----------------------------------------------------------------
 def test_compare_reports_introduced_and_resolved(empty_reference):
-    word = V(meaning="Jedna")
-    state = ContentState([K(), word])
+    kanji = K(meaning="Jedna")
+    state = ContentState([kanji, V()])
     before = run_checks(state, empty_reference)
-    fixed = state.with_changes([Overlay(word.id, EntityType.vocab, {**word.data, "meaning": {"cs": "jedna"}})])
+    fixed = state.with_changes([Overlay(kanji.id, EntityType.kanji, {**kanji.data, "meaning": {"cs": "jedna"}})])
     after = run_checks(fixed, empty_reference)
-    delta = compare(before, after, {word.id})
+    delta = compare(before, after, {kanji.id})
     assert [f.rule for f in delta.resolved] == ["text.capitalized"]
     assert not delta.introduced
 

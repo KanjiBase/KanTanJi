@@ -2,9 +2,11 @@ import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, get, post, put, query } from "../api/client";
-import type { ProposalChange, ProposalDetail } from "../api/types";
+import type { KanjiData, Meta, ProposalChange, ProposalDetail, VocabData } from "../api/types";
 import { useI18n } from "../i18n";
-import { DocumentView, FieldDiffTable, fieldName } from "../components/diff";
+import { DocumentView, FieldDiffTable, describe, fieldName } from "../components/diff";
+import { KanjiPanel, WordEditor, emptyKanji, emptyWord, wordHome, type WordRow } from "../components/editor";
+import { normalizeKanji } from "../lib/readings";
 import { FindingList, entityLink } from "../components/findings";
 import { Empty, ErrorBox, Loading, SeverityPills, Tabs, Who, timeAgo, useToast } from "../components/ui";
 import { ChangeCounts } from "./Proposals";
@@ -52,7 +54,7 @@ function ConflictResolver({
                 <span>
                   <span className="faint">{c === "head" ? t("Current data") : t("This proposal")}</span>
                   <div className="jp" style={{ whiteSpace: "pre-wrap" }}>
-                    {JSON.stringify(c === "head" ? head[f] : proposed[f], null, 1)}
+                    {describe(c === "head" ? head[f] : proposed[f])}
                   </div>
                 </span>
               </label>
@@ -69,22 +71,61 @@ function ConflictResolver({
   );
 }
 
-function JsonEdit({ value, onSave, onCancel }: { value: Record<string, unknown>; onSave: (v: Record<string, unknown>) => void; onCancel: () => void }) {
+/** Edits a proposed document with the same forms used to write it; entity types
+ * without a form (assets, orderings...) fall back to the raw document. */
+function ChangeEditor({
+  change,
+  value,
+  onSave,
+  onCancel,
+}: {
+  change: ProposalChange;
+  value: Record<string, unknown>;
+  onSave: (v: Record<string, unknown>) => void | Promise<void>;
+  onCancel: () => void;
+}) {
   const { t } = useI18n();
+  const meta = useQuery({ queryKey: ["meta"], queryFn: () => get<Meta>("/meta"), staleTime: Infinity });
+  const [kanji, setKanji] = useState<KanjiData>(() => normalizeKanji({ ...emptyKanji(), ...structuredClone(value) } as KanjiData));
+  const [word, setWord] = useState<WordRow>(() => ({
+    id: change.entity_id,
+    isNew: change.op === "create",
+    removed: false,
+    data: { ...emptyWord(null, 0), ...structuredClone(value) } as VocabData,
+  }));
   const [text, setText] = useState(JSON.stringify(value, null, 2));
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [saving, setSaving] = useState(false);
+  const kind = change.entity_type === "kanji" || change.entity_type === "vocab" ? change.entity_type : "json";
+  const current = (): Record<string, unknown> =>
+    kind === "kanji" ? (kanji as unknown as Record<string, unknown>) : kind === "vocab" ? (word.data as unknown as Record<string, unknown>) : JSON.parse(text);
   return (
     <div className="stack" style={{ padding: 14 }}>
-      <textarea className="textarea jp" style={{ minHeight: 220, fontSize: 14 }} value={text} onChange={(e) => setText(e.target.value)} aria-label={t("Document")} />
-      {error && <div className="error-box">{error}</div>}
+      {kind === "kanji" && (
+        <KanjiPanel kanji={kanji} onChange={setKanji} onCharChange={change.op === "create" ? (char) => setKanji({ ...kanji, char }) : undefined} />
+      )}
+      {kind === "vocab" && (
+        <section className="panel">
+          <WordEditor row={word} index={0} count={1} meta={meta.data} issues={[]} onChange={setWord} homeField home={wordHome(change.base as Partial<VocabData> | null)} />
+        </section>
+      )}
+      {kind === "json" && (
+        <textarea className="textarea jp" style={{ minHeight: 220, fontSize: 14 }} value={text} onChange={(e) => setText(e.target.value)} aria-label={t("Document")} />
+      )}
+      <ErrorBox error={error} />
       <div className="row">
         <button
           className="btn primary"
-          onClick={() => {
+          disabled={saving}
+          onClick={async () => {
+            setError(null);
+            setSaving(true);
             try {
-              onSave(JSON.parse(text));
+              await onSave(current());
             } catch (e) {
-              setError(String(e));
+              // The editor stays open with the edits, so a rejected document is not lost.
+              setError(e);
+              setSaving(false);
             }
           }}
         >
@@ -117,12 +158,15 @@ function ChangeCard({
   canEdit: boolean;
   override?: Record<string, unknown>;
   onOverride: (doc: Record<string, unknown> | undefined) => void;
-  onEdit: (doc: Record<string, unknown>) => void;
+  onEdit: (doc: Record<string, unknown>) => Promise<unknown>;
 }) {
   const { t } = useI18n();
   const [compareHead, setCompareHead] = useState(change.state === "rebased" || change.state === "conflict");
   const [editing, setEditing] = useState(false);
   const pending = change.status === "pending";
+  // Saved edits come back from the server as the new diff. An entry that is gone
+  // or already exists cannot be rebased on: only the merge can apply that edit.
+  const mergeOnly = change.state === "gone" || change.state === "exists";
   const link = entityLink({ entity_type: change.entity_type, key: change.key, entity_id: change.entity_id });
   const opLabel = { create: t("Added"), update: t("Edited"), delete: t("Removed") }[change.op];
   const diff = compareHead && change.diff_from_head ? change.diff_from_head : change.diff;
@@ -161,17 +205,20 @@ function ChangeCard({
         )}
       </div>
       {editing ? (
-        <JsonEdit
+        <ChangeEditor
+          change={change}
           value={override ?? change.result ?? change.data ?? {}}
           onCancel={() => setEditing(false)}
-          onSave={(doc) => {
-            setEditing(false);
-            if (canEdit) onEdit(doc);
+          onSave={async (doc) => {
+            if (canEdit && !mergeOnly) await onEdit(doc);
             else onOverride(doc);
+            setEditing(false);
           }}
         />
+      ) : override ? (
+        <DocumentView data={override} />
       ) : change.op === "create" ? (
-        <DocumentView data={override ?? change.data ?? {}} />
+        <DocumentView data={change.data ?? {}} />
       ) : change.op === "delete" ? (
         <div style={{ textDecoration: "line-through", opacity: 0.7 }}>
           <DocumentView data={change.base ?? {}} />
@@ -179,7 +226,7 @@ function ChangeCard({
       ) : (
         <FieldDiffTable diff={diff} conflicts={pending ? change.conflicts : []} />
       )}
-      {pending && change.state === "conflict" && !override && <ConflictResolver change={change} onResolve={onOverride} />}
+      {pending && change.state === "conflict" && !override && !editing && <ConflictResolver change={change} onResolve={(doc) => void onEdit(doc).catch(() => undefined)} />}
       {pending && (change.state === "gone" || change.state === "exists") && (
         <div className="error-box" style={{ borderRadius: 0 }}>{t(`state.${change.state}.hint`)}</div>
       )}
@@ -214,6 +261,9 @@ export function ProposalPage() {
     qc.invalidateQueries({ queryKey: ["proposal", id] });
     qc.invalidateQueries({ queryKey: ["proposals"] });
     qc.invalidateQueries({ queryKey: ["stats"] });
+    // Merged changes show on kanji pages (a moved word on two of them).
+    qc.invalidateQueries({ queryKey: ["kanji"] });
+    qc.invalidateQueries({ queryKey: ["kana"] });
   };
 
   const act = useMutation({
@@ -378,7 +428,7 @@ export function ProposalPage() {
                     else next.add(c.id);
                     setSelected(next);
                   }}
-                  canEdit={p.permissions.edit && !p.permissions.review}
+                  canEdit={p.permissions.edit}
                   override={overrides[c.id]}
                   onOverride={(doc) => {
                     const next = { ...overrides };
@@ -386,7 +436,7 @@ export function ProposalPage() {
                     else delete next[c.id];
                     setOverrides(next);
                   }}
-                  onEdit={(doc) => edit.mutate({ changeId: c.id, data: doc })}
+                  onEdit={(doc) => edit.mutateAsync({ changeId: c.id, data: doc })}
                 />
               ))}
               {!p.changes.length && <Empty>{t("No changes match.")}</Empty>}

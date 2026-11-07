@@ -10,8 +10,63 @@ from test_checks import C, K, V
 
 from kanjibase.domain.state import ContentState
 from kanjibase.generators import json_deck, sheet
-from kanjibase.generators.material import Format, FuriganaMode, GenerateOptions, Selection, build_material
+from kanjibase.generators.material import Format, FuriganaMode, GenerateOptions, KanaPlacement, Selection, build_material
 
+
+
+def kana_course():
+    collection = C([{"key": "1", "name": "L1", "order": 1, "kanji": ["一"]}])
+    items = [
+        K("一"),
+        K("二", "dva"),  # not in the course
+        V("一", "一<いち>", "jedna"),
+        V(None, "あっさり", "lehce", anchor="一"),
+        V(None, "さっぱり", "svěže", anchor="二"),
+        V(None, "しっかり", "pevně"),
+        V(None, "ゆっくり", "pomalu", significance=2),
+    ]
+    return ContentState([*items, collection]), collection.id
+
+
+def test_anchored_kana_word_follows_its_kanji():
+    state, cid = kana_course()
+    material = build_material(state, options(cid))
+    assert [k.char for k in material.kanji] == ["一"]
+    levels = {w.data["tango"]: w.significance for w in material.kanji[0].words}
+    assert levels == {"一<いち>": 0, "あっさり": 0}
+
+
+@pytest.mark.parametrize("placement, index", [(KanaPlacement.first, 0), (KanaPlacement.last, -1)])
+def test_kana_block_gathers_every_kana_word(placement, index):
+    state, cid = kana_course()
+    material = build_material(state, options(cid, kana=placement))
+    block = material.kanji[index]
+    assert block.kana_block and block.char == "かな" and len(material.real_kanji) == 1
+    assert {w.data["tango"] for w in block.words} == {"あっさり", "さっぱり", "しっかり", "ゆっくり"}
+    assert [w.data["tango"] for w in material.real_kanji[0].words] == ["一<いち>"]
+
+
+def test_kana_block_respects_options():
+    state, cid = kana_course()
+    capped = build_material(state, options(cid, kana=KanaPlacement.first, max_significance=1))
+    assert "ゆっくり" not in {w.data["tango"] for w in capped.kanji[0].words}
+    assert len(build_material(state, options(cid, kana=KanaPlacement.first, include_vocab=False)).kanji) == 1
+    no_kana = GenerateOptions(format=Format.json, kana=KanaPlacement.last, selection=Selection(kanji=["一"]))
+    assert not build_material(ContentState([K("一")]), no_kana).kanji[-1].kana_block
+
+
+def test_kana_block_in_outputs():
+    from app.services.deck_io import parse_deck_document
+    from kanjibase.generators.anki import CardBuilder
+
+    state, cid = kana_course()
+    material = build_material(state, options(cid, kana=KanaPlacement.first))
+    deck = json.loads(json_deck.render(material))
+    assert parse_deck_document(deck, slug="kana").entries[0].character == "かな"
+    html = sheet.render_html(material)
+    assert "no-kanji" in html and html.count("no-kanji\"") == 1 and "1 kanji" in html
+    rows = CardBuilder(material, DATA_DIR).rows()
+    assert len(rows) == (1 + 1 + 4) * 2  # 一's card and word plus four kana words, each reversed
 
 
 def course():
@@ -212,10 +267,8 @@ async def test_catalog_release_and_mobile_deck(client, reviewer_headers, admin_h
         reviewer_headers,
         [{"op": "update", "entity_type": "kanji", "entity_id": kanji["id"], "data": {**kanji["data"], "meaning": {"cs": "JEDNA"}}}],
     )
-    job = (await client.post(f"/catalog/{cid}/build", params={"format": "json", "lesson": "1"})).json()
-    status = (await client.get(f"/jobs/{job['id']}")).json()
-    assert status["status"] == "done"
-    assert status["revision_id"] < (await client.get("/stats")).json()["head_revision"]
+    catalogue = (await client.get("/catalog")).json()
+    assert catalogue["revision_id"] < (await client.get("/stats")).json()["head_revision"]
 
     deck = (await client.get(f"/catalog/decks/{cid}/1.json")).json()
     assert deck[0]["kanji"] == "一" and deck[0]["vocab"][0]["imi"] == "jedna"

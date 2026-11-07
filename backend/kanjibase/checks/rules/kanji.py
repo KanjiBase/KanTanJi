@@ -5,9 +5,9 @@ from __future__ import annotations
 import copy
 from collections import defaultdict
 
-from kanjibase.checks.engine import CheckContext, Fix, Rule, Severity, rule
+from kanjibase.checks.engine import CheckContext, Fix, Rule, Severity, covered_by, rule
 from kanjibase.domain import furigana
-from kanjibase.domain.documents import EntityType
+from kanjibase.domain.documents import EntityType, reading_texts, readings_of
 
 _DECOR = str.maketrans("", "", "-～~〜")
 
@@ -35,7 +35,14 @@ def duplicate(r: Rule, ctx: CheckContext):
         by_char[item.data["char"]].append(item)
     for char, items in by_char.items():
         for item in items[1:]:
-            yield ctx.finding(r, EntityType.kanji, item.id, f"{char} is defined more than once.", related=[items[0].id])
+            fix = None
+            if not ctx.has_assets(item.id) and covered_by(item.data, items[0].data, same_text=_same_text):
+                fix = Fix(f"Delete this copy of {char}", EntityType.kanji, item.id, None)
+            yield ctx.finding(r, EntityType.kanji, item.id, f"{char} is defined more than once.", related=[items[0].id], fix=fix)
+
+
+def _same_text(a: str, b: str) -> bool:
+    return a.strip().lower() == b.strip().lower()
 
 
 @rule(
@@ -60,18 +67,18 @@ def not_a_kanji(r: Rule, ctx: CheckContext):
 )
 def reading_script(r: Rule, ctx: CheckContext):
     for item in ctx.state.kanji:
-        fixed = copy.deepcopy(item.data)
+        fixed = {**copy.deepcopy(item.data), "onyomi": readings_of(item.data, "onyomi"), "kunyomi": readings_of(item.data, "kunyomi")}
         problems = []
-        for i, reading in enumerate(item.data.get("onyomi", [])):
+        for i, reading in enumerate(reading_texts(item.data, "onyomi")):
             core = normalise_reading(reading).replace("・", "")
             if core and furigana.is_hiragana(core):
                 problems.append(f"on'yomi {reading} is in hiragana")
-                fixed["onyomi"][i] = furigana.hiragana_to_katakana(reading)
-        for i, reading in enumerate(item.data.get("kunyomi", [])):
+                fixed["onyomi"][i] = {**fixed["onyomi"][i], "text": furigana.hiragana_to_katakana(reading)}
+        for i, reading in enumerate(reading_texts(item.data, "kunyomi")):
             core = normalise_reading(reading).replace("・", "")
             if core and furigana.is_katakana(core):
                 problems.append(f"kun'yomi {reading} is in katakana")
-                fixed["kunyomi"][i] = furigana.katakana_to_hiragana(reading)
+                fixed["kunyomi"][i] = {**fixed["kunyomi"][i], "text": furigana.katakana_to_hiragana(reading)}
         if problems:
             yield ctx.finding(
                 r,
@@ -92,9 +99,19 @@ def reading_script(r: Rule, ctx: CheckContext):
 )
 def reading_dots(r: Rule, ctx: CheckContext):
     for item in ctx.state.kanji:
-        for reading in item.data.get("kunyomi", []):
+        for index, reading in enumerate(reading_texts(item.data, "kunyomi")):
             if reading.count("・") > 1:
-                yield ctx.finding(r, EntityType.kanji, item.id, f"Kun'yomi {reading} has more than one ・.", field="kunyomi")
+                fix = None
+                # KANJIDIC knows where the stem ends when the letters are the same.
+                plain = normalise_reading(reading).replace("・", "")
+                for known in ctx.reference.kanjidic.get(item.data["char"], {}).get("kun", []):
+                    if normalise_reading(known).replace("・", "") == plain and known.count("・") == 1:
+                        fixed = {**copy.deepcopy(item.data), "kunyomi": readings_of(item.data, "kunyomi")}
+                        text = known.replace("-", "～")
+                        fixed["kunyomi"][index] = {**fixed["kunyomi"][index], "text": text}
+                        fix = Fix(f"Use {text}", EntityType.kanji, item.id, fixed)
+                        break
+                yield ctx.finding(r, EntityType.kanji, item.id, f"Kun'yomi {reading} has more than one ・.", field="kunyomi", fix=fix)
 
 
 @rule(
@@ -112,7 +129,11 @@ def readings_missing(r: Rule, ctx: CheckContext):
         entry = ctx.reference.kanjidic.get(item.data["char"])
         fix = None
         if entry and (entry["on"] or entry["kun"]):
-            fixed = {**item.data, "onyomi": list(entry["on"]), "kunyomi": _dictionary_kun(entry)}
+            fixed = {
+                **item.data,
+                "onyomi": [{"text": x, "significance": 0} for x in entry["on"]],
+                "kunyomi": [{"text": x, "significance": 0} for x in _dictionary_kun(entry)],
+            }
             fix = Fix("Fill readings from KANJIDIC2", EntityType.kanji, item.id, fixed)
         yield ctx.finding(r, EntityType.kanji, item.id, f"{item.data['char']} has no readings.", fix=fix)
 
@@ -135,7 +156,7 @@ def reading_unknown(r: Rule, ctx: CheckContext):
         kun = {normalise_reading(x) for x in entry["kun"]}
         # Sheets sometimes list just the stem (ひと for ひと・つ).
         kun_stems = {k.split("・")[0] for k in kun}
-        for reading in item.data.get("onyomi", []):
+        for reading in reading_texts(item.data, "onyomi"):
             if normalise_reading(reading) not in on:
                 yield ctx.finding(
                     r,
@@ -144,7 +165,7 @@ def reading_unknown(r: Rule, ctx: CheckContext):
                     f"On'yomi {reading} of {item.data['char']} is not in KANJIDIC2 ({'、'.join(entry['on']) or '—'}).",
                     field="onyomi",
                 )
-        for reading in item.data.get("kunyomi", []):
+        for reading in reading_texts(item.data, "kunyomi"):
             norm = normalise_reading(reading)
             if norm not in kun and norm not in kun_stems:
                 yield ctx.finding(
@@ -193,5 +214,5 @@ def radical_override(r: Rule, ctx: CheckContext):
                 item.id,
                 f"Radical set to {override}; KANJIDIC2 says {classical}.",
                 field="radical",
-                fix=Fix("Use KANJIDIC2 radical", EntityType.kanji, item.id, {**item.data, "radical": None}),
+                fix=Fix("Use KANJIDIC2 radical", EntityType.kanji, item.id, {**item.data, "radical": None}, safe=False),
             )

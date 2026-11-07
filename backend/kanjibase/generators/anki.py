@@ -25,6 +25,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from kanjibase.domain import furigana
+from kanjibase.domain.documents import readings_of
 from kanjibase.external.reference import load_strokes
 from kanjibase.generators import anki_templates as tpl
 from kanjibase.generators.material import FuriganaMode, KanjiEntry, Material, WordEntry
@@ -89,11 +90,17 @@ def _label_html(label: str, strings: dict) -> str:
     )
 
 
-def _reading_label(value: str) -> str:
+#: Less important readings and notes (``onyomi-``, ``備考-``) are greyed out.
+MINOR_STYLE = ' style="opacity: 0.55;"'
+
+
+def _reading_label(reading: dict) -> str:
+    value = reading["text"]
+    minor = MINOR_STYLE if reading.get("significance") else ""
     stem, dot, rest = value.partition("・")
     if dot:
-        return f'<span class="rl copyable">{html.escape(stem)}<span class="rldt">・{html.escape(rest)}</span></span>'
-    return f'<span class="rl copyable">{html.escape(value)}</span>'
+        return f'<span class="rl copyable"{minor}>{html.escape(stem)}<span class="rldt">・{html.escape(rest)}</span></span>'
+    return f'<span class="rl copyable"{minor}>{html.escape(value)}</span>'
 
 
 class CardBuilder:
@@ -113,16 +120,20 @@ class CardBuilder:
     def _notes(self, data: dict, size: str = "") -> str:
         if not self.options.include_notes:
             return ""
-        style = f' style="color: gray; font-size: {size};"' if size else ""
-        return "".join(
-            f"<div{style}><b>{self.ruby(n['label'])}</b>: {self.ruby(n['text'])}</div>" for n in data.get("notes", [])
-        )
+        parts = []
+        for n in data.get("notes", []):
+            css = (f"color: gray; font-size: {size};" if size else "") + (" opacity: 0.55;" if n.get("significance") else "")
+            style = f' style="{css.strip()}"' if css else ""
+            text = self.ruby(n["text"]).replace("\n", "<br>")
+            label = f"<b>{self.ruby(n['label'])}</b>: " if n["label"] else ""
+            parts.append(f"<div{style}>{label}{text}</div>")
+        return "".join(parts)
 
     def kanji_notes(self, entry: KanjiEntry) -> tuple[str, str, str, str, str]:
         char = entry.char
         meaning = html.escape(self.material.meaning(entry.data))
-        readings = "".join(map(_reading_label, entry.data.get("onyomi", [])))
-        kun = "".join(map(_reading_label, entry.data.get("kunyomi", [])))
+        readings = "".join(map(_reading_label, readings_of(entry.data, "onyomi")))
+        kun = "".join(map(_reading_label, readings_of(entry.data, "kunyomi")))
         if readings and kun:
             readings += "&emsp;&emsp;"
         readings += kun
@@ -183,7 +194,7 @@ class CardBuilder:
             usage = f'<div class="o">{usage}</div>'
         word_html = f'<div style="font-size: 28pt;"><span class="copyable">{self.ruby(data["tango"])}</span></div>'
         props = "".join(_label_html(label, self.labels) for label in data.get("labels", []))
-        guid = data.get("anki_guid") or f"{data['kanji']}.{furigana.strip(data['tango'])}tango"
+        guid = data.get("anki_guid") or f"{data.get('kanji') or ''}.{furigana.strip(data['tango'])}tango"
         cards = [
             (
                 word_html,
@@ -210,7 +221,7 @@ class CardBuilder:
         output = []
         for entry in self.material.kanji:
             forward, backward = [], []
-            if self.options.include_kanji:
+            if self.options.include_kanji and not entry.kana_block:
                 cards = self.kanji_cards(entry)
                 forward.append(cards[0])
                 backward.extend(cards[1:])

@@ -8,14 +8,22 @@ from fastapi import APIRouter, BackgroundTasks, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-from kanjibase.api.deps import ContentRepositoryDep, JobRepositoryDep, OptionalUserDep, SessionDep, SettingsDep
+from kanjibase.api.deps import (
+    ContentRepositoryDep,
+    JobRepositoryDep,
+    OptionalUserDep,
+    PublicationRepositoryDep,
+    SessionDep,
+    SettingsDep,
+)
 from kanjibase.core.errors import InvalidData, NotFound
 from kanjibase.db.models import JobStatus
 from kanjibase.domain.documents import EntityType
 from kanjibase.external.reference import ATTRIBUTION
 from kanjibase.generators.json_deck import app_library_document, deck_document
-from kanjibase.generators.material import Format, FuriganaMode, GenerateOptions, Selection, build_material
+from kanjibase.generators.material import Format, GenerateOptions, Selection, build_material
 from kanjibase.services.generation import EXTENSIONS, GenerationService, job_out, run_job, state_for
+from kanjibase.services.publishing import downloads_of
 from kanjibase.services.storage import LocalStorage
 
 router = APIRouter(tags=["generate"])
@@ -26,6 +34,17 @@ FORMATS = [
     {"format": Format.html, "title": "Web page", "description": "Study sheet for the browser; tap to show furigana."},
     {"format": Format.json, "title": "KanTanJi app deck", "description": "JSON deck for the KanTanJi mobile app."},
     {"format": Format.lively, "title": "LivelyKanji", "description": "JSON for the LivelyKanji wallpaper app."},
+]
+
+
+#: What the public downloads hold, in plain words, for the Downloads page.
+DOWNLOAD_FORMATS_INFO = [
+    {"key": "anki", "title": "Anki", "description": "Flashcards for the kanji and the words you can already read at this point. Best for most learners. Importing a newer version keeps your review history."},
+    {"key": "anki-advanced", "title": "Anki advanced", "description": "The same deck plus words that use kanji from later sections, for more vocabulary sooner."},
+    {"key": "pdf", "title": "PDF", "description": "Printable study sheet for one section: readings, meanings and words of each kanji."},
+    {"key": "html", "title": "Web pages", "description": "One page per kanji with animated stroke order, words and example sentences. To read in the browser or embed in a course site."},
+    {"key": "json", "title": "App", "description": "Deck for the KanTanJi mobile app."},
+    {"key": "lively", "title": "LivelyKanji", "description": "Data for the LivelyKanji wallpaper app."},
 ]
 
 
@@ -89,12 +108,12 @@ async def preview(body: GenerateIn, content: ContentRepositoryDep) -> dict[str, 
     cards = 0
     if body.options.format is Format.anki:
         per = 2 if body.options.reverse_cards else 1
-        cards = per * (words + (len(material.kanji) if body.options.include_kanji else 0))
+        cards = per * (words + (len(material.real_kanji) if body.options.include_kanji else 0))
     return {
         "title": material.title,
         "revision_id": revision,
-        "kanji": [k.char for k in material.kanji],
-        "kanji_count": len(material.kanji),
+        "kanji": [k.char for k in material.real_kanji],
+        "kanji_count": len(material.real_kanji),
         "word_count": words,
         "card_count": cards,
         "missing": material.missing,
@@ -123,16 +142,30 @@ async def download(job_id: str, jobs: JobRepositoryDep, content: ContentReposito
 
 
 # -- catalogue --------------------------------------------------------------
-def _catalogue_entries(state) -> list[dict[str, Any]]:
+def _catalogue_entries(state, manifest: dict[str, Any], downloads_root: str) -> list[dict[str, Any]]:
+    """The published orderings, with links to the files that are ready."""
+    built = {ordering["id"]: ordering for ordering in manifest.get("orderings", [])}
     out = []
     for collection in sorted(state.collections, key=lambda c: c.data["name"]):
         if not collection.data.get("published", True):
             continue
-        lessons = [
-            {"key": lesson["key"], "name": lesson["name"], "kanji": lesson["kanji"], "order": lesson.get("order", 0)}
-            for lesson in sorted(collection.data.get("lessons", []), key=lambda lesson: lesson.get("order", 0))
-            if not lesson.get("hidden")
-        ]
+        ordering = built.get(collection.id)
+        sections = {section["key"]: section for section in ordering["sections"]} if ordering else {}
+        base = f"{downloads_root}/{ordering['slug']}" if ordering else ""
+        lessons = []
+        for lesson in sorted(collection.data.get("lessons", []), key=lambda lesson: lesson.get("order", 0)):
+            if lesson.get("hidden"):
+                continue
+            section = sections.get(lesson["key"])
+            lessons.append(
+                {
+                    "key": lesson["key"],
+                    "name": lesson["name"],
+                    "kanji": lesson["kanji"],
+                    "order": lesson.get("order", 0),
+                    "downloads": downloads_of(section, f"{base}/{section['slug']}") if section else {},
+                }
+            )
         out.append(
             {
                 "id": collection.id,
@@ -140,47 +173,29 @@ def _catalogue_entries(state) -> list[dict[str, Any]]:
                 "description": collection.data.get("description", ""),
                 "lessons": lessons,
                 "kanji_count": len({c for lesson in lessons for c in lesson["kanji"]}),
+                "downloads": downloads_of(ordering, base) if ordering else {},
             }
         )
     return out
 
 
 @router.get("/catalog")
-async def catalog(content: ContentRepositoryDep) -> dict[str, Any]:
+async def catalog(content: ContentRepositoryDep, publications: PublicationRepositoryDep, settings: SettingsDep) -> dict[str, Any]:
     releases = await content.releases()
     revision_id = releases[0].revision_id if releases else None
     state, revision = await state_for(content, revision_id) if await content.head_revision() else (None, None)
+    publication = await publications.current()
+    manifest = publication.manifest if publication else {}
     return {
         "release": releases[0].tag if releases else None,
         "revision_id": revision,
-        "collections": _catalogue_entries(state) if state else [],
+        "collections": _catalogue_entries(state, manifest, settings.downloads_root) if state else [],
         "formats": FORMATS,
+        "download_formats": DOWNLOAD_FORMATS_INFO,
         "attribution": ATTRIBUTION,
+        #: The links lag behind the data; they switch once the new build is done.
+        "publishing": state is not None and (publication is None or publication.revision_id != revision),
     }
-
-
-@router.post("/catalog/{collection_id}/build", status_code=202)
-async def catalogue_build(
-    collection_id: str,
-    format: Format,
-    background: BackgroundTasks,
-    user: OptionalUserDep,
-    session: SessionDep,
-    jobs: JobRepositoryDep,
-    content: ContentRepositoryDep,
-    settings: SettingsDep,
-    lesson: str | None = None,
-) -> dict[str, Any]:
-    """The standard pack for a collection or lesson (default options, latest release)."""
-    releases = await content.releases()
-    options = GenerateOptions(
-        format=format,
-        selection=Selection(collection_id=collection_id, lesson_keys=[lesson] if lesson else None),
-        language=settings.primary_language,
-        furigana=FuriganaMode.show if format is Format.pdf else FuriganaMode.hide,
-    )
-    revision_id = releases[0].revision_id if releases else None
-    return await _queue(options, revision_id, user, session, jobs, content, settings, background)
 
 
 @router.get("/catalog/decks/{collection_id}/{lesson_key}.json")

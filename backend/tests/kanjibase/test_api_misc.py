@@ -6,6 +6,7 @@ import json
 
 from conftest import ANON, FIXTURES, kanji_doc, seed, vocab_doc
 
+from kanjibase.api.v1.imports import MAX_TITLE, _default_title
 from kanjibase.db import session as db_session
 from kanjibase.db.models import UserRole
 from kanjibase.repositories import UserRepository
@@ -23,6 +24,25 @@ def _files(*named):
 async def test_import_requires_an_account(client):
     response = await client.post("/imports/preview", files=_files(("real.json", REAL)), headers=ANON)
     assert response.status_code == 401
+
+
+def test_default_import_title_fits_the_column():
+    assert _default_title(["a", "b"]) == "Import a, b"
+    many = [f"lesson-{i:03}" for i in range(100)]
+    title = _default_title(many)
+    assert len(title) <= MAX_TITLE and title.startswith("Import lesson-000, ") and title.endswith(" more")
+    assert len(_default_title(["x" * 500])) == MAX_TITLE
+
+
+async def test_import_with_a_long_sheet_name_and_title(client, contributor_headers):
+    name = "x" * 300 + ".json"
+    created = await client.post("/imports", files=_files((name, REAL)), headers=contributor_headers)
+    assert created.status_code == 201, created.text
+    assert len(created.json()["title"]) <= MAX_TITLE
+    rejected = await client.post(
+        "/imports", files=_files(("real.json", REAL)), data={"title": "x" * 257}, headers=contributor_headers
+    )
+    assert rejected.status_code == 422
 
 
 async def test_import_preview_then_proposal_then_reimport(client, contributor_headers, reviewer_headers):
@@ -97,10 +117,28 @@ async def test_reimport_keeps_fields_the_sheet_does_not_own(client, contributor_
     assert detail["vocab"][0]["data"]["anki_guid"] == guid
 
 
+async def test_kana_words(client, contributor_headers, reviewer_headers):
+    sheet = json.dumps(
+        [
+            ["kanji", "味", "imi", "chuť"],
+            ["anchor", "味", "tango", "あっさり", "imi", "lehce"],
+            ["tango", "しっかり", "imi", "pevně"],
+        ]
+    ).encode()
+    created = await client.post("/imports", files=_files(("s.json", sheet)), headers=contributor_headers)
+    merged = await client.post(f"/proposals/{created.json()['id']}/merge", json={}, headers=reviewer_headers)
+    assert merged.status_code == 200, merged.text
+
+    words = (await client.get("/kana")).json()
+    assert {(w["data"]["tango"], w["data"]["anchor"]) for w in words} == {("あっさり", "味"), ("しっかり", None)}
+    detail = (await client.get("/kanji/味")).json()
+    assert [w["data"]["tango"] for w in detail["vocab"]] == ["あっさり"]
+
+
 async def test_import_reports_row_problems(client, contributor_headers):
     sheet = b"kanji,\xe4\xb8\x80,imi\nkanji,\xe4\xb8\x80,imi,jedna\n"
     body = (await client.post("/imports/preview", files=_files(("bad.csv", sheet)), headers=contributor_headers)).json()
-    assert body["issues"][0]["row"] == 1 and "Odd number" in body["issues"][0]["message"]
+    assert body["issues"][0]["row"] == 1 and "has no value" in body["issues"][0]["message"]
 
 
 # -- checks -----------------------------------------------------------------
@@ -144,7 +182,12 @@ async def test_preview_gives_live_feedback(client, reviewer_headers):
     await seed(client, reviewer_headers, [{"op": "create", "entity_type": "kanji", "data": kanji_doc()}])
     out = await client.post(
         "/checks/preview",
-        json={"changes": [{"op": "create", "entity_type": "vocab", "data": vocab_doc(tango="一<いち", meaning="Jedna")}]},
+        json={
+            "changes": [
+                {"op": "create", "entity_type": "vocab", "entity_id": "w1", "data": vocab_doc(tango="一<いち", meaning="Jedna")},
+                {"op": "create", "entity_type": "vocab", "entity_id": "w2", "data": vocab_doc(tango="一<ひと>つ", meaning="Jeden")},
+            ]
+        },
     )
     assert out.status_code == 200
     rules = {f["rule"] for f in out.json()["introduced"]}

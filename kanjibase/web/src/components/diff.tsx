@@ -1,5 +1,6 @@
 import type { FieldChange } from "../api/types";
 import { useT } from "../i18n";
+import { importanceMark } from "../lib/readings";
 import { InlineDiff, Ruby } from "./ui";
 
 const FIELD_NAMES: Record<string, string> = {
@@ -22,6 +23,7 @@ const FIELD_NAMES: Record<string, string> = {
   attribution: "Attribution",
   links: "Attached to",
   kanji: "Listed under",
+  anchor: "Anchor kanji",
   anki_guid: "Anki ID",
 };
 
@@ -30,25 +32,27 @@ export function fieldName(field: string, t: (s: string) => string): string {
   return t(FIELD_NAMES[field] ?? field);
 }
 
-function describe(value: unknown): string {
+/** One list item as people read it: a reading, a note, an example... */
+export function describeItem(v: unknown): string {
+  if (!v || typeof v !== "object") return String(v);
+  const o = v as Record<string, unknown>;
+  if ("text" in o && "translation" in o) return `${o.text}${o.translation ? ` — ${o.translation}` : ""}`;
+  if ("label" in o && "text" in o) {
+    const mark = importanceMark(o.significance as number | undefined);
+    const md = o.format === "markdown" ? " [md]" : "";
+    return `${o.label || "—"}${mark}${md}: ${o.text}`;
+  }
+  if ("text" in o && "significance" in o) return `${o.text}${importanceMark(o.significance as number)}`;
+  if ("name" in o && "kanji" in o) return `${o.name}: ${(o.kanji as string[]).join("")}`;
+  if ("entity_type" in o) return `${o.entity_type} (${o.role})`;
+  return JSON.stringify(o);
+}
+
+export function describe(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
-  if (Array.isArray(value)) {
-    return value
-      .map((v) => {
-        if (v && typeof v === "object") {
-          const o = v as Record<string, unknown>;
-          if ("text" in o && "translation" in o) return `${o.text}${o.translation ? ` — ${o.translation}` : ""}`;
-          if ("label" in o && "text" in o) return `${o.label}: ${o.text}`;
-          if ("name" in o && "kanji" in o) return `${o.name}: ${(o.kanji as string[]).join("")}`;
-          if ("entity_type" in o) return `${o.entity_type} (${o.role})`;
-          return JSON.stringify(o);
-        }
-        return String(v);
-      })
-      .join("\n");
-  }
+  if (Array.isArray(value)) return value.map(describeItem).join("\n");
   return JSON.stringify(value);
 }
 
@@ -58,27 +62,62 @@ function Value({ field, value }: { field: string; value: unknown }) {
   return <span style={{ whiteSpace: "pre-wrap" }}>{text}</span>;
 }
 
+/** What makes two list items "the same item": a reading by its text, a note by
+ * its heading, an example by its sentence. Null when the item has no identity. */
+function itemIdentity(v: unknown): string | null {
+  if (typeof v === "string") return v;
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  if ("label" in o) return o.label ? `label:${o.label}` : null;
+  if ("text" in o) return `text:${o.text}`;
+  if ("name" in o) return `name:${o.name}`;
+  return null;
+}
+
+/** Removed and added items that are the same item edited (a reading whose
+ * importance changed, a note whose text changed) are paired up. */
+function pairItems(removed: unknown[], added: unknown[]) {
+  const left = [...added];
+  const changed: [unknown, unknown][] = [];
+  const gone: unknown[] = [];
+  for (const r of removed) {
+    const id = itemIdentity(r);
+    const j = id === null ? -1 : left.findIndex((a) => itemIdentity(a) === id);
+    if (j < 0) gone.push(r);
+    else changed.push([r, left.splice(j, 1)[0]]);
+  }
+  return { changed, gone, fresh: left };
+}
+
 /** One changed field, rendered for what it is: ruby for words, inline character
  * diff for text, added/removed chips for lists, before/after for the rest. */
 export function FieldValueDiff({ change }: { change: FieldChange }) {
   const { field, before, after } = change;
   if (change.added !== undefined && Array.isArray(before ?? []) && Array.isArray(after ?? [])) {
-    const kept = ((after as unknown[]) ?? []).filter((v) => !(change.added ?? []).includes(v));
+    const key = (v: unknown) => JSON.stringify(v);
+    const added = new Set((change.added ?? []).map(key));
+    const kept = ((after as unknown[]) ?? []).filter((v) => !added.has(key(v)));
+    const { changed, gone, fresh } = pairItems(change.removed ?? [], change.added ?? []);
     return (
       <span className="row" style={{ gap: 4 }}>
         {kept.map((v, i) => (
           <span key={`k${i}`} className="pill jp">
-            {String(v)}
+            {describeItem(v)}
           </span>
         ))}
-        {change.removed?.map((v, i) => (
+        {changed.map(([b, a], i) => (
+          <span key={`c${i}`} className="pill jp">
+            <InlineDiff before={describeItem(b)} after={describeItem(a)} />
+          </span>
+        ))}
+        {gone.map((v, i) => (
           <del key={`r${i}`} className="d jp">
-            {String(v)}
+            {describeItem(v)}
           </del>
         ))}
-        {change.added?.map((v, i) => (
+        {fresh.map((v, i) => (
           <ins key={`a${i}`} className="d jp">
-            {String(v)}
+            {describeItem(v)}
           </ins>
         ))}
       </span>

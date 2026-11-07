@@ -12,6 +12,7 @@ import html
 from datetime import date
 
 from kanjibase.domain import furigana
+from kanjibase.domain.documents import readings_of
 from kanjibase.external.reference import ATTRIBUTION, ReferenceData
 from kanjibase.generators.material import FuriganaMode, KanjiEntry, Material, WordEntry
 
@@ -22,10 +23,13 @@ BAND_LABELS = {
 
 CSS = """
 @page { size: A4; margin: 12mm; @bottom-right { content: counter(page); font-size: 8pt; color: #888; } }
-:root { --ink: #1d1b19; --muted: #77716a; --line: #e4ddd3; --accent: #b4442f; --paper: #fffdf9; }
+:root { --ink: #1d1b19; --muted: #77716a; --line: #e4ddd3; --accent: #b4442f; --paper: #fffdf9;
+  /* Latin first: Japanese fonts lack letters like č and misplace their accents. */
+  --text-font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "DejaVu Sans",
+    "Noto Sans JP", "Hiragino Sans", "Yu Gothic", "Noto Sans CJK JP", sans-serif; }
 * { box-sizing: border-box; }
 body { margin: 0; color: var(--ink); background: var(--paper);
-  font-family: "Noto Sans JP", "Hiragino Sans", "Yu Gothic", "Noto Sans CJK JP", sans-serif; font-size: 10.5pt; }
+  font-family: var(--text-font); font-size: 10.5pt; }
 header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid var(--ink);
   padding-bottom: 4px; margin-bottom: 10px; }
 header h1 { font-size: 16pt; margin: 0; }
@@ -35,6 +39,9 @@ main { display: grid; grid-template-columns: repeat(var(--cols), 1fr); gap: 8px 
 .k-head { display: grid; grid-template-columns: 54pt 1fr; gap: 2px 10px; align-items: center; }
 .glyph { grid-row: span 3; font-size: 42pt; line-height: 1; text-align: center;
   font-family: "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", serif; }
+.glyph.no-kanji { width: 42pt; height: 42pt; line-height: 40pt; margin: 0 auto; font-size: 11pt; color: var(--muted);
+  border: 1.5px dashed var(--muted); border-radius: 4px; font-family: inherit; }
+.k.kana { break-inside: auto; }
 .row { display: flex; gap: 6px; align-items: baseline; }
 .tag { color: var(--accent); font-size: 8pt; min-width: 18pt; }
 .reading b { font-weight: 600; }
@@ -70,11 +77,23 @@ def _ruby(text: str, material: Material, paper: bool) -> str:
     return furigana.to_html(text)
 
 
-def _reading(value: str) -> str:
+#: Less important readings and notes (``onyomi-``, ``備考-``) are greyed out.
+MINOR_STYLE = " style='opacity: 0.55'"
+
+
+def _reading(reading: dict) -> str:
+    value = reading["text"]
+    minor = MINOR_STYLE if reading.get("significance") else ""
     stem, dot, rest = value.partition("・")
     if dot:
-        return f"<b>{html.escape(stem)}</b><span class='ok'>・{html.escape(rest)}</span>"
-    return f"<b>{html.escape(value)}</b>"
+        return f"<b{minor}>{html.escape(stem)}</b><span class='ok'{minor}>・{html.escape(rest)}</span>"
+    return f"<b{minor}>{html.escape(value)}</b>"
+
+
+def _note(note: dict, material: Material, paper: bool) -> tuple[str, str, str]:
+    """(label, text, style attribute) of a note; the text keeps its line breaks."""
+    text = _ruby(note["text"], material, paper).replace("\n", "<br>")
+    return _ruby(note["label"], material, paper), text, MINOR_STYLE if note.get("significance") else ""
 
 
 def _word_row(word: WordEntry, material: Material, paper: bool) -> str:
@@ -91,8 +110,8 @@ def _word_row(word: WordEntry, material: Material, paper: bool) -> str:
 
 def _kanji_block(entry: KanjiEntry, material: Material, labels: dict[str, str], paper: bool) -> str:
     data = entry.data
-    on = "、".join(map(_reading, data.get("onyomi", []))) or "–"
-    kun = "、".join(map(_reading, data.get("kunyomi", []))) or "–"
+    on = "、".join(map(_reading, readings_of(data, "onyomi"))) or "–"
+    kun = "、".join(map(_reading, readings_of(data, "kunyomi"))) or "–"
     rows = []
     previous_band = "now"
     for word in sorted(entry.words, key=lambda w: min(w.significance, 2)):
@@ -103,19 +122,22 @@ def _kanji_block(entry: KanjiEntry, material: Material, labels: dict[str, str], 
         rows.append(_word_row(word, material, paper))
     notes = ""
     if material.options.include_notes:
-        notes = "".join(
-            f"<div class='note'><b>{html.escape(n['label'])}</b>: {_ruby(n['text'], material, paper)}</div>"
-            for n in data.get("notes", [])
-        )
+        for label, text, minor in (_note(n, material, paper) for n in data.get("notes", [])):
+            notes += f"<div class='note'{minor}>" + (f"<b>{label}</b>: " if label else "") + f"{text}</div>"
     lesson = f"<div class='lesson'>{html.escape(entry.lesson)}</div>" if entry.lesson else ""
-    return f"""
-<section class="k">
-  {lesson}
-  <div class="k-head">
-    <div class="glyph">{html.escape(entry.char)}</div>
+    if entry.kana_block:
+        # An empty kanji slot: these words have no kanji, so no readings or meaning either.
+        head = f"""<div class="glyph no-kanji">{html.escape(entry.char)}</div>"""
+    else:
+        head = f"""<div class="glyph">{html.escape(entry.char)}</div>
     <div class="row reading"><span class="tag">{labels['on']}</span>{on}</div>
     <div class="row reading"><span class="tag">{labels['kun']}</span>{kun}</div>
-    <div class="row"><span class="tag">{labels['imi']}</span><span class="meaning">{html.escape(material.meaning(data))}</span></div>
+    <div class="row"><span class="tag">{labels['imi']}</span><span class="meaning">{html.escape(material.meaning(data))}</span></div>"""
+    return f"""
+<section class="k{' kana' if entry.kana_block else ''}">
+  {lesson}
+  <div class="k-head">
+    {head}
   </div>
   {notes}
   {f"<table>{''.join(rows)}</table>" if rows else ""}
@@ -134,7 +156,7 @@ def render_html(material: Material, *, paper: bool = False, reference: Reference
 <style>{CSS}</style>
 </head>
 <body class="{'hidden-rt' if hidden else ''}" style="--cols: {material.options.columns}">
-<header><h1>{html.escape(material.title)}</h1><small>KanTanJi · {len(material.kanji)} kanji · {date.today().isoformat()}</small></header>
+<header><h1>{html.escape(material.title)}</h1><small>KanTanJi · {len(material.real_kanji)} kanji · {date.today().isoformat()}</small></header>
 <main>{blocks}</main>
 <footer>{html.escape(ATTRIBUTION)}</footer>
 {TOGGLE_JS if hidden else ""}

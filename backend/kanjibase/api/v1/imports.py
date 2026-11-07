@@ -21,6 +21,17 @@ router = APIRouter(prefix="/imports", tags=["imports"])
 
 Mode = Literal["merge", "mirror"]
 MAX_PREVIEW_CHANGES = 300
+MAX_TITLE = 256
+
+
+def _default_title(names: list[str]) -> str:
+    """Name as many sheets as fit the title column; the description lists them all."""
+    title = f"Import {', '.join(names)}"
+    for shown in range(len(names) - 1, 0, -1):
+        if len(title) <= MAX_TITLE:
+            break
+        title = f"Import {', '.join(names[:shown])} and {len(names) - shown} more"
+    return title[:MAX_TITLE]
 
 
 async def _read(files: list[UploadFile], settings) -> dict[str, Rows]:
@@ -92,7 +103,7 @@ async def create(
     settings: SettingsDep,
     files: Annotated[list[UploadFile], File()],
     mode: Annotated[Mode, Form()] = "merge",
-    title: Annotated[str, Form()] = "",
+    title: Annotated[str, Form(max_length=MAX_TITLE)] = "",
 ) -> dict[str, Any]:
     sheets = await _read(files, settings)
     plan, _, _ = await _plan(sheets, mode, checks, settings)
@@ -105,7 +116,7 @@ async def create(
             f"- {i.sheet} row {i.row}: {i.message}" for i in issues[:100]
         )
     proposal = await proposals.create(
-        title=title or f"Import {', '.join(sheets)}",
+        title=title or _default_title(list(sheets)),
         description=description,
         changes=plan.changes,
         author=author,

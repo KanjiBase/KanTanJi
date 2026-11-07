@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiUrl, get, getGuestName, post, query, setGuestName } from "../api/client";
 import type {
   AssetData,
@@ -12,13 +12,16 @@ import type {
   KanjiData,
   KanjidicEntry,
   Meta,
+  Note,
   ProposalSummary,
+  Reading,
   VocabData,
   WordReading,
 } from "../api/types";
 import { useI18n } from "../i18n";
 import { useAuth } from "../lib/auth";
-import { parse, surface } from "../lib/furigana";
+import { isKanji, parse, surface } from "../lib/furigana";
+import { normalizeKanji, parseReadings } from "../lib/readings";
 import { Cell, ErrorBox, Ruby, SeverityPills, useToast } from "./ui";
 import { FindingRow } from "./findings";
 
@@ -38,24 +41,28 @@ export interface PendingAsset {
 }
 
 const LANGS = ["cs", "en"];
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export function emptyKanji(char = ""): KanjiData {
   return { char, meaning: {}, onyomi: [], kunyomi: [], radical: null, significance: 0, notes: [], tags: [] };
 }
 
-function emptyWord(char: string, position: number): VocabData {
+export function emptyWord(char: string | null, position: number): VocabData {
   return { kanji: char, tango: "", meaning: {}, labels: [], examples: [], significance: 0, position, notes: [], anki_guid: null };
 }
 
-function splitReadings(text: string): string[] {
-  return text
-    .split(/[,、]+/)
-    .map((r) => r.trim().replace(/\./g, "・"))
-    .filter(Boolean);
+/** Kanji whose page lists a word: the one it is written with, or its anchor. */
+export const wordHome = (d: Partial<VocabData> | null | undefined): string | null => d?.kanji || d?.anchor || null;
+
+/** Lists the word under another kanji: words written with kanji take it as their
+ * kanji, words in kana as their anchor (the two never go together). */
+export function withHome(d: VocabData, home: string | null): VocabData {
+  const kana = !Array.from(surface(d.tango)).some(isKanji);
+  if (kana) return { ...d, kanji: null, anchor: home };
+  return { ...d, kanji: home, ...(d.anchor ? { anchor: null } : {}) };
 }
 
-function useDebounced<T>(value: T, ms: number): T {
+export function useDebounced<T>(value: T, ms: number): T {
   const [out, setOut] = useState(value);
   useEffect(() => {
     const id = setTimeout(() => setOut(value), ms);
@@ -64,21 +71,109 @@ function useDebounced<T>(value: T, ms: number): T {
   return out;
 }
 
-/** Text field that shows a list joined by "、" and splits it back on blur. */
-function ReadingsInput({ value, onChange, label, placeholder }: { value: string[]; onChange: (v: string[]) => void; label: string; placeholder: string }) {
-  const [text, setText] = useState(value.join("、"));
-  useEffect(() => setText(value.join("、")), [value]);
+const IMPORTANCE = ["normal", "advanced (−)", "rare (−−)"];
+
+function ImportanceSelect({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const { t } = useI18n();
   return (
-    <label className="field">
-      <span>{label}</span>
-      <input
-        className="input jp"
-        value={text}
-        placeholder={placeholder}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => onChange(splitReadings(text))}
-      />
+    <label className="row faint">
+      {t("Importance")}
+      <select className="select" style={{ width: "auto" }} value={value} onChange={(e) => onChange(Number(e.target.value))}>
+        {IMPORTANCE.map((label, i) => (
+          <option key={label} value={i}>
+            {t(label)}
+          </option>
+        ))}
+      </select>
     </label>
+  );
+}
+
+/** Text field that shows a list joined by "、" and splits it back on blur;
+ * below it, one chip per reading that cycles its importance. */
+function ReadingsInput({ value, onChange, label, placeholder }: { value: Reading[]; onChange: (v: Reading[]) => void; label: string; placeholder: string }) {
+  const { t } = useI18n();
+  const joined = value.map((r) => r.text).join("、");
+  const [text, setText] = useState(joined);
+  useEffect(() => setText(joined), [joined]);
+  return (
+    <div className="stack" style={{ gap: 4 }}>
+      <label className="field">
+        <span>{label}</span>
+        <input
+          className="input jp"
+          value={text}
+          placeholder={placeholder}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => onChange(parseReadings(text, value))}
+        />
+      </label>
+      {value.length > 1 && (
+        <div className="row" style={{ gap: 4 }} aria-label={t("Importance of readings")}>
+          {value.map((r, i) => (
+            <button
+              key={`${r.text}-${i}`}
+              type="button"
+              className={`btn small ${r.significance ? "ghost minor" : ""}`}
+              title={t("Importance") + ": " + t(IMPORTANCE[r.significance] ?? IMPORTANCE[2])}
+              onClick={() => onChange(value.map((x, j) => (j === i ? { ...x, significance: (x.significance + 1) % 3 } : x)))}
+            >
+              <span className="jp">{r.text}</span>
+              {r.significance > 0 && <span className="faint"> {"−".repeat(r.significance)}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Free-form notes (the sheets' extra columns such as 備考). */
+function NotesEditor({ notes, onChange, disabled = false }: { notes: Note[]; onChange: (v: Note[]) => void; disabled?: boolean }) {
+  const { t } = useI18n();
+  const set = (i: number, patch: Partial<Note>) => onChange(notes.map((n, j) => (j === i ? { ...n, ...patch } : n)));
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      {notes.map((note, i) => (
+        <div key={i} className="stack panel" style={{ gap: 4, padding: 8 }}>
+          <div className="row" style={{ alignItems: "flex-start" }}>
+            <input
+              className="input jp"
+              style={{ flex: 1, width: "auto" }}
+              value={note.label}
+              placeholder={t("Note heading (optional)")}
+              aria-label={t("Note heading (optional)")}
+              disabled={disabled}
+              onChange={(e) => set(i, { label: e.target.value })}
+            />
+            <button type="button" className="btn small ghost danger" disabled={disabled} onClick={() => onChange(notes.filter((_, j) => j !== i))} aria-label={t("Remove note")}>
+              ✕
+            </button>
+          </div>
+          <textarea
+            className="textarea jp"
+            style={{ minHeight: 60 }}
+            value={note.text}
+            placeholder={t("Note")}
+            aria-label={t("Note")}
+            disabled={disabled}
+            onChange={(e) => set(i, { text: e.target.value })}
+          />
+          <div className="row">
+            <label className="check faint">
+              <input type="checkbox" checked={note.format === "markdown"} disabled={disabled} onChange={(e) => set(i, { format: e.target.checked ? "markdown" : "plain" })} />
+              <span>Markdown</span>
+            </label>
+            <ImportanceSelect value={note.significance ?? 0} onChange={(significance) => set(i, { significance })} />
+          </div>
+        </div>
+      ))}
+      <div>
+        <button type="button" className="btn small" disabled={disabled} onClick={() => onChange([...notes, { label: "", text: "", format: "plain", significance: 0 }])}>
+          {t("Add note")}
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -113,7 +208,7 @@ function DictionarySuggestions({ tango, onPick }: { tango: string; onPick: (mark
   );
 }
 
-function WordEditor({
+export function WordEditor({
   row,
   index,
   count,
@@ -121,6 +216,8 @@ function WordEditor({
   issues,
   onChange,
   onMove,
+  homeField = false,
+  home = null,
 }: {
   row: WordRow;
   index: number;
@@ -128,23 +225,42 @@ function WordEditor({
   meta?: Meta;
   issues: Finding[];
   onChange: (row: WordRow) => void;
-  onMove: (delta: number) => void;
+  /** Without it the word is edited on its own: no reordering, no removing. */
+  onMove?: (delta: number) => void;
+  /** Show the kanji the word is listed under, to move it to another one. */
+  homeField?: boolean;
+  /** Kanji the word is listed under now; another one typed in moves it there. */
+  home?: string | null;
 }) {
   const { t } = useI18n();
   const d = row.data;
   const set = (patch: Partial<VocabData>) => onChange({ ...row, data: { ...d, ...patch } });
   const parsed = parse(d.tango);
-  const [open, setOpen] = useState(row.isNew || d.examples.length > 0);
+  const [open, setOpen] = useState(row.isNew || d.examples.length > 0 || d.notes.length > 0);
+  const kana = !Array.from(surface(d.tango)).some(isKanji);
+  const target = wordHome(d);
+  const moving = homeField && !row.isNew && !row.removed && !!target && target !== home;
+  // Only a word moving away asks whether its new kanji exists; the server refuses it otherwise.
+  const targetEntry = useQuery({
+    queryKey: ["kanji", target],
+    queryFn: () => get<unknown>(`/kanji/${encodeURIComponent(target!)}`),
+    enabled: moving && [...(target ?? "")].length === 1,
+    retry: false,
+  });
 
   return (
     <div className={`word-row ${row.removed ? "removed" : ""}`} id={`w-${row.id}`}>
       <div className="stack" style={{ gap: 2 }}>
-        <button type="button" className="btn small ghost" disabled={index === 0} onClick={() => onMove(-1)} aria-label={t("Move up")}>
-          ↑
-        </button>
-        <button type="button" className="btn small ghost" disabled={index === count - 1} onClick={() => onMove(1)} aria-label={t("Move down")}>
-          ↓
-        </button>
+        {onMove && (
+          <>
+            <button type="button" className="btn small ghost" disabled={index === 0} onClick={() => onMove(-1)} aria-label={t("Move up")}>
+              ↑
+            </button>
+            <button type="button" className="btn small ghost" disabled={index === count - 1} onClick={() => onMove(1)} aria-label={t("Move down")}>
+              ↓
+            </button>
+          </>
+        )}
       </div>
       <div className="stack" style={{ gap: 6 }}>
         <div className="preview">{d.tango ? <Ruby text={d.tango} /> : <span className="faint">{t("New word")}</span>}</div>
@@ -161,6 +277,29 @@ function WordEditor({
         {parsed.errors.length > 0 && <span className="faint" style={{ color: "var(--del)" }}>{parsed.errors[0]}</span>}
       </div>
       <div className="stack" style={{ gap: 6 }}>
+        {homeField && (
+          <div className="row faint" style={{ gap: 6 }}>
+            <label className="row">
+              {kana ? t("Anchor kanji") : t("Listed under")}
+              <input
+                className="input jp"
+                style={{ width: "3em", textAlign: "center" }}
+                value={target ?? ""}
+                disabled={row.removed}
+                aria-invalid={moving && targetEntry.isError}
+                onChange={(e) => onChange({ ...row, data: withHome(d, [...e.target.value].slice(-1).join("") || null) })}
+              />
+            </label>
+            {moving && (
+              <span className="pill indigo">
+                {home ? `${home} → ${target}` : `→ ${target}`}
+              </span>
+            )}
+            {moving && targetEntry.isError && (
+              <span style={{ color: "var(--del)" }}>{t("Kanji {char} is not in the database yet.", { char: target! })}</span>
+            )}
+          </div>
+        )}
         {LANGS.map((lang) => (
           <input
             key={lang}
@@ -217,15 +356,9 @@ function WordEditor({
               <button type="button" className="btn small" onClick={() => set({ examples: [...d.examples, { text: "", translation: "" } as Example] })}>
                 {t("Add example")}
               </button>
-              <label className="row faint">
-                {t("Importance")}
-                <select className="select" style={{ width: "auto" }} value={d.significance} onChange={(e) => set({ significance: Number(e.target.value) })}>
-                  <option value={0}>{t("normal")}</option>
-                  <option value={1}>{t("advanced (−)")}</option>
-                  <option value={2}>{t("rare (−−)")}</option>
-                </select>
-              </label>
+              <ImportanceSelect value={d.significance} onChange={(significance) => set({ significance })} />
             </div>
+            <NotesEditor notes={d.notes} onChange={(notes) => set({ notes })} />
           </div>
         )}
         {issues.length > 0 && (
@@ -244,9 +377,11 @@ function WordEditor({
             {open ? t("Less") : t("More")}
           </button>
         )}
-        <button type="button" className={`btn small ${row.removed ? "" : "danger"}`} onClick={() => onChange({ ...row, removed: !row.removed })}>
-          {row.removed ? t("Keep") : t("Remove")}
-        </button>
+        {onMove && (
+          <button type="button" className={`btn small ${row.removed ? "" : "danger"}`} onClick={() => onChange({ ...row, removed: !row.removed })}>
+            {row.removed ? t("Keep") : t("Remove")}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -364,7 +499,7 @@ export function computeChanges(
 ): ChangeInput[] {
   const changes: ChangeInput[] = [];
   if (!original) changes.push({ op: "create", entity_type: "kanji", entity_id: kanjiId, data: kanji as unknown as Record<string, unknown> });
-  else if (!same(original.data, kanji)) changes.push({ op: "update", entity_type: "kanji", entity_id: original.id, data: kanji as unknown as Record<string, unknown> });
+  else if (!same(normalizeKanji(original.data), kanji)) changes.push({ op: "update", entity_type: "kanji", entity_id: original.id, data: kanji as unknown as Record<string, unknown> });
   const byId = new Map(originalWords.map((w) => [w.id, w]));
   let position = 0;
   for (const row of rows) {
@@ -373,13 +508,116 @@ export function computeChanges(
       continue;
     }
     if (!row.data.tango.trim()) continue;
-    const data = { ...row.data, kanji: kanji.char, position: position++ };
+    // A word without kanji added here is anchored to this kanji. Keys are only
+    // overwritten, never added or reordered, so untouched rows still compare equal.
+    // A word moved to another kanji keeps its position: the server puts it at
+    // the end of its new kanji's list.
     const before = byId.get(row.id);
+    const target = row.isNew || !before ? kanji.char : wordHome(row.data) || kanji.char;
+    const moved = target !== kanji.char;
+    const data = { ...withHome(row.data, target), position: moved ? before!.data.position : position++ };
     if (row.isNew || !before) changes.push({ op: "create", entity_type: "vocab", entity_id: row.id, data: data as unknown as Record<string, unknown> });
     else if (!same(before.data, data)) changes.push({ op: "update", entity_type: "vocab", entity_id: row.id, data: data as unknown as Record<string, unknown> });
   }
   for (const asset of assets) changes.push({ op: "create", entity_type: "asset", entity_id: asset.id, data: asset.data as unknown as Record<string, unknown> });
   return changes;
+}
+
+/** A kanji's own fields: meanings, readings, importance and notes. */
+export function KanjiFields({ kanji, onChange, kanjidic }: { kanji: KanjiData; onChange: (k: KanjiData) => void; kanjidic?: KanjidicEntry | null }) {
+  const { t } = useI18n();
+  const setMeaning = (lang: string, value: string) => {
+    const meaning = { ...kanji.meaning, [lang]: value };
+    if (!value) delete meaning[lang];
+    onChange({ ...kanji, meaning });
+  };
+  return (
+    <div className="stack" style={{ flex: 1, gap: 10 }}>
+      <div className="row">
+        {LANGS.map((lang) => (
+          <label key={lang} className="field" style={{ flex: 1, minWidth: 180 }}>
+            <span>{lang === "cs" ? t("Meaning (Czech)") : t("Meaning (English, optional)")}</span>
+            <input className="input" value={kanji.meaning[lang] ?? ""} onChange={(e) => setMeaning(lang, e.target.value)} />
+          </label>
+        ))}
+      </div>
+      <div className="row">
+        <div style={{ flex: 1, minWidth: 180 }}>
+          <ReadingsInput label={t("On'yomi (katakana)")} placeholder="イチ、イツ" value={kanji.onyomi} onChange={(onyomi) => onChange({ ...kanji, onyomi })} />
+        </div>
+        <div style={{ flex: 1, minWidth: 180 }}>
+          <ReadingsInput label={t("Kun'yomi (hiragana, ・ before okurigana)")} placeholder="ひと・つ" value={kanji.kunyomi} onChange={(kunyomi) => onChange({ ...kanji, kunyomi })} />
+        </div>
+      </div>
+      {kanjidic && (kanjidic.on.length > 0 || kanjidic.kun.length > 0) && (
+        <div className="row faint">
+          {t("KANJIDIC2")}: <span className="jp">{[...kanjidic.on, ...kanjidic.kun.map((k) => k.replace("-", "～"))].join("、")}</span>
+          <button
+            type="button"
+            className="btn small"
+            onClick={() =>
+              onChange({
+                ...kanji,
+                onyomi: kanjidic.on.map((text) => ({ text, significance: 0 })),
+                kunyomi: kanjidic.kun.map((k) => ({ text: k.replace("-", "～"), significance: 0 })),
+              })
+            }
+          >
+            {t("Use these")}
+          </button>
+        </div>
+      )}
+      <label className="check">
+        <input type="checkbox" checked={kanji.significance > 0} onChange={(e) => onChange({ ...kanji, significance: e.target.checked ? 1 : 0 })} />
+        <span>
+          {t("Keep out of generated material")}
+          <div className="faint">{t("The kanji stays in the data but is not put into packs (the sheets' “kanji-”).")}</div>
+        </span>
+      </label>
+      <div className="stack" style={{ gap: 4 }}>
+        <span className="muted">{t("Notes")}</span>
+        <NotesEditor notes={kanji.notes} onChange={(notes) => onChange({ ...kanji, notes })} />
+      </div>
+    </div>
+  );
+}
+
+/** The kanji card of the editor. With onCharChange the character itself can be typed (a new kanji). */
+export function KanjiPanel({
+  kanji,
+  onChange,
+  kanjidic,
+  onCharChange,
+}: {
+  kanji: KanjiData;
+  onChange: (k: KanjiData) => void;
+  kanjidic?: KanjidicEntry | null;
+  onCharChange?: (char: string) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <section className="panel">
+      <div className="row" style={{ alignItems: "flex-start", gap: 18 }}>
+        {onCharChange ? (
+          <label className="field" style={{ width: 110 }}>
+            <span>{t("Kanji")}</span>
+            <input
+              className="input jp"
+              style={{ fontSize: 40, textAlign: "center", fontFamily: "var(--font-glyph)" }}
+              value={kanji.char}
+              maxLength={2}
+              onChange={(e) => onCharChange([...e.target.value].slice(-1).join(""))}
+              autoFocus
+              aria-invalid={!!kanji.char && [...kanji.char].length !== 1}
+            />
+          </label>
+        ) : (
+          <Cell char={kanji.char} size="l" />
+        )}
+        <KanjiFields kanji={kanji} onChange={onChange} kanjidic={kanjidic} />
+      </div>
+    </section>
+  );
 }
 
 export function KanjiEditor({
@@ -399,16 +637,18 @@ export function KanjiEditor({
   const { user, isReviewer } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
+  const client = useQueryClient();
   const meta = useQuery({ queryKey: ["meta"], queryFn: () => get<Meta>("/meta"), staleTime: Infinity });
   const kanjiId = useRef(original?.id ?? crypto.randomUUID()).current;
 
-  const [kanji, setKanji] = useState<KanjiData>(() => structuredClone(original?.data ?? emptyKanji(initialChar)));
+  const [kanji, setKanji] = useState<KanjiData>(() => normalizeKanji(structuredClone(original?.data ?? emptyKanji(initialChar))));
   const [rows, setRows] = useState<WordRow[]>(() => words.map((w) => ({ id: w.id, isNew: false, removed: false, data: structuredClone(w.data) })));
   const [assets, setAssets] = useState<PendingAsset[]>([]);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [guestName, setGuest] = useState(getGuestName());
   const [showAssets, setShowAssets] = useState(false);
+  const [mergeNow, setMergeNow] = useState(true);
 
   const changes = useMemo(() => computeChanges(original, kanji, words, rows, assets, kanjiId), [original, kanji, words, rows, assets, kanjiId]);
   const validChar = [...kanji.char].length === 1;
@@ -426,7 +666,7 @@ export function KanjiEditor({
   const issuesFor = (id: string) => introduced.filter((f) => f.entity_id === id);
 
   const applyFix = (f: Finding) => {
-    if (!f.fix) return;
+    if (!f.fix?.data) return;
     const data = f.fix.data;
     if (f.entity_type === "kanji") setKanji(data as unknown as KanjiData);
     else setRows((rs) => rs.map((r) => (r.id === f.entity_id ? { ...r, data: data as unknown as VocabData } : r)));
@@ -446,17 +686,14 @@ export function KanjiEditor({
     },
     onSuccess: ({ proposal, mergeNow }) => {
       toast(mergeNow ? t("Merged.") : t("Proposal #{id} opened. A reviewer will look at it.", { id: proposal.id }));
+      // A merge can change other kanji's pages too (a word moved there).
+      if (mergeNow) void client.invalidateQueries();
       navigate(mergeNow ? `/kanji/${encodeURIComponent(kanji.char)}` : `/proposals/${proposal.id}`);
       if (mergeNow) onCancel();
     },
   });
 
-  const setMeaning = (lang: string, value: string) => {
-    const meaning = { ...kanji.meaning, [lang]: value };
-    if (!value) delete meaning[lang];
-    setKanji({ ...kanji, meaning });
-  };
-  const move = (index: number, delta: number) =>
+  const move =(index: number, delta: number) =>
     setRows((rs) => {
       const next = [...rs];
       const [row] = next.splice(index, 1);
@@ -472,67 +709,19 @@ export function KanjiEditor({
   return (
     <div className="grid2">
       <div className="stack" style={{ gap: 16 }}>
-        <section className="panel">
-          <div className="row" style={{ alignItems: "flex-start", gap: 18 }}>
-            {original ? (
-              <Cell char={kanji.char} size="l" />
-            ) : (
-              <label className="field" style={{ width: 110 }}>
-                <span>{t("Kanji")}</span>
-                <input
-                  className="input jp"
-                  style={{ fontSize: 40, textAlign: "center", fontFamily: "var(--font-glyph)" }}
-                  value={kanji.char}
-                  maxLength={2}
-                  onChange={(e) => {
-                    const char = [...e.target.value].slice(-1).join("");
-                    setKanji({ ...kanji, char });
-                    setRows((rs) => rs.map((r) => ({ ...r, data: { ...r.data, kanji: char } })));
-                  }}
-                  autoFocus
-                  aria-invalid={!!kanji.char && !validChar}
-                />
-              </label>
-            )}
-            <div className="stack" style={{ flex: 1, gap: 10 }}>
-              <div className="row">
-                {LANGS.map((lang) => (
-                  <label key={lang} className="field" style={{ flex: 1, minWidth: 180 }}>
-                    <span>{lang === "cs" ? t("Meaning (Czech)") : t("Meaning (English, optional)")}</span>
-                    <input className="input" value={kanji.meaning[lang] ?? ""} onChange={(e) => setMeaning(lang, e.target.value)} />
-                  </label>
-                ))}
-              </div>
-              <div className="row">
-                <div style={{ flex: 1, minWidth: 180 }}>
-                  <ReadingsInput label={t("On'yomi (katakana)")} placeholder="イチ、イツ" value={kanji.onyomi} onChange={(onyomi) => setKanji({ ...kanji, onyomi })} />
-                </div>
-                <div style={{ flex: 1, minWidth: 180 }}>
-                  <ReadingsInput label={t("Kun'yomi (hiragana, ・ before okurigana)")} placeholder="ひと・つ" value={kanji.kunyomi} onChange={(kunyomi) => setKanji({ ...kanji, kunyomi })} />
-                </div>
-              </div>
-              {kanjidic && (kanjidic.on.length > 0 || kanjidic.kun.length > 0) && (
-                <div className="row faint">
-                  {t("KANJIDIC2")}: <span className="jp">{[...kanjidic.on, ...kanjidic.kun.map((k) => k.replace("-", "～"))].join("、")}</span>
-                  <button
-                    type="button"
-                    className="btn small"
-                    onClick={() => setKanji({ ...kanji, onyomi: [...kanjidic.on], kunyomi: kanjidic.kun.map((k) => k.replace("-", "～")) })}
-                  >
-                    {t("Use these")}
-                  </button>
-                </div>
-              )}
-              <label className="check">
-                <input type="checkbox" checked={kanji.significance > 0} onChange={(e) => setKanji({ ...kanji, significance: e.target.checked ? 1 : 0 })} />
-                <span>
-                  {t("Keep out of generated material")}
-                  <div className="faint">{t("The kanji stays in the data but is not put into packs (the sheets' “kanji-”).")}</div>
-                </span>
-              </label>
-            </div>
-          </div>
-        </section>
+        <KanjiPanel
+          kanji={kanji}
+          onChange={setKanji}
+          kanjidic={kanjidic}
+          onCharChange={
+            original
+              ? undefined
+              : (char) => {
+                  setKanji({ ...kanji, char });
+                  setRows((rs) => rs.map((r) => ({ ...r, data: { ...r.data, kanji: char } })));
+                }
+          }
+        />
 
         <section className="panel">
           <div className="row" style={{ justifyContent: "space-between" }}>
@@ -554,6 +743,8 @@ export function KanjiEditor({
               issues={issuesFor(row.id)}
               onChange={(next) => setRows(rows.map((r) => (r.id === row.id ? next : r)))}
               onMove={(delta) => move(i, delta)}
+              homeField={!!original && !row.isNew}
+              home={kanji.char}
             />
           ))}
           {!rows.length && <p className="faint">{t("No words yet.")}</p>}
@@ -602,7 +793,7 @@ export function KanjiEditor({
                   key={`${f.id}${f.entity_id}`}
                   finding={f}
                   actions={
-                    f.fix && (
+                    f.fix?.data && (
                       <button type="button" className="btn small" onClick={() => applyFix(f)} title={f.fix.label}>
                         {t("Fix")}
                       </button>
@@ -643,16 +834,20 @@ export function KanjiEditor({
               <span className="hint">{t("You are not signed in. A reviewer will check your proposal before it is used.")}</span>
             </label>
           )}
+          {isReviewer && (
+            <label className="check">
+              <input type="checkbox" checked={mergeNow} onChange={(e) => setMergeNow(e.target.checked)} />
+              <span>
+                {t("Merge right away")}
+                <div className="faint">{t("Open the proposal and merge it right away")}</div>
+              </span>
+            </label>
+          )}
           <ErrorBox error={submit.error} />
           <div className="row">
-            <button className="btn primary" disabled={!changes.length || !validChar || submit.isPending} onClick={() => submit.mutate(false)}>
-              {t("Propose changes")}
+            <button className="btn primary" disabled={!changes.length || !validChar || submit.isPending} onClick={() => submit.mutate(isReviewer && mergeNow)}>
+              {isReviewer && mergeNow ? t("Propose and merge") : t("Propose changes")}
             </button>
-            {isReviewer && (
-              <button className="btn" disabled={!changes.length || !validChar || submit.isPending} onClick={() => submit.mutate(true)} title={t("Open the proposal and merge it right away")}>
-                {t("Propose and merge")}
-              </button>
-            )}
             <button className="btn ghost" onClick={onCancel}>
               {t("Cancel")}
             </button>

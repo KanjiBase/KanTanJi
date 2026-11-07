@@ -24,6 +24,14 @@ describe("components", () => {
     expect(container.querySelector("del")?.textContent).toBe("イチ");
   });
 
+  it("shows readings and notes readably, not as JSON", () => {
+    const minor = { text: "ビャク", significance: 1 };
+    const { container } = wrap(<FieldValueDiff change={{ field: "onyomi", before: [], after: [minor], added: [minor], removed: [] }} />);
+    expect(container.querySelector("ins")?.textContent).toBe("ビャク (−)");
+    wrap(<FieldValueDiff change={{ field: "notes", before: [], after: [{ label: "備考", text: "pozor", format: "plain", significance: 0 }] }} />);
+    expect(screen.getByText("備考: pozor")).toBeInTheDocument();
+  });
+
   it("inline-diffs edited text", () => {
     const { container } = wrap(<FieldValueDiff change={{ field: "meaning.cs", before: "Vlak", after: "vlak" }} />);
     expect(container.querySelector("ins")?.textContent).toBe("v");

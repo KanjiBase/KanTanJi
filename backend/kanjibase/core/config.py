@@ -14,6 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import os
+import re
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -27,6 +28,14 @@ DEFAULT_DATABASE_URL = "postgresql+asyncpg://kantanji:kantanji@localhost:5432/ka
 #: Postgres schema that owns every KanjiBase table. The mobile backend lives in
 #: ``public``; nothing here reads or writes it.
 DB_SCHEMA = "kb"
+
+#: Taken by the API and the web UI, so not available for ``downloads_path``.
+RESERVED_PATHS = frozenset(
+    {
+        "api", "assets", "build", "catalog", "collections", "entity", "health", "history",
+        "import", "kanji", "login", "orderings", "proposals", "users",
+    }
+)
 
 
 class Settings(BaseSettings):
@@ -86,6 +95,22 @@ class Settings(BaseSettings):
     #: Build packs inside the web process. Turn off when running ``kanjibase worker``.
     inline_jobs: bool = True
 
+    # --- public downloads ------------------------------------------------
+    #: First path segment of the permanent links, after ``public_root``.
+    downloads_path: str = "data"
+    #: Keep the downloads built. Runs with the jobs: in the web process, or in
+    #: ``kanjibase worker`` when ``inline_jobs`` is off.
+    publish_enabled: bool = True
+    publish_poll_seconds: int = 60
+    #: A build silent for this long has died, and another one takes over.
+    publish_stale_minutes: int = 5
+    #: Each file is built by a process of its own, within these limits. One that
+    #: exceeds them only loses its own link.
+    publish_file_timeout_seconds: int = 900
+    #: Retry files that failed in the last build, this long after it.
+    publish_retry_minutes: int = 60
+    publish_file_memory_mb: int = 2560
+
     # --- content ---------------------------------------------------------
     #: Language every entry must have a meaning in; others are optional.
     primary_language: str = "cs"
@@ -100,10 +125,21 @@ class Settings(BaseSettings):
             self.database_url = os.environ.get("KANTANJI_DATABASE_URL") or DEFAULT_DATABASE_URL
         return self
 
+    @model_validator(mode="after")
+    def _free_downloads_path(self) -> "Settings":
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", self.downloads_path) or self.downloads_path in RESERVED_PATHS:
+            raise ValueError(f"KANJIBASE_DOWNLOADS_PATH {self.downloads_path!r} is not a free path segment.")
+        return self
+
     @property
     def api_root(self) -> str:
         """Public path of the API, e.g. ``/db/api/v1``."""
         return f"{self.public_root}{self.api_v1_prefix}"
+
+    @property
+    def downloads_root(self) -> str:
+        """Public path of the permanent links, e.g. ``/db/data``."""
+        return f"{self.public_root}/{self.downloads_path}"
 
     @property
     def is_sqlite(self) -> bool:

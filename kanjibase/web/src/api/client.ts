@@ -84,7 +84,13 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   const response = await fetch(`${BASE}${path}`, { ...init, headers, body });
   if (response.status === 204) return undefined as T;
   const text = await response.text();
-  const data = text ? JSON.parse(text) : undefined;
+  let data;
+  try {
+    data = text ? JSON.parse(text) : undefined;
+  } catch (error) {
+    // Unhandled server errors answer in plain text, not JSON.
+    if (response.ok) throw error;
+  }
   if (!response.ok) {
     if (response.status === 401 && token) setToken(null);
     throw new ApiError(response.status, errorMessage(data, response.status), data?.details);

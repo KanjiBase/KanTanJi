@@ -20,6 +20,7 @@ from kanjibase.domain.documents import (
     entity_parent,
     legacy_anki_guid,
     validate_document,
+    word_home,
 )
 from kanjibase.external.reference import ReferenceData
 from kanjibase.repositories import ContentRepository
@@ -33,7 +34,10 @@ class PlannedChange:
     data: dict[str, Any] | None
 
 
-def validated(entity_type: EntityType, data: dict[str, Any] | None) -> dict[str, Any]:
+def validated(
+    entity_type: EntityType, data: dict[str, Any] | None, base: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Validate a proposed document; ``base`` is the stored version it replaces."""
     if data is None:
         raise InvalidData("A document is required.")
     try:
@@ -44,8 +48,19 @@ def validated(entity_type: EntityType, data: dict[str, Any] | None) -> dict[str,
             details=[{"loc": list(e["loc"]), "msg": e["msg"]} for e in exc.errors(include_url=False)],
         ) from exc
     if entity_type is EntityType.vocab and not doc.get("anki_guid"):
-        doc["anki_guid"] = legacy_anki_guid(doc["kanji"], doc["tango"])
+        # An existing word keeps the note its learners already study, even when
+        # it has meanwhile moved to another kanji or had its furigana edited.
+        source = base or doc
+        doc["anki_guid"] = source.get("anki_guid") or legacy_anki_guid(source.get("kanji"), source["tango"])
     return doc
+
+
+def moved_home(entity_type: EntityType, base: dict[str, Any] | None, data: dict[str, Any] | None) -> str | None:
+    """Kanji a word update moves the word to; ``None`` when it stays (or loses its anchor)."""
+    if entity_type is not EntityType.vocab or base is None or data is None:
+        return None
+    home = word_home(data)
+    return home if home and home != word_home(base) else None
 
 
 class ContentService:
@@ -67,6 +82,7 @@ class ContentService:
             raise InvalidData("Nothing to commit.")
         existing = await self.content.get_many(c.entity_id for c in changes)
         await self._check_unique_kanji(changes, existing)
+        placed = await self._place_moved_words(changes, existing)
 
         revision = await self.content.add_revision(
             Revision(
@@ -95,7 +111,9 @@ class ContentService:
                 )
                 continue
 
-            data = validated(change.entity_type, change.data)
+            data = validated(change.entity_type, change.data, entity.data if entity else None)
+            if change.entity_id in placed:
+                data["position"] = placed[change.entity_id]
             key = entity_key(change.entity_type, data)
             if change.op is ChangeOp.create:
                 if entity is not None:
@@ -143,6 +161,72 @@ class ContentService:
             owner = current.get(char)
             if owner and owner != change.entity_id and owner not in deleted:
                 raise Conflict(f"Kanji {char} already exists.")
+
+    async def missing_kanji(self, chars: set[str], changes: Sequence[PlannedChange]) -> set[str]:
+        """Which of ``chars`` have no kanji entry once ``changes`` are applied."""
+        if not chars:
+            return set()
+        written = {
+            c.data["char"]
+            for c in changes
+            if c.entity_type is EntityType.kanji and c.op is not ChangeOp.delete and c.data
+        }
+        # A kanji deleted, or renamed to another character, no longer holds its old one.
+        leaving = {
+            c.entity_id
+            for c in changes
+            if c.entity_type is EntityType.kanji and (c.op is ChangeOp.delete or c.data and c.data["char"] not in chars)
+        }
+        current = await self.content.kanji_ids(chars)
+        present = {char for char, entity_id in current.items() if entity_id not in leaving}
+        return chars - present - written
+
+    async def _place_moved_words(self, changes: Sequence[PlannedChange], existing: dict[str, Entity]) -> dict[str, int]:
+        """Words moved to another kanji: that kanji must exist, and they go to the end of its list.
+
+        A position only orders the words of one kanji, so the one a moved word
+        brings along means nothing at its new home. A position set along with
+        the move (a sheet import places its words itself) is kept. Returns
+        entity id -> position.
+        """
+        moves: dict[str, str] = {}
+        for change in changes:
+            entity = existing.get(change.entity_id)
+            if change.op is ChangeOp.update and entity is not None:
+                home = moved_home(change.entity_type, entity.data, change.data)
+                if home:
+                    moves[change.entity_id] = home
+        if not moves:
+            return {}
+        missing = await self.missing_kanji(set(moves.values()), changes)
+        if missing:
+            raise Conflict(f"Kanji {', '.join(sorted(missing))} is not in the database, so no word can move to it.")
+
+        written = {c.entity_id: c for c in changes}
+        kept = {
+            entity_id
+            for entity_id in moves
+            if written[entity_id].data.get("position", 0) != existing[entity_id].data.get("position", 0)  # type: ignore[union-attr]
+        }
+        placed: dict[str, int] = {}
+        for home in sorted(set(moves.values())):
+            # Words already there keep their places, including ones this change set edits.
+            positions = [w.data.get("position", 0) for w in await self.content.vocab_of(home) if w.id not in written]
+            positions += [
+                c.data.get("position", 0)
+                for c in changes
+                if c.entity_type is EntityType.vocab
+                and c.op is not ChangeOp.delete
+                and c.data
+                and (c.entity_id not in moves or c.entity_id in kept)
+                and word_home(c.data) == home
+            ]
+            position = max(positions, default=-1) + 1
+            for entity_id, target in moves.items():
+                if target == home and entity_id not in kept:
+                    placed[entity_id] = position
+                    position += 1
+        return placed
 
     # -- reads -----------------------------------------------------------
     async def kanji_detail(self, char: str) -> dict[str, Any]:

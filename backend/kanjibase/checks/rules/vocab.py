@@ -6,9 +6,9 @@ import copy
 import re
 from collections import defaultdict
 
-from kanjibase.checks.engine import CheckContext, Fix, Rule, Severity, rule
+from kanjibase.checks.engine import CheckContext, Fix, Rule, Severity, covered_by, rule
 from kanjibase.domain import furigana
-from kanjibase.domain.documents import VOCAB_LABELS, EntityType
+from kanjibase.domain.documents import VOCAB_LABELS, EntityType, word_home
 
 #: How the sheets mark an irregular reading inside the meaning text.
 IRREGULAR_NOTE = re.compile(r"nepravideln|irregular", re.IGNORECASE)
@@ -16,15 +16,16 @@ _NOTE_IN_PARENS = re.compile(r"\([^)]*\)")
 _SENSE_SPLIT = re.compile(r"\s*[,;/]\s*")
 
 
-def _dictionary_fix(item, candidates: dict[str, str], ctx: CheckContext | None = None) -> Fix | None:
+def _dictionary_fix(item, candidates: dict[str, str], ctx: CheckContext | None = None, *, sure: bool = True) -> Fix | None:
     """Offer the dictionary's first (primary) reading; name the alternatives.
 
     Readings already listed under the same kanji are skipped — rewriting a typo
     into a word that exists would just create a duplicate (delete it instead).
+    The fix is safe only when one reading is left and the caller is ``sure``.
     """
     taken: set[str] = set()
     if ctx is not None:
-        for other in ctx.state.vocab_by_kanji.get(item.data["kanji"], []):
+        for other in ctx.state.vocab_by_kanji.get(word_home(item.data) or "", []):
             if other.id != item.id:
                 taken.add(furigana.katakana_to_hiragana(furigana.reading(other.data["tango"])))
     usable = {r: m for r, m in candidates.items() if r not in taken}
@@ -33,7 +34,27 @@ def _dictionary_fix(item, candidates: dict[str, str], ctx: CheckContext | None =
     markup = next(iter(usable.values()))
     others = list(usable)[1:]
     label = f"Use {markup}" + (f" (also possible: {', '.join(others)})" if others else "")
-    return Fix(label, EntityType.vocab, item.id, {**item.data, "tango": markup})
+    return Fix(label, EntityType.vocab, item.id, {**item.data, "tango": markup}, safe=sure and not others)
+
+
+def _home_fix(item, ctx: CheckContext, *, safe: bool = True) -> Fix | None:
+    """List a word under the kanji of its spelling, if exactly one has an entry
+    and the word is not there already."""
+    surface = furigana.strip(item.data["tango"])
+    anchor = item.data.get("anchor")
+    if anchor and anchor in surface:
+        homes = [anchor]
+    else:
+        homes = [c for c in dict.fromkeys(furigana.kanji_in(surface)) if c in ctx.state.kanji_by_char and c != item.data.get("kanji")]
+    if len(homes) != 1:
+        return None
+    reading = furigana.katakana_to_hiragana(furigana.reading(item.data["tango"]))
+    for other in ctx.state.vocab_by_kanji.get(homes[0], []):
+        if other.id == item.id:
+            continue
+        if furigana.strip(other.data["tango"]) == surface and furigana.katakana_to_hiragana(furigana.reading(other.data["tango"])) == reading:
+            return None
+    return Fix(f"List under {homes[0]}", EntityType.vocab, item.id, {**item.data, "kanji": homes[0], "anchor": None}, safe=safe)
 
 
 def _parsed(item):
@@ -50,8 +71,10 @@ def _parsed(item):
 )
 def furigana_syntax(r: Rule, ctx: CheckContext):
     for item in ctx.state.vocab:
-        for error in _parsed(item).errors:
-            yield ctx.finding(r, EntityType.vocab, item.id, f"{item.data['tango']}: {error}", field="tango")
+        parsed = _parsed(item)
+        for error in parsed.errors:
+            fix = _dictionary_fix(item, ctx.reference.readings_of(parsed.surface), ctx)
+            yield ctx.finding(r, EntityType.vocab, item.id, f"{item.data['tango']}: {error}", field="tango", fix=fix)
 
 
 @rule(
@@ -113,7 +136,8 @@ def furigana_missing(r: Rule, ctx: CheckContext):
 )
 def furigana_not_kana(r: Rule, ctx: CheckContext):
     for item in ctx.state.vocab:
-        for segment in _parsed(item).segments:
+        parsed = _parsed(item)
+        for segment in parsed.segments:
             if segment.ruby and not furigana.is_kana(segment.ruby):
                 yield ctx.finding(
                     r,
@@ -121,6 +145,7 @@ def furigana_not_kana(r: Rule, ctx: CheckContext):
                     item.id,
                     f"Reading <{segment.ruby}> of {segment.base} contains non-kana characters.",
                     field="tango",
+                    fix=_dictionary_fix(item, ctx.reference.readings_of(parsed.surface), ctx),
                 )
 
 
@@ -142,8 +167,9 @@ def reading_unknown(r: Rule, ctx: CheckContext):
         reading = furigana.katakana_to_hiragana(parsed.reading)
         if known and reading not in known:
             options = ", ".join(known)
-            fix = _dictionary_fix(item, known, ctx)
-            hint = "" if fix else " The dictionary reading is already listed — this one is probably a stray duplicate."
+            # A valid reading can be missing from the dictionary: never replace it unasked.
+            fix = _dictionary_fix(item, known, ctx, sure=False)
+            hint ="" if fix else " The dictionary reading is already listed — this one is probably a stray duplicate."
             yield ctx.finding(
                 r,
                 EntityType.vocab,
@@ -207,7 +233,7 @@ def label_unknown(r: Rule, ctx: CheckContext):
                 item.id,
                 f"Unknown label(s): {', '.join(unknown)}.",
                 field="labels",
-                fix=Fix("Drop unknown labels", EntityType.vocab, item.id, fixed),
+                fix=Fix("Drop unknown labels", EntityType.vocab, item.id, fixed, safe=False),
             )
 
 
@@ -220,14 +246,58 @@ def label_unknown(r: Rule, ctx: CheckContext):
 )
 def kanji_absent(r: Rule, ctx: CheckContext):
     for item in ctx.state.vocab:
-        if item.data["kanji"] not in furigana.strip(item.data["tango"]):
+        char = item.data.get("kanji")
+        surface = furigana.strip(item.data["tango"])
+        if char and char not in surface:
+            if furigana.kanji_in(surface):
+                fix = _home_fix(item, ctx)
+            else:
+                fix = Fix(f"Keep as kana word anchored to {char}", EntityType.vocab, item.id, {**item.data, "kanji": None, "anchor": char})
             yield ctx.finding(
                 r,
                 EntityType.vocab,
                 item.id,
-                f"{furigana.strip(item.data['tango'])} is listed under {item.data['kanji']} but does not contain it.",
+                f"{surface} is listed under {char} but does not contain it.",
                 field="kanji",
+                fix=fix,
             )
+
+
+@rule(
+    "vocab.kanji_required",
+    title="Word with kanji has no kanji entry",
+    description="The word is stored as written without kanji, but its spelling contains some. List it under "
+    "one of them.",
+    severity=Severity.error,
+    category="Structure",
+)
+def kanji_required(r: Rule, ctx: CheckContext):
+    for item in ctx.state.kana_words:
+        surface = furigana.strip(item.data["tango"])
+        if furigana.kanji_in(surface):
+            yield ctx.finding(
+                r,
+                EntityType.vocab,
+                item.id,
+                f"{surface} contains kanji but is not listed under any.",
+                field="kanji",
+                fix=_home_fix(item, ctx),
+            )
+
+
+@rule(
+    "vocab.kana_unanchored",
+    title="Kana word without anchor",
+    description="A word written without kanji and with no anchor kanji only reaches a pack when the build "
+    "gathers all kana words. Add an anchor to teach it alongside a kanji.",
+    severity=Severity.info,
+    category="Structure",
+)
+def kana_unanchored(r: Rule, ctx: CheckContext):
+    for item in ctx.state.kana_words:
+        surface = furigana.strip(item.data["tango"])
+        if not item.data.get("anchor") and not furigana.kanji_in(surface):
+            yield ctx.finding(r, EntityType.vocab, item.id, f"{surface} has no anchor kanji.", field="anchor")
 
 
 @rule(
@@ -241,14 +311,17 @@ def orphan(r: Rule, ctx: CheckContext):
     for char, words in ctx.state.vocab_by_kanji.items():
         if char not in ctx.state.kanji_by_char:
             for item in words:
-                yield ctx.finding(r, EntityType.vocab, item.id, f"Kanji {char} is not defined.", field="kanji")
+                # The missing kanji may be the one to add, so moving the word is a judgement call.
+                fix = _home_fix(item, ctx, safe=False)
+                yield ctx.finding(r, EntityType.vocab, item.id, f"Kanji {char} is not defined.", field="kanji", fix=fix)
 
 
 @rule(
     "vocab.duplicate",
     title="Duplicate word",
-    description="The same word (spelling and reading) appears twice under one kanji — an error — or under "
-    "several kanji, which is allowed but produces duplicate cards when the lessons are combined.",
+    description="The same word (spelling and reading) appears twice under one kanji or twice as a kana word — "
+    "an error — or under several kanji, which is allowed but produces duplicate cards when the lessons are "
+    "combined.",
     severity=Severity.error,
     category="Duplicates",
 )
@@ -262,15 +335,19 @@ def duplicate(r: Rule, ctx: CheckContext):
             continue
         by_kanji: dict[str, list] = defaultdict(list)
         for item in items:
-            by_kanji[item.data["kanji"]].append(item)
+            by_kanji[item.data.get("kanji") or ""].append(item)
         for char, same in by_kanji.items():
             for item in same[1:]:
+                fix = None
+                if not ctx.has_assets(item.id) and covered_by(item.data, same[0].data, same_text=_same_meaning):
+                    fix = Fix(f"Delete this copy of {surface}", EntityType.vocab, item.id, None)
                 yield ctx.finding(
                     r,
                     EntityType.vocab,
                     item.id,
-                    f"{surface} ({reading}) is listed twice under {char}.",
+                    f"{surface} ({reading}) is listed twice under {char}." if char else f"{surface} ({reading}) is listed twice as a kana word.",
                     related=[same[0].id],
+                    fix=fix,
                 )
         if len(by_kanji) > 1:
             first = items[0]
@@ -290,6 +367,11 @@ def normalise_meaning(text: str) -> tuple[str, ...]:
     text = _NOTE_IN_PARENS.sub("", text.lower())
     senses = {s.strip(" .!") for s in _SENSE_SPLIT.split(text)}
     return tuple(sorted(s for s in senses if s))
+
+
+def _same_meaning(a: str, b: str) -> bool:
+    # The notes normalise_meaning drops are content, so text in parentheses must match too.
+    return normalise_meaning(a) == normalise_meaning(b) and _NOTE_IN_PARENS.findall(a) == _NOTE_IN_PARENS.findall(b)
 
 
 @rule(

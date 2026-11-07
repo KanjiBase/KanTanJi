@@ -8,13 +8,22 @@ export interface Note {
   label: string;
   text: string;
   format: "plain" | "markdown";
+  /** 0 = normal; higher = less important (the sheets' "備考-"). */
+  significance?: number;
+}
+
+export interface Reading {
+  text: string;
+  /** 0 = main reading; higher = less important (the sheets' "onyomi-"). */
+  significance: number;
 }
 
 export interface KanjiData {
   char: string;
   meaning: Record<string, string>;
-  onyomi: string[];
-  kunyomi: string[];
+  /** Entries saved before readings had an importance hold plain strings; read them with readingList(). */
+  onyomi: Reading[];
+  kunyomi: Reading[];
   radical: number | null;
   significance: number;
   notes: Note[];
@@ -27,7 +36,10 @@ export interface Example {
 }
 
 export interface VocabData {
-  kanji: string;
+  /** Null for a word written without kanji. */
+  kanji: string | null;
+  /** Kanji such a word travels with, if any. */
+  anchor?: string | null;
   tango: string;
   meaning: Record<string, string>;
   labels: string[];
@@ -44,6 +56,7 @@ export interface Lesson {
   order: number;
   kanji: string[];
   hidden: boolean;
+  slug?: string | null;
 }
 
 export interface CollectionData {
@@ -52,6 +65,7 @@ export interface CollectionData {
   legacy_id: string | null;
   lessons: Lesson[];
   published: boolean;
+  slug?: string | null;
 }
 
 export interface AssetLink {
@@ -111,7 +125,10 @@ export interface Fix {
   label: string;
   entity_type: EntityType;
   entity_id: string;
-  data: Record<string, unknown>;
+  /** The document after the fix; null deletes the entry. */
+  data: Record<string, unknown> | null;
+  /** False for a judgement call, which is never applied in bulk. */
+  safe: boolean;
 }
 
 export interface Finding {
@@ -127,6 +144,8 @@ export interface Finding {
   related: string[];
   /** Kanji page the finding belongs to (health dashboard only). */
   kanji?: string | null;
+  /** Open proposal already changing this entry (health dashboard only). */
+  proposal?: number | null;
 }
 
 export type SeverityCount = Record<Severity, number>;
@@ -293,6 +312,7 @@ export interface WordReading {
 }
 
 export type Format = "anki" | "pdf" | "html" | "json" | "lively";
+export type KanaPlacement = "anchored" | "first" | "last";
 
 export interface GenerateOptions {
   format: Format;
@@ -300,6 +320,7 @@ export interface GenerateOptions {
   language: string;
   furigana: "show" | "hide" | "none";
   max_significance: number;
+  kana: KanaPlacement;
   include_kanji: boolean;
   include_vocab: boolean;
   include_examples: boolean;
@@ -322,12 +343,50 @@ export interface Job {
   download: string | null;
 }
 
+/** Link name of a ready-made file -> its public path and size. */
+export type DownloadLinks = Record<string, { url: string; size: number }>;
+
+export interface PublishingItem {
+  ordering: string;
+  section: string | null;
+  format: string;
+  state: "waiting" | "building" | "built" | "reused" | "kept" | "failed" | "skipped";
+  seconds: number | null;
+}
+
+export interface PublishingProgress {
+  total: number;
+  done: number;
+  reused: number;
+  kept?: number;
+  failed: number;
+  current: string | null;
+  items: PublishingItem[];
+}
+
+export interface PublishingStatus {
+  enabled: boolean;
+  release: string | null;
+  revision_id: number | null;
+  current: {
+    revision_id: number;
+    finished_at: string | null;
+    size: number;
+    error_count: number;
+    stale_count?: number;
+    progress: PublishingProgress;
+    errors?: string[];
+  } | null;
+  build: { status: string; force: boolean; revision_id: number; started_at: string; progress: PublishingProgress } | null;
+}
+
 export interface CatalogCollection {
   id: string;
   name: string;
   description: string;
-  lessons: { key: string; name: string; kanji: string[]; order: number }[];
+  lessons: { key: string; name: string; kanji: string[]; order: number; downloads: DownloadLinks }[];
   kanji_count: number;
+  downloads: DownloadLinks;
 }
 
 export interface Catalog {
@@ -335,7 +394,9 @@ export interface Catalog {
   revision_id: number | null;
   collections: CatalogCollection[];
   formats: { format: Format; title: string; description: string }[];
+  download_formats: { key: string; title: string; description: string }[];
   attribution: string;
+  publishing: boolean;
 }
 
 export interface ImportPreview {

@@ -54,6 +54,7 @@ async def settings(tmp_path, monkeypatch):
     monkeypatch.setenv("KANJIBASE_WEB_DIST_DIR", str(tmp_path / "no-web"))
     monkeypatch.setenv("KANJIBASE_DATA_DIR", str(DATA_DIR))
     monkeypatch.setenv("KANJIBASE_ADMIN_PASSWORD", "")
+    monkeypatch.setenv("KANJIBASE_PUBLISH_ENABLED", "false")
     get_settings.cache_clear()
     await common_db.dispose_all()
     settings = get_settings()

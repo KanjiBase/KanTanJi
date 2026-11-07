@@ -16,6 +16,7 @@ from kanjibase.repositories import (
     ContentRepository,
     JobRepository,
     ProposalRepository,
+    PublicationRepository,
     SuppressionRepository,
     UserRepository,
 )
@@ -25,7 +26,9 @@ from kanjibase.services.content import ContentService
 from kanjibase.services.proposals import Author, ProposalService
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
-SessionDep = Annotated[AsyncSession, Depends(get_session)]
+# Committed before the response goes out (FastAPI's default ends a dependency only
+# after sending it): a client acting on a 201 straight away must find what it made.
+SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]
 
 bearer_scheme = HTTPBearer(auto_error=False, scheme_name="JWT")
 CredentialsDep = Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)]
@@ -86,6 +89,13 @@ def get_job_repository(session: SessionDep) -> JobRepository:
 
 
 JobRepositoryDep = Annotated[JobRepository, Depends(get_job_repository)]
+
+
+def get_publication_repository(session: SessionDep) -> PublicationRepository:
+    return PublicationRepository(session)
+
+
+PublicationRepositoryDep = Annotated[PublicationRepository, Depends(get_publication_repository)]
 
 
 # -- identity ---------------------------------------------------------------

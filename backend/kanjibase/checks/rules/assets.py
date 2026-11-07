@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from kanjibase.checks.engine import CheckContext, Rule, Severity, rule
+from kanjibase.checks.engine import CheckContext, Fix, Rule, Severity, rule
 from kanjibase.domain.documents import REDISTRIBUTABLE, EntityType, License
 
 
@@ -32,7 +32,9 @@ def license_unknown(r: Rule, ctx: CheckContext):
 )
 def broken_link(r: Rule, ctx: CheckContext):
     for item in ctx.state.assets:
-        for link in item.data.get("links", []):
+        links = item.data.get("links", [])
+        fixed = {**item.data, "links": [link for link in links if link["entity_id"] in ctx.state]}
+        for link in links:
             if link["entity_id"] not in ctx.state:
                 yield ctx.finding(
                     r,
@@ -40,4 +42,5 @@ def broken_link(r: Rule, ctx: CheckContext):
                     item.id,
                     f"Linked {link['entity_type']} {link['entity_id']} does not exist.",
                     field="links",
+                    fix=Fix("Remove dead links", EntityType.asset, item.id, fixed),
                 )
