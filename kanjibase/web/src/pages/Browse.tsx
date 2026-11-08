@@ -2,11 +2,13 @@ import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { get, query } from "../api/client";
-import type { CollectionData, Entity, Health, KanjiData, Page, Severity } from "../api/types";
+import type { CollectionData, Entity, Health, KanjiData, Page, Severity, VocabData } from "../api/types";
 import { useI18n } from "../i18n";
-import { Empty, ErrorBox, Loading } from "../components/ui";
+import { Empty, ErrorBox, Loading, Ruby } from "../components/ui";
 
 const RANK: Record<Severity, number> = { error: 0, warning: 1, info: 2 };
+/** Words shown under a search; the rest are reached through their kanji. */
+const WORD_LIMIT = 50;
 
 export function useHealthByKanji() {
   const health = useQuery({ queryKey: ["health"], queryFn: () => get<Health>("/checks/health") });
@@ -49,6 +51,11 @@ export function BrowsePage() {
   const kanji = useQuery({
     queryKey: ["entities", "kanji", q],
     queryFn: () => get<Page<Entity<KanjiData>>>(`/entities${query({ type: "kanji", q, limit: 1000 })}`),
+  });
+  const words = useQuery({
+    queryKey: ["entities", "vocab", q],
+    queryFn: () => get<Page<Entity<VocabData>>>(`/entities${query({ type: "vocab", q, limit: WORD_LIMIT })}`),
+    enabled: !!q,
   });
   const issues = useHealthByKanji();
 
@@ -95,7 +102,7 @@ export function BrowsePage() {
             style={{ flex: "2 1 220px", width: "auto" }}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder={t("Search a kanji, reading or meaning")}
+            placeholder={t("Search a kanji, word, reading (also romaji) or meaning")}
             aria-label={t("Search")}
           />
           <select className="select" style={{ flex: "1 1 160px", width: "auto" }} value={collectionId} onChange={(e) => set("ordering", e.target.value)} aria-label={t("Ordering")}>
@@ -148,6 +155,41 @@ export function BrowsePage() {
                 </Link>
               );
             })}
+          </div>
+        </>
+      )}
+
+      {q && !!words.data?.items.length && (
+        <>
+          <h2>{t("Words")}</h2>
+          <p className="faint">
+            {words.data.total > words.data.items.length
+              ? t("{shown} of {n} words", { shown: words.data.items.length, n: words.data.total })
+              : t("{n} words", { n: words.data.total })}
+          </p>
+          <div className="panel flush scroll-x">
+            <table className="words">
+              <tbody>
+                {words.data.items.map((w) => {
+                  const home = w.data.kanji ?? w.data.anchor;
+                  return (
+                    <tr key={w.id}>
+                      <td className="w">
+                        <Link to={home ? `/kanji/${encodeURIComponent(home)}#${w.id}` : "/kana"}>
+                          <Ruby text={w.data.tango} />
+                        </Link>
+                      </td>
+                      <td>
+                        <div>{w.data.meaning[lang] ?? Object.values(w.data.meaning)[0]}</div>
+                        <div className="faint" lang="ja">
+                          {home ?? t("Without kanji")}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </>
       )}

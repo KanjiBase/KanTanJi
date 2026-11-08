@@ -15,13 +15,14 @@ from pathlib import Path
 from typing import Any
 
 from kanjibase.core.config import Settings
-from kanjibase.core.errors import InvalidData, NotFound
+from kanjibase.core.errors import Forbidden, InvalidData, NotFound
 from kanjibase.db.models import Job, JobStatus, User
 from kanjibase.db.session import session_scope
 from kanjibase.domain.state import ContentState
 from kanjibase.generators import json_deck, sheet
 from kanjibase.generators.material import Format, GenerateOptions, build_material
 from kanjibase.repositories import ContentRepository, JobRepository
+from kanjibase.services.limits import BUILD_COST, BuildBudget, identity_keys, pack_kanji_limit, tier_limit
 from kanjibase.services.storage import LocalStorage
 
 logger = logging.getLogger(__name__)
@@ -77,22 +78,62 @@ class GenerationService:
         self.content = content
         self.settings = settings
 
-    async def request(self, options: GenerateOptions, user: User | None, revision_id: int | None = None) -> tuple[Job, bool]:
-        """Find or queue the job; returns (job, needs_running)."""
+    async def check_size(self, options: GenerateOptions, author, revision_id: int | None) -> None:
+        """Guests may not build huge packs: a PDF of every kanji ties the server up for minutes."""
+        limit = pack_kanji_limit(author, self.settings, options.format)
+        if limit is None:
+            return
+        state, _ = await state_for(self.content, revision_id)
+        try:
+            count = len(build_material(state, options).real_kanji)
+        except ValueError as exc:
+            raise InvalidData(str(exc)) from exc
+        if count > limit:
+            raise Forbidden(
+                f"Without an account a pack can hold at most {limit} kanji ({count} chosen) — "
+                "pick fewer lessons, or sign in."
+            )
+
+    async def request(
+        self,
+        options: GenerateOptions,
+        user: User | None,
+        revision_id: int | None = None,
+        *,
+        author=None,
+        budget: BuildBudget | None = None,
+    ) -> tuple[Job, bool]:
+        """Find or queue the job; returns (job, needs_running).
+
+        With ``author``, guests' pack size is limited, and with ``budget`` too,
+        every build that is not already cached is charged to the requester.
+        """
         head = await self.content.head_revision()
         if head is None:
             raise InvalidData("There is no data yet.")
         revision = revision_id or head.id
+        if author is not None:
+            await self.check_size(options, author, revision)
+
+        def charge() -> None:
+            if author is not None and budget is not None:
+                s = self.settings
+                limit = tier_limit(author, s.anonymous_build_points_per_hour, s.contributor_build_points_per_hour)
+                budget.charge(identity_keys(author, s), BUILD_COST[options.format], limit)
+
         key = options.cache_key(revision)
         job = await self.jobs.by_cache_key(key)
         if job is not None:
             if job.status is JobStatus.failed:
+                charge()
                 job.status, job.error = JobStatus.queued, None
                 return job, True
             if job.status is JobStatus.done and not LocalStorage(self.settings.storage_dir).output_path(job.result_file or "x").exists():
+                charge()
                 job.status = JobStatus.queued  # file cleaned up; rebuild
                 return job, True
             return job, False
+        charge()
         job = await self.jobs.add(
             Job(
                 kind=options.format.value,

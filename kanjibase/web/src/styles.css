@@ -75,7 +75,7 @@ ruby rt { font-size: 0.55em; color: var(--ink-soft); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 /* --- shell -------------------------------------------------------------- */
-.shell { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
+.shell { display: grid; grid-template-columns: 220px 1fr; align-content: start; min-height: 100vh; }
 .nav {
   position: sticky; top: 0; height: 100vh; overflow-y: auto;
   border-right: 1px solid var(--rule); padding: 20px 14px; display: flex; flex-direction: column; gap: 4px;
@@ -281,11 +281,14 @@ ins.d { background: var(--add-bg); color: var(--add); }
 .bulk .btn.primary { background: var(--sheet); color: var(--ink); }
 
 /* --- editor --------------------------------------------------------------- */
-.word-row { display: grid; grid-template-columns: 28px minmax(140px, 1.1fr) minmax(140px, 1.3fr) auto; gap: 8px; align-items: start; padding: 10px 0; border-bottom: 1px dashed var(--rule); }
+.word-row { display: grid; grid-template-columns: 28px minmax(140px, 1.1fr) minmax(140px, 1.3fr) auto; gap: 8px; align-items: start; padding: 12px; border: 1px solid var(--rule); border-radius: var(--r-m); background: var(--paper); }
+.word-row + .word-row { margin-top: 10px; }
+/* Examples, notes and issues run under both the word and its meaning. */
+.word-more { grid-column: 2 / 4; padding-top: 10px; border-top: 1px dashed var(--rule); }
 .word-row .preview { font-family: var(--font-jp); font-size: 20px; min-height: 30px; }
 .word-row.removed { opacity: 0.45; }
 .word-row.removed .preview { text-decoration: line-through; }
-@media (max-width: 720px) { .word-row { grid-template-columns: 1fr; } }
+@media (max-width: 720px) { .word-row { grid-template-columns: 1fr; } .word-more { grid-column: auto; } }
 .suggest { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .suggest button { font-family: var(--font-jp); }
 .dropzone { border: 2px dashed var(--grid); border-radius: var(--r-m); padding: 28px; text-align: center; background: var(--sheet); cursor: pointer; }
@@ -309,3 +312,10 @@ ins.d { background: var(--add-bg); color: var(--add); }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
 .lesson-strip { display: flex; flex-wrap: wrap; gap: 0; margin-top: 8px; }
 .lesson-strip .cell { margin: 0 -1.5px -1.5px 0; }
+.catalog-lessons .name { width: 30%; }
+.catalog-lessons .files { width: 320px; }
+@media (max-width: 720px) {
+  .catalog-lessons tr { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+  .catalog-lessons tr:last-child { border-bottom: 0; }
+  .catalog-lessons td { display: block; width: auto; padding: 0; border: 0; }
+}

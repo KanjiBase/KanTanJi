@@ -99,11 +99,11 @@ export function CatalogPage() {
               <Downloads collectionId={col.id} links={col.downloads} formats={c.download_formats} />
             </div>
           </div>
-          <table className="table" style={{ marginTop: 12 }}>
+          <table className="table catalog-lessons" style={{ marginTop: 12 }}>
             <tbody>
               {col.lessons.map((l) => (
                 <tr key={l.key}>
-                  <td style={{ width: "30%" }}>
+                  <td className="name">
                     <b>{l.name}</b>
                     <div className="faint">{t("{n} kanji", { n: l.kanji.length })}</div>
                   </td>
@@ -116,7 +116,7 @@ export function CatalogPage() {
                       ))}
                     </div>
                   </td>
-                  <td style={{ width: 320 }}>
+                  <td className="files">
                     <Downloads collectionId={col.id} lesson={l.key} links={l.downloads} formats={c.download_formats} />
                   </td>
                 </tr>

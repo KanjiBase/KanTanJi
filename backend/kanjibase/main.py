@@ -27,6 +27,7 @@ from kanjibase.core.errors import DomainError
 from kanjibase.db.session import dispose_engine, get_engine, session_scope
 from kanjibase.repositories import UserRepository
 from kanjibase.services.auth import AuthService
+from kanjibase.services.limits import BuildBudget
 from kanjibase.services.publishing import publish_forever
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -65,6 +66,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.settings = settings
+    #: Packs built per requester in the last hour (see :mod:`kanjibase.services.limits`).
+    app.state.build_budget = BuildBudget()
 
     app.add_middleware(
         CORSMiddleware,

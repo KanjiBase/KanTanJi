@@ -526,3 +526,41 @@ async def test_a_word_moved_with_a_position_of_its_own_keeps_it(client, reviewer
     moved = {**word["data"], "kanji": "二", "position": 0}
     await seed(client, reviewer_headers, [{"op": "update", "entity_type": "vocab", "entity_id": word["id"], "data": moved}])
     assert (await _words(client, "二"))["一<ひと>つ"]["data"]["position"] == 0
+
+
+async def test_guest_open_proposals_are_capped(client, settings, monkeypatch, reviewer_headers):
+    monkeypatch.setattr(settings, "anonymous_open_proposals", 2)
+    ids = []
+    for char in "一二":
+        r = await client.post(
+            "/proposals", json={"changes": [{"op": "create", "entity_type": "kanji", "data": kanji_doc(char)}]}, headers=ANON
+        )
+        ids.append(r.json()["id"])
+    third = {"changes": [{"op": "create", "entity_type": "kanji", "data": kanji_doc("三")}]}
+    r = await client.post("/proposals", json=third, headers=ANON)
+    assert r.status_code == 429 and "waiting for review" in r.json()["detail"]
+    # Counted per address too, so a fresh browser token does not help.
+    assert (await client.post("/proposals", json=third, headers={"X-KB-Client": "fresh"})).status_code == 429
+    # Once one is reviewed, there is room again.
+    await client.post(f"/proposals/{ids[0]}/reject", json={}, headers=reviewer_headers)
+    assert (await client.post("/proposals", json=third, headers=ANON)).status_code == 201
+
+
+async def test_contributor_limits_and_reviewer_exemption(client, settings, monkeypatch, contributor_headers, reviewer_headers):
+    monkeypatch.setattr(settings, "contributor_proposals_per_hour", 1)
+    body = lambda char: {"changes": [{"op": "create", "entity_type": "kanji", "data": kanji_doc(char)}]}  # noqa: E731
+    assert (await client.post("/proposals", json=body("一"), headers=contributor_headers)).status_code == 201
+    assert (await client.post("/proposals", json=body("二"), headers=contributor_headers)).status_code == 429
+    monkeypatch.setattr(settings, "contributor_open_proposals", 1)
+    for char in "三四":
+        assert (await client.post("/proposals", json=body(char), headers=reviewer_headers)).status_code == 201
+
+
+async def test_guest_proposal_size_is_capped(client, settings, monkeypatch):
+    monkeypatch.setattr(settings, "anonymous_proposal_changes", 2)
+    changes = [{"op": "create", "entity_type": "kanji", "data": kanji_doc(c)} for c in "一二三"]
+    r = await client.post("/proposals", json={"changes": changes}, headers=ANON)
+    assert r.status_code == 422 and "at most 2 changes" in r.json()["detail"]
+    created = (await client.post("/proposals", json={"changes": changes[:2]}, headers=ANON)).json()
+    # Growing it later counts as well.
+    assert (await client.post(f"/proposals/{created['id']}/changes", json=changes[2:], headers=ANON)).status_code == 422

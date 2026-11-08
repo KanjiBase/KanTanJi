@@ -28,6 +28,8 @@ interface PreviewResult {
   word_count: number;
   card_count: number;
   missing: string[];
+  /** Most kanji this visitor may build into one pack; null when unlimited. */
+  max_kanji: number | null;
   by_significance: Record<string, number>;
 }
 
@@ -128,6 +130,7 @@ export function BuildPage() {
     </label>
   );
   const isPaper = format === "pdf" || format === "html";
+  const tooBig = preview.data?.max_kanji != null && preview.data.kanji_count > preview.data.max_kanji;
 
   return (
     <>
@@ -310,12 +313,17 @@ export function BuildPage() {
                   )}
                 </dl>
                 {preview.data.missing.length > 0 && <span className="pill warning jp">{t("Not in the database")}: {preview.data.missing.join("")}</span>}
+                {tooBig && (
+                  <span className="pill warning">
+                    {t("Without an account a pack can hold at most {n} kanji. Pick fewer, or sign in.", { n: preview.data.max_kanji ?? 0 })}
+                  </span>
+                )}
               </>
             ) : (
               <span className="faint">{t("Choose some kanji.")}</span>
             )}
             <ErrorBox error={preview.error ?? generate.error} />
-            <button className="btn primary" disabled={!ready || !preview.data?.kanji_count || generate.isPending} onClick={() => generate.mutate()}>
+            <button className="btn primary" disabled={!ready || !preview.data?.kanji_count || tooBig || generate.isPending} onClick={() => generate.mutate()}>
               {t("Build")}
             </button>
             <JobStatus id={jobId} />
