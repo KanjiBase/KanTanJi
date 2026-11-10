@@ -4,7 +4,9 @@ Choosing distractors at random makes a multiple-choice question easy: the
 options usually differ so much that you can tell the answer without reading
 the word. So candidates are scored by how easily they could be mistaken for the
 word asked about, and the best-scoring ones are offered. The strongest signal by
-far is a shared kanji (火曜日 among 月曜日, 水曜日, 木曜日).
+far is a shared kanji (火曜日 among 月曜日, 水曜日, 木曜日). A word with no kanji
+(テレビ) gets words written the same way instead: katakana among katakana, kana
+among kana, so the script does not give the answer away.
 
 The same rule is ported to ``frontend/src/offline/generators.ts``, which builds
 every practice session on the device. ``data/distractor-fixtures.json`` holds
@@ -22,12 +24,21 @@ import unicodedata
 from typing import Callable, Literal, TypeVar
 
 from app.models.deck import VocabItem
-from app.services.kana import diff_readings, is_kanji
+from app.services.kana import diff_readings, is_kanji, to_hiragana
 
 WordType = Literal["verb", "i_adjective", "na_adjective", "noun"]
+Script = Literal["kanji", "katakana", "kana"]
 
 #: Score for each kanji the candidate shares with the prompt word...
 SHARED_KANJI = 3.0
+#: ...for being written the same way: both with kanji, or both without. More
+#: than every signal below together, jitter included (1 + 2 + 1 + 1 + 0.5 + 1),
+#: so a word written in kana is always offered kana look-alikes while there are
+#: any...
+SAME_SCRIPT = 6.0
+#: ...and, without kanji, for the same kana: katakana with katakana (テレビ,
+#: ラジオ), hiragana with hiragana...
+SAME_KANA = 1.0
 #: ...for being the same kind of word, so grammar does not give it away...
 SAME_TYPE = 2.0
 #: ...for having as many characters...
@@ -79,6 +90,22 @@ def word_type(item: VocabItem) -> WordType:
     return "noun"
 
 
+def script(item: VocabItem) -> Script:
+    """How the word is written: with kanji, all in katakana, or in kana.
+
+    Katakana words are loanwords (テレビ, カメラ), so they are told apart from
+    hiragana words; a word mixing the two counts as kana.
+    """
+    surface = item.surface
+    if any(is_kanji(char) for char in surface):
+        return "kanji"
+    if surface and to_hiragana(surface) != surface and not any(
+        "ぁ" <= char <= "ゖ" for char in surface
+    ):
+        return "katakana"
+    return "kana"
+
+
 def score(
     candidate: VocabItem,
     prompt: VocabItem,
@@ -89,6 +116,11 @@ def score(
     shared = sum(1 for char in prompt_kanji if char in candidate.surface)
 
     total = SHARED_KANJI * shared
+    candidate_script, prompt_script = script(candidate), script(prompt)
+    if (candidate_script == "kanji") == (prompt_script == "kanji"):
+        total += SAME_SCRIPT
+        if prompt_script != "kanji" and candidate_script == prompt_script:
+            total += SAME_KANA
     if word_type(candidate) == word_type(prompt):
         total += SAME_TYPE
     if len(candidate.surface) == len(prompt.surface):

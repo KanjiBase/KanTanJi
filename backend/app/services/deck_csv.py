@@ -5,10 +5,16 @@ word, with no header: each row is a list of key/value pairs::
 
     kanji | 一 | imi | jedna, první | onyomi | イチ | kunyomi | ひと・つ
     kanji | 一 | tango | 一<いち>年<ねん>生<せい> | imi | prvák
+    tango | あっさり | imi | lehce
+    anchor | 味 | tango | あじわう | imi | vychutnat
+
+A word written without kanji needs no ``kanji`` key and goes into the deck's
+kana section; with an ``anchor`` it is filed under that kanji instead, as
+KanjiBase files its kana words.
 
 This module turns such rows into the deck document ``deck_io`` imports, so a
 CSV goes into the database the same way a JSON file does. Only what a personal
-deck holds is read: a kanji's readings, and its words with their meanings.
+deck holds is read: a kanji's readings and meaning, and its words with theirs.
 
 The conventions are those of KanjiBase's importer
 (``kanjibase/importers/sheet_rows.py``), which reads the same sheets into the
@@ -28,7 +34,12 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from app.services.kana import is_kanji
+from app.services.deck_io import is_kanji_character
+from app.services.furigana import parse_tango, surface_of
+from app.services.kana import contains_kanji
+
+#: The kana section's key while reading; written out as an empty ``kanji``.
+_KANA = ""
 
 #: Most a single paste or file may hold, as a guard on the request size.
 MAX_ROWS = 20_000
@@ -65,7 +76,12 @@ class CsvDeck:
 
     @property
     def kanji_count(self) -> int:
-        return len(self.entries)
+        """Kanji only: the kana section is not one."""
+        return sum(1 for entry in self.entries if entry["kanji"] != _KANA)
+
+    @property
+    def kana_word_count(self) -> int:
+        return sum(len(entry["vocab"]) for entry in self.entries if entry["kanji"] == _KANA)
 
     @property
     def word_count(self) -> int:
@@ -114,14 +130,14 @@ class _Reader:
 
     def entry(self, character: str) -> dict[str, Any]:
         return self.entries.setdefault(
-            character, {"kanji": character, "kunyomi": "", "onyomi": "", "vocab": []}
+            character, {"kanji": character, "kunyomi": "", "onyomi": "", "imi": "", "vocab": []}
         )
 
     def character(self, row: int, value: str) -> str | None:
         if len(value) != 1:
             self.issue(row, "error", f"Kanji '{value}' must be a single character. Row skipped.")
             return None
-        if not is_kanji(value):
+        if not is_kanji_character(value):
             # A file saved as plain "CSV" from Excel loses every Japanese
             # character to "?"; say so once rather than on every row.
             if value == "?":
@@ -171,12 +187,30 @@ class _Reader:
         entry = self.entry(character)
         entry["onyomi"] = ", ".join(r for key, value in fields if key == "onyomi" for r in _readings(value))
         entry["kunyomi"] = ", ".join(r for key, value in fields if key == "kunyomi" for r in _readings(value))
+        # The kanji's own meaning; the library's can be taken instead at import.
+        entry["imi"] = values.get("imi", "")
 
     def word(self, row: int, values: dict[str, str]) -> None:
-        if "kanji" not in values or "imi" not in values:
-            self.issue(row, "error", "Word rows need 'kanji', 'tango' and 'imi'. Row skipped.")
+        if "imi" not in values:
+            self.issue(row, "error", "Word rows need 'tango' and 'imi'. Row skipped.")
             return
-        character = self.character(row, values["kanji"])
+        if "kanji" in values and "anchor" in values:
+            self.issue(row, "error", "A word has either 'kanji' or 'anchor', not both. Row skipped.")
+            return
+        written_with_kanji = contains_kanji(surface_of(parse_tango(values["tango"])))
+        if "kanji" in values:
+            character = self.character(row, values["kanji"])
+        elif written_with_kanji:
+            reason = "an 'anchor' is for words written without kanji" if "anchor" in values else (
+                "it is written with kanji"
+            )
+            self.issue(row, "error", f"Give this word a 'kanji': {reason}. Row skipped.")
+            return
+        elif "anchor" in values:
+            # Taught alongside that kanji, as KanjiBase files it.
+            character = self.character(row, values["anchor"])
+        else:
+            character = _KANA
         if character is None:
             return
         self.entry(character)["vocab"].append({"tango": values["tango"], "imi": values["imi"]})
@@ -199,8 +233,12 @@ class _Reader:
             self.issues.append(
                 CsvIssue(0, "info", f"{rows} skipped: a deck of your own has no lessons.")
             )
-        # A kanji listed only for its readings has nothing to practise.
-        entries = [entry for entry in self.entries.values() if entry["vocab"]]
+        # A kanji listed only for its readings has nothing to practise. The
+        # kana section goes last.
+        entries = sorted(
+            (entry for entry in self.entries.values() if entry["vocab"]),
+            key=lambda entry: entry["kanji"] == _KANA,
+        )
         empty = len(self.entries) - len(entries)
         if empty:
             kanji = "1 kanji with no words was" if empty == 1 else f"{empty} kanji with no words were"

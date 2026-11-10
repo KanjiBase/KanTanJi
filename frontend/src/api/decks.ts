@@ -1,7 +1,7 @@
 import { DECK_LIST_KEY, deckKey } from '../offline/cache';
 import { cached } from '../offline/cached';
 import * as storage from '../offline/storage';
-import type { CustomDeck, DeckDetail, DeckMeta } from '../types';
+import type { CustomDeck, DeckDetail, DeckMeta, SourcePick } from '../types';
 import { ApiError, apiConditionalGet, apiRequest } from './client';
 
 export async function listDecks(signal?: AbortSignal): Promise<DeckMeta[]> {
@@ -44,32 +44,22 @@ export async function fetchDeck(deckId: string, signal?: AbortSignal): Promise<D
 
 export type DeckSelectionInput = {
   title: string;
-  sourceDeckId: string;
-  /** Kanji whose whole vocabulary goes in. */
-  kanji: string[];
-  /** Individually picked words, by vocab item id. */
-  vocabIds: string[];
+  /** Every deck it is built from, in order, with what it takes from each. */
+  sources: SourcePick[];
 };
 
 export function createCustomDeck(input: DeckSelectionInput): Promise<CustomDeck> {
   return apiRequest<CustomDeck>('/decks/custom', {
     method: 'POST',
-    body: {
-      title: input.title,
-      source_deck_id: input.sourceDeckId,
-      kanji: input.kanji,
-      vocab_ids: input.vocabIds,
-    },
+    body: { title: input.title, sources: input.sources },
   });
 }
 
-export function updateCustomDeck(
-  deckId: string,
-  input: Omit<DeckSelectionInput, 'sourceDeckId'>,
-): Promise<CustomDeck> {
+/** Rename it, and replace its sources and what it takes from each. */
+export function updateCustomDeck(deckId: string, input: DeckSelectionInput): Promise<CustomDeck> {
   return apiRequest<CustomDeck>(`/decks/custom/${encodeURIComponent(deckId)}`, {
     method: 'PATCH',
-    body: { title: input.title, kanji: input.kanji, vocab_ids: input.vocabIds },
+    body: { title: input.title, sources: input.sources },
   });
 }
 
@@ -85,7 +75,59 @@ export type ImportDeckInput = {
   entries: unknown[];
   /** Administrators only — publish to the shared library instead of your own decks. */
   asLibrary?: boolean;
+  /** What to take from KanjiBase for kanji the library also teaches. */
+  kanjibase?: KanjiChoice[];
 };
+
+/** What to take from KanjiBase (the library) for one imported kanji. */
+export type KanjiChoice = {
+  kanji: string;
+  readings: boolean;
+  meaning: boolean;
+  /** Every missing word (`true`), or these KanjiBase ids. */
+  words: boolean | string[];
+};
+
+/** A KanjiBase word for a kanji that the file does not have. */
+export type ExtraWord = {
+  kb_entity_id: string;
+  tango: string;
+  surface: string;
+  reading: string;
+  imi: string;
+  meanings?: Record<string, string>;
+  labels?: string[];
+};
+
+/** An imported kanji the library also teaches, and how the two compare. */
+export type KanjiMatch = {
+  kanji: string;
+  courses: string[];
+  library: { kunyomi: string[]; onyomi: string[]; meanings: Record<string, string> };
+  file: { kunyomi: string[]; onyomi: string[]; meaning: string };
+  readings_differ: boolean;
+  meaning_differs: boolean;
+  extra_words: ExtraWord[];
+};
+
+/** A file read by the server: the deck document, problems, and KanjiBase matches. */
+export type ImportPreview = CsvDeck & {
+  kana_word_count?: number;
+  matches: KanjiMatch[];
+  /** Kanji the library also has, with the same data and nothing new. */
+  unchanged_count: number;
+};
+
+/**
+ * Reads a deck file — a CSV sheet's text, or a JSON document — and compares
+ * its kanji with the library. Nothing is saved.
+ */
+export function previewImport(
+  input: { format: 'csv'; text: string } | { format: 'json'; entries: unknown[] },
+  signal?: AbortSignal,
+): Promise<ImportPreview> {
+  return apiRequest<ImportPreview>('/decks/import/preview', { method: 'POST', body: input, signal });
+}
 
 export type ImportedDeck = {
   deck: DeckMeta;
@@ -101,6 +143,7 @@ export function importDeck(input: ImportDeckInput): Promise<ImportedDeck> {
       title: input.title ?? null,
       entries: input.entries,
       as_library: input.asLibrary ?? false,
+      kanjibase: input.kanjibase ?? [],
     },
   });
 }

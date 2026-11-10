@@ -284,6 +284,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
                     { value: 'tango_to_imi', label: t('home.pickMeanings') },
                     { value: 'tango_to_reading', label: t('home.typeReadings') },
                     { value: 'imi_to_tango', label: t('home.pickWords') },
+                    { value: 'imi_to_reading', label: t('home.writeWords') },
                   ]}
                 />
               </View>

@@ -34,6 +34,7 @@ const MODES: { key: string; labelKey: TranslationKey; hintKey: TranslationKey }[
   { key: 'tango_to_imi', labelKey: 'practice.modeChoice', hintKey: 'practice.modeChoiceHint' },
   { key: 'tango_to_reading', labelKey: 'practice.modeWriting', hintKey: 'practice.modeWritingHint' },
   { key: 'imi_to_tango', labelKey: 'practice.modeWord', hintKey: 'practice.modeWordHint' },
+  { key: 'imi_to_reading', labelKey: 'practice.modeWriteWord', hintKey: 'practice.modeWriteWordHint' },
 ];
 
 /** Where a deck comes from, as the deck list filters it. */

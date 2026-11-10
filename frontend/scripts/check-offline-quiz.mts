@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { entryLabel, isKanaEntry } from '../src/offline/kana.ts';
 import { buildOfflineSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
 import {
   meaningsTooClose,
@@ -357,6 +358,116 @@ async function main(): Promise<void> {
     (q) => q.options.filter((o) => fits(o.text, q.prompt.meaning ?? '')).length !== 1,
   );
   check(ambiguous.length === 0, 'across all words: exactly one option means the meaning shown');
+
+  // ---------------------------------------------- meaning -> word, written --
+  console.log('\n--- imi_to_reading ---');
+  const written = buildOfflineSession(deck, 'imi_to_reading', 12, 4);
+  check(written.questions.length === 12 && written.answer_type === 'text', '12 typed questions');
+  check(
+    written.questions.every(
+      (q) => Boolean(q.prompt.meaning) && q.prompt.surface === '' && q.prompt.reading === '',
+    ),
+    'the prompt is the meaning alone',
+  );
+  const byVocab = new Map(deck.entries.flatMap((entry) => entry.vocab).map((item) => [item.id, item]));
+  const writtenCredits = written.questions.map((question, index) => {
+    const item = byVocab.get(question.prompt.vocab_id)!;
+    const answer = [item.reading, item.surface, item.reading.slice(0, -1) + 'ぬ'][index % 3];
+    const result = gradeOffline(written.id, question.id, { text: answer });
+    return { index, credit: result.score, word: result.answer_word?.surface === item.surface, item };
+  });
+  check(
+    writtenCredits.every(({ index, credit, item }) =>
+      index % 3 === 2 ? credit === 0.5 || item.reading.length < 2 : credit === 1,
+    ),
+    `the reading and the kanji are right, one kana off is half (${writtenCredits.map((c) => c.credit).join(' ')})`,
+  );
+  check(writtenCredits.every((c) => c.word), 'the answer reveals the word that was asked for');
+  const writtenOp = finishedOperation(written.id) as Record<string, any> | null;
+  check(
+    writtenOp?.mode === 'imi_to_reading' &&
+      (writtenOp?.answers ?? []).every((answer: any) => typeof answer.text === 'string'),
+    'each answer is sent as typed',
+  );
+
+  // ------------------------------------------------- words with no kanji --
+  console.log('\n--- words with no kanji ---');
+  const kanaWords: [string, string][] = [
+    ['ちょっと', 'trochu, chvilku'],
+    ['すこし', 'trochu'],
+    ['とても', 'velmi'],
+    ['ここ', 'tady, zde'],
+    ['テレビ', 'televize'],
+    ['ラジオ', 'rádio'],
+    ['カメラ', 'fotoaparát'],
+    ['コーヒー', 'káva'],
+  ];
+  const kanaSet = new Set(kanaWords.map(([surface]) => surface));
+  const kanaMeanings = new Set(kanaWords.map(([, meaning]) => meaning));
+  const withKana: DeckDetail = {
+    ...deck,
+    entries: [
+      ...deck.entries,
+      {
+        kanji: '',
+        kunyomi: [],
+        onyomi: [],
+        kana: true,
+        vocab: kanaWords.map(([surface, meaning], index) => ({
+          id: `kana-${index}`,
+          deck_id: deck.id,
+          kanji: '',
+          tango_raw: surface,
+          surface,
+          reading: surface,
+          segments: [{ text: surface, ruby: null }],
+          imi: meaning,
+          labels: [],
+        })),
+      },
+    ],
+  };
+  check(
+    entryLabel(withKana.entries[withKana.entries.length - 1]) === 'かな' && entryLabel(deck.entries[0]) === deck.entries[0].kanji,
+    'the kana section is shown as かな',
+  );
+  check(
+    isKanaEntry(withKana.entries[withKana.entries.length - 1]) &&
+      isKanaEntry({ kanji: '' }) &&
+      !isKanaEntry(deck.entries[0]),
+    'the kana section is recognised, also in a deck cached before the flag existed',
+  );
+  // Every kana word, many draws with the jitter on: the look-alikes are kana.
+  const kanaPool = withKana.entries.flatMap((entry) => entry.vocab);
+  const kanaItems = kanaPool.filter((item) => kanaSet.has(item.surface));
+  const allKana = kanaItems.every((item) =>
+    Array.from({ length: 30 }).every(() =>
+      pickDistractors(item, kanaPool, 3, (word) => word.imi).every((word) => kanaSet.has(word.surface)),
+    ),
+  );
+  check(allKana, `every look-alike of a kana word is kana (${kanaItems.length} words, 30 draws each)`);
+  const isKanaPrompt = (q: { prompt: { vocab_id: string } }) => q.prompt.vocab_id.startsWith('kana-');
+  const kanaChoice = buildOfflineSession(withKana, 'imi_to_tango', 600, 4).questions.filter(isKanaPrompt);
+  check(
+    kanaChoice.length === kanaWords.length && kanaChoice.every((q) => q.options.every((o) => kanaSet.has(o.text))),
+    `pick the word asks every kana word, with kana options (${kanaChoice.length})`,
+  );
+  const kanaMeaning = buildOfflineSession(withKana, 'tango_to_imi', 600, 4).questions.filter(isKanaPrompt);
+  check(
+    kanaMeaning.length === kanaWords.length && kanaMeaning.every((q) => q.options.every((o) => kanaMeanings.has(o.text))),
+    'word → meaning: a kana word is offered the meanings of kana words',
+  );
+  check(
+    buildOfflineSession(withKana, 'tango_to_reading', 600, 4).questions.every(
+      (q) => !kanaSet.has(q.prompt.surface),
+    ),
+    'word → reading never asks a kana word (its answer would be on screen)',
+  );
+  const kanaWritten = buildOfflineSession(withKana, 'imi_to_reading', 600, 4);
+  const chotto = kanaWritten.questions.find((q) => q.prompt.meaning === 'trochu, chvilku')!;
+  const terebi = kanaWritten.questions.find((q) => q.prompt.meaning === 'televize')!;
+  check(gradeOffline(kanaWritten.id, chotto.id, { text: 'すこし' }).score === 1, 'a synonym is right (すこし for ちょっと)');
+  check(gradeOffline(kanaWritten.id, terebi.id, { text: 'てれび' }).score === 1, 'テレビ typed in hiragana is right');
 
   // ------------------------------------------------------------ safety ----
   console.log('\n--- safety ---');

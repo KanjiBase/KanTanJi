@@ -1,5 +1,5 @@
 import type { VocabItem } from '../types';
-import { diffReadings, isKanji } from './kana';
+import { diffReadings, isKanji, toHiragana } from './kana';
 
 /**
  * How alike two words are, so the wrong options look like the right one.
@@ -9,15 +9,25 @@ import { diffReadings, isKanji } from './kana';
  * distractors made a question easy (the options differed too much to need
  * reading the word), so candidates are scored by how easily they could be
  * mistaken for the word asked about. A shared kanji counts most (火曜日 among
- * 月曜日, 水曜日, 木曜日).
+ * 月曜日, 水曜日, 木曜日); a word with no kanji (テレビ) gets words written the same
+ * way, so the script does not give the answer away.
  *
  * A distractor must never be a second right answer, so meanings that say
  * (nearly) the same thing are never offered together.
  */
 
 export type WordType = 'verb' | 'i_adjective' | 'na_adjective' | 'noun';
+export type Script = 'kanji' | 'katakana' | 'kana';
 
 const SHARED_KANJI = 3;
+/**
+ * Both written with kanji, or both without: more than every signal below
+ * together, jitter included (1 + 2 + 1 + 1 + 0.5 + 1), so a word written in
+ * kana is always offered kana look-alikes while there are any.
+ */
+const SAME_SCRIPT = 6;
+/** Without kanji, the same kana: katakana with katakana (テレビ, ラジオ). */
+const SAME_KANA = 1;
 const SAME_TYPE = 2;
 const SAME_LENGTH = 1;
 const CLOSE_READING = 1;
@@ -61,6 +71,18 @@ export function wordType(item: Pick<VocabItem, 'surface' | 'labels'>): WordType 
   return 'noun';
 }
 
+/**
+ * How the word is written: with kanji, all in katakana (a loanword: テレビ), or
+ * in kana. A word mixing the two kana counts as kana.
+ */
+export function script(item: Pick<VocabItem, 'surface'>): Script {
+  const surface = chars(item.surface);
+  if (surface.some(isKanji)) return 'kanji';
+  const hasKatakana = toHiragana(item.surface) !== item.surface;
+  const hasHiragana = surface.some((char) => char >= 'ぁ' && char <= 'ゖ');
+  return hasKatakana && !hasHiragana ? 'katakana' : 'kana';
+}
+
 export type LessonOf = (item: VocabItem) => string | null | undefined;
 
 const noLessons: LessonOf = () => null;
@@ -77,6 +99,12 @@ export function similarityScore(
   for (const char of promptKanji) if (candidateChars.has(char)) shared += 1;
 
   let total = SHARED_KANJI * shared;
+  const candidateScript = script(candidate);
+  const promptScript = script(prompt);
+  if ((candidateScript === 'kanji') === (promptScript === 'kanji')) {
+    total += SAME_SCRIPT;
+    if (promptScript !== 'kanji' && candidateScript === promptScript) total += SAME_KANA;
+  }
   if (wordType(candidate) === wordType(prompt)) total += SAME_TYPE;
   if (chars(candidate.surface).length === chars(prompt.surface).length) total += SAME_LENGTH;
   if (candidate.reading && prompt.reading) {

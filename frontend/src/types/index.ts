@@ -25,7 +25,9 @@ export type DeckMeta = {
   can_edit: boolean;
   /** Owns its own kanji and words, so a custom deck can be built from it. */
   can_be_source: boolean;
-  /** For custom decks, the deck their selections point into. */
+  /** For custom decks, the decks their selections point into, in order. */
+  source_deck_ids?: string[];
+  /** The first of `source_deck_ids` (older servers send only this). */
   source_deck_id: string | null;
   /** Course decks synced from KanjiBase: how many lessons it has (0 otherwise). */
   lesson_count?: number;
@@ -36,6 +38,7 @@ export type DeckMeta = {
 export type VocabItem = {
   id: string;
   deck_id: string;
+  /** The kanji it is filed under; empty for a word written without kanji. */
   kanji: string;
   tango_raw: string;
   surface: string;
@@ -54,7 +57,14 @@ export type VocabItem = {
 };
 
 export type KanjiEntry = {
+  /** The kanji; empty for the kana section. */
   kanji: string;
+  /**
+   * The deck's kana section: its words written without kanji. At most one per
+   * deck, always last, never counted as a kanji. Read it with `isKanaEntry`,
+   * which also recognises copies saved before the flag existed.
+   */
+  kana?: boolean;
   kunyomi: string[];
   onyomi: string[];
   meanings?: Record<string, string>;
@@ -77,8 +87,18 @@ export type DeckDetail = DeckMeta & {
 };
 
 /** A saved custom deck, together with the selections that produced it. */
+/** What a custom deck takes from one source deck. */
+export type SourcePick = {
+  deck_id: string;
+  /** Whole sections, by kanji; `''` is the kana section. */
+  kanji: string[];
+  vocab_ids: string[];
+};
+
 export type CustomDeck = {
   deck: DeckMeta;
+  /** Per source, in order. Missing from older servers, which send only the two lists below. */
+  sources?: SourcePick[];
   kanji: string[];
   vocab_ids: string[];
 };
@@ -219,6 +239,8 @@ export type AnswerResult = {
   submitted_text: string | null;
   expected_text: string | null;
   diff: DiffCell[];
+  /** Meaning prompts: the word asked for, revealed once answered. */
+  answer_word?: { surface: string; reading: string; segments: RubySegment[] } | null;
 
   progress: SessionProgress;
   bamboo_awarded: number;

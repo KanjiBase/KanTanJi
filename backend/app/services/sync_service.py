@@ -48,11 +48,13 @@ from app.models.sync import (
 )
 from app.models.user import User
 from app.repositories.sync_repository import SyncRepository
+from app.services.answer_matching import grade_typed
 from app.services.assessment_service import AssessmentError, AssessmentService
 from app.services.deck_catalog import DeckCatalog
 from app.services.garden_service import GardenError, GardenService
 from app.services.generators import FULL_CREDIT, credit_for
 from app.services.generators.base import GeneratorContext, usable_vocab
+from app.services.generators.imi_to_reading import accepted_forms, written_word_pool
 from app.services.generators.imi_to_tango import meaning_to_word_pool
 from app.services.kana import contains_kanji, diff_readings, is_typable_reading, normalise_reading
 
@@ -60,7 +62,7 @@ logger = logging.getLogger(__name__)
 
 #: The exercises a device can play on its own. Tests are not among them: their
 #: answer key never leaves the server.
-OFFLINE_MODES = ("tango_to_imi", "tango_to_reading", "imi_to_tango")
+OFFLINE_MODES = ("tango_to_imi", "tango_to_reading", "imi_to_tango", "imi_to_reading")
 
 #: How far ahead of the server's clock a device may be and still be believed.
 CLOCK_SKEW = timedelta(minutes=5)
@@ -211,6 +213,7 @@ class SyncService:
                     answer.text,
                     op.meaning_language,
                     chosen_word=answer.chosen_word,
+                    pool=list(pool.values()),
                 )
             )
 
@@ -304,6 +307,8 @@ def _eligible(
     )
     if mode == "imi_to_tango":
         return {item.id: item for item in meaning_to_word_pool(deck, context)}
+    if mode == "imi_to_reading":
+        return {item.id: item for item in written_word_pool(deck, context)}
     pool = usable_vocab(deck, context)
     if mode == "tango_to_reading":
         pool = [
@@ -322,7 +327,18 @@ def _grade(
     language: str | None = None,
     *,
     chosen_word: str | None = None,
+    pool: list[VocabItem] | None = None,
 ) -> float:
+    if mode == "imi_to_reading":
+        # The word written in kana: its reading, its kanji, or a word meaning
+        # the same — the forms the generator accepted (``accepted_forms``).
+        if not normalise_reading(typed or ""):
+            return 0.0
+        return grade_typed(
+            typed or "",
+            item.reading,
+            accepted=accepted_forms(item, pool or [item], lambda word: word.meaning_in(language)),
+        ).credit
     if mode == "imi_to_tango":
         # The options were words; the right one is written the same as the word
         # asked for. By surface, not by row: the same word listed under another

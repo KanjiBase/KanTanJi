@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, status
 from app.api.deps import AssessmentServiceDep, OptionalUserDep, QuizServiceDep, SessionDep
 from app.schemas.quiz import (
     AnswerRequest,
+    AnswerWord,
     AnswerResponse,
     CreateSessionRequest,
     DiffCellPublic,
@@ -121,6 +122,7 @@ async def answer_question(
         submitted_text=question.answered_text,
         expected_text=question.shown_answer or question.expected_text,
         diff=[DiffCellPublic.from_cell(cell) for cell in question.diff],
+        answer_word=AnswerWord.of(question),
         progress=SessionProgress.from_session(session),
         bamboo_awarded=awarded,
         bamboo_balance=balance,

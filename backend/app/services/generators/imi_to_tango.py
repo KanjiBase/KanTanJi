@@ -15,16 +15,17 @@ from app.services.generators.base import (
     usable_vocab,
 )
 from app.services.generators.similarity import pick_distractors
-from app.services.kana import contains_kanji
 
 
 def meaning_to_word_pool(deck: Deck, context: GeneratorContext) -> list[VocabItem]:
-    """The words this exercise asks for: those with kanji to tell apart.
+    """The words this exercise asks for: every usable word.
 
-    Shared with the re-grading of synced sessions (``sync_service._eligible``)
-    and mirrored by ``imiToTango`` on the device.
+    Words written in kana (ちょっと) are asked too; the look-alike rule gives
+    them kana options, so the script does not give the answer away. Shared
+    with the re-grading of synced sessions (``sync_service._eligible``) and
+    mirrored by ``imiToTango`` on the device.
     """
-    return [item for item in usable_vocab(deck, context) if contains_kanji(item.surface)]
+    return usable_vocab(deck, context)
 
 
 class ImiToTangoGenerator:

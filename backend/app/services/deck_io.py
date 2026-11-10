@@ -8,9 +8,15 @@ The shared library does not use it: it is synced from KanjiBase. The format::
         "kanji": "一",
         "kunyomi": "ひと・つ, ひと～",
         "onyomi": "イチ",
+        "imi": "jedna",
         "vocab": [{"tango": "一<いち>", "imi": "jedna"}]
-      }
+      },
+      {"kanji": "", "vocab": [{"tango": "あっさり", "imi": "lehce"}]}
     ]
+
+An entry whose ``kanji`` is empty (or ``かな``, as KanjiBase names its block
+of kana words) is the deck's **kana section**: the words written without
+kanji. At most one per deck.
 
 Because the original ``tango`` markup is stored verbatim, export is lossless:
 importing an exported deck reproduces the same rows.
@@ -22,8 +28,15 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
+import unicodedata
+
 from app.models.deck import Deck
 from app.services.furigana import parse_tango, reading_of, surface_of
+from app.services.kana import contains_kanji
+
+#: How the kana section is named inside a parsed deck. KanjiBase's kana block
+#: is exported under this name too, so its documents import as they are.
+KANA_SECTION = "かな"
 
 
 class DeckDocumentError(ValueError):
@@ -37,6 +50,10 @@ class ParsedVocab:
     reading: str
     imi: str
     segments: list[dict[str, Any]]
+    # --- a word copied from the library (KanjiBase) at import ---
+    kb_entity_id: str | None = None
+    meanings: dict[str, str] = field(default_factory=dict)
+    labels: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -45,6 +62,18 @@ class ParsedKanji:
     kunyomi: list[str] = field(default_factory=list)
     onyomi: list[str] = field(default_factory=list)
     vocab: list[ParsedVocab] = field(default_factory=list)
+    #: The kanji's meaning, when the document gives one: per language, or as
+    #: one ``imi`` in the library's primary language.
+    meanings: dict[str, str] = field(default_factory=dict)
+    imi: str = ""
+    #: The kana section: words written without kanji. ``character`` is then
+    #: ``KANA_SECTION``, which is never stored as a kanji.
+    kana: bool = False
+    #: The importer chose KanjiBase's readings / meaning for this kanji over
+    #: the document's: the deck then keeps none of its own, and follows the
+    #: library (``library_match``).
+    library_readings: bool = False
+    library_meaning: bool = False
 
 
 @dataclass
@@ -65,6 +94,13 @@ def _split_readings(value: Any) -> list[str]:
     if not value:
         return []
     return [part.strip() for part in str(value).split(",") if part.strip()]
+
+
+def _meanings(value: Any) -> dict[str, str]:
+    """A ``{"cs": ..., "en": ...}`` object, keeping only non-empty strings."""
+    if not isinstance(value, dict):
+        return {}
+    return {str(key): str(text).strip() for key, text in value.items() if str(text or "").strip()}
 
 
 def _join_readings(values: list[str]) -> str:
@@ -91,11 +127,21 @@ def parse_deck_document(raw: Any, *, slug: str, title: str | None = None) -> Par
     for index, item in enumerate(raw):
         if not isinstance(item, dict):
             raise DeckDocumentError(f"Entry {index} is not an object.")
-        character = str(item.get("kanji", "")).strip()
-        if not character:
-            raise DeckDocumentError(f"Entry {index} has no 'kanji'.")
+        character = str(item.get("kanji") or "").strip()
+        kana = character in ("", KANA_SECTION)
+        if kana:
+            character = KANA_SECTION
+        elif not is_kanji_character(character):
+            raise DeckDocumentError(
+                f"Entry {index}: '{character}' is not a kanji. Leave 'kanji' empty for words "
+                "written without kanji."
+            )
         if character in seen:
-            raise DeckDocumentError(f"Kanji '{character}' appears more than once.")
+            raise DeckDocumentError(
+                "There is more than one section of words without kanji."
+                if kana
+                else f"Kanji '{character}' appears more than once."
+            )
         seen.add(character)
 
         vocab: list[ParsedVocab] = []
@@ -107,6 +153,11 @@ def parse_deck_document(raw: Any, *, slug: str, title: str | None = None) -> Par
             if not tango or not imi:
                 continue  # incomplete rows are dropped rather than failing the import
             segments = parse_tango(tango)
+            if kana and contains_kanji(surface_of(segments)):
+                raise DeckDocumentError(
+                    f"'{surface_of(segments)}' is written with kanji, so it belongs under one of "
+                    "them, not among the words without kanji."
+                )
             vocab.append(
                 ParsedVocab(
                     tango_raw=tango,
@@ -120,9 +171,12 @@ def parse_deck_document(raw: Any, *, slug: str, title: str | None = None) -> Par
         entries.append(
             ParsedKanji(
                 character=character,
-                kunyomi=_split_readings(item.get("kunyomi")),
-                onyomi=_split_readings(item.get("onyomi")),
+                kunyomi=[] if kana else _split_readings(item.get("kunyomi")),
+                onyomi=[] if kana else _split_readings(item.get("onyomi")),
                 vocab=vocab,
+                kana=kana,
+                meanings={} if kana else _meanings(item.get("meanings")),
+                imi="" if kana else str(item.get("imi") or "").strip(),
             )
         )
 
@@ -132,13 +186,31 @@ def parse_deck_document(raw: Any, *, slug: str, title: str | None = None) -> Par
     return parsed
 
 
+def is_kanji_character(value: str) -> bool:
+    """One character that can be a deck's kanji: an ideograph, not kana or Latin.
+
+    Wider than ``kana.is_kanji``, whose ranges miss rarer kanji (𠮟): a file may
+    teach any of them.
+    """
+    if len(value) != 1:
+        return False
+    code = ord(value)
+    if 0x3040 <= code <= 0x30FF or 0x31F0 <= code <= 0x31FF or 0xFF66 <= code <= 0xFF9F:
+        return False  # kana
+    return unicodedata.category(value) == "Lo"
+
+
 def deck_to_document(deck: Deck) -> list[dict[str, Any]]:
-    """Serialise a deck back into the on-disk JSON format."""
+    """Serialise a deck back into the on-disk JSON format.
+
+    The kana section is written with an empty ``kanji``.
+    """
     return [
         {
-            "kanji": entry.kanji,
+            "kanji": "" if entry.kana else entry.kanji,
             "kunyomi": _join_readings(entry.kunyomi),
             "onyomi": _join_readings(entry.onyomi),
+            **({"meanings": dict(entry.meanings)} if entry.meanings else {}),
             "vocab": [{"tango": item.tango_raw, "imi": item.imi} for item in entry.vocab],
         }
         for entry in deck.entries

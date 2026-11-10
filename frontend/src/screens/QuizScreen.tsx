@@ -307,7 +307,13 @@ export default function QuizScreen({
   // button shows or hides the furigana. Buttons (the answers, Next) still take
   // their own taps — the innermost pressable wins. Only where furigana exists:
   // a reading exercise hides it on purpose.
-  const tapAnywhere = (isCompact || Platform.OS !== 'web') && !isTyped;
+  // A word written in kana has no furigana, and neither may all the options.
+  const hasFurigana = isTyped
+    ? false
+    : askedMeaning
+      ? question.options.some((option) => option.segments?.some((segment) => segment.ruby))
+      : question.prompt.segments.some((segment) => segment.ruby);
+  const tapAnywhere = (isCompact || Platform.OS !== 'web') && hasFurigana;
   const toggleRuby = askedMeaning
     ? () =>
         answered
@@ -352,7 +358,9 @@ export default function QuizScreen({
               ? // A teacher's question need not ask for a reading.
                 isTest
                 ? t('quiz.typeAnswer')
-                : t('quiz.writeReading')
+                : askedMeaning
+                  ? t('quiz.writeWord')
+                  : t('quiz.writeReading')
               : askedMeaning
                 ? t('quiz.whichWord')
                 : t('quiz.whatMeaning')}
@@ -372,13 +380,14 @@ export default function QuizScreen({
                 size={isWide ? 52 : 40}
                 // A reading exercise would give itself away with furigana on.
                 showRuby={!isTyped && showRuby}
+                reserveEmpty={false}
               />
             </View>
           )}
 
           {/* When the prompt is a meaning, the toggle is for the word options
               below; their furigana also appears by itself once answered. */}
-          {isTyped ? null : (
+          {!hasFurigana ? null : (
             <Pressable onPress={toggleRuby} accessibilityRole="button">
               <Text style={[styles.toggle, { color: palette.primary }]}>{toggleLabel}</Text>
             </Pressable>
@@ -475,9 +484,23 @@ export default function QuizScreen({
                   </Text>
                 </View>
                 <KanaDiff diff={result.diff} expectedText={result.expected_text ?? ''} />
-                <Text style={[styles.mutedLeft, { color: palette.textMuted }]}>
-                  {question.prompt.surface} — {result.expected_text}
-                </Text>
+                {result.answer_word ? (
+                  // Meaning → word, written: the word that was asked for —
+                  // with its kanji and furigana, when it has more to show than
+                  // the kana answer above.
+                  <View style={styles.answerWord}>
+                    {result.answer_word.surface !== result.expected_text ? (
+                      <Ruby segments={result.answer_word.segments} size={28} reserveEmpty={false} />
+                    ) : null}
+                    <Text style={[styles.mutedLeft, { color: palette.textMuted }]}>
+                      {askedMeaning}
+                    </Text>
+                  </View>
+                ) : (
+                  <Text style={[styles.mutedLeft, { color: palette.textMuted }]}>
+                    {question.prompt.surface} — {result.expected_text}
+                  </Text>
+                )}
               </View>
             </Card>
           ) : askedMeaning ? (
@@ -639,6 +662,10 @@ const styles = StyleSheet.create({
   },
   typedFeedback: {
     gap: spacing.lg,
+  },
+  answerWord: {
+    alignItems: 'flex-start',
+    gap: spacing.xs,
   },
   verdictRow: {
     flexDirection: 'row',

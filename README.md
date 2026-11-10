@@ -37,6 +37,12 @@ of two that can disagree. `quiz`, `classroom` and `login` are simply absent from
 | **Word → meaning** | 一年生 (with furigana) | pick 1 of 4 meanings | 1 point |
 | **Word → reading** | 一年生 (no furigana) | type いちねんせい | 1 point, or **½ point if you are one character off** |
 | **Meaning → word** (*Pick the word*) | “student prvního ročníku, prvák” | pick 1 of 4 words, without furigana until you answer (or switch it on) | 1 point |
+| **Meaning → word, written** (*Write the word*) | “trochu” | type ちょっと — or the kanji spelling, or a word meaning the same | 1 point, or **½ if one character off** |
+
+**Words written without kanji** (ちょっと, テレビ) are asked in every exercise except *Word → reading*,
+where the answer would be on screen. Their wrong options are written the same way: kana among kana,
+katakana among katakana, so the script does not give the answer away. With no furigana to show, such
+a word gets no furigana toggle.
 
 The wrong options are **look-alikes**, not random words: words sharing a kanji come first (火曜日
 among 月曜日, 水曜日, 日曜日), then words of the same kind (a verb among verbs). A wrong option never
@@ -184,9 +190,26 @@ cannot delete themselves; making someone else an administrator comes first.
 
 ### Custom decks
 
-Assemble a deck out of an existing one by picking **whole kanji**, **individual words**, or any mix
-of the two. Selections are stored as references, not copies, so a deck stays a few hundred bytes and
-cannot drift from its source.
+Assemble a deck by picking **whole kanji**, **individual words**, or any mix of the two, out of
+**one or more decks**: library courses and your own imports (also ones a teacher shared with your
+class). A kanji taken from two decks is one kanji in yours, with the words of both; a KanjiBase word
+two courses share is listed once. Selections are stored as references, not copies, so a deck stays a
+few hundred bytes and cannot drift from its sources.
+
+A custom deck is never a source itself, so every deck is at most one step from its content: no
+chains, no loops. The database enforces that too, with a trigger. Taking a source away asks first and
+drops what you picked from it; deleting a source drops it from every deck built on it, and a deck left
+with no source at all goes with it.
+
+### Words without kanji
+
+KanjiBase lets a word be written without kanji (あっさり), optionally **anchored** to the kanji it is
+taught with. An anchored word reaches a library course under that kanji, in its lesson, at level 0. A
+word with no anchor belongs to no course, so it does not reach the library.
+
+A deck of your own keeps such words in its **kana section** (shown as かな): a JSON entry with an empty
+`kanji`, or sheet rows without one (`tango;あっさり;imi;lehce`). A sheet's `anchor;味;tango;あじわう;…`
+row files the word under 味 instead, as KanjiBase does.
 
 ### Importing a deck file
 
@@ -196,10 +219,24 @@ for it (`#/import`) is currently hidden from the menu. It takes either:
 - a **CSV sheet** in the original spreadsheet format, as Excel exports it: rows of key/value pairs
   such as `kanji;一;tango;一<いち>;imi;jedna`.
 
-`POST /api/v1/decks/import/csv` reads a sheet into the same JSON document. The page shows the counts
-and any broken rows, then imports it the usual way. `,`, `;` and tab separators are recognised, and a
+`POST /api/v1/decks/import/preview` reads the file without saving it: a sheet into the same JSON
+document, with the counts and any broken rows (`/decks/import/csv` still does just that part). `,`, `;` and tab separators are recognised, and a
 file is decoded as UTF-8, Shift_JIS or windows-1250. A sheet whose Japanese Excel turned into `?` is
 answered with a reminder to save as *CSV UTF-8*.
+
+**Matching against KanjiBase.** The preview also compares every kanji of the file with the library,
+which is KanjiBase's released, reviewed data. Where it differs — other readings, another meaning, or
+words the file lacks — the page lets you take KanjiBase's, kanji by kanji or all at once:
+- **readings and meaning** taken from KanjiBase are not copied: the deck keeps none of its own for
+  that kanji and shows KanjiBase's, following later releases;
+- **words** are copied in, with both languages' meanings;
+- anything you leave stays as your file has it, which is also the default.
+
+The import matches the library again itself, so only the server's own data is ever taken.
+
+**An import never changes anyone else's data.** A file's readings and meaning for a kanji are kept on
+that deck; the shared kanji rows are KanjiBase's, written only by the library sync. (An import used to
+overwrite them, changing the library's readings for every user.)
 
 The shared library is no longer reachable this way: it comes only from KanjiBase, where content is
 reviewed and released. `as_library` is refused with 403 for everyone, administrators included,
@@ -214,7 +251,7 @@ student needs and syncs it.
 | Works offline | Needs a connection |
 | --- | --- |
 | Every deck in your list — downloaded automatically, no "save" button | Teacher tests (the answer key never leaves the server) |
-| Practice, both exercises — and **it counts**: bamboo and garden care are paid when it syncs | Deck builder, JSON import |
+| Practice, every exercise — and **it counts**: bamboo and garden care are paid when it syncs | Deck builder, JSON import |
 | Deck homework — filed with the teacher on sync, **dated when you finished it** | Classes, the teacher's Tests tab and the editors |
 | The garden — buy, place, move, change the ground; it wilts and recovers on the device | Signing in for the first time |
 | The Reader, from the downloaded decks | |
@@ -533,8 +570,9 @@ users ──< decks ──< deck_kanji >── kanji
                         │
                         └──< vocab_items
 
-decks ──< deck_selected_kanji >── kanji          custom-deck selections
-decks ──< deck_selected_vocab >── vocab_items
+decks ──< deck_sources >── decks                 a custom deck's sources (library / personal only)
+decks ──< deck_selected_entries >── deck_kanji   custom-deck selections: whole sections…
+decks ──< deck_selected_vocab >── vocab_items    …and single words
 
 users ──1 gardens ──< garden_items >── plants
              └──< garden_inventory >── plants      (items on the shelf)
@@ -551,9 +589,11 @@ users ──< classrooms ──< classroom_members >── users
                         └── tests ──< test_questions ──< test_options
 ```
 
-`kanji` is global — one row per character with its readings. Vocabulary hangs off the
-**deck/kanji pair** rather than off the kanji, because a different deck may teach the same kanji
-with different words.
+`kanji` is global — one row per character with its readings and meaning, which are KanjiBase's:
+only the library sync writes them. Vocabulary hangs off the **deck/kanji pair** rather than off the
+kanji, because a different deck may teach the same kanji with different words. A personal deck may
+give a kanji its own readings and meaning on that pair (`deck_kanji.kunyomi`, `onyomi`, `meanings`);
+left empty, the shared ones show. A `deck_kanji` with no kanji is the deck's **kana section**.
 
 A deck is one of three kinds:
 
@@ -561,7 +601,7 @@ A deck is one of three kinds:
 | ---- | --------- | ---------- | ---------- |
 | `library` | yes | everyone | the KanjiBase sync, one deck per released course |
 | `personal` | yes | its owner | `POST /decks/import` |
-| `custom` | no — references another deck | its owner | the deck builder |
+| `custom` | no — references one or more library / personal decks | its owner | the deck builder |
 
 The deck list tells the client what it may do with each one — `is_owner`, `can_edit`
 (a custom selection *and* yours) and `can_be_source` (owns its own rows). Re-deriving those
@@ -628,13 +668,18 @@ docker exec kantanji-backend-1 python -m app.cli set-role <username> admin
     "kanji": "一",
     "kunyomi": "ひと・つ, ひと～",
     "onyomi": "イチ",
+    "imi": "jedna",
     "vocab": [
       { "tango": "一<いち>年<ねん>生<せい>", "imi": "student prvního ročníku, prvák" },
       { "tango": "＜一日＞＜ついたち＞", "imi": "prvního (v měsíci)" }
     ]
-  }
+  },
+  { "kanji": "", "vocab": [{ "tango": "あっさり", "imi": "lehce" }] }
 ]
 ```
+
+A kanji's `imi` (or `meanings`, per language) is optional. An empty `kanji` (or `かな`, as KanjiBase
+names its block of kana words) is the kana section.
 
 `tango` carries furigana in two notations, both supported (and both half- and full-width brackets):
 base characters followed by their reading, or an explicit kanji group followed by its reading.
@@ -658,10 +703,11 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | GET | `/decks` | opt. | Library decks, plus your own when signed in |
 | GET | `/decks/{id}` | opt. | Full deck, parsed. Sends an `ETag`; answers `If-None-Match` with `304` |
 | GET | `/decks/{id}/export` | opt. | Deck as an importable JSON document |
-| POST | `/decks/import` | ✔ | Import a JSON document as a deck of your own — or, with `as_library` and an admin token, into the shared library |
-| POST | `/decks/custom` | ✔ | Build a deck from selected kanji / words |
-| GET | `/decks/custom/{id}` | ✔ | The stored selections, for re-editing |
-| PATCH | `/decks/custom/{id}` | ✔ | Rename or change the selection |
+| POST | `/decks/import/preview` | ✔ | Read a JSON or CSV file without saving it, and match its kanji against the library (KanjiBase) |
+| POST | `/decks/import` | ✔ | Import a JSON document as a deck of your own, with `kanjibase` choices of what to take from the library (`as_library` is refused) |
+| POST | `/decks/custom` | ✔ | Build a deck from selected kanji / words of one or more decks (`sources`) |
+| GET | `/decks/custom/{id}` | ✔ | The stored selections per source, for re-editing |
+| PATCH | `/decks/custom/{id}` | ✔ | Rename, or replace the sources and selections |
 | DELETE | `/decks/{id}` | ✔ | Delete a deck you own |
 | GET | `/quiz/modes` | | Exercise types and their answer format |
 | POST | `/quiz/sessions` | opt. | Start a quiz (signed in ⇒ earns bamboo) |

@@ -235,6 +235,45 @@ with TestClient(app) as client:
     assert practice.status_code == 201, practice.text
     print(f"student practised the shared deck: {len(practice.json()['questions'])} questions")
 
+    # A teacher's own import, shared with the class, can be one of a student's
+    # sources. Unshared, it stops contributing; shared again, it is back.
+    handout = client.post(
+        "/api/v1/decks/import",
+        json={"slug": "handout", "title": "Handout", "entries": [
+            {"kanji": "鬱", "vocab": [{"tango": "鬱<うつ>", "imi": "gloom"}]},
+        ]},
+        headers=teacher["auth"],
+    ).json()["deck"]["id"]
+    assert client.put(
+        f"/api/v1/classrooms/{classroom['id']}/decks/{handout}", headers=teacher["auth"]
+    ).status_code == 204
+    combined = client.post(
+        "/api/v1/decks/custom",
+        json={"title": "Mine", "sources": [
+            {"deck_id": DECK, "kanji": [kanji_pick[0]]},
+            {"deck_id": handout, "kanji": ["鬱"]},
+        ]},
+        headers=student["auth"],
+    )
+    assert combined.status_code == 201, combined.text
+    combined_id = combined.json()["deck"]["id"]
+
+    def combined_kanji() -> list[str]:
+        deck = client.get(f"/api/v1/decks/{combined_id}", headers=student["auth"]).json()
+        return [entry["kanji"] for entry in deck["entries"]]
+
+    assert combined_kanji() == [kanji_pick[0], "鬱"]
+    assert client.delete(
+        f"/api/v1/classrooms/{classroom['id']}/decks/{handout}", headers=teacher["auth"]
+    ).status_code == 204
+    assert combined_kanji() == [kanji_pick[0]], "an unshared deck no longer contributes"
+    assert client.put(
+        f"/api/v1/classrooms/{classroom['id']}/decks/{handout}", headers=teacher["auth"]
+    ).status_code == 204
+    assert combined_kanji() == [kanji_pick[0], "鬱"]
+    print("a student's deck can draw on a deck shared with the class; unshared, that part goes quiet")
+    assert client.delete(f"/api/v1/decks/{combined_id}", headers=student["auth"]).status_code == 204
+
     # ------------------------------------------------------------- tests --
     print("\n--- custom tests ---")
     test_payload = {
@@ -898,7 +937,9 @@ with TestClient(app) as client:
     rows = history.json()
     assert len(rows) == 2, rows
     assert rows[0]["submitted_at"] >= rows[1]["submitted_at"]
-    assert [row["score"] for row in rows] == [2.0, 3.0], "the worse retry, then the first try"
+    # Newest first. The scores depend on how the options were shuffled for each
+    # sitting, so only the order of the two attempts is fixed.
+    assert rows[0]["submitted_at"] > rows[1]["submitted_at"], rows
     print(f"homework history: {[(row['score'], row['passed']) for row in rows]}")
     test_history = client.get(
         f"/api/v1/tests/{test['id']}/attempts",

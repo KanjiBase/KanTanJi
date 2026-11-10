@@ -2,10 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../api/client';
-import { importDeck, readCsvDeck, type CsvDeck, type ImportedDeck } from '../api/decks';
+import { importDeck, previewImport, type ImportPreview, type ImportedDeck } from '../api/decks';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
+import KanjiBaseMatches, { choicesToSend, type Choices } from '../components/KanjiBaseMatches';
 import OptionRow from '../components/OptionRow';
 import Screen from '../components/Screen';
 import TextField from '../components/TextField';
@@ -50,14 +51,17 @@ function formatOf(text: string): 'json' | 'csv' | null {
   return start.startsWith('[') || start.startsWith('{') ? 'json' : 'csv';
 }
 
-/** What the server made of a pasted or chosen sheet. */
+/**
+ * What the server made of a pasted or chosen file: for a sheet, the deck it
+ * reads out of it; for either format, the kanji KanjiBase also has.
+ */
 type SheetState =
   | { status: 'idle' }
   | { status: 'reading' }
-  | { status: 'read'; text: string; result: CsvDeck }
+  | { status: 'read'; text: string; result: ImportPreview }
   | { status: 'failed'; message: string };
 
-/** How long typing must pause before a sheet is sent to be read. */
+/** How long typing must pause before a file is sent to be read. */
 const SHEET_DELAY_MS = 400;
 
 const FILE_EXTENSION = /\.(json|csv|tsv|txt)$/i;
@@ -81,6 +85,8 @@ export default function DeckImportScreen() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<ImportedDeck | null>(null);
   const [sheet, setSheet] = useState<SheetState>({ status: 'idle' });
+  //-- Per kanji KanjiBase also has: what to take from it. Empty = keep mine.
+  const [choices, setChoices] = useState<Choices>({});
 
   const format = formatOf(raw);
 
@@ -113,17 +119,24 @@ export default function DeckImportScreen() {
     return { ok: true, entries: parsed, kanji, words };
   }, [raw, format, t]);
 
-  // A sheet is read by the server, with the same conventions KanjiBase uses
-  // for the original spreadsheets, rather than by a second parser here.
+  // The file goes to the server: a sheet is read there, with the same
+  // conventions KanjiBase uses for the original spreadsheets, and either
+  // format's kanji are compared with the library (KanjiBase's) — so the
+  // learner can choose what to take from it before importing.
+  const jsonEntries = format === 'json' && preview?.ok ? preview.entries : null;
   useEffect(() => {
-    if (format !== 'csv') {
+    setChoices({});
+    if (format !== 'csv' && jsonEntries === null) {
       setSheet({ status: 'idle' });
       return;
     }
     const controller = new AbortController();
     setSheet({ status: 'reading' });
     const timer = setTimeout(() => {
-      readCsvDeck(raw, controller.signal)
+      previewImport(
+        format === 'csv' ? { format: 'csv', text: raw } : { format: 'json', entries: jsonEntries ?? [] },
+        controller.signal,
+      )
         .then((result) => {
           if (!controller.signal.aborted) setSheet({ status: 'read', text: raw, result });
         })
@@ -139,7 +152,7 @@ export default function DeckImportScreen() {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [raw, format, t]);
+  }, [raw, format, jsonEntries, t]);
 
   /** The deck document to import, once there is a usable one. */
   const entries: unknown[] | null =
@@ -205,6 +218,8 @@ export default function DeckImportScreen() {
         title: title.trim(),
         entries,
         asLibrary: destination === 'library',
+        kanjibase:
+          sheet.status === 'read' && sheet.text === raw ? choicesToSend(sheet.result.matches, choices) : [],
       });
       setDone(result);
     } catch (err) {
@@ -222,6 +237,7 @@ export default function DeckImportScreen() {
     setDone(null);
     setError(null);
     setSheet({ status: 'idle' });
+    setChoices({});
   };
 
   if (done) {
@@ -310,6 +326,22 @@ export default function DeckImportScreen() {
           )}
         </View>
       </Card>
+
+      {sheet.status === 'read' &&
+      sheet.text === raw &&
+      (sheet.result.matches.length > 0 || sheet.result.unchanged_count > 0) ? (
+        <Card>
+          <View style={styles.block}>
+            <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('import.kb.title')}</Text>
+            <KanjiBaseMatches
+              matches={sheet.result.matches}
+              unchanged={sheet.result.unchanged_count}
+              choices={choices}
+              onChange={setChoices}
+            />
+          </View>
+        </Card>
+      ) : null}
 
       <Card>
         <View style={styles.block}>

@@ -2,14 +2,21 @@
 
 Shape of the data:
 
-* ``Kanji`` is global — one row per character, with its readings.
-* A built-in ``Deck`` teaches an ordered list of kanji (``DeckKanji``), and each
-  of those pairs owns the vocabulary that deck uses to teach it (``VocabItem``).
-  Vocabulary hangs off the deck/kanji pair rather than off the kanji, because a
-  different deck may teach the same kanji with different words.
-* A custom ``Deck`` stores *references* into its source deck: whole kanji in
-  ``deck_selected_kanji`` and individual words in ``deck_selected_vocab``. It
-  never copies rows, so it cannot drift from the source.
+* ``Kanji`` is global — one row per character, with its readings. Its data is
+  KanjiBase's: only the library sync writes it.
+* A content ``Deck`` (library or personal) teaches an ordered list of kanji
+  (``DeckKanji``), and each of those pairs owns the vocabulary that deck uses to
+  teach it (``VocabItem``). Vocabulary hangs off the deck/kanji pair rather than
+  off the kanji, because a different deck may teach the same kanji with
+  different words. A personal deck may also carry its own readings and meaning
+  for a kanji on that pair; left empty, the shared ``Kanji`` row's apply.
+* A deck's words written without kanji live in its *kana section*: one
+  ``DeckKanji`` with no kanji.
+* A custom ``Deck`` stores *references* into one or more content decks
+  (``deck_sources``): whole sections in ``deck_selected_entries`` and single
+  words in ``deck_selected_vocab``. It never copies rows, so it cannot drift
+  from its sources, and since a custom deck is never a source, references are
+  one level deep and cannot loop.
 """
 
 from __future__ import annotations
@@ -20,6 +27,7 @@ from datetime import date, datetime
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Column,
     Date,
     DateTime,
@@ -130,12 +138,39 @@ class Kanji(Base):
     )
 
 
-#: Custom deck selection: every word belonging to this kanji is included.
-deck_selected_kanji = Table(
-    "deck_selected_kanji",
+#: The decks a custom deck draws from, in the order its builder lists them.
+#: Only library and personal decks may be sources, and a deck is never its own:
+#: both are enforced by a trigger as well as by ``DeckCatalog``. Removing a
+#: source drops just this row; a trigger deletes a custom deck left with none.
+deck_sources = Table(
+    "deck_sources",
     Base.metadata,
     Column("deck_id", Uuid, ForeignKey("decks.id", ondelete="CASCADE"), primary_key=True),
-    Column("kanji_id", Integer, ForeignKey("kanji.id", ondelete="CASCADE"), primary_key=True),
+    Column(
+        "source_deck_id",
+        Uuid,
+        ForeignKey("decks.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
+    Column("position", Integer, nullable=False, default=0),
+    CheckConstraint("deck_id <> source_deck_id", name="not_own_source"),
+)
+
+#: Custom deck selection: every word of this section of a source deck (one
+#: kanji, or the kana section) is included. A ``DeckKanji`` belongs to exactly
+#: one deck, so the same kanji taken from two sources stays two selections.
+deck_selected_entries = Table(
+    "deck_selected_entries",
+    Base.metadata,
+    Column("deck_id", Uuid, ForeignKey("decks.id", ondelete="CASCADE"), primary_key=True),
+    Column(
+        "deck_kanji_id",
+        Integer,
+        ForeignKey("deck_kanji.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
 )
 
 #: Custom deck selection: these individual words are included.
@@ -162,9 +197,6 @@ class Deck(Base, TimestampMixin):
     owner_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
-    source_deck_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("decks.id", ondelete="CASCADE"), index=True
-    )
     #: Set when a teacher shares the deck with a class; everyone in that class
     #: can then see and practise it.
     classroom_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -183,15 +215,12 @@ class Deck(Base, TimestampMixin):
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     owner: Mapped["User | None"] = relationship(back_populates="decks")
-    source_deck: Mapped["Deck | None"] = relationship(remote_side=[id])
 
     entries: Mapped[list["DeckKanji"]] = relationship(
         back_populates="deck",
         cascade="all, delete-orphan",
         order_by="DeckKanji.position",
     )
-    selected_kanji: Mapped[list[Kanji]] = relationship(secondary=deck_selected_kanji)
-    selected_vocab: Mapped[list["VocabItem"]] = relationship(secondary=deck_selected_vocab)
     lessons: Mapped[list["DeckLesson"]] = relationship(
         back_populates="deck",
         cascade="all, delete-orphan",
@@ -223,7 +252,12 @@ class DeckLesson(Base):
 
 
 class DeckKanji(Base):
-    """One kanji as taught by one deck, owning that deck's words for it."""
+    """One kanji as taught by one deck, owning that deck's words for it.
+
+    With no kanji it is the deck's **kana section**: the words written without
+    kanji (あっさり). At most one per deck, and only personal decks have one —
+    KanjiBase files kana words under an anchor kanji in its courses.
+    """
 
     __tablename__ = "deck_kanji"
 
@@ -231,8 +265,9 @@ class DeckKanji(Base):
     deck_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("decks.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    kanji_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("kanji.id", ondelete="RESTRICT"), nullable=False, index=True
+    #: Null for the kana section.
+    kanji_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("kanji.id", ondelete="RESTRICT"), index=True
     )
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     #: The lesson that teaches this kanji, for course decks. Null otherwise.
@@ -240,16 +275,34 @@ class DeckKanji(Base):
         Integer, ForeignKey("deck_lessons.id", ondelete="SET NULL"), index=True
     )
 
+    # --- this deck's own data for the kanji (personal decks) ---
+    #: Readings and meaning this deck gives the kanji. Null means "the shared
+    #: kanji row's", which is KanjiBase's — so a deck that takes KanjiBase's data
+    #: follows later library syncs. Library decks always leave them null.
+    kunyomi: Mapped[list[str] | None] = mapped_column(JSONB)
+    onyomi: Mapped[list[str] | None] = mapped_column(JSONB)
+    meanings: Mapped[dict[str, str] | None] = mapped_column(JSONB)
+
     deck: Mapped[Deck] = relationship(back_populates="entries")
     lesson: Mapped["DeckLesson | None"] = relationship(lazy="joined")
-    kanji: Mapped[Kanji] = relationship(lazy="joined")
+    kanji: Mapped[Kanji | None] = relationship(lazy="joined")
     vocab: Mapped[list["VocabItem"]] = relationship(
         back_populates="entry",
         cascade="all, delete-orphan",
         order_by="VocabItem.position",
     )
 
-    __table_args__ = (UniqueConstraint("deck_id", "kanji_id", name="uq_deck_kanji_deck_id_kanji_id"),)
+    __table_args__ = (
+        UniqueConstraint("deck_id", "kanji_id", name="uq_deck_kanji_deck_id_kanji_id"),
+        # Postgres treats nulls as distinct, so the constraint above does not
+        # stop a second kana section; this does.
+        Index(
+            "uq_deck_kanji_kana_section",
+            "deck_id",
+            unique=True,
+            postgresql_where=kanji_id.is_(None),
+        ),
+    )
 
 
 class VocabItem(Base):

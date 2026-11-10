@@ -22,7 +22,9 @@ class RubySegment(BaseModel):
 class VocabItem(BaseModel):
     id: str = Field(description="Public id of the vocabulary row (a UUID).")
     deck_id: str = Field(description="Public id of the deck this word is stored in.")
-    kanji: str = Field(description="The kanji this vocabulary item belongs to.")
+    kanji: str = Field(
+        description="The kanji this vocabulary item belongs to; empty for a word written without kanji."
+    )
     tango_raw: str = Field(description="Original markup, e.g. '一<いち>年<ねん>生<せい>'.")
     surface: str = Field(description="The word without furigana markup, e.g. '一年生'.")
     reading: str = Field(description="Full kana reading, e.g. 'いちねんせい'.")
@@ -47,7 +49,11 @@ class VocabItem(BaseModel):
 
 
 class KanjiEntry(BaseModel):
+    #: The kanji; empty for the kana section.
     kanji: str
+    #: The deck's kana section: its words written without kanji. At most one
+    #: per deck, always last, and never counted as a kanji.
+    kana: bool = False
     kunyomi: list[str] = []
     onyomi: list[str] = []
     meanings: dict[str, str] = {}
@@ -81,7 +87,10 @@ class DeckMeta(BaseModel):
     #: True when the user who asked owns it. A deck shared with your class is
     #: visible but not yours.
     is_owner: bool = False
-    #: For custom decks, the public id of the deck their selections point into.
+    #: For custom decks, the public ids of the decks their selections point
+    #: into, in order. ``source_deck_id`` is the first of them, kept for clients
+    #: from before a custom deck could have several.
+    source_deck_ids: list[str] = []
     source_deck_id: str | None = None
     #: Course decks synced from KanjiBase: how many lessons, and which release.
     lesson_count: int = 0
@@ -107,6 +116,7 @@ class Deck(BaseModel):
     is_custom: bool = False
     kind: str = "library"
     is_owner: bool = False
+    source_deck_ids: list[str] = []
     source_deck_id: str | None = None
     lessons: list[Lesson] = []
     release: str | None = None
@@ -138,11 +148,12 @@ class Deck(BaseModel):
             id=self.id,
             db_id=self.db_id,
             title=self.title,
-            kanji_count=len(self.entries),
+            kanji_count=sum(1 for entry in self.entries if not entry.kana),
             vocab_count=len(self.vocab),
             is_custom=self.is_custom,
             kind=self.kind,
             is_owner=self.is_owner,
+            source_deck_ids=self.source_deck_ids,
             source_deck_id=self.source_deck_id,
             lesson_count=len(self.lessons),
             release=self.release,

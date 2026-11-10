@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -26,6 +26,8 @@ class DeckSummary(BaseModel):
     #: True when it owns its own kanji and words, so it can be a source to
     #: build a custom deck out of.
     can_be_source: bool
+    #: A custom deck's sources, in order; ``source_deck_id`` is the first.
+    source_deck_ids: list[str] = []
     source_deck_id: str | None
     #: Course decks synced from KanjiBase: lesson count and release tag.
     lesson_count: int = 0
@@ -61,19 +63,44 @@ class DeckDetailResponse(DeckSummary):
         )
 
 
-class CreateCustomDeckRequest(BaseModel):
-    title: str = Field(min_length=1, max_length=64)
-    source_deck_id: str
-    #: Kanji whose whole vocabulary goes in.
-    kanji: list[str] = []
+class SourcePick(BaseModel):
+    """What a custom deck takes from one source deck."""
+
+    deck_id: str
+    #: Kanji whose whole vocabulary goes in; ``""`` is the kana section.
+    kanji: list[str] = Field(default=[], max_length=5000)
     #: Individually picked words, by vocab item id.
+    vocab_ids: list[str] = Field(default=[], max_length=20000)
+
+
+class CreateCustomDeckRequest(BaseModel):
+    """``sources`` lists every deck it is built from. A client from before a
+    deck could have several sends ``source_deck_id``, ``kanji`` and
+    ``vocab_ids`` instead, which mean one source."""
+
+    title: str = Field(min_length=1, max_length=64)
+    sources: list[SourcePick] | None = None
+    source_deck_id: str | None = None
+    kanji: list[str] = []
     vocab_ids: list[str] = []
+
+    def picks(self) -> list[SourcePick]:
+        if self.sources is not None:
+            return self.sources
+        if self.source_deck_id is None:
+            return []
+        return [SourcePick(deck_id=self.source_deck_id, kanji=self.kanji, vocab_ids=self.vocab_ids)]
 
 
 class UpdateCustomDeckRequest(BaseModel):
-    """Every field is optional; omitted ones are left as they are."""
+    """Every field is optional; omitted ones are left as they are.
+
+    ``sources`` replaces the sources and what is taken from each. The older
+    ``kanji`` / ``vocab_ids`` replace the selection from the first source.
+    """
 
     title: str | None = Field(default=None, min_length=1, max_length=64)
+    sources: list[SourcePick] | None = None
     kanji: list[str] | None = None
     vocab_ids: list[str] | None = None
 
@@ -82,16 +109,27 @@ class CustomDeckResponse(BaseModel):
     """The saved deck, plus the selections that produced it."""
 
     deck: DeckSummary
+    sources: list[SourcePick] = []
+    #: Every source's selections together, for clients from before a deck
+    #: could have several sources.
     kanji: list[str]
     vocab_ids: list[str]
 
 
-class ImportDeckRequest(BaseModel):
-    """Import a deck in the project's JSON format.
+class KanjiChoice(BaseModel):
+    """What to take from KanjiBase (the library) for one imported kanji."""
 
-    An existing library deck with the same slug is replaced, which makes
-    importing an edited export the natural way to update a deck.
-    """
+    kanji: str = Field(min_length=1, max_length=8)
+    #: KanjiBase's readings instead of the file's.
+    readings: bool = False
+    #: KanjiBase's meaning instead of the file's.
+    meaning: bool = False
+    #: KanjiBase's words the file lacks: all (``true``), or these KanjiBase ids.
+    words: bool | list[str] = False
+
+
+class ImportDeckRequest(BaseModel):
+    """Import a deck in the project's JSON format, as a deck of one's own."""
 
     slug: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._-]+$")
     title: str | None = Field(default=None, max_length=128)
@@ -102,6 +140,57 @@ class ImportDeckRequest(BaseModel):
     entries: list[dict[str, Any]] = Field(
         description="The deck document: a list of {kanji, kunyomi, onyomi, vocab}."
     )
+    #: Per kanji the library also teaches, what to take from it. Anything
+    #: not listed keeps the file's data. The server matches the library again
+    #: itself; this only says which of its matches to apply.
+    kanjibase: list[KanjiChoice] = Field(default=[], max_length=5000)
+
+
+class ImportPreviewRequest(BaseModel):
+    """A deck to read and match against the library, without saving it."""
+
+    format: Literal["json", "csv"]
+    #: The CSV text, or a JSON file's text.
+    text: str | None = Field(default=None, max_length=2_000_000)
+    #: A JSON document already parsed by the client, instead of ``text``.
+    entries: list[dict[str, Any]] | None = None
+
+
+class LibraryKanjiPublic(BaseModel):
+    kunyomi: list[str]
+    onyomi: list[str]
+    meanings: dict[str, str]
+
+
+class FileKanjiPublic(BaseModel):
+    kunyomi: list[str]
+    onyomi: list[str]
+    #: The file's meaning for the kanji, if it gives one.
+    meaning: str = ""
+
+
+class ExtraWordPublic(BaseModel):
+    kb_entity_id: str
+    tango: str
+    surface: str
+    reading: str
+    imi: str
+    meanings: dict[str, str] = {}
+    labels: list[str] = []
+
+
+class KanjiMatchPublic(BaseModel):
+    """An imported kanji the library also teaches, and how the two compare."""
+
+    kanji: str
+    #: The library courses that teach it.
+    courses: list[str]
+    library: LibraryKanjiPublic
+    file: FileKanjiPublic
+    readings_differ: bool
+    meaning_differs: bool
+    #: The library's words for it that the file does not have.
+    extra_words: list[ExtraWordPublic]
 
 
 class CsvDeckRequest(BaseModel):
@@ -125,9 +214,20 @@ class CsvDeckResponse(BaseModel):
     entries: list[dict[str, Any]]
     kanji_count: int
     word_count: int
+    #: Of those, words written without kanji (the kana section).
+    kana_word_count: int = 0
     #: The first problems found; `issue_count` says how many there were.
     issues: list[CsvIssuePublic]
     issue_count: int
+
+
+class ImportPreviewResponse(CsvDeckResponse):
+    """The deck as it would be imported, and its kanji the library also has."""
+
+    #: Kanji with something to decide, in the file's order.
+    matches: list[KanjiMatchPublic] = []
+    #: Kanji the library also has, with the same data and no new words.
+    unchanged_count: int = 0
 
 
 class ImportDeckResponse(BaseModel):

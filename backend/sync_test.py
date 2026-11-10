@@ -206,6 +206,112 @@ with TestClient(app) as client:
     assert result["status"] == "applied" and result["score"] == 0.0, result
     print("a meaning sent for meaning -> word scores 0")
 
+    # ------------------------------------- practice: meaning -> word, written --
+    print("\n--- practice, meaning -> word, written ---")
+    by_reading, by_kanji, one_short, as_meaning, unanswered = readable
+    answers = [
+        {"vocab_id": by_reading["id"], "text": by_reading["reading"]},
+        # Typed with an IME: the kanji are just as right.
+        {"vocab_id": by_kanji["id"], "text": by_kanji["surface"]},
+        {"vocab_id": one_short["id"], "text": one_short["reading"][:-1]},
+        {"vocab_id": as_meaning["id"], "text": as_meaning["imi"]},
+        {"vocab_id": unanswered["id"], "text": ""},
+    ]
+    result = sync(
+        student,
+        [
+            op(
+                "practice.finished",
+                deck_id=DECK,
+                mode="imi_to_reading",
+                completed_at=now().isoformat(),
+                answers=answers,
+            )
+        ],
+    )["results"][0]
+    print(f"graded {result['score']}/{result['max_score']}")
+    assert result["status"] == "applied", result
+    assert (result["score"], result["max_score"]) == (2.5, 5.0), result
+
+    # Words with no kanji, in a deck of one's own: a synonym is right, and
+    # katakana may be typed in hiragana.
+    kana_deck = client.post(
+        "/api/v1/decks/import",
+        json={
+            "slug": "sync-kana",
+            "title": "Kana words",
+            "entries": [
+                {"kanji": "一", "vocab": [{"tango": "一<いち>", "imi": "jedna"}]},
+                {
+                    "kanji": "",
+                    "vocab": [
+                        {"tango": "ちょっと", "imi": "trochu, chvilku"},
+                        {"tango": "すこし", "imi": "trochu"},
+                        {"tango": "テレビ", "imi": "televize"},
+                    ],
+                },
+            ],
+        },
+        headers=student["auth"],
+    ).json()["deck"]
+    kana_items = {
+        item["surface"]: item
+        for entry in client.get(f"/api/v1/decks/{kana_deck['id']}", headers=student["auth"]).json()["entries"]
+        if entry["kana"]
+        for item in entry["vocab"]
+    }
+    result = sync(
+        student,
+        [
+            op(
+                "practice.finished",
+                deck_id=kana_deck["id"],
+                mode="imi_to_reading",
+                completed_at=now().isoformat(),
+                answers=[
+                    {"vocab_id": kana_items["ちょっと"]["id"], "text": "すこし"},
+                    {"vocab_id": kana_items["テレビ"]["id"], "text": "てれび"},
+                    {"vocab_id": kana_items["すこし"]["id"], "text": "すこ"},
+                ],
+            )
+        ],
+    )["results"][0]
+    assert result["status"] == "applied" and result["score"] == 2.5, result
+    print("kana words: a synonym and katakana typed in hiragana are right; one kana short is half")
+    for mode, answer in [
+        ("imi_to_tango", {"chosen_word": "ちょっと"}),
+        ("tango_to_imi", {"chosen_meaning": "trochu, chvilku"}),
+    ]:
+        result = sync(
+            student,
+            [
+                op(
+                    "practice.finished",
+                    deck_id=kana_deck["id"],
+                    mode=mode,
+                    completed_at=now().isoformat(),
+                    answers=[{"vocab_id": kana_items["ちょっと"]["id"], **answer}],
+                )
+            ],
+        )["results"][0]
+        assert result["status"] == "applied" and result["score"] == 1.0, (mode, result)
+    # Word -> reading never asks a kana word, so a session claiming one is refused.
+    result = sync(
+        student,
+        [
+            op(
+                "practice.finished",
+                deck_id=kana_deck["id"],
+                mode="tango_to_reading",
+                completed_at=now().isoformat(),
+                answers=[{"vocab_id": kana_items["ちょっと"]["id"], "text": "ちょっと"}],
+            )
+        ],
+    )["results"][0]
+    assert result["status"] == "rejected", result
+    print("kana words are graded in both choice exercises; word -> reading refuses them")
+    assert client.delete(f"/api/v1/decks/{kana_deck['id']}", headers=student["auth"]).status_code == 204
+
     # ------------------------------------------------------------ rejected --
     print("\n--- rejections ---")
     good = op(
