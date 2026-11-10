@@ -26,6 +26,7 @@ import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Column,
@@ -34,6 +35,7 @@ from sqlalchemy import (
     Enum,
     Float,
     ForeignKey,
+    Identity,
     Index,
     Integer,
     SmallInteger,
@@ -45,7 +47,7 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy import false as sa_false
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, utcnow
@@ -794,3 +796,79 @@ class SyncReceipt(Base):
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )
+
+
+# --------------------------------------------------------------------------
+# Statistics
+# --------------------------------------------------------------------------
+class AnswerEvent(Base):
+    """One graded answer: the raw material of every statistic.
+
+    Written by ``StatsRecorder`` wherever the server grades — practice synced
+    from a device, and each question of a test — and never changed afterwards.
+    The word is a snapshot (``word``, ``reading``, ``meaning``) rather than a
+    foreign key, because words are replaced by a library resync and decks get
+    deleted, and a learner's history should outlive both.
+    """
+
+    __tablename__ = "answer_events"
+    __table_args__ = (
+        CheckConstraint("credit >= 0 AND credit <= 1", name="ck_answer_events_credit"),
+        Index("ix_answer_events_user_id_answered_at", "user_id", "answered_at"),
+        Index("ix_answer_events_kanji", "kanji", postgresql_using="gin"),
+        Index("ix_answer_events_test_id_question_id", "test_id", "question_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    #: When it was answered: for synced practice, the device's time clamped the
+    #: way the sync clamps it; for a test, when the paper was handed in.
+    answered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    #: ``practice``, ``homework`` or ``test``.
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    #: Groups the answers of one session: the sync operation's id, or a fresh
+    #: id per handed-in test.
+    attempt_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    deck_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("decks.id", ondelete="SET NULL"), index=True
+    )
+    assignment_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("assignments.id", ondelete="SET NULL"), index=True
+    )
+    test_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("tests.id", ondelete="SET NULL")
+    )
+    question_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("test_questions.id", ondelete="SET NULL"), index=True
+    )
+    #: The exercise's generator key, or ``test``.
+    mode: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: The word asked. No foreign key: the row may be gone by the time anyone
+    #: reads this. ``kb_entity_id`` names the same KanjiBase word in any deck.
+    vocab_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    kb_entity_id: Mapped[str | None] = mapped_column(String(64))
+    #: The word (a test: the question's prompt), its reading and its meaning
+    #: (a test: the model answer, and the note under the prompt).
+    word: Mapped[str] = mapped_column(Text, nullable=False)
+    reading: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    meaning: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    #: Every kanji in the word; empty for a word written in kana.
+    kanji: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, default=list, server_default="{}"
+    )
+    #: The kanji the mistake falls on. Empty when the answer was right.
+    blamed: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, default=list, server_default="{}"
+    )
+    #: The server's grade, 0..1 (½ for one character off).
+    credit: Mapped[float] = mapped_column(Float, nullable=False)
+    #: What was typed or picked.
+    given: Mapped[str] = mapped_column(String(200), nullable=False, default="", server_default="")
+    #: Kinds of mistake (``app.services.mistakes.MISTAKE_KINDS``).
+    mistakes: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, default=list, server_default="{}"
+    )
+    #: A wrong choice: the word the picked option belongs to.
+    confused_with: Mapped[str | None] = mapped_column(Text)

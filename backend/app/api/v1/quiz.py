@@ -1,10 +1,18 @@
 from __future__ import annotations
 
 import logging
+import uuid
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, status
 
-from app.api.deps import AssessmentServiceDep, OptionalUserDep, QuizServiceDep, SessionDep
+from app.api.deps import (
+    AssessmentServiceDep,
+    OptionalUserDep,
+    QuizServiceDep,
+    SessionDep,
+    StatsRecorderDep,
+)
 from app.schemas.quiz import (
     AnswerRequest,
     AnswerWord,
@@ -72,6 +80,7 @@ async def answer_question(
     payload: AnswerRequest,
     quiz: QuizServiceDep,
     assessments: AssessmentServiceDep,
+    stats: StatsRecorderDep,
     db: SessionDep,
     user: OptionalUserDep,
 ) -> AnswerResponse:
@@ -108,6 +117,12 @@ async def answer_question(
         except AssessmentError as exc:
             logger.warning("Could not record test attempt at %s: %s", session.test_id, exc)
 
+    # The whole session for the statistics, once, on its last answer.
+    if session.is_finished and user is not None:
+        await stats.session(
+            user_id=uuid.UUID(user.id), session=session, answered_at=datetime.now(timezone.utc)
+        )
+
     await db.commit()
 
     return AnswerResponse(
@@ -135,6 +150,7 @@ async def submit_test(
     payload: SubmitTestRequest,
     quiz: QuizServiceDep,
     assessments: AssessmentServiceDep,
+    stats: StatsRecorderDep,
     db: SessionDep,
     user: OptionalUserDep,
 ) -> TestResultResponse:
@@ -169,6 +185,12 @@ async def submit_test(
             )
         except AssessmentError as exc:
             logger.warning("Could not record test attempt at %s: %s", session.test_id, exc)
+
+    # Every question, for the teacher's question analysis and the statistics.
+    if user is not None:
+        await stats.session(
+            user_id=uuid.UUID(user.id), session=session, answered_at=datetime.now(timezone.utc)
+        )
 
     await db.commit()
 

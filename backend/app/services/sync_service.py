@@ -57,6 +57,7 @@ from app.services.generators.base import GeneratorContext, usable_vocab
 from app.services.generators.imi_to_reading import accepted_forms, written_word_pool
 from app.services.generators.imi_to_tango import meaning_to_word_pool
 from app.services.kana import contains_kanji, diff_readings, is_typable_reading, normalise_reading
+from app.services.stats_recorder import GradedAnswer, StatsRecorder
 
 logger = logging.getLogger(__name__)
 
@@ -86,8 +87,10 @@ class SyncService:
         garden: GardenService,
         assessments: AssessmentService,
         settings: Settings,
+        stats: StatsRecorder | None = None,
     ) -> None:
         self._session = session
+        self._stats = stats or StatsRecorder(session)
         self._receipts = receipts
         self._decks = decks
         self._garden = garden
@@ -198,24 +201,24 @@ class SyncService:
             raise Rejected("This practice had more questions than allowed.")
 
         pool = _eligible(deck, op.mode, op.lesson_keys, op.max_level, op.meaning_language)
-        credits: list[float] = []
+        graded: list[GradedAnswer] = []
         for answer in op.answers:
             item = pool.get(answer.vocab_id)
             if item is None:
                 # Either it was never in this deck, or the deck has changed since.
                 # Both mean the session can no longer be checked honestly.
                 raise Rejected("The deck has changed since this practice, so it was not counted.")
-            credits.append(
-                _grade(
-                    item,
-                    op.mode,
-                    answer.chosen_meaning,
-                    answer.text,
-                    op.meaning_language,
-                    chosen_word=answer.chosen_word,
-                    pool=list(pool.values()),
-                )
+            credit, compared_with = _grade(
+                item,
+                op.mode,
+                answer.chosen_meaning,
+                answer.text,
+                op.meaning_language,
+                chosen_word=answer.chosen_word,
+                pool=list(pool.values()),
             )
+            graded.append(GradedAnswer(answer, item, credit, compared_with))
+        credits = [entry.credit for entry in graded]
 
         score = float(sum(credits))
         max_score = float(len(credits))
@@ -243,6 +246,19 @@ class SyncService:
             submission = await self._assessments.record_attempt(
                 assignment, user, score=score, max_score=max_score, completed_at=completed_at
             )
+
+        # Every answer, for the statistics. Inside this operation's savepoint:
+        # a rejected operation records nothing, and a replay never gets here.
+        await self._stats.practice(
+            user_id=uuid.UUID(user.id),
+            attempt_id=op.op_id,
+            deck=deck,
+            mode=op.mode,
+            language=op.meaning_language,
+            graded=graded,
+            answered_at=completed_at,
+            assignment_id=assignment.id if assignment is not None else None,
+        )
 
         return OperationResult(
             op_id=str(op.op_id),
@@ -328,34 +344,38 @@ def _grade(
     *,
     chosen_word: str | None = None,
     pool: list[VocabItem] | None = None,
-) -> float:
+) -> tuple[float, str | None]:
+    """The credit for one answer, and the form a typed answer was compared
+    with (``None`` for a choice) — which the statistics need to tell what kind
+    of mistake it was."""
     if mode == "imi_to_reading":
         # The word written in kana: its reading, its kanji, or a word meaning
         # the same — the forms the generator accepted (``accepted_forms``).
         if not normalise_reading(typed or ""):
-            return 0.0
-        return grade_typed(
+            return 0.0, item.reading
+        grade = grade_typed(
             typed or "",
             item.reading,
             accepted=accepted_forms(item, pool or [item], lambda word: word.meaning_in(language)),
-        ).credit
+        )
+        return grade.credit, grade.compared_with
     if mode == "imi_to_tango":
         # The options were words; the right one is written the same as the word
         # asked for. By surface, not by row: the same word listed under another
         # of its kanji is just as right.
-        return FULL_CREDIT if chosen_word and chosen_word.strip() == item.surface else 0.0
+        return (FULL_CREDIT if chosen_word and chosen_word.strip() == item.surface else 0.0), None
     if mode == "tango_to_imi":
         # The options were meanings, in the language the learner chose; one is
         # right exactly when it means the same as the word. Compared the way
         # the generator keeps them distinct.
         expected = item.meaning_in(language)
-        return FULL_CREDIT if chosen and _meaning(chosen) == _meaning(expected) else 0.0
+        return (FULL_CREDIT if chosen and _meaning(chosen) == _meaning(expected) else 0.0), None
 
     answer = normalise_reading(typed or "")
     if not answer:
-        return 0.0
+        return 0.0, item.reading
     distance, _ = diff_readings(answer, item.reading)
-    return credit_for(distance)
+    return credit_for(distance), item.reading
 
 
 def _meaning(value: str) -> str:

@@ -121,6 +121,42 @@ The answer key never reaches a student. They get the questions with `expected_te
 the extra answers and `is_correct` stripped out. After handing in, they see only the answer they were
 compared with, never a pattern.
 
+### Statistics
+
+Every answer the server grades is recorded: practice synced from a device, homework, and each
+question of a test. From those answers the app works out how someone is doing.
+
+- **My progress** (in the menu) is your own: answers and accuracy over time, per exercise, a streak
+  of practised days, and your kanji grouped as **weak**, **still learning**, **strong**, or **too few
+  answers to judge**. Pick a kanji for its words, the mistakes made on it, and what it was mixed up
+  with.
+- **Common mistakes** are sorted into kinds, each shown with real examples:
+  - another reading of the kanji (なまと for 生徒);
+  - a missing or extra ゛/゜;
+  - a missing っ;
+  - a missing or extra long vowel;
+  - small ゃゅょ written full-size;
+  - in the choice exercises, a word mixed up with one sharing a kanji (学生 ↔ 先生) or read the
+    same way (橋 ↔ 箸).
+- **A mistake counts only against the kanji it fell on**: 一年生 read いちねんしょう is a miss for 生,
+  not for 一 or 年, because the furigana say which part of the reading belongs to which kanji.
+- **A teacher sees each class**, from its page:
+  - **kanji to revisit**: those at least a third of the students who practised them are weak on;
+  - the class's common mistakes and mix-ups;
+  - accuracy per **lesson** once a course is chosen;
+  - one row per student, flagging anyone who has not practised for a week, has low accuracy, or is
+    getting worse. Each student opens to their full statistics.
+- **A test's question analysis** (Homework → Tests) shows how each question went and the wrong
+  answers given most often.
+- **Filters:** 7, 30 or 90 days, a year, or all time, and optionally one deck's kanji.
+
+**Who sees what.** A teacher sees a student's results **from the day they joined the class**, and
+only while they are in it. Students are told so when they join and on the class page. Deleting an
+account deletes its answers.
+
+Statistics start empty: answers were not stored before. `python -m app.cli seed-stats` fills a demo
+class with six weeks of made-up practice, for development.
+
 ### Languages and themes
 
 The whole interface is available in **English and Czech**, picked up from the device on first run
@@ -577,6 +613,7 @@ decks ──< deck_selected_vocab >── vocab_items    …and single words
 users ──1 gardens ──< garden_items >── plants
              └──< garden_inventory >── plants      (items on the shelf)
 users ──< practice_days                            (streak, per local day)
+users ──< answer_events                            (every graded answer, for the statistics)
 users ──< chest_drops >── plants                   (what each chest gave)
 
 users ──< classrooms ──< classroom_members >── users
@@ -640,6 +677,7 @@ python -m app.cli export <deck> -o out.json
 python -m app.cli decks [--json]          # list what is in the database
 python -m app.cli users                   # list accounts and roles
 python -m app.cli set-role <user> admin   # the only way to make an administrator
+python -m app.cli seed-stats              # a demo class with six weeks of practice (development)
 ```
 
 ### API (manages your own decks)
@@ -745,6 +783,10 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | GET | `/assignments/{id}/attempts?student_id=` | teacher | Every attempt one student made, newest first |
 | POST | `/assignments/{id}/attempts` | ✔ | Start an attempt at test homework (deck homework is played on the device) |
 | POST | `/sync` | ✔ | Hand in what a device queued offline: finished practice and homework, garden changes. One result per operation; safe to resend |
+| GET | `/stats/me?days=&deck_id=` | ✔ | Your own statistics (`days`: 7, 30, 90, 365, or 0 for all time) |
+| GET | `/stats/classrooms/{id}?days=&deck_id=` | teacher | A class you teach: every current member since they joined |
+| GET | `/stats/classrooms/{id}/students/{uid}?days=&deck_id=` | teacher | One student of that class |
+| GET | `/stats/tests/{id}` | teacher | A test of yours, question by question, with the common wrong answers |
 
 The answer key never ships with a question: choice questions hide which option is right, and reading
 questions send neither the reading nor the furigana. Both are revealed only in the response to an
@@ -970,6 +1012,8 @@ python live_teaching_check.py http://localhost:3000
 ```bash
 # Offline sync: receipts, re-grading, garden replay, offline homework, the deck ETag.
 python sync_test.py
+# Statistics: classifying mistakes, recording every graded answer, who sees what.
+python stats_test.py
 # The library from KanjiBase: stable ids across releases, lessons, both languages, archiving.
 python library_sync_test.py
 # KanjiBase itself (and the combined server), on SQLite by default.
