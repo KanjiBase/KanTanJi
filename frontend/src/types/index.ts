@@ -570,3 +570,149 @@ export type GardenState = {
   /** Recent days with streak practice, oldest first. */
   streak_days?: StreakDay[];
 };
+
+// --- statistics ------------------------------------------------------------
+/** Mirrors backend/app/schemas/stats.py. */
+export type KanjiStatus = 'weak' | 'learning' | 'strong' | 'few';
+export type StudentFlag = 'inactive' | 'low' | 'dropping';
+export type MistakeKind =
+  | 'other_reading'
+  | 'dakuten'
+  | 'small_tsu'
+  | 'long_vowel'
+  | 'small_kana'
+  | 'blank'
+  | 'wrong'
+  | 'shared_kanji'
+  | 'same_reading'
+  | 'other_choice';
+
+export type StatsThresholds = {
+  min_answers: number;
+  weak: number;
+  strong: number;
+  revisit_share: number;
+  min_student_answers: number;
+  inactive_days: number;
+  trend_days: number;
+};
+
+export type StatsTotals = {
+  answers: number;
+  accuracy: number | null;
+  active_days: number;
+  sessions: number;
+  kanji: number;
+  words: number;
+  streak: number | null;
+};
+
+export type SeriesPoint = { start: string; answers: number; accuracy: number | null };
+export type ModeStat = { mode: string; answers: number; accuracy: number | null };
+
+export type KanjiStat = {
+  kanji: string;
+  answers: number;
+  accuracy: number;
+  blamed: number;
+  status: KanjiStatus;
+  last_at: string;
+  mistakes: Record<string, number>;
+  students: number;
+  struggling: number;
+  lesson: string | null;
+};
+
+export type WordStat = {
+  key: string;
+  word: string;
+  reading: string;
+  meaning: string;
+  kanji: string[];
+  answers: number;
+  accuracy: number;
+  status: KanjiStatus;
+  typical_wrong: string | null;
+  typical_wrong_count: number;
+};
+
+export type MistakeExample = { word: string; expected: string; given: string; count: number };
+export type MistakeStat = { kind: MistakeKind; count: number; students: number; examples: MistakeExample[] };
+export type Confusion = {
+  word: string;
+  confused_with: string;
+  count: number;
+  kind: MistakeKind;
+  students: number;
+};
+
+export type LessonStat = {
+  key: string;
+  name: string;
+  position: number;
+  kanji_count: number;
+  practised: number;
+  answers: number;
+  accuracy: number | null;
+  weak: number;
+};
+
+export type StudentRow = {
+  student_id: string;
+  display_name: string;
+  username: string;
+  joined_at: string;
+  answers: number;
+  accuracy: number | null;
+  active_days: number;
+  last_at: string | null;
+  recent_accuracy: number | null;
+  previous_accuracy: number | null;
+  weak_kanji: number;
+  flags: StudentFlag[];
+};
+
+export type StatsReport = {
+  subject: {
+    kind: 'me' | 'student' | 'classroom';
+    id: string;
+    name: string;
+    joined_at: string | null;
+    member_count: number | null;
+  };
+  scope: { days: number | null; since: string | null; deck_id: string | null; deck_title: string | null };
+  thresholds: StatsThresholds;
+  totals: StatsTotals;
+  bucket: 'day' | 'week';
+  series: SeriesPoint[];
+  modes: ModeStat[];
+  kanji: KanjiStat[];
+  words: WordStat[];
+  mistakes: MistakeStat[];
+  confusions: Confusion[];
+  lessons: LessonStat[];
+  students: StudentRow[] | null;
+  revisit: string[] | null;
+};
+
+export type QuestionStat = {
+  question_id: string;
+  position: number;
+  prompt: string;
+  answer_type: 'choice' | 'text';
+  points: number;
+  answer: string;
+  answers: number;
+  average: number | null;
+  full_rate: number | null;
+  wrong_answers: { given: string; count: number }[];
+  kanji: string[];
+};
+
+export type TestStats = {
+  test_id: string;
+  title: string;
+  submissions: number;
+  students: number;
+  questions: QuestionStat[];
+};

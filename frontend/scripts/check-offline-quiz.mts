@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { entryLabel, isKanaEntry } from '../src/offline/kana.ts';
+import { containsKanji, entryLabel, isKanaEntry } from '../src/offline/kana.ts';
 import { buildOfflineSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
 import {
   meaningsTooClose,
@@ -403,7 +403,13 @@ async function main(): Promise<void> {
     ['コーヒー', 'káva'],
   ];
   const kanaSet = new Set(kanaWords.map(([surface]) => surface));
-  const kanaMeanings = new Set(kanaWords.map(([, meaning]) => meaning));
+  // The real deck may hold kana words of its own (anchored under a kanji, from
+  // KanjiBase), so "kana" is tested by script, not by membership in this list.
+  const kanaMeanings = new Set(
+    [...deck.entries.flatMap((entry) => entry.vocab), ...kanaWords.map(([surface, imi]) => ({ surface, imi }))]
+      .filter((word) => !containsKanji(word.surface))
+      .map((word) => word.imi),
+  );
   const withKana: DeckDetail = {
     ...deck,
     entries: [
@@ -442,14 +448,14 @@ async function main(): Promise<void> {
   const kanaItems = kanaPool.filter((item) => kanaSet.has(item.surface));
   const allKana = kanaItems.every((item) =>
     Array.from({ length: 30 }).every(() =>
-      pickDistractors(item, kanaPool, 3, (word) => word.imi).every((word) => kanaSet.has(word.surface)),
+      pickDistractors(item, kanaPool, 3, (word) => word.imi).every((word) => !containsKanji(word.surface)),
     ),
   );
   check(allKana, `every look-alike of a kana word is kana (${kanaItems.length} words, 30 draws each)`);
   const isKanaPrompt = (q: { prompt: { vocab_id: string } }) => q.prompt.vocab_id.startsWith('kana-');
   const kanaChoice = buildOfflineSession(withKana, 'imi_to_tango', 600, 4).questions.filter(isKanaPrompt);
   check(
-    kanaChoice.length === kanaWords.length && kanaChoice.every((q) => q.options.every((o) => kanaSet.has(o.text))),
+    kanaChoice.length === kanaWords.length && kanaChoice.every((q) => q.options.every((o) => !containsKanji(o.text))),
     `pick the word asks every kana word, with kana options (${kanaChoice.length})`,
   );
   const kanaMeaning = buildOfflineSession(withKana, 'tango_to_imi', 600, 4).questions.filter(isKanaPrompt);

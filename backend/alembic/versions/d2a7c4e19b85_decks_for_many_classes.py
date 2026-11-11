@@ -9,8 +9,8 @@ the custom decks students had built on it along. It becomes the link table
 Downgrade keeps one class per deck (its oldest link): a deck shared with
 several classes loses the others.
 
-The ``stats`` branch also revises ``b7e3c9d15a24``; merging the two needs an
-``alembic merge`` revision.
+The ``stats`` branch also revised ``b7e3c9d15a24``; the two are joined by the
+merge revision ``e5b9d3f72c10``.
 
 Revision ID: d2a7c4e19b85
 Revises: b7e3c9d15a24

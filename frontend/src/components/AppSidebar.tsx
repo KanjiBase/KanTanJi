@@ -6,7 +6,7 @@ import { useNetwork } from '../context/NetworkContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
-import { ROUTES, menuGroups, type RouteName } from '../navigation/routes';
+import { ROUTES, menuGroups, menuRouteOf, type RouteName } from '../navigation/routes';
 import { radius, spacing, useTheme } from '../theme';
 
 export const SIDEBAR_WIDTH = 248;
@@ -77,7 +77,7 @@ export default function AppSidebar({ open, onClose }: Props) {
                 {t(group.titleKey)}
               </Text>
               {group.items.map(({ route: name, labelKey }) => {
-                const active = route.name === name;
+                const active = menuRouteOf(route.name, route.params) === name;
                 // Kept visible but inert offline, so the menu does not reshuffle
                 // every time the connection wobbles.
                 const unavailable = Boolean(ROUTES[name].requiresOnline) && !isOnline;

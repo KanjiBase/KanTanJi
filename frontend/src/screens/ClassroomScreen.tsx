@@ -124,14 +124,26 @@ export default function ClassroomScreen({ classroomId }: Props) {
 
   return (
     <Screen>
-      <View style={styles.titleBlock}>
-        <Text style={[styles.pageTitle, { color: palette.text }]}>{classroom.name}</Text>
-        <Text style={[styles.muted, { color: palette.textMuted }]}>
-          {isTeacher
-            ? t('classes.members', { count: classroom.member_count })
-            : t('classes.taughtBy', { name: classroom.teacher_name })}
-        </Text>
+      <View style={styles.titleRow}>
+        <View style={styles.titleBlock}>
+          <Text style={[styles.pageTitle, { color: palette.text }]}>{classroom.name}</Text>
+          <Text style={[styles.muted, { color: palette.textMuted }]}>
+            {isTeacher
+              ? t('classes.members', { count: classroom.member_count })
+              : t('classes.taughtBy', { name: classroom.teacher_name })}
+          </Text>
+        </View>
+        {isTeacher ? (
+          <Button
+            label={t('stats.classButton')}
+            variant="secondary"
+            onPress={() => navigate('stats', { classroomId: classroom.id })}
+          />
+        ) : null}
       </View>
+
+      {/* Students are told plainly what their teacher can see. */}
+      {!isTeacher ? <Banner>{t('stats.studentNotice')}</Banner> : null}
 
       {error ? <Banner tone="error">{error}</Banner> : null}
       {notice ? <Banner tone="success">{notice}</Banner> : null}
@@ -288,6 +300,14 @@ export default function ClassroomScreen({ classroomId }: Props) {
                     </Text>
                   </View>
                   <Button
+                    size="sm"
+                    variant="secondary"
+                    label={t('stats.studentButton')}
+                    onPress={() =>
+                      navigate('stats', { classroomId: classroom.id, studentId: member.student_id })
+                    }
+                  />
+                  <Button
                     label={t('classes.removeStudent')}
                     variant="ghost"
                     onPress={() =>
@@ -371,7 +391,14 @@ export default function ClassroomScreen({ classroomId }: Props) {
 
 const styles = StyleSheet.create({
   centered: { alignItems: 'center', gap: spacing.lg },
-  titleBlock: { gap: spacing.xs },
+  titleRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  titleBlock: { gap: spacing.xs, flexShrink: 1 },
   pageTitle: { fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
   muted: { fontSize: 15, lineHeight: 22 },
   meta: { fontSize: 13 },
@@ -414,7 +441,7 @@ const styles = StyleSheet.create({
   },
   chipText: { fontSize: 14, fontWeight: '600' },
   remove: { fontSize: 18, fontWeight: '800' },
-  memberRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  memberRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flexWrap: 'wrap' },
   memberName: { fontSize: 16, fontWeight: '600' },
   footerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
 });
