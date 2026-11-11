@@ -83,7 +83,8 @@ Students and teachers sign themselves up; **admin is granted out of band** with
 `python -m app.cli set-role <username> admin` — the register endpoint rejects it.
 
 A **teacher** creates a class and hands out its six-character join code (no O/0 or I/1, because it
-gets read off a whiteboard). They can share their own decks with the class, write **tests** by hand
+gets read off a whiteboard). They can share their own decks — imported or built — with the class (one deck with as many of
+their classes as they like), write **tests** by hand
 — multiple-choice or typed answers, each worth as many points as they like — and set **homework**
 with a deadline and a pass mark.
 
@@ -595,7 +596,7 @@ users ──< classrooms ──< classroom_members >── users
               │  ▲
               │  └──< test_classrooms >── tests       (a test set for several classes)
               │  ▲
-              │  └──────── decks.classroom_id          (shared with the class)
+              │  └──< deck_classrooms >── decks       (a deck shared with several classes)
               └──< assignment_classrooms >── assignments   (homework for several classes)
                         assignments ──< assignment_submissions >── users
                         └── tests ──< test_questions ──< test_options

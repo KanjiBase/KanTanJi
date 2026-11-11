@@ -62,29 +62,36 @@ class DeckRepository:
                 models.ClassroomMember.student_id == owner_id
             )
             taught = select(models.Classroom.id).where(models.Classroom.teacher_id == owner_id)
+            links = models.deck_classrooms.c
+            shared = select(links.deck_id).where(
+                or_(links.classroom_id.in_(enrolled), links.classroom_id.in_(taught))
+            )
             condition = or_(
                 condition,
                 models.Deck.owner_id == owner_id,
-                models.Deck.classroom_id.in_(enrolled),
-                models.Deck.classroom_id.in_(taught),
+                models.Deck.id.in_(shared),
             )
         stmt = select(models.Deck).where(condition).order_by(models.Deck.created_at)
         return list(await self._session.scalars(stmt))
 
     async def is_shared_with(self, deck: models.Deck, user_id: uuid.UUID) -> bool:
         """True when a class the user belongs to (or teaches) has this deck."""
-        if deck.classroom_id is None:
-            return False
-        stmt = select(models.Classroom.id).where(
-            models.Classroom.id == deck.classroom_id,
-            or_(
-                models.Classroom.teacher_id == user_id,
-                models.Classroom.id.in_(
-                    select(models.ClassroomMember.classroom_id).where(
-                        models.ClassroomMember.student_id == user_id
-                    )
+        links = models.deck_classrooms.c
+        stmt = (
+            select(models.Classroom.id)
+            .join(models.deck_classrooms, links.classroom_id == models.Classroom.id)
+            .where(
+                links.deck_id == deck.id,
+                or_(
+                    models.Classroom.teacher_id == user_id,
+                    models.Classroom.id.in_(
+                        select(models.ClassroomMember.classroom_id).where(
+                            models.ClassroomMember.student_id == user_id
+                        )
+                    ),
                 ),
-            ),
+            )
+            .limit(1)
         )
         return await self._session.scalar(stmt) is not None
 

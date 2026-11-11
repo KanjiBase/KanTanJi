@@ -66,7 +66,9 @@ export default function ClassroomScreen({ classroomId }: Props) {
     return () => controller.abort();
   }, [load]);
 
-  const myDecks = useMemo(() => decks.filter((deck) => deck.is_custom), [decks]);
+  //-- Decks the teacher can share: their own, not library courses. One may be
+  //-- shared with any number of their classes.
+  const myDecks = useMemo(() => decks.filter((deck) => deck.is_owner && deck.is_custom), [decks]);
   const sharedIds = useMemo(() => new Set(classroom?.deck_ids ?? []), [classroom]);
 
   /**
@@ -80,6 +82,9 @@ export default function ClassroomScreen({ classroomId }: Props) {
     title: string;
     message: string;
     action: () => Promise<unknown>;
+    /** The confirm button's label when it is not "Delete": nothing is deleted
+     * when a deck stops being shared with this class. */
+    confirmLabel?: string;
   } | null>(null);
 
   const run = async (action: () => Promise<unknown>, message?: string) => {
@@ -228,6 +233,7 @@ export default function ClassroomScreen({ classroomId }: Props) {
                             title: deck?.title ?? id,
                           }),
                           action: () => teaching.unshareDeck(classroom.id, id),
+                          confirmLabel: t('decks.stopSharing'),
                         })
                       }
                     >
@@ -350,7 +356,7 @@ export default function ClassroomScreen({ classroomId }: Props) {
         visible={pending !== null}
         title={pending?.title ?? ''}
         message={pending?.message}
-        confirmLabel={t('common.delete')}
+        confirmLabel={pending?.confirmLabel ?? t('common.delete')}
         destructive
         onCancel={() => setPending(null)}
         onConfirm={() => {

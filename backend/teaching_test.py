@@ -226,6 +226,48 @@ with TestClient(app) as client:
     assert deck_id not in refused.json()["detail"], refused.json()
     print(f"refusal reads: {refused.json()['detail']!r}")
 
+    # One deck, several classes: sharing with a second class adds it there,
+    # and the first class keeps it.
+    second_class = client.post(
+        "/api/v1/classrooms", json={"name": "Japanese 101 B"}, headers=teacher["auth"]
+    ).json()
+    classmate = register("student")
+    assert client.post(
+        "/api/v1/classrooms/join", json={"join_code": second_class["join_code"]}, headers=classmate["auth"]
+    ).status_code == 200
+    for _ in range(2):  # sharing twice changes nothing
+        again = client.put(
+            f"/api/v1/classrooms/{second_class['id']}/decks/{deck_id}", headers=teacher["auth"]
+        )
+        assert again.status_code == 204, again.text
+    first_ids = client.get(f"/api/v1/classrooms/{classroom['id']}", headers=teacher["auth"]).json()["deck_ids"]
+    second_ids = client.get(f"/api/v1/classrooms/{second_class['id']}", headers=teacher["auth"]).json()["deck_ids"]
+    assert deck_id in first_ids and second_ids == [deck_id], (first_ids, second_ids)
+    for who in (student, classmate):
+        assert client.get(f"/api/v1/decks/{deck_id}", headers=who["auth"]).status_code == 200
+    assert [d["id"] for d in client.get("/api/v1/decks", headers=teacher["auth"]).json()["decks"]].count(deck_id) == 1
+    print("shared with a second class: both classes have it, the teacher lists it once")
+
+    # Unsharing takes it from that class only.
+    assert client.delete(
+        f"/api/v1/classrooms/{second_class['id']}/decks/{deck_id}", headers=teacher["auth"]
+    ).status_code == 204
+    assert client.get(f"/api/v1/decks/{deck_id}", headers=classmate["auth"]).status_code == 404
+    assert client.get(f"/api/v1/decks/{deck_id}", headers=student["auth"]).status_code == 200
+    assert client.delete(
+        f"/api/v1/classrooms/{second_class['id']}/decks/{deck_id}", headers=teacher["auth"]
+    ).status_code == 400, "it is no longer shared there"
+    # Another teacher cannot share it into their own class.
+    other_class = client.post(
+        "/api/v1/classrooms", json={"name": "Not yours"}, headers=other_teacher["auth"]
+    ).json()
+    assert client.put(
+        f"/api/v1/classrooms/{other_class['id']}/decks/{deck_id}", headers=other_teacher["auth"]
+    ).status_code == 400
+    assert client.delete(f"/api/v1/classrooms/{second_class['id']}", headers=teacher["auth"]).status_code == 204
+    assert client.delete(f"/api/v1/classrooms/{other_class['id']}", headers=other_teacher["auth"]).status_code == 204
+    print("unshared from one class: the other keeps it; nobody else can share it")
+
     # They can practise it.
     practice = client.post(
         "/api/v1/quiz/sessions",

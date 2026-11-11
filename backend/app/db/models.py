@@ -197,11 +197,6 @@ class Deck(Base, TimestampMixin):
     owner_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
-    #: Set when a teacher shares the deck with a class; everyone in that class
-    #: can then see and practise it.
-    classroom_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("classrooms.id", ondelete="SET NULL"), index=True
-    )
 
     # --- library decks synced from KanjiBase ---
     #: The KanjiBase collection (course) this library deck mirrors.
@@ -381,6 +376,24 @@ class ClassroomMember(Base):
 
     classroom: Mapped[Classroom] = relationship(back_populates="members")
     student: Mapped[User] = relationship(lazy="joined")
+
+
+#: Which classes a teacher has shared a deck with: everyone in them can see
+#: and practise it. A deck can be shared with any number of its owner's
+#: classes; deleting the class or the deck drops the link.
+deck_classrooms = Table(
+    "deck_classrooms",
+    Base.metadata,
+    Column("deck_id", Uuid, ForeignKey("decks.id", ondelete="CASCADE"), primary_key=True),
+    Column(
+        "classroom_id",
+        Uuid,
+        ForeignKey("classrooms.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
+    Column("shared_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
 
 
 #: Which classes a test has been set for. A test with no rows here is a
