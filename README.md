@@ -224,13 +224,25 @@ document, with the counts and any broken rows (`/decks/import/csv` still does ju
 file is decoded as UTF-8, Shift_JIS or windows-1250. A sheet whose Japanese Excel turned into `?` is
 answered with a reminder to save as *CSV UTF-8*.
 
-**Matching against KanjiBase.** The preview also compares every kanji of the file with the library,
-which is KanjiBase's released, reviewed data. Where it differs — other readings, another meaning, or
-words the file lacks — the page lets you take KanjiBase's, kanji by kanji or all at once:
-- **readings and meaning** taken from KanjiBase are not copied: the deck keeps none of its own for
-  that kanji and shows KanjiBase's, following later releases;
-- **words** are copied in, with both languages' meanings;
-- anything you leave stays as your file has it, which is also the default.
+**Review and edit before importing.** Once the server has read the file, the page lists every kanji
+in it — and the words without kanji — **editable in place**:
+- **readings** (on'yomi, kun'yomi) and the kanji's **meaning** in fields to correct or fill in;
+- its **words**, each word and meaning editable, removable, and new ones added (`+ Add a word`);
+- **Leave out** drops a kanji and its words from the import;
+- filters (*In KanjiBase*, *Differs from KanjiBase*, *Not in KanjiBase*, *Without kanji*) and a
+  search, 20 kanji per page.
+
+**Matching against KanjiBase.** The preview also compares every kanji with the library, which is
+KanjiBase's released, reviewed data, and shows KanjiBase's readings, meaning and words **next to
+the file's** for each one it has — also where they are the same. For readings and meaning, a
+*Mine / KanjiBase* switch:
+- **KanjiBase**: nothing is copied; the deck keeps none of its own for that kanji and shows
+  KanjiBase's, following later releases. The default where the file's are the same or missing;
+- **Mine**: the fields, as edited, are the deck's own. The default where the file's differ.
+  *Copy into mine* fills the fields with KanjiBase's, to edit from there.
+
+KanjiBase's **words** the file lacks can be ticked in, one by one or all at once; they are copied in
+with both languages' meanings. Buttons apply a choice to every kanji at once.
 
 The import matches the library again itself, so only the server's own data is ever taken.
 

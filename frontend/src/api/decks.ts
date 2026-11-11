@@ -99,6 +99,16 @@ export type ExtraWord = {
   labels?: string[];
 };
 
+/** One entry of a deck document, in the clean shape the import preview returns. */
+export type DocumentEntry = {
+  kanji: string;
+  onyomi?: string[];
+  kunyomi?: string[];
+  imi?: string;
+  meanings?: Record<string, string>;
+  vocab: { tango: string; imi: string }[];
+};
+
 /** An imported kanji the library also teaches, and how the two compare. */
 export type KanjiMatch = {
   kanji: string;
@@ -114,8 +124,12 @@ export type KanjiMatch = {
 export type ImportPreview = CsvDeck & {
   kana_word_count?: number;
   matches: KanjiMatch[];
-  /** Kanji the library also has, with the same data and nothing new. */
+  /** How many of `matches` have the same data and nothing new. */
   unchanged_count: number;
+  /** The deck as the server read it, in one clean shape, for editing before the import. */
+  document?: DocumentEntry[];
+  /** The library's primary language: the one each kanji's `imi` is in. */
+  language?: string;
 };
 
 /**

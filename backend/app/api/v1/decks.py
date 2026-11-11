@@ -6,7 +6,7 @@ import logging
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
-from app.api.deps import CurrentUserDep, DeckCatalogDep, OptionalUserDep, SessionDep
+from app.api.deps import CurrentUserDep, DeckCatalogDep, OptionalUserDep, SessionDep, SettingsDep
 from app.schemas.deck import (
     CreateCustomDeckRequest,
     CsvDeckRequest,
@@ -30,7 +30,12 @@ from app.schemas.deck import (
 from app.repositories.deck_repository import SourceSelection
 from app.services.deck_catalog import DeckCatalog, DeckCatalogError
 from app.services.deck_csv import DeckCsvError, parse_deck_csv
-from app.services.deck_io import DeckDocumentError, deck_to_document, parse_deck_document
+from app.services.deck_io import (
+    DeckDocumentError,
+    deck_to_document,
+    parse_deck_document,
+    parsed_to_document,
+)
 from app.services.library_match import KanjiChoiceInput
 
 logger = logging.getLogger(__name__)
@@ -128,7 +133,7 @@ async def import_deck(
 
 @router.post("/import/preview", response_model=ImportPreviewResponse)
 async def preview_import(
-    payload: ImportPreviewRequest, catalog: DeckCatalogDep, _: CurrentUserDep
+    payload: ImportPreviewRequest, catalog: DeckCatalogDep, settings: SettingsDep, _: CurrentUserDep
 ) -> ImportPreviewResponse:
     """Read a deck file and compare its kanji with the library, saving nothing.
 
@@ -203,6 +208,8 @@ async def preview_import(
             for m in matches
         ],
         unchanged_count=unchanged,
+        document=parsed_to_document(parsed, language=settings.library_primary_language) if parsed else [],
+        language=settings.library_primary_language,
     )
 
 

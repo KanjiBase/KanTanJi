@@ -1201,6 +1201,27 @@ with TestClient(app) as client:
         f"preview: {k1['kanji']} differs (readings, meaning, {len(first['extra_words'])} more words); "
         f"{k2['kanji']} only lacks {len(second['extra_words'])} words; 鬱 is not in the library"
     )
+    # The document to edit on the page, in one clean shape.
+    clean = preview["document"]
+    assert clean[0] == {
+        "kanji": k1["kanji"], "onyomi": ["チガウ"], "kunyomi": ["ちがう"], "imi": "my meaning",
+        "vocab": [{"tango": k1["vocab"][0]["tango_raw"], "imi": "mine"}],
+    }, clean[0]
+    assert clean[1]["onyomi"] == [] and clean[1]["imi"] == "" and clean[-1]["kanji"] == ""
+    assert preview["language"] == "cs" and preview["unchanged_count"] == 0
+    # A kanji just like the library's is listed too, with what KanjiBase has.
+    k3 = library["entries"][2]
+    same = client.post(
+        "/api/v1/decks/import/preview",
+        json={"format": "json", "entries": [{
+            "kanji": k3["kanji"], "kunyomi": k3["kunyomi"], "onyomi": k3["onyomi"],
+            "vocab": [{"tango": v["tango_raw"], "imi": v["imi"]} for v in k3["vocab"]],
+        }]},
+        headers=auth,
+    ).json()
+    assert [m["kanji"] for m in same["matches"]] == [k3["kanji"]] and same["unchanged_count"] == 1
+    assert same["matches"][0]["library"]["meanings"] and not same["matches"][0]["readings_differ"]
+    print(f"{k3['kanji']}, the same as the library's, is listed with KanjiBase's data too")
     assert client.post(
         "/api/v1/decks/import/preview", json={"format": "json", "entries": [{"no": "kanji"}]}, headers=auth
     ).status_code == 400

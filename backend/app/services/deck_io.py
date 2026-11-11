@@ -186,6 +186,34 @@ def parse_deck_document(raw: Any, *, slug: str, title: str | None = None) -> Par
     return parsed
 
 
+def parsed_to_document(parsed: ParsedDeck, *, language: str) -> list[dict[str, Any]]:
+    """A parsed deck as a clean document, for the import page to edit.
+
+    The same format the import takes, with every field in one shape: readings
+    as lists, the kanji's meaning in ``language`` as ``imi`` (``meanings`` kept
+    when the file gave them per language), the kana section as ``""``, and only
+    the words that will actually be imported.
+    """
+    document: list[dict[str, Any]] = []
+    for entry in parsed.entries:
+        vocab = [{"tango": item.tango_raw, "imi": item.imi} for item in entry.vocab]
+        if entry.kana:
+            document.append({"kanji": "", "vocab": vocab})
+            continue
+        imi = entry.meanings.get(language) or entry.imi or next(iter(entry.meanings.values()), "")
+        document.append(
+            {
+                "kanji": entry.character,
+                "onyomi": list(entry.onyomi),
+                "kunyomi": list(entry.kunyomi),
+                "imi": imi,
+                **({"meanings": dict(entry.meanings)} if entry.meanings else {}),
+                "vocab": vocab,
+            }
+        )
+    return document
+
+
 def is_kanji_character(value: str) -> bool:
     """One character that can be a deck's kanji: an ideograph, not kana or Latin.
 

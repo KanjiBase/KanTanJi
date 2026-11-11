@@ -224,10 +224,16 @@ class CsvDeckResponse(BaseModel):
 class ImportPreviewResponse(CsvDeckResponse):
     """The deck as it would be imported, and its kanji the library also has."""
 
-    #: Kanji with something to decide, in the file's order.
+    #: Every kanji the library also has, in the file's order.
     matches: list[KanjiMatchPublic] = []
-    #: Kanji the library also has, with the same data and no new words.
+    #: How many of them have the same data and no new words.
     unchanged_count: int = 0
+    #: The deck as the server read it, in one clean shape (readings as lists,
+    #: the kanji's meaning as ``imi`` in ``language``): what the import page
+    #: lets the learner edit before importing it.
+    document: list[dict[str, Any]] = []
+    #: The library's primary language, the one ``imi`` is in.
+    language: str = "cs"
 
 
 class ImportDeckResponse(BaseModel):

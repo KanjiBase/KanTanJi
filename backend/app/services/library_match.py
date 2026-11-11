@@ -2,7 +2,8 @@
 
 When a learner imports a deck of their own, every kanji in it that the synced
 library also teaches is compared with the library's — which is KanjiBase's,
-released and reviewed. For each, the learner decides what to take:
+released and reviewed. The import page shows each of them, the file's data
+beside KanjiBase's, and the learner decides what to take:
 
 * **readings** — KanjiBase's on- and kun-readings instead of the file's;
 * **meaning** — KanjiBase's meaning instead of the file's;
@@ -81,8 +82,9 @@ async def match_library(
 ) -> tuple[list[KanjiMatch], int]:
     """The kanji of ``parsed`` the library also teaches, and how they compare.
 
-    Returns the matches with something to decide, in the document's order, and
-    how many matched with nothing to decide (the same data, no new words).
+    Returns every match, in the document's order — the same data as the file's
+    included, so the page can show what KanjiBase has for each — and how many of
+    them have nothing to decide (the same data, no new words).
     """
     entries = [entry for entry in parsed.entries if not entry.kana]
     library = await decks.library_kanji([entry.character for entry in entries])
@@ -132,9 +134,8 @@ async def match_library(
                 if (word.surface, word.reading) not in in_file
             ],
         )
-        if match.has_choice:
-            matches.append(match)
-        else:
+        matches.append(match)
+        if not match.has_choice:
             unchanged += 1
     return matches, unchanged
 
@@ -144,8 +145,10 @@ def apply_choices(
 ) -> int:
     """Take KanjiBase's data into ``parsed`` as chosen. Returns the words added.
 
-    A choice for a kanji with no match, or for something that does not differ,
-    is ignored, and so is a word id the match does not offer.
+    Taking the readings or the meaning works for any matched kanji, also where
+    the file's are the same or missing: the deck then follows KanjiBase's from
+    now on, instead of keeping a copy. A choice for a kanji with no match is
+    ignored, and so is a word id the match does not offer.
     """
     by_kanji = {match.kanji: match for match in matches}
     by_entry = {entry.character: entry for entry in parsed.entries if not entry.kana}
@@ -155,9 +158,9 @@ def apply_choices(
         entry = by_entry.get(choice.kanji)
         if match is None or entry is None:
             continue
-        if choice.readings and match.readings_differ:
+        if choice.readings:
             entry.library_readings = True
-        if choice.meaning and match.meaning_differs:
+        if choice.meaning:
             entry.library_meaning = True
         if choice.words is True:
             wanted = match.extra_words
