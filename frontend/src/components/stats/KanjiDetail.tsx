@@ -64,18 +64,24 @@ export default function KanjiDetail({ report, kanji, onClose }: Props) {
       {words.length ? (
         <View style={styles.block}>
           <Text style={[styles.label, { color: palette.textMuted }]}>{t('stats.wordsWithKanji')}</Text>
+          {/* The meaning on a line of its own: beside a long word and its
+              reading it had no room left on a phone. */}
           {words.map((word) => (
             <View key={word.key} style={styles.wordRow}>
-              <Text style={[styles.word, { color: palette.text }]}>
-                {word.word}
-                {word.reading && word.reading !== word.word ? ` 【${word.reading}】` : ''}
-              </Text>
-              <Text style={[styles.muted, styles.grow, { color: palette.textMuted }]} numberOfLines={1}>
-                {word.meaning}
-              </Text>
-              <Text style={[styles.num, { color: palette.text }]}>
-                {percent(word.accuracy, language)} · {word.answers}×
-              </Text>
+              <View style={styles.wordHead}>
+                <Text style={[styles.word, { color: palette.text }]}>
+                  {word.word}
+                  {word.reading && word.reading !== word.word ? ` 【${word.reading}】` : ''}
+                </Text>
+                <Text style={[styles.num, { color: palette.text }]}>
+                  {percent(word.accuracy, language)} · {word.answers}×
+                </Text>
+              </View>
+              {word.meaning ? (
+                <Text style={[styles.muted, { color: palette.textMuted }]} numberOfLines={2}>
+                  {word.meaning}
+                </Text>
+              ) : null}
             </View>
           ))}
         </View>
@@ -105,7 +111,8 @@ const styles = StyleSheet.create({
   text: { fontSize: 14, lineHeight: 21 },
   muted: { fontSize: 13, lineHeight: 19 },
   grow: { flex: 1 },
-  wordRow: { flexDirection: 'row', gap: spacing.md, alignItems: 'baseline', flexWrap: 'wrap' },
-  word: { fontSize: 15, fontWeight: '600' },
+  wordRow: { gap: 1 },
+  wordHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.md },
+  word: { fontSize: 15, fontWeight: '600', flexShrink: 1 },
   num: { fontSize: 13, fontVariant: ['tabular-nums'] },
 });

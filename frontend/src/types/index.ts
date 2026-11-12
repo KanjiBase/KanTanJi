@@ -593,6 +593,8 @@ export type StatsThresholds = {
   strong: number;
   revisit_share: number;
   min_student_answers: number;
+  /** An example or a mix-up is listed from this many repeats on. */
+  min_repeats: number;
   inactive_days: number;
   trend_days: number;
 };

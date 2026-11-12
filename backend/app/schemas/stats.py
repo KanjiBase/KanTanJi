@@ -31,6 +31,9 @@ class Thresholds(BaseModel):
     revisit_share: float
     #: A student is weak on a kanji from this many of their own answers.
     min_student_answers: int
+    #: An individual mistake (an example, a pair of words mixed up) is listed
+    #: from this many repeats on.
+    min_repeats: int
     #: Days without practice before a student is flagged inactive.
     inactive_days: int
     #: Days the trend compares: the last ones against the ones before.

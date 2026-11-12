@@ -194,17 +194,34 @@ with TestClient(app) as client:
     assert kanji["三"]["status"] == "few", "one answer is not enough to judge"
     kinds = {m["kind"]: m for m in mine["mistakes"]}
     assert set(kinds) == {"small_tsu", "other_reading", "dakuten", "shared_kanji"}, set(kinds)
-    assert kinds["small_tsu"]["examples"][0] == {"word": "三日", "expected": "みっか", "given": "みか", "count": 1}
     assert kinds["shared_kanji"]["count"] == 2
-    pairs = {(c["word"], c["confused_with"]): c for c in mine["confusions"]}
-    assert ("学生", "先生") in pairs and ("学校", "大学") in pairs, pairs
-    assert pairs[("学校", "大学")]["kind"] == "shared_kanji"
+    # Each mistake was made once: counted in its kind, but not listed — an
+    # example or a mix-up is listed only from MIN_REPEATS (5) on.
+    assert mine["thresholds"]["min_repeats"] == 5
+    assert all(kind["examples"] == [] for kind in mine["mistakes"]) and mine["confusions"] == []
+    pairs: dict = {}
     word = {w["word"]: w for w in mine["words"]}
     assert word["三日"]["typical_wrong"] == "みか" and word["三日"]["accuracy"] == 0.5
     modes = {m["mode"]: m["answers"] for m in mine["modes"]}
     assert modes == {"tango_to_reading": 6, "imi_to_tango": 2, "tango_to_imi": 1}, modes
     print(f"kanji: 三 {kanji['三']['accuracy']}, 日 {kanji['日']['accuracy']}; 生: {kanji['生']['mistakes']}")
-    print(f"mistakes: {sorted(kinds)}; confusions: {sorted(pairs)}")
+    print(f"mistakes: {sorted(kinds)}; one-off examples and mix-ups not listed")
+
+    # Made five times, the same mistake is listed, as an example and a mix-up.
+    carol = register()
+    repeated = [practice("tango_to_reading", [("三日", {"text": "みか"})]) for _ in range(5)]
+    repeated += [practice("imi_to_tango", [("学生", {"chosen_word": "先生"})]) for _ in range(5)]
+    repeated += [practice("imi_to_tango", [("学校", {"chosen_word": "大学"})]) for _ in range(4)]
+    assert all(r["status"] == "applied" for r in sync(carol, repeated))
+    theirs = stats(carol)
+    tsu = next(m for m in theirs["mistakes"] if m["kind"] == "small_tsu")
+    assert tsu["examples"] == [{"word": "三日", "expected": "みっか", "given": "みか", "count": 5}], tsu
+    pairs = {(c["word"], c["confused_with"]): c for c in theirs["confusions"]}
+    assert set(pairs) == {("学生", "先生")} and pairs[("学生", "先生")]["count"] == 5, pairs
+    assert pairs[("学生", "先生")]["kind"] == "shared_kanji"
+    shared = next(m for m in theirs["mistakes"] if m["kind"] == "shared_kanji")
+    assert shared["count"] == 9, "the four 学校 → 大学 still count in the total"
+    print("made 5 times: listed as an example and a mix-up; 4 times: only counted")
 
     # Three more misses of 三 make it weak (and the class's kanji to revisit).
     misses = [
@@ -345,7 +362,7 @@ with TestClient(app) as client:
     mine = stats(alice)
     assert mine["totals"]["answers"] == 17, mine["totals"]
     tsu = next(m for m in mine["mistakes"] if m["kind"] == "small_tsu")
-    assert any(e["word"] == "学校" and e["given"] == "がこう" for e in tsu["examples"]) or tsu["count"] >= 3
+    assert tsu["count"] >= 3 and tsu["examples"] == []
 
 
 async def _sources() -> dict[str, int]:

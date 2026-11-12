@@ -310,8 +310,13 @@ function Report({ classroomId, studentId }: { classroomId?: string; studentId?: 
               <Card>
                 <View style={styles.block}>
                   <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('stats.mistakesTitle')}</Text>
-                  <Text style={[styles.hint, { color: palette.textMuted }]}>{t('stats.mistakesHint')}</Text>
-                  <MistakeList mistakes={report.mistakes} confusions={report.confusions} forClass={isClass} />
+                  <Text style={[styles.hint, { color: palette.textMuted }]}>{t('stats.mistakesHint', { min: report.thresholds.min_repeats })}</Text>
+                  <MistakeList
+                    mistakes={report.mistakes}
+                    confusions={report.confusions}
+                    forClass={isClass}
+                    minRepeats={report.thresholds.min_repeats}
+                  />
                 </View>
               </Card>
             ) : null}
@@ -557,7 +562,8 @@ function TestAnalysis({ testId }: { testId: string }) {
 
 const styles = StyleSheet.create({
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg, alignItems: 'flex-start' },
-  filter: { gap: spacing.xs },
+  // Shrinks to the screen, so the period chips wrap instead of running off it.
+  filter: { gap: spacing.xs, flexShrink: 1, maxWidth: '100%' },
   deckFilter: { flexGrow: 1, flexBasis: 260, maxWidth: 420 },
   filterLabel: { fontSize: 12, fontWeight: '700' },
   hint: { fontSize: 13, lineHeight: 19 },

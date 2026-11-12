@@ -80,6 +80,10 @@ ALLOWED_DAYS = (7, 30, 90, 365)
 MAX_WORDS = 400
 EXAMPLES = 3
 MAX_CONFUSIONS = 30
+#: An individual mistake — a wrong answer given as an example of its kind, or
+#: a pair of words mixed up — is listed only once made this many times. One-off
+#: slips are counted in their kind's total but are noise as a list.
+MIN_REPEATS = 5
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
@@ -89,6 +93,7 @@ THRESHOLDS = Thresholds(
     strong=STRONG,
     revisit_share=REVISIT_SHARE,
     min_student_answers=MIN_STUDENT_ANSWERS,
+    min_repeats=MIN_REPEATS,
     inactive_days=INACTIVE_DAYS,
     trend_days=TREND_DAYS,
 )
@@ -534,6 +539,7 @@ class StatsService:
                        ) AS rank
                 FROM ev, unnest(ev.mistakes) AS m
                 GROUP BY m, word, expected, given
+                HAVING count(*) >= {MIN_REPEATS}
             ) ranked WHERE rank <= {EXAMPLES}
             ORDER BY m, rank
             """,
@@ -558,7 +564,8 @@ class StatsService:
             SELECT word, confused_with, mistakes[1] AS kind, count(*) AS n,
                    count(DISTINCT user_id) AS people
             FROM ev WHERE confused_with IS NOT NULL
-            GROUP BY 1, 2, 3 ORDER BY n DESC, people DESC, word LIMIT {MAX_CONFUSIONS}
+            GROUP BY 1, 2, 3 HAVING count(*) >= {MIN_REPEATS}
+            ORDER BY n DESC, people DESC, word LIMIT {MAX_CONFUSIONS}
             """,
             params,
         )
