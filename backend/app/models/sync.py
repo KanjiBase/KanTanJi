@@ -60,6 +60,8 @@ class PracticeFinished(_Operation):
     #: from. Omitted by older clients, which means "the whole deck".
     lesson_keys: list[str] | None = Field(default=None, max_length=200)
     max_level: int | None = Field(default=None, ge=0, le=9)
+    #: Only words with one of these tags. Omitted by older clients: any word.
+    labels: list[str] | None = Field(default=None, max_length=100)
     #: The language the meanings were shown in (word <-> meaning). Omitted by
     #: older clients, which means the library's primary language.
     meaning_language: str | None = Field(default=None, max_length=8)

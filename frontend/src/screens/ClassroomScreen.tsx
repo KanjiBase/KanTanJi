@@ -308,8 +308,9 @@ export default function ClassroomScreen({ classroomId }: Props) {
                     }
                   />
                   <Button
+                    size="sm"
                     label={t('classes.removeStudent')}
-                    variant="ghost"
+                    variant="danger"
                     onPress={() =>
                       setPending({
                         title: t('classes.removeStudent'),
@@ -357,7 +358,7 @@ export default function ClassroomScreen({ classroomId }: Props) {
         ) : (
           <Button
             label={t('classes.leave')}
-            variant="ghost"
+            variant="danger"
             onPress={() =>
               setPending({
                 title: t('classes.leave'),

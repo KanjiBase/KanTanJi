@@ -39,6 +39,7 @@ type Props = {
   questionCount?: number;
   lessonKeys?: string[];
   maxLevel?: number;
+  labels?: string[];
 };
 
 export default function QuizScreen({
@@ -49,6 +50,7 @@ export default function QuizScreen({
   questionCount,
   lessonKeys,
   maxLevel,
+  labels,
 }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
@@ -78,6 +80,7 @@ export default function QuizScreen({
     questionCount,
     lessonKeys,
     maxLevel,
+    labels,
   });
   const isHomework = Boolean(assignmentId ?? quiz.session?.assignment_id);
   const [confirmingSubmit, setConfirmingSubmit] = useState(false);

@@ -77,7 +77,12 @@ export type ImportDeckInput = {
   asLibrary?: boolean;
   /** What to take from KanjiBase for kanji the library also teaches. */
   kanjibase?: KanjiChoice[];
+  /** The deck's lessons, when `entries` refer to them by key (the import page). */
+  lessons?: LessonInput[];
 };
+
+/** A lesson as the editors send it: an existing lesson's key, or a new one's made up by the page. */
+export type LessonInput = { key: string; name: string };
 
 /** What to take from KanjiBase (the library) for one imported kanji. */
 export type KanjiChoice = {
@@ -106,7 +111,23 @@ export type DocumentEntry = {
   kunyomi?: string[];
   imi?: string;
   meanings?: Record<string, string>;
-  vocab: { tango: string; imi: string }[];
+  /** A deck opened in the editor: it keeps no readings / meaning of its own and follows KanjiBase's. */
+  kanjibase_readings?: boolean;
+  kanjibase_meaning?: boolean;
+  /** The key of the kanji's lesson (in a file, the lesson's name). */
+  lesson?: string;
+  /**
+   * `id`: the word's row, for a deck opened in the editor. `meanings`: per
+   * language, beside `imi`. `lesson`: a word without kanji's own lesson.
+   */
+  vocab: {
+    id?: string;
+    tango: string;
+    imi: string;
+    labels?: string[];
+    meanings?: Record<string, string>;
+    lesson?: string;
+  }[];
 };
 
 /** An imported kanji the library also teaches, and how the two compare. */
@@ -130,6 +151,8 @@ export type ImportPreview = CsvDeck & {
   document?: DocumentEntry[];
   /** The library's primary language: the one each kanji's `imi` is in. */
   language?: string;
+  /** The lessons the file names, in order; `key` is how its entries refer to each. */
+  lessons?: LessonInput[];
 };
 
 /**
@@ -158,6 +181,64 @@ export function importDeck(input: ImportDeckInput): Promise<ImportedDeck> {
       entries: input.entries,
       as_library: input.asLibrary ?? false,
       kanjibase: input.kanjibase ?? [],
+      ...(input.lessons ? { lessons: input.lessons } : {}),
+    },
+  });
+}
+
+/**
+ * What KanjiBase (the library) has for kanji typed into an editor. `words`
+ * are the deck's words (with furigana), so KanjiBase's words it already has
+ * are not offered. A kanji the library lacks is not in the answer.
+ */
+export async function lookupLibraryKanji(kanji: string[], words: string[]): Promise<KanjiMatch[]> {
+  const result = await apiRequest<{ matches: KanjiMatch[] }>('/decks/library/lookup', {
+    method: 'POST',
+    body: { kanji, words },
+  });
+  return result.matches;
+}
+
+/** One of your own imported decks, opened in the deck editor. */
+export type DeckEditorDocument = {
+  deck: DeckMeta;
+  /** The import's document shape, with each word's `id` and what follows KanjiBase. */
+  document: DocumentEntry[];
+  matches: KanjiMatch[];
+  unchanged_count: number;
+  language: string;
+  /** The deck's lessons, in order. */
+  lessons: LessonInput[];
+};
+
+export function openDeckEditor(deckId: string, signal?: AbortSignal): Promise<DeckEditorDocument> {
+  return apiRequest<DeckEditorDocument>(`/decks/${encodeURIComponent(deckId)}/editor`, { signal });
+}
+
+/** Words added, changed and removed, and kanji whose data or lesson changed. */
+export type SavedDeckContent = {
+  deck: DeckMeta;
+  added: number;
+  updated: number;
+  removed: number;
+  kanji?: number;
+};
+
+/**
+ * Saves the editor's document over the deck, in place: a word sent with its
+ * `id` keeps it, one without is added, and anything left out is deleted.
+ */
+export function saveDeckContent(
+  deckId: string,
+  input: { title?: string; entries: DocumentEntry[]; kanjibase: KanjiChoice[]; lessons: LessonInput[] },
+): Promise<SavedDeckContent> {
+  return apiRequest<SavedDeckContent>(`/decks/${encodeURIComponent(deckId)}/content`, {
+    method: 'PUT',
+    body: {
+      title: input.title ?? null,
+      entries: input.entries,
+      kanjibase: input.kanjibase,
+      lessons: input.lessons,
     },
   });
 }
@@ -189,6 +270,27 @@ export function readCsvDeck(text: string, signal?: AbortSignal): Promise<CsvDeck
 }
 
 /** Deletes any deck you own — imported or custom. */
+/** What deleting one of your decks would affect: asked before the confirmation. */
+export type DeckUsage = {
+  /** Classes it is shared with. */
+  classes: string[];
+  /** Your own decks built from it and others: they lose its words. */
+  custom_decks: string[];
+  /** Your own decks built from it alone: deleted with it. */
+  custom_decks_deleted: string[];
+  /** Decks other people (your students) built from it: losing its words, and deleted with it. */
+  others_custom_decks: number;
+  others_custom_decks_deleted: number;
+  /** Homework practising it. */
+  homework: string[];
+  /** Answers recorded on it, for the statistics. */
+  answers: number;
+};
+
+export function fetchDeckUsage(deckId: string): Promise<DeckUsage> {
+  return apiRequest<DeckUsage>(`/decks/${encodeURIComponent(deckId)}/usage`);
+}
+
 export function deleteDeck(deckId: string): Promise<void> {
   return apiRequest<void>(`/decks/${encodeURIComponent(deckId)}`, { method: 'DELETE' });
 }

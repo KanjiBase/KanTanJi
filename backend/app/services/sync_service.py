@@ -200,7 +200,7 @@ class SyncService:
         if len(ids) > self._settings.max_question_count:
             raise Rejected("This practice had more questions than allowed.")
 
-        pool = _eligible(deck, op.mode, op.lesson_keys, op.max_level, op.meaning_language)
+        pool = _eligible(deck, op.mode, op.lesson_keys, op.max_level, op.meaning_language, op.labels)
         graded: list[GradedAnswer] = []
         for answer in op.answers:
             item = pool.get(answer.vocab_id)
@@ -295,6 +295,8 @@ class SyncService:
             assignment.max_level != op.max_level
         ):
             raise Rejected("This attempt practised different lessons than the homework set.")
+        if set(assignment.labels or []) != set(op.labels or []):
+            raise Rejected("This attempt practised different tags than the homework set.")
         if completed_at < _as_utc(assignment.created_at):
             raise Rejected("This attempt is dated before the homework was set.")
 
@@ -316,10 +318,16 @@ def _eligible(
     lesson_keys: list[str] | None = None,
     max_level: int | None = None,
     language: str | None = None,
+    labels: list[str] | None = None,
 ) -> dict[str, VocabItem]:
     """The words this exercise could have asked — the generators' own rule."""
     context = GeneratorContext(
-        question_count=0, choice_count=0, lesson_keys=lesson_keys, max_level=max_level, language=language
+        question_count=0,
+        choice_count=0,
+        lesson_keys=lesson_keys,
+        max_level=max_level,
+        language=language,
+        labels=labels,
     )
     if mode == "imi_to_tango":
         return {item.id: item for item in meaning_to_word_pool(deck, context)}

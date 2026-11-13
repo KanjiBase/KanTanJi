@@ -226,11 +226,14 @@ class Deck(Base, TimestampMixin):
 
 
 class DeckLesson(Base):
-    """A lesson of a course deck: a named, ordered section of its kanji.
+    """A lesson of a content deck: a named, ordered section of its kanji.
 
-    Only library decks synced from KanjiBase have lessons; every other deck is
-    one undivided list. Each kanji belongs to the first lesson that teaches it
-    (``DeckKanji.lesson_id``), which is also how KanjiBase counts.
+    Courses synced from KanjiBase have KanjiBase's lessons; a personal deck may
+    be arranged into lessons of its own (a file's ``lesson``, or the deck
+    editor). A custom deck has none. Each kanji belongs to the first lesson that
+    teaches it (``DeckKanji.lesson_id``), which is also how KanjiBase counts. A
+    personal deck's words without kanji each name their lesson
+    (``VocabItem.lesson_id``), since they share one kana section.
     """
 
     __tablename__ = "deck_lessons"
@@ -240,7 +243,8 @@ class DeckLesson(Base):
     deck_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("decks.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    #: Stable within its course (KanjiBase's lesson key); what homework stores.
+    #: Stable within its deck (KanjiBase's lesson key, or one the app made for
+    #: a personal deck); what homework stores.
     key: Mapped[str] = mapped_column(String(64), nullable=False)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -267,7 +271,7 @@ class DeckKanji(Base):
         Integer, ForeignKey("kanji.id", ondelete="RESTRICT"), index=True
     )
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    #: The lesson that teaches this kanji, for course decks. Null otherwise.
+    #: The lesson that teaches this kanji, in a deck with lessons. Null otherwise.
     lesson_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("deck_lessons.id", ondelete="SET NULL"), index=True
     )
@@ -335,8 +339,15 @@ class VocabItem(Base):
     #: already taught, 1 = one comes later in the lesson, 2 = in a later lesson
     #: or not in the course. 0 for decks from other sources.
     level: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
+    #: The word's own lesson, overriding its section's: a personal deck's words
+    #: without kanji, which share one kana section but not one lesson. Null
+    #: means the section's lesson.
+    lesson_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("deck_lessons.id", ondelete="SET NULL"), index=True
+    )
 
     entry: Mapped[DeckKanji] = relationship(back_populates="vocab")
+    lesson: Mapped["DeckLesson | None"] = relationship(lazy="joined")
 
 
 # --------------------------------------------------------------------------
@@ -571,6 +582,8 @@ class Assignment(Base, TimestampMixin):
     #: the highest word importance level in play (null = every word).
     lesson_keys: Mapped[list[str] | None] = mapped_column(JSONB)
     max_level: Mapped[int | None] = mapped_column(SmallInteger)
+    #: Only words with one of these tags (null = any word).
+    labels: Mapped[list[str] | None] = mapped_column(JSONB)
     #: Fraction of the available points needed to pass, 0..1.
     min_pass_rate: Mapped[float] = mapped_column(Float, nullable=False, default=0.6)
 

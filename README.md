@@ -248,6 +248,51 @@ A deck of your own keeps such words in its **kana section** (shown as かな): a
 `kanji`, or sheet rows without one (`tango;あっさり;imi;lehce`). A sheet's `anchor;味;tango;あじわう;…`
 row files the word under 味 instead, as KanjiBase does.
 
+### Word tags
+
+A word may carry **tags**, all optional:
+- **KanjiBase's word labels** arrive with the library and are shown by name: ichidan, godan,
+  transitive, intransitive, する verb, い- and な-adjective, irregular reading, noun.
+- **Your own decks** can have any tag besides, e.g. *food*, from a file or typed in the editors.
+  KanjiBase's nine are always a tap away there, under *KanjiBase tags* on each word.
+
+**Where they are used:**
+- **Practice:** the Practise page offers a deck's tags, with how many words carry each. Pick some
+  and only words with at least one of them are asked.
+- **Homework:** the homework editor offers the same filter, and the server checks an attempt
+  practised the tags the teacher set.
+- **Offline:** the filter works offline like the lesson filter. The device and the server draw the
+  same pool, which `check:sync` verifies.
+
+**In files:**
+- **JSON:** a word's `labels` (or `tags`): a list, or a comma-separated string.
+- **CSV:** `raberu`, as in KanjiBase's sheets, or `tag`, each repeatable.
+- **Export** writes them back.
+
+### Deck editor
+
+**Deck editor** (in the menu) edits your own imported decks with the same review-and-edit view as
+the import page. Its list holds **all your own decks**:
+- **Edit** on an imported deck opens it here; on a deck you built from others, in the deck builder.
+- **New deck** opens the deck builder.
+- **Delete** first asks the server what uses the deck (`GET /decks/{id}/usage`), and the
+  confirmation lists what will stop working: the classes it is shared with, your decks built from
+  it (deleted with it if built from it alone), other people's, homework on it, devices' copies and
+  unsynced practice, and the statistics.
+- readings and meaning per kanji, with KanjiBase's beside them, to follow or copy from;
+- meanings in **Czech, or Czech and English**: kanji and words alike;
+- words, editable, added or removed, with their tags (KanjiBase's nine a tap away);
+- kanji, and the words without kanji, added or removed. A kanji typed in is **looked up in KanjiBase**
+  at once, so it follows KanjiBase's readings and meaning and offers its words. Kana that looks
+  like a kanji is caught: ニ for 二, ー for 一, with the kanji offered instead;
+- **lessons**: named, ordered, added and removed. Each kanji is put in one, and each word without
+  kanji in one of its own. The Practise page and the homework editor then offer the deck's lessons
+  as they do a course's.
+
+**Saving updates the deck in place.** Every word keeps its id, so custom decks built on the deck,
+homework set on it and practice still waiting to sync keep working. Courses are edited in
+KanjiBase; decks you built from others, in the deck builder.
+
 ### Importing a deck file
 
 `POST /api/v1/decks/import` turns a deck file into a **personal** deck you can practise. The page
@@ -691,6 +736,7 @@ python -m app.cli decks [--json]          # list what is in the database
 python -m app.cli users                   # list accounts and roles
 python -m app.cli set-role <user> admin   # the only way to make an administrator
 python -m app.cli seed-stats              # a demo class with six weeks of practice (development)
+python -m app.cli seed-word-labels        # the sample course's word labels into KanjiBase (development)
 ```
 
 ### API (manages your own decks)
@@ -729,8 +775,13 @@ docker exec kantanji-backend-1 python -m app.cli set-role <username> admin
 ]
 ```
 
-A kanji's `imi` (or `meanings`, per language) is optional. An empty `kanji` (or `かな`, as KanjiBase
+A kanji's `imi` (or `meanings`, per language) is optional, and so are a word's `labels` (or `tags`)
+and `meanings` (`{"cs": ..., "en": ...}`, beside its `imi`). An empty `kanji` (or `かな`, as KanjiBase
 names its block of kana words) is the kana section.
+
+**Lessons** are optional too: a kanji's `"lesson": "Lekce 1"` puts it in that lesson, and a word
+without kanji takes a `lesson` of its own. Lessons are made in the order they first appear, and an
+export writes them back by name.
 
 `tango` carries furigana in two notations, both supported (and both half- and full-width brackets):
 base characters followed by their reading, or an explicit kanji group followed by its reading.
@@ -755,10 +806,14 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | GET | `/decks/{id}` | opt. | Full deck, parsed. Sends an `ETag`; answers `If-None-Match` with `304` |
 | GET | `/decks/{id}/export` | opt. | Deck as an importable JSON document |
 | POST | `/decks/import/preview` | ✔ | Read a JSON or CSV file without saving it, and match its kanji against the library (KanjiBase) |
+| POST | `/decks/library/lookup` | ✔ | What KanjiBase has for kanji typed into an editor (`{kanji, words}`): readings, meaning, its words the deck lacks |
 | POST | `/decks/import` | ✔ | Import a JSON document as a deck of your own, with `kanjibase` choices of what to take from the library (`as_library` is refused) |
 | POST | `/decks/custom` | ✔ | Build a deck from selected kanji / words of one or more decks (`sources`) |
 | GET | `/decks/custom/{id}` | ✔ | The stored selections per source, for re-editing |
 | PATCH | `/decks/custom/{id}` | ✔ | Rename, or replace the sources and selections |
+| GET | `/decks/{id}/editor` | ✔ | One of your imported decks, as the deck editor edits it (word ids, what follows KanjiBase, KanjiBase matches) |
+| PUT | `/decks/{id}/content` | ✔ | Save the deck editor's document and `lessons` over the deck, in place: words and lessons keep their ids |
+| GET | `/decks/{id}/usage` | ✔ | What uses one of your decks (classes, decks built from it, homework, answers): asked before deleting it |
 | DELETE | `/decks/{id}` | ✔ | Delete a deck you own |
 | GET | `/quiz/modes` | | Exercise types and their answer format |
 | POST | `/quiz/sessions` | opt. | Start a quiz (signed in ⇒ earns bamboo) |

@@ -41,6 +41,7 @@ from app.services.answer_matching import (
     compile_pattern,
     grade_typed,
 )
+from app.services.deck_io import clean_labels
 from app.services.generators import get_generator
 from app.services.kana import contains_kanji, normalise_reading
 from app.services.text_analyzer import TextAnalyzer
@@ -397,6 +398,7 @@ class AssessmentService:
         question_count: int | None = None,
         lesson_keys: list[str] | None = None,
         max_level: int | None = None,
+        labels: list[str] | None = None,
         test_id: str | None = None,
         due_at: datetime | None = None,
         min_pass_rate: float = 0.6,
@@ -422,6 +424,7 @@ class AssessmentService:
                 question_count=question_count,
                 lesson_keys=lesson_keys,
                 max_level=max_level,
+                labels=labels,
                 test_id=test_id,
             )
         )
@@ -444,6 +447,7 @@ class AssessmentService:
         question_count: int | None = None,
         lesson_keys: list[str] | None = None,
         max_level: int | None = None,
+        labels: list[str] | None = None,
         test_id: str | None = None,
         due_at: datetime | None = None,
         clear_due_at: bool = False,
@@ -474,6 +478,7 @@ class AssessmentService:
                 question_count=question_count,
                 lesson_keys=lesson_keys,
                 max_level=max_level,
+                labels=labels,
                 test_id=test_id,
             )
             for name, value in exercise.items():
@@ -511,6 +516,7 @@ class AssessmentService:
         question_count: int | None,
         lesson_keys: list[str] | None,
         max_level: int | None,
+        labels: list[str] | None,
         test_id: str | None,
     ) -> dict:
         """The columns that say what the homework is, checked.
@@ -531,6 +537,7 @@ class AssessmentService:
                 "question_count": max(1, int(question_count or 10)),
                 "lesson_keys": await self._lesson_keys(deck, lesson_keys),
                 "max_level": max_level,
+                "labels": clean_labels(labels) or None,
                 "test_id": None,
             }
         test = await self._owned_test(test_id or "", teacher)
@@ -543,6 +550,7 @@ class AssessmentService:
             "question_count": None,
             "lesson_keys": None,
             "max_level": None,
+            "labels": None,
             "test_id": test.id,
         }
 
@@ -751,6 +759,12 @@ class AssessmentService:
             raise AssessmentError("Homework was not found.")
         if not await self._member_of(assignment.classrooms, student):
             raise AssessmentError("Homework was not found.")
+        # Deleting a deck or a test keeps the homework (and its results) but
+        # empties the link: say so, rather than fail on a missing deck.
+        if assignment.kind is models.AssignmentKind.deck_practice and assignment.deck_id is None:
+            raise AssessmentError("The deck this homework practised was deleted, so it can no longer be done.")
+        if assignment.kind is models.AssignmentKind.test and assignment.test_id is None:
+            raise AssessmentError("The test this homework set was deleted, so it can no longer be done.")
         return assignment
 
     async def load_test_questions(self, test_id: uuid.UUID) -> models.Test:

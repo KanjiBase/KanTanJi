@@ -163,6 +163,7 @@ export default function HomeworkScreen({ tab }: Props) {
         // The part of the course the teacher set; the server checks it.
         lessonKeys: assignment.lesson_keys ?? undefined,
         maxLevel: assignment.max_level ?? undefined,
+        labels: assignment.labels ?? undefined,
       });
       return;
     }

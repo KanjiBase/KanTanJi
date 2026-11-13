@@ -144,6 +144,22 @@ class ImportDeckRequest(BaseModel):
     #: not listed keeps the file's data. The server matches the library again
     #: itself; this only says which of its matches to apply.
     kanjibase: list[KanjiChoice] = Field(default=[], max_length=5000)
+    #: The deck's lessons in order, when the entries refer to them by key (the
+    #: import page). Without it, entries name their lessons.
+    lessons: list["LessonInput"] | None = Field(default=None, max_length=200)
+
+
+class LessonInput(BaseModel):
+    """A lesson as the editors send it: an existing lesson's key, or one the
+    page made up for a new lesson."""
+
+    key: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=128)
+
+
+class LessonPublic(BaseModel):
+    key: str
+    name: str
 
 
 class ImportPreviewRequest(BaseModel):
@@ -234,6 +250,82 @@ class ImportPreviewResponse(CsvDeckResponse):
     document: list[dict[str, Any]] = []
     #: The library's primary language, the one ``imi`` is in.
     language: str = "cs"
+    #: The lessons the file's entries name, in order: ``key`` is how the
+    #: document refers to each (in a file, its name).
+    lessons: list[LessonPublic] = []
+
+
+class DeckEditorResponse(BaseModel):
+    """One of your own decks, opened in the deck editor."""
+
+    deck: DeckSummary
+    #: The import's document shape, plus each word's ``id`` and, per kanji,
+    #: ``kanjibase_readings`` / ``kanjibase_meaning``: true where the deck keeps
+    #: none of its own and follows KanjiBase's.
+    document: list[dict[str, Any]]
+    #: Its kanji the library (KanjiBase) also has, as for an import.
+    matches: list[KanjiMatchPublic] = []
+    unchanged_count: int = 0
+    language: str = "cs"
+    #: The deck's lessons, in order; entries and words without kanji name
+    #: theirs by ``key``.
+    lessons: list[LessonPublic] = []
+
+
+class DeckUsageResponse(BaseModel):
+    """What deleting one of your decks would affect."""
+
+    #: Classes it is shared with: their students lose it.
+    classes: list[str] = []
+    #: Your own decks built from it and others: they lose the words taken from it.
+    custom_decks: list[str] = []
+    #: Your own decks built from it alone: they are deleted with it.
+    custom_decks_deleted: list[str] = []
+    #: Decks other people (your students) built from it: how many lose its
+    #: words, and how many (built from it alone) are deleted with it.
+    others_custom_decks: int = 0
+    others_custom_decks_deleted: int = 0
+    #: Homework practising it: it can no longer be done.
+    homework: list[str] = []
+    #: Answers recorded on it: kept in the statistics, no longer under this deck.
+    answers: int = 0
+
+
+class LibraryLookupRequest(BaseModel):
+    """Kanji typed into an editor, to look up in the library."""
+
+    kanji: list[str] = Field(min_length=1, max_length=50)
+    #: The words already in the deck, with furigana, so KanjiBase's words it
+    #: has are not offered again.
+    words: list[str] = Field(default=[], max_length=20000)
+
+
+class LibraryLookupResponse(BaseModel):
+    #: Those of the kanji the library has; a kanji it lacks is left out.
+    matches: list[KanjiMatchPublic] = []
+
+
+class SaveDeckContentRequest(BaseModel):
+    """The deck editor's document, saved over the deck in place."""
+
+    title: str | None = Field(default=None, min_length=1, max_length=128)
+    #: Words with an ``id`` update that word; words without one are added.
+    #: Sections and words left out are deleted.
+    entries: list[dict[str, Any]]
+    kanjibase: list[KanjiChoice] = Field(default=[], max_length=5000)
+    #: The deck's lessons in order. Entries refer to them by key; a lesson
+    #: left out is deleted, and its kanji and words are then in none.
+    lessons: list[LessonInput] = Field(default=[], max_length=200)
+
+
+class SaveDeckContentResponse(BaseModel):
+    deck: DeckSummary
+    #: Words added, changed and removed.
+    added: int
+    updated: int
+    removed: int
+    #: Kanji whose readings, meaning or lesson changed.
+    kanji: int = 0
 
 
 class ImportDeckResponse(BaseModel):

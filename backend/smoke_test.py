@@ -246,7 +246,7 @@ big = messy.entries[0]
 assert [entry["kanji"] for entry in messy.entries] == ["大"], messy.entries
 assert big["onyomi"] == "ダイ, タイ" and big["kunyomi"] == "おお・きい", big
 assert big["vocab"] == [
-    {"tango": "大<だい>学<がく>", "imi": "univerzita"},
+    {"tango": "大<だい>学<がく>", "imi": "univerzita", "labels": ["meishi"]},  # its raberu, as a tag
     {"tango": "大<おお>きい", "imi": "velký; obrovský"},  # a quoted delimiter stays in the cell
 ], big["vocab"]
 found = {(issue.row, issue.severity) for issue in messy.issues}
@@ -1205,7 +1205,7 @@ with TestClient(app) as client:
     clean = preview["document"]
     assert clean[0] == {
         "kanji": k1["kanji"], "onyomi": ["チガウ"], "kunyomi": ["ちがう"], "imi": "my meaning",
-        "vocab": [{"tango": k1["vocab"][0]["tango_raw"], "imi": "mine"}],
+        "vocab": [{"tango": k1["vocab"][0]["tango_raw"], "imi": "mine", "labels": []}],
     }, clean[0]
     assert clean[1]["onyomi"] == [] and clean[1]["imi"] == "" and clean[-1]["kanji"] == ""
     assert preview["language"] == "cs" and preview["unchanged_count"] == 0
@@ -1270,6 +1270,230 @@ with TestClient(app) as client:
     print("without choices, the file's data is kept as it is")
     for deck_id in (taken_id, kept):
         assert client.delete(f"/api/v1/decks/{deck_id}", headers=auth).status_code == 204
+
+    # -- tags --------------------------------------------------------------
+    print("\n--- word tags ---")
+    tagged = client.post(
+        "/api/v1/decks/import",
+        json={
+            "slug": "tagged",
+            "title": "Tagged",
+            "entries": [
+                {"kanji": k1["kanji"], "vocab": [
+                    {"tango": k1["vocab"][0]["tango_raw"], "imi": "one", "labels": ["meishi", " food ", "meishi"]},
+                    {"tango": k1["vocab"][1]["tango_raw"], "imi": "two", "tags": "godan, verbs"},
+                ]},
+                {"kanji": "", "vocab": [{"tango": "ちょっと", "imi": "a little"}]},
+            ],
+        },
+        headers=auth,
+    )
+    assert tagged.status_code == 201, tagged.text
+    tagged_id = tagged.json()["deck"]["id"]
+    words = [v for e in client.get(f"/api/v1/decks/{tagged_id}", headers=auth).json()["entries"] for v in e["vocab"]]
+    assert [w["labels"] for w in words] == [["meishi", "food"], ["godan", "verbs"], []], [w["labels"] for w in words]
+    exported = client.get(f"/api/v1/decks/{tagged_id}/export", headers=auth).json()
+    assert exported[0]["vocab"][0]["labels"] == ["meishi", "food"] and "labels" not in exported[1]["vocab"][0]
+    sheet = client.post(
+        "/api/v1/decks/import/preview",
+        json={"format": "csv", "text": f"kanji;{k1['kanji']};tango;{k1['vocab'][0]['tango_raw']};imi;x;raberu;godan;raberu;meishi;tag;a, b\n"},
+        headers=auth,
+    ).json()
+    assert sheet["entries"][0]["vocab"][0]["labels"] == ["godan", "meishi", "a", "b"], sheet["entries"]
+    assert sheet["document"][0]["vocab"][0]["labels"] == ["godan", "meishi", "a", "b"]
+    print("tags read from JSON (labels or tags) and CSV (raberu, tag), kept, exported")
+
+    # -- the deck editor ------------------------------------------------------
+    print("\n--- the deck editor ---")
+    opened = client.get(f"/api/v1/decks/{tagged_id}/editor", headers=auth)
+    assert opened.status_code == 200, opened.text
+    opened = opened.json()
+    doc = opened["document"]
+    assert [e["kanji"] for e in doc] == [k1["kanji"], ""], doc
+    assert doc[0]["kanjibase_readings"] and doc[0]["kanjibase_meaning"], "the import gave none of its own"
+    assert all(w["id"] for e in doc for w in e["vocab"])
+    assert opened["matches"][0]["kanji"] == k1["kanji"], "matched against the library, as an import is"
+    kept_id, dropped_id = doc[0]["vocab"][0]["id"], doc[0]["vocab"][1]["id"]
+    kana_id = doc[1]["vocab"][0]["id"]
+    # A custom deck built on the word that stays.
+    built = client.post(
+        "/api/v1/decks/custom",
+        json={"title": "On tagged", "sources": [{"deck_id": tagged_id, "kanji": [], "vocab_ids": [kept_id]}]},
+        headers=auth,
+    )
+    assert built.status_code == 201, built.text
+    built_id = built.json()["deck"]["id"]
+
+    edited = [
+        {
+            "kanji": k1["kanji"], "onyomi": ["ジブン"], "kunyomi": [], "imi": "own meaning",
+            "vocab": [
+                {"id": kept_id, "tango": doc[0]["vocab"][0]["tango"], "imi": "one, edited", "labels": ["food"]},
+                {"tango": "新<あたら>しい", "imi": "new", "labels": ["i"]},
+            ],
+        },
+        {"kanji": "鬱", "vocab": [{"tango": "鬱<うつ>", "imi": "gloom"}]},
+        {"kanji": "", "vocab": [{"id": kana_id, "tango": "ちょっと", "imi": "a little bit"}, {"tango": "とても", "imi": "very"}]},
+    ]
+    saved = client.put(
+        f"/api/v1/decks/{tagged_id}/content",
+        json={"title": "Tagged, edited", "entries": edited, "kanjibase": [{"kanji": k1["kanji"], "meaning": True}]},
+        headers=auth,
+    )
+    assert saved.status_code == 200, saved.text
+    saved = saved.json()
+    assert (saved["added"], saved["removed"]) == (3, 1) and saved["deck"]["title"] == "Tagged, edited", saved
+    after = client.get(f"/api/v1/decks/{tagged_id}", headers=auth).json()
+    by_kanji = {e["kanji"]: e for e in after["entries"]}
+    one = by_kanji[k1["kanji"]]
+    assert one["onyomi"] == ["ジブン"], "own readings typed in"
+    assert one["meanings"] == library["entries"][0]["meanings"], "KanjiBase's meaning chosen: followed"
+    assert [(v["id"], v["imi"], v["labels"]) for v in one["vocab"]][0] == (kept_id, "one, edited", ["food"])
+    assert all(v["id"] != dropped_id for e in after["entries"] for v in e["vocab"]), "the left-out word is gone"
+    assert [v["surface"] for v in by_kanji["鬱"]["vocab"]] == ["鬱"] and after["entries"][-1]["kana"]
+    assert [(v["id"], v["imi"]) for v in by_kanji[""]["vocab"]][0] == (kana_id, "a little bit")
+    custom = client.get(f"/api/v1/decks/{built_id}", headers=auth).json()
+    assert [v["id"] for e in custom["entries"] for v in e["vocab"]] == [kept_id], "the custom deck kept its word"
+    assert [v["imi"] for e in custom["entries"] for v in e["vocab"]] == ["one, edited"]
+    reopened = client.get(f"/api/v1/decks/{tagged_id}/editor", headers=auth).json()["document"]
+    assert reopened[0]["kanjibase_meaning"] and not reopened[0]["kanjibase_readings"]
+    print("edited in place: ids kept, a word added and one removed, a kanji and a kana word added, "
+          "own readings, KanjiBase's meaning; the custom deck on it still works")
+
+    for refused_id, why in [(DECK, "a course"), (built_id, "a custom deck")]:
+        assert client.get(f"/api/v1/decks/{refused_id}/editor", headers=auth).status_code == 404, why
+    assert client.put(
+        f"/api/v1/decks/{tagged_id}/content", json={"entries": [{"kanji": "", "vocab": []}]}, headers=auth
+    ).status_code == 400, "a deck with no words is refused"
+    assert client.put(
+        f"/api/v1/decks/{tagged_id}/content",
+        json={"entries": [{"kanji": "", "vocab": [{"tango": "学生<がくせい>", "imi": "x"}]}]},
+        headers=auth,
+    ).status_code == 400, "a word with kanji among the words without"
+    stranger = client.post(
+        "/api/v1/auth/register", json={"username": f"stranger_{uuid.uuid4().hex[:8]}", "password": "password123"}
+    ).json()
+    stranger_auth = {"Authorization": f"Bearer {stranger['access_token']}"}
+    assert client.get(f"/api/v1/decks/{tagged_id}/editor", headers=stranger_auth).status_code == 404
+    assert client.put(
+        f"/api/v1/decks/{tagged_id}/content", json={"entries": edited}, headers=stranger_auth
+    ).status_code == 400
+    client.request("DELETE", "/api/v1/auth/me", json={"password": "password123"}, headers=stranger_auth)
+    print("refused: a course, a custom deck, an empty deck, a misfiled kana word, someone else's deck")
+    for deck_id in (built_id, tagged_id):
+        assert client.delete(f"/api/v1/decks/{deck_id}", headers=auth).status_code == 204
+
+    # -- lessons, and meanings in two languages --------------------------------
+    print("\n--- lessons and two languages ---")
+    k2 = library["entries"][1]
+    lessoned = client.post(
+        "/api/v1/decks/import",
+        json={
+            "slug": "lessoned",
+            "title": "Lessoned",
+            "entries": [
+                {"kanji": k1["kanji"], "lesson": " Lekce  1 ", "meanings": {"cs": "jedna", "en": "one"}, "vocab": [
+                    {"tango": k1["vocab"][0]["tango_raw"], "imi": "slovo", "meanings": {"cs": "slovo", "en": "word"}},
+                ]},
+                {"kanji": k2["kanji"], "lesson": 2, "vocab": [{"tango": k2["vocab"][0]["tango_raw"], "imi": "druhé"}]},
+                {"kanji": "", "vocab": [
+                    {"tango": "ちょっと", "imi": "trochu", "lesson": "Lekce 1"},
+                    {"tango": "とても", "imi": "velmi", "lesson": "2"},
+                    {"tango": "もう", "meanings": {"en": "already"}},
+                ]},
+            ],
+        },
+        headers=auth,
+    )
+    assert lessoned.status_code == 201, lessoned.text
+    lessoned_id = lessoned.json()["deck"]["id"]
+    detail = client.get(f"/api/v1/decks/{lessoned_id}", headers=auth).json()
+    assert [lesson["name"] for lesson in detail["lessons"]] == ["Lekce 1", "2"], detail["lessons"]
+    key1, key2 = (lesson["key"] for lesson in detail["lessons"])
+    assert detail["lessons"][0]["kanji"] == [k1["kanji"]] and detail["lesson_count"] == 2
+    by_kanji = {entry["kanji"]: entry for entry in detail["entries"]}
+    assert (by_kanji[k1["kanji"]]["lesson"], by_kanji[k2["kanji"]]["lesson"], by_kanji[""]["lesson"]) == (key1, key2, None)
+    assert [v["lesson"] for v in by_kanji[""]["vocab"]] == [key1, key2, None], "words without kanji, one by one"
+    assert by_kanji[k1["kanji"]]["vocab"][0]["meanings"] == {"cs": "slovo", "en": "word"}
+    assert by_kanji[""]["vocab"][2]["imi"] == "already", "a word with an English meaning only"
+    listed = {d["id"]: d for d in client.get("/api/v1/decks", headers=auth).json()["decks"]}
+    assert listed[lessoned_id]["lesson_count"] == 2, "the list counts a personal deck's lessons too"
+    exported = client.get(f"/api/v1/decks/{lessoned_id}/export", headers=auth).json()
+    assert [entry.get("lesson") for entry in exported] == ["Lekce 1", "2", None], exported
+    assert [v.get("lesson") for v in exported[2]["vocab"]] == ["Lekce 1", "2", None]
+    assert exported[0]["vocab"][0]["meanings"] == {"cs": "slovo", "en": "word"}
+    again = client.post(
+        "/api/v1/decks/import", json={"slug": "again", "title": "Again", "entries": exported}, headers=auth
+    ).json()["deck"]["id"]
+    again_detail = client.get(f"/api/v1/decks/{again}", headers=auth).json()
+    assert [lesson["name"] for lesson in again_detail["lessons"]] == ["Lekce 1", "2"]
+    assert [v["lesson"] is not None for v in again_detail["entries"][-1]["vocab"]] == [True, True, False]
+    assert client.delete(f"/api/v1/decks/{again}", headers=auth).status_code == 204
+    print("lessons from a file (kanji, and words without kanji one by one), counted, exported by name and "
+          "imported back; a word's meanings in both languages")
+
+    # The deck editor: rename a lesson (its key stays), drop one, add one.
+    opened = client.get(f"/api/v1/decks/{lessoned_id}/editor", headers=auth).json()
+    assert opened["lessons"] == [{"key": key1, "name": "Lekce 1"}, {"key": key2, "name": "2"}]
+    doc = opened["document"]
+    assert [entry.get("lesson") for entry in doc] == [key1, key2, None]
+    assert [v.get("lesson") for v in doc[2]["vocab"]] == [key1, key2, None]
+    assert doc[0]["vocab"][0]["meanings"] == {"cs": "slovo", "en": "word"}
+    doc[1]["lesson"] = "new-1"
+    doc[1]["vocab"][0]["meanings"] = {"cs": "druhé", "en": "second"}
+    doc[2]["vocab"][1]["lesson"] = "new-1"
+    doc[0]["vocab"][0].pop("meanings")
+    lessons = [{"key": key1, "name": "První"}, {"key": "new-1", "name": "Třetí"}]
+    saved = client.put(
+        f"/api/v1/decks/{lessoned_id}/content", json={"entries": doc, "lessons": lessons}, headers=auth
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["kanji"] == 1, saved.json()
+    detail = client.get(f"/api/v1/decks/{lessoned_id}", headers=auth).json()
+    assert [lesson["name"] for lesson in detail["lessons"]] == ["První", "Třetí"]
+    assert detail["lessons"][0]["key"] == key1, "a renamed lesson keeps its key (homework stores it)"
+    key3 = detail["lessons"][1]["key"]
+    assert key3 not in (key2, "new-1"), "a new lesson gets a key of its own"
+    by_kanji = {entry["kanji"]: entry for entry in detail["entries"]}
+    assert by_kanji[k2["kanji"]]["lesson"] == key3
+    assert [v["lesson"] for v in by_kanji[""]["vocab"]] == [key1, key3, None]
+    assert by_kanji[k2["kanji"]]["vocab"][0]["meanings"] == {"cs": "druhé", "en": "second"}
+    assert by_kanji[k1["kanji"]]["vocab"][0]["meanings"] == {}, "an English meaning cleared"
+    doc[0]["lesson"] = "nope"
+    assert client.put(
+        f"/api/v1/decks/{lessoned_id}/content", json={"entries": doc, "lessons": lessons}, headers=auth
+    ).status_code == 400, "an entry naming a lesson the deck has not"
+    print("editor: a lesson renamed (key kept), one dropped, one added; kanji and words moved; "
+          "an English meaning added and one cleared")
+
+    # Kanji typed into an editor, looked up in KanjiBase.
+    looked = client.post(
+        "/api/v1/decks/library/lookup",
+        json={"kanji": [k1["kanji"], "鬱", "ニ"], "words": [k1["vocab"][0]["tango_raw"]]},
+        headers=auth,
+    )
+    assert looked.status_code == 200, looked.text
+    looked = looked.json()["matches"]
+    assert [match["kanji"] for match in looked] == [k1["kanji"]], looked
+    assert looked[0]["library"]["meanings"] and looked[0]["courses"]
+    surfaces = [word["surface"] for word in looked[0]["extra_words"]]
+    assert k1["vocab"][0]["surface"] not in surfaces and k1["vocab"][1]["surface"] in surfaces
+    assert client.post("/api/v1/decks/library/lookup", json={"kanji": ["一"]}).status_code == 401
+    print("a kanji typed in is looked up in KanjiBase; words the deck has are not offered again")
+    on_it = client.post(
+        "/api/v1/decks/custom",
+        json={"title": "On lessoned", "sources": [{"deck_id": lessoned_id, "kanji": [k1["kanji"]]}]},
+        headers=auth,
+    ).json()["deck"]["id"]
+    usage = client.get(f"/api/v1/decks/{lessoned_id}/usage", headers=auth).json()
+    assert usage == {"classes": [], "custom_decks": [], "custom_decks_deleted": ["On lessoned"],
+                     "others_custom_decks": 0, "others_custom_decks_deleted": 0,
+                     "homework": [], "answers": 0}, usage
+    assert client.get(f"/api/v1/decks/{on_it}/usage", headers=auth).json()["custom_decks"] == []
+    assert client.get(f"/api/v1/decks/{DECK}/usage", headers=auth).status_code == 404, "not yours"
+    assert client.delete(f"/api/v1/decks/{lessoned_id}", headers=auth).status_code == 204
+    assert client.get(f"/api/v1/decks/{on_it}", headers=auth).status_code == 404,         "a deck built from it alone goes with it, as the usage said"
+    print("usage before deleting names the decks built on it alone, which go with it")
 
     # -- garden -------------------------------------------------------------
     print("\n--- garden ---")

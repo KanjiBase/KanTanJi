@@ -117,9 +117,9 @@ class DeckRepository:
             if row.vocab
         ]
 
-        # Lessons belong to the course. A custom deck built from a course keeps
-        # its words' lesson keys (so it can still be filtered) but is itself
-        # one list, so it reports no lessons of its own.
+        # Lessons belong to the deck: a course's, or a personal deck's own. A
+        # custom deck built from one keeps its words' lesson keys (so it can
+        # still be filtered) but is itself one list, so it reports no lessons.
         by_lesson: dict[str, list[str]] = defaultdict(list)
         for row in rows:
             if row.lesson is not None and row.kanji is not None:
@@ -270,6 +270,7 @@ class DeckRepository:
             imi=item.imi,
             meanings=dict(item.meanings or {}),
             labels=list(item.labels or []),
+            lesson=item.lesson.key if item.lesson is not None else None,
             level=item.level or 0,
         )
 
@@ -360,11 +361,10 @@ class DeckRepository:
             sources = await self._source_publics([d.id for d in custom])
 
         lesson_counts: dict[uuid.UUID, int] = {}
-        library_ids = [d.id for d in decks if d.kb_collection_id]
-        if library_ids:
+        if content_ids:
             stmt = (
                 select(models.DeckLesson.deck_id, func.count(models.DeckLesson.id))
-                .where(models.DeckLesson.deck_id.in_(library_ids))
+                .where(models.DeckLesson.deck_id.in_(content_ids))
                 .group_by(models.DeckLesson.deck_id)
             )
             lesson_counts = dict((row[0], row[1]) for row in await self._session.execute(stmt))
@@ -482,6 +482,7 @@ class DeckRepository:
         Where it gives none, or the importer chose KanjiBase's, the deck keeps
         none and shows the shared (KanjiBase) ones, following later syncs.
         Words copied from the library keep their KanjiBase id and meanings.
+        The document's lessons become the deck's.
         """
         deck = models.Deck(
             slug=None,
@@ -495,6 +496,7 @@ class DeckRepository:
         kanji_ids = await self.ensure_kanji(
             [entry.character for entry in parsed.entries if not entry.kana]
         )
+        lessons = await self._write_lessons(deck, parsed, existing={})
 
         # The kana section goes last, whatever the document's order.
         ordered = [entry for entry in parsed.entries if not entry.kana] + [
@@ -513,6 +515,7 @@ class DeckRepository:
                 kunyomi=list(entry.kunyomi) if own_readings else None,
                 onyomi=list(entry.onyomi) if own_readings else None,
                 meanings=dict(meanings) if own_meaning else None,
+                lesson=lessons.get(entry.lesson) if entry.lesson else None,
             )
             self._session.add(deck_kanji)
             await self._session.flush()
@@ -529,10 +532,212 @@ class DeckRepository:
                         kb_entity_id=item.kb_entity_id,
                         meanings=dict(item.meanings),
                         labels=list(item.labels),
+                        lesson=lessons.get(item.lesson) if entry.kana and item.lesson else None,
                     )
                 )
         await self._session.flush()
         return deck
+
+    async def _write_lessons(
+        self,
+        deck: models.Deck,
+        parsed: ParsedDeck,
+        *,
+        existing: dict[str, models.DeckLesson],
+    ) -> dict[str, models.DeckLesson]:
+        """The document's lessons as the deck's rows, by the document's reference.
+
+        A reference that is one of ``existing``'s keys keeps that row (renamed
+        and moved as needed), so homework set on the lesson still finds it.
+        Every other lesson is new and gets a key of its own. Rows of
+        ``existing`` the document no longer has are deleted; their kanji and
+        words are then in no lesson.
+        """
+        rows: dict[str, models.DeckLesson] = {}
+        for position, lesson in enumerate(parsed.lessons):
+            row = existing.get(lesson.ref)
+            if row is None or row in rows.values():
+                row = models.DeckLesson(deck_id=deck.id, key=uuid.uuid4().hex[:12])
+                self._session.add(row)
+            row.name = lesson.name
+            row.position = position
+            rows[lesson.ref] = row
+        gone = [row.id for row in existing.values() if row not in rows.values()]
+        if gone:
+            await self._session.execute(delete(models.DeckLesson).where(models.DeckLesson.id.in_(gone)))
+        await self._session.flush()
+        return rows
+
+    # -- the deck editor ----------------------------------------------------
+    async def editor_rows(self, deck: models.Deck) -> list[EditorEntry]:
+        """A content deck's sections as stored, for the deck editor.
+
+        Unlike ``load``, the deck's own readings and meaning are not resolved
+        against the shared kanji row: the editor has to know whether the deck
+        keeps its own (and may edit them) or follows KanjiBase's.
+        """
+        rows = list(
+            await self._session.scalars(
+                select(models.DeckKanji)
+                .where(models.DeckKanji.deck_id == deck.id)
+                .options(selectinload(models.DeckKanji.kanji), selectinload(models.DeckKanji.vocab))
+                .order_by(models.DeckKanji.position, models.DeckKanji.id)
+            )
+        )
+        entries = [
+            EditorEntry(
+                character=row.kanji.character if row.kanji is not None else "",
+                kunyomi=row.kunyomi,
+                onyomi=row.onyomi,
+                meanings=row.meanings,
+                words=sorted(row.vocab, key=lambda item: (item.position, str(item.id))),
+                lesson=row.lesson.key if row.lesson is not None else None,
+            )
+            for row in rows
+        ]
+        # The kana section last, as everywhere else.
+        return [e for e in entries if e.character] + [e for e in entries if not e.character]
+
+    async def lesson_rows(self, deck: models.Deck) -> list[models.DeckLesson]:
+        return list(
+            await self._session.scalars(
+                select(models.DeckLesson)
+                .where(models.DeckLesson.deck_id == deck.id)
+                .order_by(models.DeckLesson.position, models.DeckLesson.id)
+            )
+        )
+
+    async def update_deck_content(
+        self, deck: models.Deck, parsed: ParsedDeck, *, primary_language: str = "cs"
+    ) -> dict[str, int]:
+        """Bring a personal deck in line with an edited document, in place.
+
+        Rows are matched, not replaced: a section by its kanji (the kana section
+        by having none), a word by the id the editor sent back. That keeps every
+        word's id, so custom decks built on this deck, homework practising it
+        and practice waiting on a device to sync all stay valid. New words get
+        new rows; sections and words the document no longer has are deleted
+        (and drop out of custom decks by cascade).
+
+        The rules for the deck's own readings and meaning are those of
+        ``write_deck_content``. Lessons are matched by key like words by id
+        (``_write_lessons``). A word's meanings per language are the document's.
+        """
+        sections = {
+            row.kanji_id: row
+            for row in await self._session.scalars(
+                select(models.DeckKanji).where(models.DeckKanji.deck_id == deck.id)
+            )
+        }
+        words = {
+            row.id: row
+            for row in await self._session.scalars(
+                select(models.VocabItem)
+                .join(models.DeckKanji, models.VocabItem.deck_kanji_id == models.DeckKanji.id)
+                .where(models.DeckKanji.deck_id == deck.id)
+            )
+        }
+        kanji_ids = await self.ensure_kanji([e.character for e in parsed.entries if not e.kana])
+        ordered = [e for e in parsed.entries if not e.kana] + [e for e in parsed.entries if e.kana]
+        lessons = await self._write_lessons(
+            deck, parsed, existing={row.key: row for row in await self.lesson_rows(deck)}
+        )
+
+        kept_sections: set[int] = set()
+        kept_words: set[uuid.UUID] = set()
+        counts = {"added": 0, "updated": 0, "removed": 0, "kanji": 0}
+        for position, entry in enumerate(ordered):
+            kanji_id = None if entry.kana else kanji_ids[entry.character]
+            section = sections.get(kanji_id)
+            if section is None:
+                section = models.DeckKanji(deck_id=deck.id, kanji_id=kanji_id, vocab=[])
+                self._session.add(section)
+                await self._session.flush()
+            own_readings = bool(entry.kunyomi or entry.onyomi) and not (entry.kana or entry.library_readings)
+            meanings = entry.meanings or ({primary_language: entry.imi} if entry.imi else {})
+            own_meaning = bool(meanings) and not (entry.kana or entry.library_meaning)
+            section_before = (section.kunyomi, section.onyomi, section.meanings, section.lesson)
+            section.position = position
+            section.kunyomi = list(entry.kunyomi) if own_readings else None
+            section.onyomi = list(entry.onyomi) if own_readings else None
+            section.meanings = dict(meanings) if own_meaning else None
+            section.lesson = lessons.get(entry.lesson) if entry.lesson else None
+            if section.id in {row.id for row in sections.values()} and section_before != (
+                section.kunyomi,
+                section.onyomi,
+                section.meanings,
+                section.lesson,
+            ):
+                counts["kanji"] += 1
+            kept_sections.add(section.id)
+
+            for word_position, item in enumerate(entry.vocab):
+                word_lesson = lessons.get(item.lesson) if entry.kana and item.lesson else None
+                word_id = _as_uuid(item.id)
+                row = words.get(word_id) if word_id else None
+                if row is None or row.id in kept_words:
+                    self._session.add(
+                        models.VocabItem(
+                            deck_kanji_id=section.id,
+                            position=word_position,
+                            tango_raw=item.tango_raw,
+                            surface=item.surface,
+                            reading=item.reading,
+                            imi=item.imi,
+                            segments=item.segments,
+                            kb_entity_id=item.kb_entity_id,
+                            meanings=dict(item.meanings),
+                            labels=list(item.labels),
+                            lesson=word_lesson,
+                        )
+                    )
+                    counts["added"] += 1
+                    continue
+                kept_words.add(row.id)
+                before = (
+                    row.deck_kanji_id,
+                    row.position,
+                    row.tango_raw,
+                    row.imi,
+                    dict(row.meanings or {}),
+                    list(row.labels or []),
+                    row.lesson,
+                )
+                if row.tango_raw != item.tango_raw:
+                    # Another word now: no longer the KanjiBase one it was copied from.
+                    row.kb_entity_id = None
+                row.deck_kanji_id = section.id
+                row.position = word_position
+                row.tango_raw = item.tango_raw
+                row.surface = item.surface
+                row.reading = item.reading
+                row.segments = item.segments
+                # The editor sends a word's meanings per language whenever it
+                # has any (both languages of one copied from KanjiBase, too).
+                row.meanings = dict(item.meanings)
+                row.imi = item.imi
+                row.labels = list(item.labels)
+                row.lesson = word_lesson
+                after = (
+                    row.deck_kanji_id,
+                    row.position,
+                    row.tango_raw,
+                    row.imi,
+                    dict(row.meanings),
+                    list(row.labels),
+                    row.lesson,
+                )
+                counts["updated"] += int(before != after)
+
+        gone_words = [word_id for word_id in words if word_id not in kept_words]
+        if gone_words:
+            await self._session.execute(delete(models.VocabItem).where(models.VocabItem.id.in_(gone_words)))
+        gone_sections = [row.id for row in sections.values() if row.id not in kept_sections]
+        if gone_sections:
+            await self._session.execute(delete(models.DeckKanji).where(models.DeckKanji.id.in_(gone_sections)))
+        counts["removed"] = len(gone_words)
+        await self._session.flush()
+        return counts
 
     async def create_custom(
         self, *, owner_id: uuid.UUID, title: str, sources: list[models.Deck]
@@ -603,6 +808,63 @@ class DeckRepository:
             if source_id in by_source:
                 by_source[source_id].vocab_ids.append(str(vocab_id))
         return [by_source[source.id] for source in sources]
+
+    async def usage(self, deck: models.Deck) -> DeckUsage:
+        """What uses a deck, so deleting it can say what will stop working.
+
+        Deleting cascades (or nulls) every one of these: the classes lose the
+        deck; a custom deck loses it as a source (and the words it took from
+        it), and one left with no source at all is deleted by a trigger;
+        homework keeps its row but no deck; recorded answers keep their
+        snapshot but no deck id.
+        """
+        classes = list(
+            await self._session.scalars(
+                select(models.Classroom.name)
+                .join(models.deck_classrooms, models.deck_classrooms.c.classroom_id == models.Classroom.id)
+                .where(models.deck_classrooms.c.deck_id == deck.id)
+                .order_by(models.Classroom.name)
+            )
+        )
+        links = models.deck_sources.c
+        # How many sources each of them has: one alone dies with this deck.
+        every = models.deck_sources.alias("every_source")
+        source_count = (
+            select(func.count())
+            .select_from(every)
+            .where(every.c.deck_id == models.Deck.id)
+            .correlate(models.Deck)
+            .scalar_subquery()
+        )
+        built = list(
+            await self._session.execute(
+                select(models.Deck.title, models.Deck.owner_id, source_count)
+                .join(models.deck_sources, links.deck_id == models.Deck.id)
+                .where(links.source_deck_id == deck.id)
+                .order_by(models.Deck.title)
+            )
+        )
+        mine = [(title, count > 1) for title, owner, count in built if owner == deck.owner_id]
+        others = [count > 1 for _, owner, count in built if owner != deck.owner_id]
+        homework = list(
+            await self._session.scalars(
+                select(models.Assignment.title)
+                .where(models.Assignment.deck_id == deck.id)
+                .order_by(models.Assignment.title)
+            )
+        )
+        answers = await self._session.scalar(
+            select(func.count()).select_from(models.AnswerEvent).where(models.AnswerEvent.deck_id == deck.id)
+        )
+        return DeckUsage(
+            classes=classes,
+            custom_decks=[title for title, kept in mine if kept],
+            custom_decks_deleted=[title for title, kept in mine if not kept],
+            others_custom_decks=sum(1 for kept in others if kept),
+            others_custom_decks_deleted=sum(1 for kept in others if not kept),
+            homework=homework,
+            answers=int(answers or 0),
+        )
 
     async def delete(self, deck: models.Deck) -> None:
         await self._session.delete(deck)
@@ -731,6 +993,50 @@ class DeckRepository:
             character: (list(kunyomi or []), list(onyomi or []))
             for character, kunyomi, onyomi in await self._session.execute(stmt)
         }
+
+
+@dataclass
+class DeckUsage:
+    """Everything that uses one deck (see ``DeckRepository.usage``)."""
+
+    #: Names of the classes it is shared with.
+    classes: list[str]
+    #: Titles of the owner's own custom decks built from it and other decks:
+    #: they lose its words.
+    custom_decks: list[str]
+    #: Titles of the owner's custom decks built from it alone: deleted with it.
+    custom_decks_deleted: list[str]
+    #: Custom decks of other people (students it was shared with): how many
+    #: lose its words, and how many are deleted with it.
+    others_custom_decks: int
+    others_custom_decks_deleted: int
+    #: Titles of homework that practises it.
+    homework: list[str]
+    #: Graded answers recorded against it, for the statistics.
+    answers: int
+
+
+@dataclass
+class EditorEntry:
+    """One section of a content deck, as the deck editor reads it."""
+
+    #: The kanji; ``""`` for the kana section.
+    character: str
+    #: The deck's own data; ``None`` where it follows the shared (KanjiBase) row.
+    kunyomi: list[str] | None
+    onyomi: list[str] | None
+    meanings: dict[str, str] | None
+    words: list[models.VocabItem]
+    #: The kanji's lesson key; ``None`` outside lessons (and for the kana
+    #: section, whose words name their own).
+    lesson: str | None = None
+
+
+def _as_uuid(value: str | None) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(str(value)) if value else None
+    except ValueError:
+        return None
 
 
 @dataclass

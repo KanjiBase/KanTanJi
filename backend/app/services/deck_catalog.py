@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,9 +28,19 @@ from app.db import models
 from app.db.models import CONTENT_KINDS, DeckKind
 from app.models.deck import Deck, DeckMeta
 from app.core.config import get_settings
-from app.repositories.deck_repository import DeckRepository, SourceSelection
+from app.repositories.deck_repository import DeckRepository, DeckUsage, SourceSelection
 from app.services.library_match import KanjiChoiceInput, KanjiMatch, apply_choices, match_library
-from app.services.deck_io import DeckDocumentError, ParsedDeck, deck_to_document, parse_deck_document
+from app.services.deck_io import (
+    KANA_SECTION,
+    DeckDocumentError,
+    ParsedDeck,
+    ParsedKanji,
+    ParsedVocab,
+    deck_to_document,
+    is_kanji_character,
+    parse_deck_document,
+)
+from app.services.furigana import parse_tango, reading_of, surface_of
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +48,19 @@ MAX_TITLE_LENGTH = 64
 MAX_DECKS_PER_USER = 50
 #: Decks one custom deck may be built from.
 MAX_SOURCES = 20
+
+
+@dataclass
+class EditorDocument:
+    """What the deck editor opens: the deck, its document and its matches."""
+
+    meta: DeckMeta
+    document: list[dict]
+    matches: list[KanjiMatch]
+    unchanged: int
+    language: str
+    #: The deck's lessons, in order, as ``{key, name}``.
+    lessons: list[dict]
 
 
 class DeckCatalogError(Exception):
@@ -155,6 +179,13 @@ class DeckCatalog:
             rows.append(row)
         return rows
 
+    async def deck_usage(self, deck_id: str, owner_id: str) -> DeckUsage:
+        """What deleting one of the caller's decks would affect."""
+        row = await self._owned_row(deck_id, owner_id)
+        if row is None:
+            raise DeckCatalogError("That deck was not found.")
+        return await self._decks.usage(row)
+
     async def delete_deck(self, deck_id: str, owner_id: str) -> None:
         """Delete a deck the caller owns. The shared library is not deletable here."""
         row = await self._owned_row(deck_id, owner_id)
@@ -203,15 +234,17 @@ class DeckCatalog:
         title: str | None = None,
         owner_id: str,
         choices: list[KanjiChoiceInput] | None = None,
+        lessons: list[dict] | None = None,
     ) -> Deck:
         """Import a JSON deck document as the owner's personal deck.
 
         ``choices`` takes KanjiBase's data for kanji the library also teaches.
         The library is matched again here, so only the server's own data is
-        ever taken.
+        ever taken. ``lessons``, from the import page, lists the lessons the
+        document's entries refer to by key; a file names them instead.
         """
         try:
-            parsed = parse_deck_document(raw, slug=slug, title=title)
+            parsed = parse_deck_document(raw, slug=slug, title=title, lessons=lessons)
         except DeckDocumentError as exc:
             raise DeckCatalogError(str(exc)) from exc
         if choices:
@@ -224,6 +257,35 @@ class DeckCatalog:
         return await match_library(
             self._decks, parsed, language=get_settings().library_primary_language
         )
+
+    async def lookup_kanji(self, characters: list[str], words: list[str]) -> list[KanjiMatch]:
+        """What the library has for kanji typed into an editor.
+
+        ``words`` are the words already in the deck (as written in it, with
+        furigana), so KanjiBase's words it already has are not offered again.
+        """
+        entries = [ParsedKanji(character=c) for c in dict.fromkeys(characters) if is_kanji_character(c)]
+        if not entries:
+            return []
+        known = []
+        for tango in words:
+            segments = parse_tango(tango)
+            known.append(
+                ParsedVocab(
+                    tango_raw=tango,
+                    surface=surface_of(segments),
+                    reading=reading_of(segments),
+                    imi="-",
+                    segments=[],
+                )
+            )
+        parsed = ParsedDeck(
+            slug="lookup",
+            title="lookup",
+            entries=[*entries, ParsedKanji(character=KANA_SECTION, kana=True, vocab=known)],
+        )
+        matches, _ = await self.match_library(parsed)
+        return matches
 
     async def import_parsed(self, parsed: ParsedDeck, *, owner_id: str) -> Deck:
         owner = await self._check_quota(owner_id)
@@ -238,6 +300,108 @@ class DeckCatalog:
             parsed.vocab_count,
         )
         return await self._decks.load(row)
+
+    # -- the deck editor ----------------------------------------------------
+    async def editor_document(self, deck_id: str, user_id: str) -> EditorDocument:
+        """One of the user's own decks, as the deck editor edits it.
+
+        The document has the import's shape, plus each word's ``id`` (so an
+        edit updates that row) and, per kanji, whether the deck keeps its own
+        readings and meaning or follows KanjiBase's. Its kanji are matched
+        against the library, as an import's are, to show what KanjiBase has.
+        """
+        row = await self._editable_row(deck_id, user_id)
+        language = get_settings().library_primary_language
+        lessons = [{"key": lesson.key, "name": lesson.name} for lesson in await self._decks.lesson_rows(row)]
+        document: list[dict] = []
+        for entry in await self._decks.editor_rows(row):
+            words = [
+                {
+                    "id": str(word.id),
+                    "tango": word.tango_raw,
+                    "imi": word.imi,
+                    "labels": list(word.labels or []),
+                    **({"meanings": dict(word.meanings)} if word.meanings else {}),
+                    **({"lesson": word.lesson.key} if word.lesson is not None else {}),
+                }
+                for word in entry.words
+            ]
+            if not entry.character:
+                document.append({"kanji": "", "vocab": words})
+                continue
+            meanings = dict(entry.meanings or {})
+            document.append(
+                {
+                    "kanji": entry.character,
+                    "onyomi": list(entry.onyomi or []),
+                    "kunyomi": list(entry.kunyomi or []),
+                    "imi": meanings.get(language) or next(iter(meanings.values()), ""),
+                    **({"meanings": meanings} if meanings else {}),
+                    # Nothing of its own: the deck shows (and follows) KanjiBase's.
+                    "kanjibase_readings": entry.kunyomi is None and entry.onyomi is None,
+                    "kanjibase_meaning": entry.meanings is None,
+                    **({"lesson": entry.lesson} if entry.lesson else {}),
+                    "vocab": words,
+                }
+            )
+        matches, unchanged = ([], 0)
+        if any(word for entry in document for word in entry["vocab"]):
+            matches, unchanged = await self.match_library(
+                parse_deck_document(document, slug=row.slug or "deck", title=row.title, lessons=lessons)
+            )
+        meta = (await self._decks.load(row)).meta
+        meta.is_owner = True
+        return EditorDocument(meta, document, matches, unchanged, language, lessons)
+
+    async def save_content(
+        self,
+        deck_id: str,
+        user_id: str,
+        raw: object,
+        *,
+        title: str | None = None,
+        choices: list[KanjiChoiceInput] | None = None,
+        lessons: list[dict] | None = None,
+    ) -> tuple[Deck, dict[str, int]]:
+        """Save the deck editor's document over one of the user's own decks.
+
+        Rows are updated in place (``DeckRepository.update_deck_content``), so
+        words keep their ids. KanjiBase choices work as at import: the library
+        is matched again here, and taking readings or a meaning makes the deck
+        follow KanjiBase's. ``lessons`` are the deck's lessons as the editor
+        left them (``{key, name}``, a new one with a key of the page's own);
+        without them the deck keeps none.
+        """
+        row = await self._editable_row(deck_id, user_id)
+        try:
+            parsed = parse_deck_document(
+                raw, slug=row.slug or "deck", title=title or row.title, lessons=lessons or []
+            )
+        except DeckDocumentError as exc:
+            raise DeckCatalogError(str(exc)) from exc
+        if choices:
+            matches, _ = await self.match_library(parsed)
+            apply_choices(parsed, matches, choices)
+        if title is not None:
+            row.title = _clean_title(title)
+        counts = await self._decks.update_deck_content(
+            row, parsed, primary_language=get_settings().library_primary_language
+        )
+        await self._session.flush()
+        deck = await self._decks.load(row)
+        deck.is_owner = True
+        return deck, counts
+
+    async def _editable_row(self, deck_id: str, user_id: str) -> models.Deck:
+        row = await self._owned_row(deck_id, user_id)
+        if row is None:
+            raise DeckCatalogError("That deck was not found.")
+        if row.kind is not DeckKind.personal:
+            raise DeckCatalogError(
+                "Only your own imported decks are edited here: a course comes from KanjiBase, "
+                "and a deck you built is changed in the deck builder."
+            )
+        return row
 
     async def export_document(self, deck_id: str, user_id: str | None) -> list[dict] | None:
         deck = await self.resolve(deck_id, user_id)

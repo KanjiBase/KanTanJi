@@ -314,6 +314,37 @@ with TestClient(app) as client:
     ).status_code == 204
     assert combined_kanji() == [kanji_pick[0], "鬱"]
     print("a student's deck can draw on a deck shared with the class; unshared, that part goes quiet")
+
+    # Before deleting it, the owner is told what uses the deck.
+    handout_hw = client.post(
+        f"/api/v1/classrooms/{classroom['id']}/assignments",
+        json={"title": "Handout drill", "kind": "deck_practice", "deck_id": handout,
+              "mode": "tango_to_imi", "question_count": 1},
+        headers=teacher["auth"],
+    )
+    assert handout_hw.status_code == 201, handout_hw.text
+    handout_hw = handout_hw.json()
+    usage = client.get(f"/api/v1/decks/{handout}/usage", headers=teacher["auth"])
+    assert usage.status_code == 200, usage.text
+    assert usage.json() == {
+        "classes": [classroom["name"]],
+        "custom_decks": [],
+        "custom_decks_deleted": [],
+        "others_custom_decks": 1,
+        "others_custom_decks_deleted": 0,
+        "homework": ["Handout drill"],
+        "answers": 0,
+    }, usage.json()
+    assert client.get(f"/api/v1/decks/{handout}/usage", headers=student["auth"]).status_code == 404
+    assert client.delete(f"/api/v1/decks/{handout}", headers=teacher["auth"]).status_code == 204
+    assert combined_kanji() == [kanji_pick[0]], "a deleted source drops out of the student's deck"
+    kept = next(a for a in client.get("/api/v1/assignments", headers=teacher["auth"]).json()["assignments"] if a["id"] == handout_hw["id"])
+    assert kept["deck_id"] is None, "the homework stays, without its deck"
+    started = client.post(f"/api/v1/assignments/{handout_hw['id']}/attempts", headers=student["auth"])
+    assert started.status_code == 400 and "deleted" in started.json()["detail"], started.text
+    assert client.delete(f"/api/v1/assignments/{handout_hw['id']}", headers=teacher["auth"]).status_code == 204
+    print("usage before deleting: the class, a student's deck, the homework; after: the student's deck "
+          f"loses that part, the homework stays but says why it cannot be done ({started.json()['detail']})")
     assert client.delete(f"/api/v1/decks/{combined_id}", headers=student["auth"]).status_code == 204
 
     # ------------------------------------------------------------- tests --

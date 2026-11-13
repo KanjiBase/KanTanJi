@@ -2375,7 +2375,10 @@
    "meaning": {
     "cs": "jít nahoru, stoupat"
    },
-   "labels": [],
+   "labels": [
+    "godan",
+    "jidoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 2,
@@ -2388,7 +2391,10 @@
    "meaning": {
     "cs": "zvednout, zvýšit (např. hlas); dát (v kandži spíše vzácně)"
    },
-   "labels": [],
+   "labels": [
+    "ichidan",
+    "tadoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 3,
@@ -2401,7 +2407,10 @@
    "meaning": {
     "cs": "lézt, šplhat"
    },
-   "labels": [],
+   "labels": [
+    "godan",
+    "jidoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 4,
@@ -2453,7 +2462,9 @@
    "meaning": {
     "cs": "zručný, šikovný (v něčem)"
    },
-   "labels": [],
+   "labels": [
+    "na"
+   ],
    "examples": [],
    "significance": 0,
    "position": 8,
@@ -2518,7 +2529,10 @@
    "meaning": {
     "cs": "klesat, ustoupit"
    },
-   "labels": [],
+   "labels": [
+    "godan",
+    "jidoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 3,
@@ -2531,7 +2545,10 @@
    "meaning": {
     "cs": "snížit"
    },
-   "labels": [],
+   "labels": [
+    "ichidan",
+    "tadoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 4,
@@ -2791,7 +2808,9 @@
    "meaning": {
     "cs": "velký"
    },
-   "labels": [],
+   "labels": [
+    "i"
+   ],
    "examples": [],
    "significance": 0,
    "position": 0,
@@ -2830,7 +2849,9 @@
    "meaning": {
     "cs": "důležitý"
    },
-   "labels": [],
+   "labels": [
+    "na"
+   ],
    "examples": [],
    "significance": 0,
    "position": 3,
@@ -2882,7 +2903,9 @@
    "meaning": {
     "cs": "malý"
    },
-   "labels": [],
+   "labels": [
+    "i"
+   ],
    "examples": [],
    "significance": 0,
    "position": 0,
@@ -3285,7 +3308,9 @@
    "meaning": {
     "cs": "brzy, brzký; rychlý"
    },
-   "labels": [],
+   "labels": [
+    "i"
+   ],
    "examples": [],
    "significance": 0,
    "position": 0,
@@ -3935,7 +3960,10 @@
    "meaning": {
     "cs": "narodit se"
    },
-   "labels": [],
+   "labels": [
+    "ichidan",
+    "jidoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 1,
@@ -3948,7 +3976,10 @@
    "meaning": {
     "cs": "žít, existovat, být"
    },
-   "labels": [],
+   "labels": [
+    "ichidan",
+    "jidoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 2,
@@ -3961,7 +3992,10 @@
    "meaning": {
     "cs": "růst"
    },
-   "labels": [],
+   "labels": [
+    "ichidan",
+    "jidoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 3,
@@ -4143,7 +4177,10 @@
    "meaning": {
     "cs": "využít; nechat žít, oživit"
    },
-   "labels": [],
+   "labels": [
+    "godan",
+    "tadoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 17,
@@ -4156,7 +4193,10 @@
    "meaning": {
     "cs": "udržovat při životě; aranžovat (květiny)"
    },
-   "labels": [],
+   "labels": [
+    "ichidan",
+    "tadoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 18,
@@ -4169,7 +4209,10 @@
    "meaning": {
     "cs": "porodit, mít děti"
    },
-   "labels": [],
+   "labels": [
+    "godan",
+    "tadoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 19,
@@ -4182,7 +4225,10 @@
    "meaning": {
     "cs": "pěstovat (angl. grow)"
    },
-   "labels": [],
+   "labels": [
+    "godan",
+    "tadoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 20,
@@ -4988,7 +5034,10 @@
    "meaning": {
     "cs": "vyčnívat z davu"
    },
-   "labels": [],
+   "labels": [
+    "godan",
+    "jidoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 4,
@@ -5144,7 +5193,9 @@
    "meaning": {
     "cs": "zručný, šikovný"
    },
-   "labels": [],
+   "labels": [
+    "na"
+   ],
    "examples": [],
    "significance": 0,
    "position": 2,
@@ -5157,7 +5208,9 @@
    "meaning": {
     "cs": "nešikovný, nepodařený"
    },
-   "labels": [],
+   "labels": [
+    "na"
+   ],
    "examples": [],
    "significance": 0,
    "position": 3,
@@ -5248,7 +5301,10 @@
    "meaning": {
     "cs": "stačit, dostačovat, vystačit si s"
    },
-   "labels": [],
+   "labels": [
+    "ichidan",
+    "jidoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 1,
@@ -5261,7 +5317,10 @@
    "meaning": {
     "cs": "přidat (něco někam)"
    },
-   "labels": [],
+   "labels": [
+    "godan",
+    "tadoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 2,
@@ -5313,7 +5372,10 @@
    "meaning": {
     "cs": "vidět, dívat se"
    },
-   "labels": [],
+   "labels": [
+    "ichidan",
+    "tadoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 0,
@@ -5326,7 +5388,10 @@
    "meaning": {
     "cs": "jde vidět, je viditelný; vypadat"
    },
-   "labels": [],
+   "labels": [
+    "ichidan",
+    "jidoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 1,
@@ -5339,7 +5404,10 @@
    "meaning": {
     "cs": "ukázat"
    },
-   "labels": [],
+   "labels": [
+    "ichidan",
+    "tadoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 2,
@@ -5638,7 +5706,10 @@
    "meaning": {
     "cs": "vejít, vstoupit"
    },
-   "labels": [],
+   "labels": [
+    "godan",
+    "jidoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 0,
@@ -5651,7 +5722,10 @@
    "meaning": {
     "cs": "vložit, dát dovnitř"
    },
-   "labels": [],
+   "labels": [
+    "ichidan",
+    "tadoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 1,
@@ -5716,7 +5790,10 @@
    "meaning": {
     "cs": "vyjít ven"
    },
-   "labels": [],
+   "labels": [
+    "ichidan",
+    "jidoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 0,
@@ -5729,7 +5806,10 @@
    "meaning": {
     "cs": "vyndat, dát ven"
    },
-   "labels": [],
+   "labels": [
+    "godan",
+    "tadoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 1,
@@ -5755,7 +5835,9 @@
    "meaning": {
     "cs": "vyjít si ven"
    },
-   "labels": [],
+   "labels": [
+    "suru"
+   ],
    "examples": [],
    "significance": 0,
    "position": 3,
@@ -5781,7 +5863,9 @@
    "meaning": {
     "cs": "vycestovat"
    },
-   "labels": [],
+   "labels": [
+    "suru"
+   ],
    "examples": [],
    "significance": 0,
    "position": 5,
@@ -5794,7 +5878,10 @@
    "meaning": {
     "cs": "postavit se"
    },
-   "labels": [],
+   "labels": [
+    "godan",
+    "jidoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 0,
@@ -5807,7 +5894,10 @@
    "meaning": {
     "cs": "postavit, vybudovat"
    },
-   "labels": [],
+   "labels": [
+    "ichidan",
+    "tadoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 1,
@@ -5872,7 +5962,10 @@
    "meaning": {
     "cs": "vyčnívat"
    },
-   "labels": [],
+   "labels": [
+    "godan",
+    "jidoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 6,
@@ -5885,7 +5978,10 @@
    "meaning": {
     "cs": "oddychovat, odpočívat; být nepřítomný (např. ve škole)"
    },
-   "labels": [],
+   "labels": [
+    "godan",
+    "jidoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 0,
@@ -6366,7 +6462,10 @@
    "meaning": {
     "cs": "studovat, učit se"
    },
-   "labels": [],
+   "labels": [
+    "godan",
+    "tadoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 0,
@@ -6704,7 +6803,9 @@
    "meaning": {
     "cs": "správný"
    },
-   "labels": [],
+   "labels": [
+    "i"
+   ],
    "examples": [],
    "significance": 0,
    "position": 0,
@@ -6717,7 +6818,10 @@
    "meaning": {
     "cs": "napravit, odčinit"
    },
-   "labels": [],
+   "labels": [
+    "godan",
+    "tadoushi"
+   ],
    "examples": [],
    "significance": 0,
    "position": 1,
@@ -7484,7 +7588,9 @@
    "meaning": {
     "cs": "červený"
    },
-   "labels": [],
+   "labels": [
+    "i"
+   ],
    "examples": [],
    "significance": 0,
    "position": 0,
@@ -7549,7 +7655,9 @@
    "meaning": {
     "cs": "modrý, zelený"
    },
-   "labels": [],
+   "labels": [
+    "i"
+   ],
    "examples": [],
    "significance": 0,
    "position": 1,
@@ -7614,7 +7722,9 @@
    "meaning": {
     "cs": "bílý"
    },
-   "labels": [],
+   "labels": [
+    "i"
+   ],
    "examples": [],
    "significance": 0,
    "position": 0,
@@ -7627,7 +7737,9 @@
    "meaning": {
     "cs": "bledý"
    },
-   "labels": [],
+   "labels": [
+    "i"
+   ],
    "examples": [],
    "significance": 0,
    "position": 1,
@@ -7653,7 +7765,9 @@
    "meaning": {
     "cs": "zajímavý, zábavný"
    },
-   "labels": [],
+   "labels": [
+    "i"
+   ],
    "examples": [],
    "significance": 0,
    "position": 3,

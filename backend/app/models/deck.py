@@ -35,6 +35,13 @@ class VocabItem(BaseModel):
         description="Meaning per language, e.g. {'cs': ..., 'en': ...}. Empty for decks from JSON files.",
     )
     labels: list[str] = []
+    lesson: str | None = Field(
+        None,
+        description=(
+            "The word's own lesson key, where it is not its kanji's: a personal deck's words "
+            "without kanji each name theirs. Null means the entry's lesson."
+        ),
+    )
     level: int = Field(
         0,
         description=(
@@ -57,13 +64,17 @@ class KanjiEntry(BaseModel):
     kunyomi: list[str] = []
     onyomi: list[str] = []
     meanings: dict[str, str] = {}
-    #: Key of the lesson that teaches it, in a course deck.
+    #: Key of the lesson that teaches it, in a deck with lessons.
     lesson: str | None = None
     vocab: list[VocabItem] = []
 
+    def lesson_of(self, item: VocabItem) -> str | None:
+        """The lesson a word of this entry is taught in: its own, else the entry's."""
+        return item.lesson or self.lesson
+
 
 class Lesson(BaseModel):
-    """A section of a course deck."""
+    """A section of a deck: a course's, or one a personal deck was arranged into."""
 
     key: str
     name: str
@@ -92,7 +103,8 @@ class DeckMeta(BaseModel):
     #: from before a custom deck could have several.
     source_deck_ids: list[str] = []
     source_deck_id: str | None = None
-    #: Course decks synced from KanjiBase: how many lessons, and which release.
+    #: How many lessons (a course's, or a personal deck's own); the release
+    #: tag for courses synced from KanjiBase.
     lesson_count: int = 0
     release: str | None = None
 
@@ -125,21 +137,29 @@ class Deck(BaseModel):
     def vocab(self) -> list[VocabItem]:
         return [item for entry in self.entries for item in entry.vocab]
 
-    def vocab_in(self, lesson_keys: list[str] | None = None, max_level: int | None = None) -> list[VocabItem]:
-        """The words in play for a choice of lessons and importance level.
+    def vocab_in(
+        self,
+        lesson_keys: list[str] | None = None,
+        max_level: int | None = None,
+        labels: list[str] | None = None,
+    ) -> list[VocabItem]:
+        """The words in play for a choice of lessons, importance level and tags.
 
         The one definition of "which words does this exercise draw from",
         shared by the generators and by the re-grading of synced sessions —
         and mirrored by ``deckVocab`` in ``frontend/src/offline/generators.ts``.
-        ``None`` means "all lessons" and "every level".
+        ``None`` means "all lessons", "every level" and "any tags"; with tags,
+        a word needs at least one of them.
         """
         wanted = set(lesson_keys) if lesson_keys else None
+        tags = set(labels) if labels else None
         return [
             item
             for entry in self.entries
-            if wanted is None or entry.lesson in wanted
             for item in entry.vocab
-            if max_level is None or item.level <= max_level
+            if (wanted is None or entry.lesson_of(item) in wanted)
+            and (max_level is None or item.level <= max_level)
+            and (tags is None or not tags.isdisjoint(item.labels))
         ]
 
     @property

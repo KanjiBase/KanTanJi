@@ -208,6 +208,115 @@ async function main(): Promise<void> {
     }
   }
 
+  // Practice limited to word tags (KanjiBase's labels on the course): the
+  // device and the server must draw the same pool, or the server refuses it.
+  if (course) {
+    const courseDeck = await json<DeckDetail>(`/decks/${encodeURIComponent(course.id)}`, { token });
+    const tagged = new Map<string, number>();
+    for (const item of courseDeck.entries.flatMap((entry) => entry.vocab)) {
+      for (const tag of item.labels ?? []) tagged.set(tag, (tagged.get(tag) ?? 0) + 1);
+    }
+    const tags = [...tagged].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([tag]) => tag);
+    if (tags.length === 0) {
+      console.log('--- (the course has no word tags: tag sessions skipped) ---');
+    } else {
+      console.log(`--- the course, words tagged ${tags.join(' or ')} ---`);
+      for (const mode of MODES) {
+        const session = buildOfflineSession(courseDeck, mode, 6, 4, { bambooPerPoint: perPoint, labels: tags });
+        const op = finishedOperation(session.id);
+        if (!op) {
+          session.questions.forEach((question) =>
+            gradeOffline(session.id, question.id, isTyped(mode) ? { text: 'x' } : { optionId: question.options[0].id }),
+          );
+        }
+        const done = finishedOperation(session.id)!;
+        const everyTagged = session.questions.every((question) => {
+          const item = courseDeck.entries.flatMap((entry) => entry.vocab).find((word) => word.id === question.prompt.vocab_id);
+          return (item?.labels ?? []).some((tag) => tags.includes(tag));
+        });
+        const payload = Object.fromEntries(Object.entries(done).filter(([key]) => !key.startsWith('local_')));
+        const response = await json<{ results: { status: string; score: number; reason: string | null }[] }>('/sync', {
+          method: 'POST',
+          token,
+          body: JSON.stringify({
+            operations: [{ ...payload, op_id: uuid(), kind: 'practice.finished', created_at: new Date().toISOString() }],
+          }),
+        });
+        const outcome = response.results[0];
+        check(
+          everyTagged && outcome.status === 'applied' && outcome.score === done.local_score,
+          `${mode}, tags ${tags.join('/')}: every word tagged, device ${done.local_score}, server ${outcome.score}${outcome.reason ? ` (${outcome.reason})` : ''}`,
+        );
+        rounds += 1;
+      }
+    }
+  }
+
+  // A deck of one's own arranged into lessons: its kanji by lesson, and its
+  // words without kanji filed one by one. A session on one lesson must draw
+  // the same pool on both sides, kana words included.
+  {
+    const lessonDeck = await json<{ deck: { id: string } }>('/decks/import', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({
+        slug: 'sync-lessons',
+        title: 'Lessons of my own',
+        entries: [
+          ...exported.slice(0, 4).map((entry, index) => ({ ...entry, lesson: index < 2 ? 'One' : 'Two' })),
+          {
+            kanji: '',
+            vocab: [
+              { tango: 'ちょっと', imi: 'trochu', lesson: 'One' },
+              { tango: 'すこし', imi: 'málo', lesson: 'One' },
+              { tango: 'とても', imi: 'velmi', lesson: 'Two' },
+              { tango: 'テレビ', imi: 'televize', lesson: 'Two' },
+            ],
+          },
+        ],
+      }),
+    });
+    const ownDeck = await json<DeckDetail>(`/decks/${encodeURIComponent(lessonDeck.deck.id)}`, { token });
+    const one = ownDeck.lessons?.[0]?.key ?? null;
+    const lessonOf = new Map(
+      ownDeck.entries.flatMap((entry) => entry.vocab.map((item) => [item.id, item.lesson ?? entry.lesson ?? null])),
+    );
+    console.log('--- a deck of my own, its first lesson (kana words included) ---');
+    for (const mode of MODES) {
+      const session = buildOfflineSession(ownDeck, mode, 8, 4, {
+        bambooPerPoint: perPoint,
+        lessonKeys: one ? [one] : null,
+      });
+      session.questions.forEach((question, index) =>
+        gradeOffline(
+          session.id,
+          question.id,
+          isTyped(mode) ? { text: index % 2 ? 'x' : '' } : { optionId: question.options[index % question.options.length].id },
+        ),
+      );
+      const done = finishedOperation(session.id)!;
+      const inLesson = session.questions.every((question) => lessonOf.get(question.prompt.vocab_id) === one);
+      const payload = Object.fromEntries(Object.entries(done).filter(([key]) => !key.startsWith('local_')));
+      const response = await json<{ results: { status: string; score: number; reason: string | null }[] }>('/sync', {
+        method: 'POST',
+        token,
+        body: JSON.stringify({
+          operations: [{ ...payload, op_id: uuid(), kind: 'practice.finished', created_at: new Date().toISOString() }],
+        }),
+      });
+      const outcome = response.results[0];
+      check(
+        Boolean(one) && inLesson && outcome.status === 'applied' && outcome.score === done.local_score,
+        `${mode}, own lesson: ${session.questions.length} questions all in it, device ${done.local_score}, server ${outcome.score}${outcome.reason ? ` (${outcome.reason})` : ''}`,
+      );
+      rounds += 1;
+    }
+    await fetch(`${API}/decks/${encodeURIComponent(lessonDeck.deck.id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  }
+
   // The credit rule itself, from the same table both sides use.
   check(creditFor(0) === 1 && creditFor(1) === 0.5 && creditFor(2) === 0, 'credit rule: 1 / 0.5 / 0');
 

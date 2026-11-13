@@ -5,6 +5,7 @@ import type { UserRole } from '../types';
 import ClassesScreen from '../screens/ClassesScreen';
 import ClassroomScreen from '../screens/ClassroomScreen';
 import DeckBuilderScreen from '../screens/DeckBuilderScreen';
+import DeckEditorScreen from '../screens/DeckEditorScreen';
 import DeckImportScreen from '../screens/DeckImportScreen';
 import DeckLibraryScreen from '../screens/DeckLibraryScreen';
 import GardenScreen from '../screens/GardenScreen';
@@ -38,10 +39,14 @@ export type RouteParamList = {
         lessonKeys?: string[];
         /** Only words up to this importance level (missing = all). */
         maxLevel?: number;
+        /** Only words with one of these tags (missing = any word). */
+        labels?: string[];
       }
     | undefined;
   reader: undefined;
   builder: { editDeckId?: string } | undefined;
+  /** The deck editor: one of your imported decks; without `deckId`, it asks which. */
+  deckEditor: { deckId?: string } | undefined;
   import: undefined;
   garden: undefined;
   classes: undefined;
@@ -90,6 +95,7 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
   quiz: { component: QuizScreen },
 
   builder: { component: DeckBuilderScreen, requiresAuth: true, requiresOnline: true },
+  deckEditor: { component: DeckEditorScreen, requiresAuth: true, requiresOnline: true },
   import: { component: DeckImportScreen, requiresAuth: true, requiresOnline: true },
   classes: { component: ClassesScreen, requiresAuth: true, requiresOnline: true },
   homework: { component: HomeworkScreen, requiresAuth: true },
@@ -144,7 +150,7 @@ const MENU_GROUPS: MenuGroup[] = [
     items: [
       { route: 'home', labelKey: 'nav.home' },
       { route: 'decks', labelKey: 'nav.decks' },
-      { route: 'reader', labelKey: 'nav.reader' },
+      // { route: 'reader', labelKey: 'nav.reader' },
       { route: 'stats', labelKey: 'nav.stats' },
     ],
   },
@@ -152,7 +158,8 @@ const MENU_GROUPS: MenuGroup[] = [
     titleKey: 'nav.groupCreate',
     items: [
       { route: 'builder', labelKey: 'nav.builder' },
-      // { route: 'import', labelKey: 'nav.import' },
+      { route: 'deckEditor', labelKey: 'nav.deckEditor' },
+      { route: 'import', labelKey: 'nav.import' },
     ],
   },
   {

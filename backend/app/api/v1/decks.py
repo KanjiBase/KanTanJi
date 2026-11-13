@@ -14,8 +14,10 @@ from app.schemas.deck import (
     CsvIssuePublic,
     CustomDeckResponse,
     DeckDetailResponse,
+    DeckEditorResponse,
     DeckListResponse,
     DeckSummary,
+    DeckUsageResponse,
     ImportDeckRequest,
     ExtraWordPublic,
     FileKanjiPublic,
@@ -23,7 +25,12 @@ from app.schemas.deck import (
     ImportPreviewRequest,
     ImportPreviewResponse,
     KanjiMatchPublic,
+    LessonPublic,
     LibraryKanjiPublic,
+    LibraryLookupRequest,
+    LibraryLookupResponse,
+    SaveDeckContentRequest,
+    SaveDeckContentResponse,
     SourcePick,
     UpdateCustomDeckRequest,
 )
@@ -34,6 +41,7 @@ from app.services.deck_io import (
     DeckDocumentError,
     deck_to_document,
     parse_deck_document,
+    parsed_lessons,
     parsed_to_document,
 )
 from app.services.library_match import KanjiChoiceInput
@@ -118,6 +126,7 @@ async def import_deck(
                 )
                 for choice in payload.kanjibase
             ],
+            lessons=None if payload.lessons is None else [lesson.model_dump() for lesson in payload.lessons],
         )
     except DeckCatalogError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -182,35 +191,102 @@ async def preview_import(
         kana_word_count=sum(len(e.vocab) for e in parsed.entries if e.kana) if parsed else 0,
         issues=issues,
         issue_count=issue_count,
-        matches=[
-            KanjiMatchPublic(
-                kanji=m.kanji,
-                courses=m.courses,
-                library=LibraryKanjiPublic(
-                    kunyomi=m.library_kunyomi, onyomi=m.library_onyomi, meanings=m.library_meanings
-                ),
-                file=FileKanjiPublic(kunyomi=m.file_kunyomi, onyomi=m.file_onyomi, meaning=m.file_meaning),
-                readings_differ=m.readings_differ,
-                meaning_differs=m.meaning_differs,
-                extra_words=[
-                    ExtraWordPublic(
-                        kb_entity_id=w.kb_entity_id,
-                        tango=w.tango_raw,
-                        surface=w.surface,
-                        reading=w.reading,
-                        imi=w.imi,
-                        meanings=w.meanings,
-                        labels=w.labels,
-                    )
-                    for w in m.extra_words
-                ],
-            )
-            for m in matches
-        ],
+        matches=_matches_public(matches),
         unchanged_count=unchanged,
         document=parsed_to_document(parsed, language=settings.library_primary_language) if parsed else [],
         language=settings.library_primary_language,
+        lessons=[LessonPublic(**lesson) for lesson in parsed_lessons(parsed)] if parsed else [],
     )
+
+
+@router.post("/library/lookup", response_model=LibraryLookupResponse)
+async def lookup_library_kanji(
+    payload: LibraryLookupRequest, catalog: DeckCatalogDep, _: CurrentUserDep
+) -> LibraryLookupResponse:
+    """What KanjiBase (the library) has for kanji typed into the import page or
+    the deck editor: readings, meaning, courses, and its words the deck lacks."""
+    matches = await catalog.lookup_kanji(payload.kanji, payload.words)
+    return LibraryLookupResponse(matches=_matches_public(matches))
+
+
+def _matches_public(matches) -> list[KanjiMatchPublic]:
+    """KanjiBase matches as the import page and the deck editor show them."""
+    return [
+        KanjiMatchPublic(
+            kanji=m.kanji,
+            courses=m.courses,
+            library=LibraryKanjiPublic(
+                kunyomi=m.library_kunyomi, onyomi=m.library_onyomi, meanings=m.library_meanings
+            ),
+            file=FileKanjiPublic(kunyomi=m.file_kunyomi, onyomi=m.file_onyomi, meaning=m.file_meaning),
+            readings_differ=m.readings_differ,
+            meaning_differs=m.meaning_differs,
+            extra_words=[
+                ExtraWordPublic(
+                    kb_entity_id=w.kb_entity_id,
+                    tango=w.tango_raw,
+                    surface=w.surface,
+                    reading=w.reading,
+                    imi=w.imi,
+                    meanings=w.meanings,
+                    labels=w.labels,
+                )
+                for w in m.extra_words
+            ],
+        )
+        for m in matches
+    ]
+
+
+@router.get("/{deck_id}/editor", response_model=DeckEditorResponse)
+async def open_deck_editor(deck_id: str, catalog: DeckCatalogDep, user: CurrentUserDep) -> DeckEditorResponse:
+    """One of your own imported decks, to edit: every kanji and word, with
+    what KanjiBase has for its kanji."""
+    try:
+        opened = await catalog.editor_document(deck_id, user.id)
+    except DeckCatalogError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return DeckEditorResponse(
+        deck=DeckSummary.from_meta(opened.meta),
+        document=opened.document,
+        matches=_matches_public(opened.matches),
+        unchanged_count=opened.unchanged,
+        language=opened.language,
+        lessons=[LessonPublic(**lesson) for lesson in opened.lessons],
+    )
+
+
+@router.put("/{deck_id}/content", response_model=SaveDeckContentResponse)
+async def save_deck_content(
+    deck_id: str,
+    payload: SaveDeckContentRequest,
+    catalog: DeckCatalogDep,
+    session: SessionDep,
+    user: CurrentUserDep,
+) -> SaveDeckContentResponse:
+    """Save the deck editor's document over one of your own imported decks.
+
+    Updated in place: a word sent with its ``id`` keeps it, so custom decks,
+    homework and practice waiting to sync that use it are unaffected.
+    """
+    try:
+        deck, counts = await catalog.save_content(
+            deck_id,
+            user.id,
+            payload.entries,
+            title=payload.title,
+            choices=[
+                KanjiChoiceInput(
+                    kanji=choice.kanji, readings=choice.readings, meaning=choice.meaning, words=choice.words
+                )
+                for choice in payload.kanjibase
+            ],
+            lessons=[lesson.model_dump() for lesson in payload.lessons],
+        )
+    except DeckCatalogError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    await session.commit()
+    return SaveDeckContentResponse(deck=DeckSummary.from_meta(deck.meta), **counts)
 
 
 @router.post("/import/csv", response_model=CsvDeckResponse)
@@ -341,6 +417,25 @@ def _etags(header: str | None) -> set[str]:
     if not header:
         return set()
     return {part.strip() for part in header.split(",") if part.strip()}
+
+
+@router.get("/{deck_id}/usage", response_model=DeckUsageResponse)
+async def deck_usage(deck_id: str, catalog: DeckCatalogDep, user: CurrentUserDep) -> DeckUsageResponse:
+    """What uses one of your decks: asked before deleting it, so the
+    confirmation can say what will stop working."""
+    try:
+        usage = await catalog.deck_usage(deck_id, user.id)
+    except DeckCatalogError as exc:
+        raise _not_found(deck_id) from exc
+    return DeckUsageResponse(
+        classes=usage.classes,
+        custom_decks=usage.custom_decks,
+        custom_decks_deleted=usage.custom_decks_deleted,
+        others_custom_decks=usage.others_custom_decks,
+        others_custom_decks_deleted=usage.others_custom_decks_deleted,
+        homework=usage.homework,
+        answers=usage.answers,
+    )
 
 
 @router.delete("/{deck_id}", status_code=status.HTTP_204_NO_CONTENT)

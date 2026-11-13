@@ -407,7 +407,7 @@ export default function SettingsScreen() {
                 </Text>
                 <Button
                   label={t('settings.deleteAccount')}
-                  variant="ghost"
+                  variant="danger"
                   onPress={() => openDialog('delete')}
                 />
               </View>

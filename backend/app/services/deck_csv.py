@@ -34,7 +34,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from app.services.deck_io import is_kanji_character
+from app.services.deck_io import clean_labels, is_kanji_character
 from app.services.furigana import parse_tango, surface_of
 from app.services.kana import contains_kanji
 
@@ -49,7 +49,9 @@ MAX_ISSUES = 50
 _FORMAT_PREFIX = re.compile(r"^\s*\[[^\]]*?\]\s*")
 _READING_SPLIT = re.compile(r"[,、]+")
 #: Keys that may appear more than once in a row.
-_REPEATABLE = {"onyomi", "kunyomi", "tsukaikata", "raberu"}
+_REPEATABLE = {"onyomi", "kunyomi", "tsukaikata", "raberu", "tag"}
+#: A word's tags: ``raberu`` as in KanjiBase's sheets, or ``tag``.
+_TAG_KEYS = {"raberu", "tag"}
 #: Rows of the original sheets that describe sets and lessons, not words.
 _STRUCTURE_KEYS = {"setto", "subid", "radical"}
 
@@ -168,7 +170,7 @@ class _Reader:
         values = dict(reversed(fields))  # the first of any repeat wins
 
         if "tango" in values:
-            self.word(row_number, values)
+            self.word(row_number, values, fields)
         elif "kanji" in values:
             self.kanji(row_number, fields, values)
         elif seen & _STRUCTURE_KEYS or "id" in seen:
@@ -190,7 +192,7 @@ class _Reader:
         # The kanji's own meaning; the library's can be taken instead at import.
         entry["imi"] = values.get("imi", "")
 
-    def word(self, row: int, values: dict[str, str]) -> None:
+    def word(self, row: int, values: dict[str, str], fields: list[tuple[str, str]] = ()) -> None:
         if "imi" not in values:
             self.issue(row, "error", "Word rows need 'tango' and 'imi'. Row skipped.")
             return
@@ -213,7 +215,11 @@ class _Reader:
             character = _KANA
         if character is None:
             return
-        self.entry(character)["vocab"].append({"tango": values["tango"], "imi": values["imi"]})
+        word = {"tango": values["tango"], "imi": values["imi"]}
+        tags = clean_labels([tag for key, value in fields if key in _TAG_KEYS for tag in value.split(",")])
+        if tags:
+            word["labels"] = tags
+        self.entry(character)["vocab"].append(word)
 
     def finish(self) -> CsvDeck:
         if self.replaced_characters:
@@ -231,7 +237,7 @@ class _Reader:
                 f"{self.structure_rows} set and lesson rows were"
             )
             self.issues.append(
-                CsvIssue(0, "info", f"{rows} skipped: a deck of your own has no lessons.")
+                CsvIssue(0, "info", f"{rows} skipped: a sheet's lessons are not read. Arrange the kanji into lessons in the deck editor.")
             )
         # A kanji listed only for its readings has nothing to practise. The
         # kana section goes last.

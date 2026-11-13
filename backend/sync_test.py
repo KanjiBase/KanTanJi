@@ -692,6 +692,104 @@ with TestClient(app) as client:
     assert refused["status"] == "rejected", refused
     print(f"offline too; an item not owned is refused: {refused['reason']}")
 
+    # ---------------------------------------------------------------- tags --
+    print("\n--- practice limited to tags ---")
+    tagger = register("teacher")
+    tagged = client.post(
+        "/api/v1/decks/import",
+        json={
+            "slug": "tagged-sync",
+            "title": "Tagged",
+            "entries": [{
+                "kanji": "一",
+                "vocab": [
+                    {"tango": "一<いち>", "imi": "jedna", "labels": ["meishi"]},
+                    {"tango": "一<ひと>つ", "imi": "jeden kus", "labels": ["counter", "meishi"]},
+                    {"tango": "一<いち>日<にち>", "imi": "jeden den"},
+                ],
+            }],
+        },
+        headers=tagger["auth"],
+    ).json()["deck"]["id"]
+    tag_words = {v["surface"]: v for e in client.get(f"/api/v1/decks/{tagged}", headers=tagger["auth"]).json()["entries"] for v in e["vocab"]}
+
+    def tag_op(surfaces: list[str], labels: list[str] | None, **extra) -> dict:
+        return op(
+            "practice.finished",
+            deck_id=tagged,
+            mode="tango_to_imi",
+            completed_at=now().isoformat(),
+            labels=labels,
+            answers=[{"vocab_id": tag_words[s]["id"], "chosen_meaning": tag_words[s]["imi"]} for s in surfaces],
+            **extra,
+        )
+
+    results = sync(tagger, [tag_op(["一", "一つ"], ["meishi"]), tag_op(["一日"], ["meishi"]), tag_op(["一つ"], ["counter", "x"])])["results"]
+    assert [r["status"] for r in results] == ["applied", "rejected", "applied"], results
+    print("words with one of the tags are graded; a word without them is refused, as outside the pool")
+
+    # Homework set on a tag: the attempt must use exactly those tags.
+    tag_class = client.post("/api/v1/classrooms", json={"name": "Tags 101"}, headers=tagger["auth"]).json()
+    tag_pupil = register()
+    client.post("/api/v1/classrooms/join", json={"join_code": tag_class["join_code"]}, headers=tag_pupil["auth"])
+    client.put(f"/api/v1/classrooms/{tag_class['id']}/decks/{tagged}", headers=tagger["auth"])
+    tag_homework = client.post(
+        f"/api/v1/classrooms/{tag_class['id']}/assignments",
+        json={"title": "Nouns", "kind": "deck_practice", "deck_id": tagged, "mode": "tango_to_imi",
+              "question_count": 2, "labels": [" meishi ", "meishi"]},
+        headers=tagger["auth"],
+    )
+    assert tag_homework.status_code == 201, tag_homework.text
+    tag_homework = tag_homework.json()
+    assert tag_homework["labels"] == ["meishi"], "tags cleaned and kept once"
+    done = sync(tag_pupil, [
+        tag_op(["一", "一つ"], ["meishi"], assignment_id=tag_homework["id"]),
+        tag_op(["一", "一つ"], None, assignment_id=tag_homework["id"]),
+    ])["results"]
+    assert done[0]["status"] == "applied" and done[0]["submission"], done[0]
+    assert done[1]["status"] == "rejected" and "tags" in done[1]["reason"], done[1]
+    print(f"homework on a tag: filed; without the tag refused ({done[1]['reason']})")
+
+    # -------------------------------------------------- a personal deck's lessons --
+    print("\n--- practice limited to a personal deck's lesson ---")
+    lessoned = client.post(
+        "/api/v1/decks/import",
+        json={
+            "slug": "lessoned-sync",
+            "title": "Lessoned",
+            "entries": [
+                {"kanji": "一", "lesson": "L1", "vocab": [{"tango": "一<いち>", "imi": "jedna"}]},
+                {"kanji": "二", "lesson": "L2", "vocab": [{"tango": "二<に>", "imi": "dva"}]},
+                {"kanji": "", "vocab": [
+                    {"tango": "ちょっと", "imi": "trochu", "lesson": "L1"},
+                    {"tango": "とても", "imi": "velmi", "lesson": "L2"},
+                ]},
+            ],
+        },
+        headers=tagger["auth"],
+    ).json()["deck"]["id"]
+    detail = client.get(f"/api/v1/decks/{lessoned}", headers=tagger["auth"]).json()
+    l1 = detail["lessons"][0]["key"]
+    lesson_words = {v["surface"]: v for e in detail["entries"] for v in e["vocab"]}
+
+    def lesson_op(surfaces: list[str], keys: list[str] | None) -> dict:
+        return op(
+            "practice.finished",
+            deck_id=lessoned,
+            mode="tango_to_imi",
+            completed_at=now().isoformat(),
+            lesson_keys=keys,
+            answers=[{"vocab_id": lesson_words[s]["id"], "chosen_meaning": lesson_words[s]["imi"]} for s in surfaces],
+        )
+
+    results = sync(tagger, [
+        lesson_op(["一", "ちょっと"], [l1]),
+        lesson_op(["とても"], [l1]),
+        lesson_op(["二"], [l1]),
+    ])["results"]
+    assert [r["status"] for r in results] == ["applied", "rejected", "rejected"], results
+    print("a lesson's kanji and its words without kanji are graded; another lesson's words are refused")
+
     # ------------------------------------------------------------ guarding --
     assert client.post("/api/v1/sync", json={"operations": []}).status_code == 401
     too_many = client.post(

@@ -7,6 +7,7 @@ import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
 import LessonPicker from '../components/LessonPicker';
+import TagPicker from '../components/TagPicker';
 import Checkbox from '../components/Checkbox';
 import OptionRow from '../components/OptionRow';
 import PageHeader from '../components/PageHeader';
@@ -17,6 +18,7 @@ import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n, type TranslationKey } from '../i18n';
+import { deckTags, type TagCount } from '../lib/tags';
 import { cachedDeckList, downloadedDeckIds, getOfflineDeck } from '../offline/cache';
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
@@ -79,6 +81,10 @@ export default function DeckLibraryScreen() {
   //-- A course deck's lessons, and which of them to practise. Empty = all.
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [chosenLessons, setChosenLessons] = useState<string[]>([]);
+  //-- The deck's word tags (KanjiBase's labels, or a deck's own), and which
+  //-- to practise. Empty = any word.
+  const [tags, setTags] = useState<TagCount[]>([]);
+  const [chosenTags, setChosenTags] = useState<string[]>([]);
   //-- `readable`: only words whose every kanji is already taught at that point.
   const [words, setWords] = useState<'all' | 'readable'>('all');
 
@@ -131,26 +137,33 @@ export default function DeckLibraryScreen() {
   }, [isOnline, savedIds, decks, selected]);
 
   const selectedDeck = decks?.find((deck) => deck.id === selected) ?? null;
+  // Only a course knows which words use kanji its lessons have not taught yet.
+  const isCourse = selectedDeck?.kind === 'library';
 
-  // A course deck's lessons come with the deck itself — from the device's
-  // copy when there is one, so this works offline too.
+  // A deck's lessons (a course's, or a personal deck's own) and its word tags
+  // come with the deck itself — from the device's copy when there is one, so
+  // this works offline.
   useEffect(() => {
     setChosenLessons([]);
     setLessons([]);
-    if (!selected || !selectedDeck?.lesson_count) return;
+    setChosenTags([]);
+    setTags([]);
+    if (!selected) return;
     let cancelled = false;
     (async () => {
       try {
         const deck = (await getOfflineDeck(selected)) ?? (await fetchDeck(selected));
-        if (!cancelled) setLessons(deck.lessons ?? []);
+        if (cancelled) return;
+        setLessons(deck.lessons ?? []);
+        setTags(deckTags(deck));
       } catch {
-        // No lessons to offer; the whole deck can still be practised.
+        // No lessons or tags to offer; the whole deck can still be practised.
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [selected, selectedDeck?.lesson_count]);
+  }, [selected]);
 
   const start = () => {
     if (selected === null) return;
@@ -163,7 +176,8 @@ export default function DeckLibraryScreen() {
       deckId: selected,
       mode,
       lessonKeys: chosenLessons.length > 0 ? chosenLessons : undefined,
-      maxLevel: words === 'readable' ? 0 : undefined,
+      maxLevel: words === 'readable' && isCourse ? 0 : undefined,
+      labels: chosenTags.length > 0 ? chosenTags : undefined,
     });
   };
 
@@ -348,12 +362,21 @@ export default function DeckLibraryScreen() {
                       per-deck action that needs a connection. `can_edit` comes
                       from the server: it is a custom selection *and* it is
                       yours. A deck a teacher shared with your class is neither. */}
+                  {/* A deck you built opens in the builder; a deck you
+                      imported, in the deck editor. */}
                   {isOnline && deck.can_edit ? (
                     <Button
                       size="sm"
                       label={t('common.edit')}
                       variant="ghost"
                       onPress={() => navigate('builder', { editDeckId: deck.id })}
+                    />
+                  ) : isOnline && deck.is_owner && deck.kind === 'personal' ? (
+                    <Button
+                      size="sm"
+                      label={t('common.edit')}
+                      variant="ghost"
+                      onPress={() => navigate('deckEditor', { deckId: deck.id })}
                     />
                   ) : null}
                 </View>
@@ -373,16 +396,31 @@ export default function DeckLibraryScreen() {
           {/* Names only: a lesson can hold a hundred kanji, which come up
               in a tooltip on hover (or a long press). */}
           <LessonPicker lessons={lessons} selected={chosenLessons} onChange={setChosenLessons} />
-          <OptionRow<'all' | 'readable'>
-            selected={words}
-            onSelect={setWords}
-            choices={[
-              { value: 'all', label: t('practice.wordsAll') },
-              { value: 'readable', label: t('practice.wordsReadable') },
-            ]}
-          />
+          {isCourse ? (
+            <>
+              <OptionRow<'all' | 'readable'>
+                selected={words}
+                onSelect={setWords}
+                choices={[
+                  { value: 'all', label: t('practice.wordsAll') },
+                  { value: 'readable', label: t('practice.wordsReadable') },
+                ]}
+              />
+              <Text style={[styles.deckMeta, { color: palette.textMuted }]}>
+                {words === 'readable' ? t('practice.wordsReadableHint') : t('practice.wordsAllHint')}
+              </Text>
+            </>
+          ) : null}
+        </View>
+      ) : null}
+
+      {/* 2c — the deck's word tags, for any deck that has some. */}
+      {tags.length > 0 ? (
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('tags.chooseTags')}</Text>
+          <TagPicker tags={tags} selected={chosenTags} onChange={setChosenTags} />
           <Text style={[styles.deckMeta, { color: palette.textMuted }]}>
-            {words === 'readable' ? t('practice.wordsReadableHint') : t('practice.wordsAllHint')}
+            {chosenTags.length ? t('tags.someHint') : t('tags.anyHint')}
           </Text>
         </View>
       ) : null}

@@ -87,12 +87,12 @@ export default function HomeScreen() {
       </Card>
 
       <View style={[styles.list, isWide && styles.rowWrap]}>
-        <Feature
+        {/* <Feature
           route="reader"
           titleKey="home.readerTitle"
           bodyKey="home.readerBody"
           actionKey="home.openReader"
-        />
+        /> */}
         <Feature
           route="builder"
           titleKey="home.builderTitle"
@@ -100,13 +100,13 @@ export default function HomeScreen() {
           actionKey="home.openBuilder"
           needsAccount
         />
-        {/* <Feature
+        <Feature
           route="import"
           titleKey="home.importTitle"
           bodyKey="home.importBody"
           actionKey="home.openImport"
           needsAccount
-        /> */}
+        />
         <Feature
           route="classes"
           titleKey="home.classesTitle"

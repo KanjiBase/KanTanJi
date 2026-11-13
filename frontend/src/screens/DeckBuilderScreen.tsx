@@ -25,7 +25,7 @@ import { meaningOf } from '../lib/meaning';
 import { isKanaEntry } from '../offline/kana';
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
-import type { DeckDetail, DeckMeta, KanjiEntry } from '../types';
+import type { DeckDetail, DeckMeta, KanjiEntry, Lesson } from '../types';
 
 type Props = {
   /** Opens the builder on an existing custom deck for editing. */
@@ -188,20 +188,30 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
       sources.map((deck) => {
         const visible = deck.entries.filter(matches);
         const lessons = deck.lessons ?? [];
+        const keys = new Set(lessons.map((lesson) => lesson.key));
+        // Kanji in no lesson (and a personal deck's words without kanji,
+        // which are filed word by word) come last, under "Not in a lesson".
+        const loose = (entry: KanjiEntry) => !entry.lesson || !keys.has(entry.lesson);
         const sections =
           lessons.length === 0
-            ? [{ key: `${deck.id}:all`, lesson: null, entries: visible, lessonEntries: deck.entries }]
-            : lessons
-                .map((lesson) => ({
+            ? [{ key: `${deck.id}:all`, lesson: null as Lesson | null, entries: visible, lessonEntries: deck.entries }]
+            : [
+                ...lessons.map((lesson) => ({
                   key: `${deck.id}:${lesson.key}`,
-                  lesson,
+                  lesson: lesson as Lesson | null,
                   entries: visible.filter((entry) => entry.lesson === lesson.key),
                   lessonEntries: deck.entries.filter((entry) => entry.lesson === lesson.key),
-                }))
-                .filter((section) => section.entries.length > 0);
+                })),
+                {
+                  key: `${deck.id}:*none`,
+                  lesson: { key: '*none', name: t('lessons.notInLesson'), kanji: [] } as Lesson | null,
+                  entries: visible.filter(loose),
+                  lessonEntries: deck.entries.filter(loose),
+                },
+              ].filter((section) => section.entries.length > 0);
         return { deck, sections, visible: visible.length };
       }),
-    [sources, matches],
+    [sources, matches, t],
   );
 
   const toggleLessonOpen = (key: string) =>

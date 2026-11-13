@@ -15,11 +15,12 @@ import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { canPickFiles, pickTextFile } from '../lib/filePicker';
 import {
+  deckDraftFrom,
   draftTotals,
-  draftsFrom,
   draftsToChoices,
   draftsToDocument,
-  type Draft,
+  lessonsToInput,
+  type DeckDraft,
 } from '../lib/importDraft';
 import { useNavigation } from '../navigation/NavigationContext';
 import { spacing, useTheme } from '../theme';
@@ -93,7 +94,7 @@ export default function DeckImportScreen() {
   const [done, setDone] = useState<ImportedDeck | null>(null);
   const [sheet, setSheet] = useState<SheetState>({ status: 'idle' });
   //-- The file as the learner is editing it, once the server has read it.
-  const [drafts, setDrafts] = useState<Draft[] | null>(null);
+  const [drafts, setDrafts] = useState<DeckDraft | null>(null);
 
   const format = formatOf(raw);
 
@@ -147,7 +148,7 @@ export default function DeckImportScreen() {
         .then((result) => {
           if (controller.signal.aborted) return;
           setSheet({ status: 'read', text: raw, result });
-          setDrafts(draftsFrom(result.document ?? [], result.matches));
+          setDrafts(deckDraftFrom(result.document ?? [], result.matches, result.lessons ?? [], result.language ?? 'cs'));
         })
         .catch((err) => {
           if (controller.signal.aborted || (err as Error)?.name === 'AbortError') return;
@@ -166,12 +167,12 @@ export default function DeckImportScreen() {
   // Edits apply to the server's reading of the file, so they count only while
   // that reading is of the text in the box.
   const editing = sheet.status === 'read' && sheet.text === raw && drafts !== null ? drafts : null;
-  const totals = editing ? draftTotals(editing) : null;
+  const totals = editing ? draftTotals(editing.drafts) : null;
 
   /** The deck document to import, once there is a usable one: as edited, if it could be. */
   const entries: unknown[] | null = editing
     ? totals && totals.words > 0
-      ? draftsToDocument(editing, sheet.status === 'read' ? sheet.result.language ?? 'cs' : 'cs')
+      ? draftsToDocument(editing.drafts, sheet.status === 'read' ? sheet.result.language ?? 'cs' : 'cs')
       : null
     : format === 'json'
       ? preview?.ok
@@ -235,7 +236,12 @@ export default function DeckImportScreen() {
         title: title.trim(),
         entries,
         asLibrary: destination === 'library',
-        kanjibase: editing && sheet.status === 'read' ? draftsToChoices(editing, sheet.result.matches) : [],
+        kanjibase:
+          editing && sheet.status === 'read'
+            ? draftsToChoices(editing.drafts, [...sheet.result.matches, ...editing.found])
+            : [],
+        // The edited document names its lessons by key; a file sent as it is names them itself.
+        lessons: editing ? lessonsToInput(editing.lessons) : undefined,
       });
       setDone(result);
     } catch (err) {
@@ -343,12 +349,12 @@ export default function DeckImportScreen() {
         </View>
       </Card>
 
-      {editing && editing.length > 0 && sheet.status === 'read' ? (
+      {editing && editing.drafts.length > 0 && sheet.status === 'read' ? (
         <Card>
           <View style={styles.block}>
             <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('import.edit.title')}</Text>
             <ImportEditor
-              drafts={editing}
+              value={editing}
               matches={sheet.result.matches}
               language={sheet.result.language ?? 'cs'}
               onChange={setDrafts}

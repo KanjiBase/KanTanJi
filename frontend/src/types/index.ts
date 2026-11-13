@@ -29,7 +29,7 @@ export type DeckMeta = {
   source_deck_ids?: string[];
   /** The first of `source_deck_ids` (older servers send only this). */
   source_deck_id: string | null;
-  /** Course decks synced from KanjiBase: how many lessons it has (0 otherwise). */
+  /** How many lessons it has: a course's, or a personal deck's own (0 otherwise). */
   lesson_count?: number;
   /** The KanjiBase release the course was last synced from. */
   release?: string | null;
@@ -49,6 +49,8 @@ export type VocabItem = {
   /** Meaning per language, from KanjiBase. Missing for decks from JSON files. */
   meanings?: Record<string, string>;
   labels?: string[];
+  /** The word's own lesson key, where it is not its kanji's: a personal deck's words without kanji. */
+  lesson?: string | null;
   /**
    * Importance in its course: 0 = every kanji in it is already taught,
    * 1 = one comes later in the lesson, 2 = in a later lesson or not in the course.
@@ -68,12 +70,12 @@ export type KanjiEntry = {
   kunyomi: string[];
   onyomi: string[];
   meanings?: Record<string, string>;
-  /** Key of the lesson that teaches it, in a course deck. */
+  /** Key of the lesson that teaches it, in a deck with lessons. */
   lesson?: string | null;
   vocab: VocabItem[];
 };
 
-/** A section of a course deck. */
+/** A section of a deck: a course's, or one a personal deck was arranged into. */
 export type Lesson = {
   key: string;
   name: string;
@@ -418,6 +420,8 @@ export type Assignment = {
   /** Course decks: the lessons it covers (null = all) and the word level in play. */
   lesson_keys?: string[] | null;
   max_level?: number | null;
+  /** Only words with one of these tags (null = any word). */
+  labels?: string[] | null;
   test_id: string | null;
   test_title: string | null;
   due_at: string | null;

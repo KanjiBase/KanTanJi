@@ -44,6 +44,8 @@ export type UseQuizSessionOptions = {
   lessonKeys?: string[];
   /** Only words up to this importance level (missing = every word). */
   maxLevel?: number;
+  /** Only words with one of these tags (missing = any word). */
+  labels?: string[];
 };
 
 /**
@@ -90,6 +92,7 @@ export function useQuizSession({
   assignmentId,
   lessonKeys,
   maxLevel,
+  labels,
 }: UseQuizSessionOptions) {
   const { syncBalance, rules } = useGarden();
   const { isAuthenticated } = useAuth();
@@ -98,6 +101,8 @@ export function useQuizSession({
   //-- A stable key for the lesson choice, so a new array with the same lessons
   //-- does not rebuild the session.
   const lessonKey = lessonKeys && lessonKeys.length > 0 ? [...lessonKeys].sort().join('|') : '';
+  //-- The same for the tags. A tab cannot appear in a tag (they are trimmed).
+  const labelKey = labels && labels.length > 0 ? [...labels].sort().join('\t') : '';
   //-- Read when a session is built, so the live estimate cannot jump mid-quiz
   //-- when a sync brings new rules.
   const perPoint = useRef(rules.bamboo_per_point);
@@ -154,6 +159,7 @@ export function useQuizSession({
           bambooPerPoint: isAuthenticated ? perPoint.current : 0,
           lessonKeys: lessonKey ? lessonKey.split('|') : null,
           maxLevel: maxLevel ?? null,
+          labels: labelKey ? labelKey.split('\t') : null,
           language: meaningLanguage,
         });
         setSession(built);
@@ -180,6 +186,7 @@ export function useQuizSession({
     assignmentId,
     lessonKey,
     maxLevel,
+    labelKey,
     meaningLanguage,
     attempt,
     isAuthenticated,

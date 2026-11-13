@@ -85,6 +85,7 @@ export function buildOfflineSession(
     lessonKeys: options.lessonKeys && options.lessonKeys.length > 0 ? options.lessonKeys : null,
     maxLevel: options.maxLevel ?? null,
     language: options.language ?? null,
+    labels: options.labels && options.labels.length > 0 ? options.labels : null,
   };
   const generated =
     mode === 'tango_to_reading'
@@ -262,6 +263,7 @@ export function finishedOperation(sessionId: string): Record<string, unknown> | 
     // pool — and, for homework, checks it is the part the teacher set.
     lesson_keys: state.pool.lessonKeys,
     max_level: state.pool.maxLevel,
+    labels: state.pool.labels ?? null,
     meaning_language: state.pool.language,
     started_at: state.startedAt,
     completed_at: state.completedAt,
