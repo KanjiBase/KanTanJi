@@ -163,6 +163,7 @@ export default function HomeworkScreen({ tab }: Props) {
         // The part of the course the teacher set; the server checks it.
         lessonKeys: assignment.lesson_keys ?? undefined,
         maxLevel: assignment.max_level ?? undefined,
+        labels: assignment.labels ?? undefined,
       });
       return;
     }
@@ -397,6 +398,7 @@ export default function HomeworkScreen({ tab }: Props) {
                 test={test as TestForTeacher}
                 onEdit={() => navigate('testEditor', { testId: test.id })}
                 onUseTemplate={() => navigate('testEditor', { templateId: test.id })}
+                onAnalyse={() => navigate('stats', { testId: test.id })}
                 onDelete={() => {
                   setNotice(null);
                   setDeleting({ kind: 'test', id: test.id, title: test.title });

@@ -168,6 +168,8 @@ class CreateAssignmentRequest(BaseModel):
     #: highest word importance level (omit for every word).
     lesson_keys: list[str] | None = Field(default=None, max_length=200)
     max_level: int | None = Field(default=None, ge=0, le=2)
+    #: Only words with one of these tags (omit for any word).
+    labels: list[str] | None = Field(default=None, max_length=50)
     #: test
     test_id: str | None = None
     due_at: datetime | None = None
@@ -191,6 +193,7 @@ class UpdateAssignmentRequest(BaseModel):
     question_count: int | None = Field(default=None, ge=1, le=50)
     lesson_keys: list[str] | None = Field(default=None, max_length=200)
     max_level: int | None = Field(default=None, ge=0, le=2)
+    labels: list[str] | None = Field(default=None, max_length=50)
     test_id: str | None = None
     due_at: datetime | None = None
     #: Set when the deadline should be removed.

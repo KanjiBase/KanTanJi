@@ -198,6 +198,8 @@ class Assignment(BaseModel):
     #: word importance level in play (``None`` = every word).
     lesson_keys: list[str] | None = None
     max_level: int | None = None
+    #: Only words with one of these tags (``None`` = any word).
+    labels: list[str] | None = None
     test_id: str | None = None
     test_title: str | None = None
     due_at: datetime | None = None

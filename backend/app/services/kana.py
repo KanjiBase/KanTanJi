@@ -41,6 +41,15 @@ def is_typable_reading(reading: str) -> bool:
     return bool(reading) and _TYPABLE_RE.match(reading) is not None
 
 
+def is_typable_word(reading: str) -> bool:
+    """True when a learner can type the reading: hiragana, or katakana (テレビ).
+
+    The answer box writes hiragana and grading folds katakana, so a loanword's
+    katakana reading is just as typable as a hiragana one.
+    """
+    return is_typable_reading(to_hiragana(reading))
+
+
 def contains_kanji(text: str) -> bool:
     return _KANJI_RE.search(text) is not None
 

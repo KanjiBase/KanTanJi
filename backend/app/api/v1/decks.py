@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
-from app.api.deps import CurrentUserDep, DeckCatalogDep, OptionalUserDep, SessionDep
+from app.api.deps import CurrentUserDep, DeckCatalogDep, OptionalUserDep, SessionDep, SettingsDep
 from app.schemas.deck import (
     CreateCustomDeckRequest,
     CsvDeckRequest,
@@ -13,15 +14,37 @@ from app.schemas.deck import (
     CsvIssuePublic,
     CustomDeckResponse,
     DeckDetailResponse,
+    DeckEditorResponse,
     DeckListResponse,
     DeckSummary,
+    DeckUsageResponse,
     ImportDeckRequest,
+    ExtraWordPublic,
+    FileKanjiPublic,
     ImportDeckResponse,
+    ImportPreviewRequest,
+    ImportPreviewResponse,
+    KanjiMatchPublic,
+    LessonPublic,
+    LibraryKanjiPublic,
+    LibraryLookupRequest,
+    LibraryLookupResponse,
+    SaveDeckContentRequest,
+    SaveDeckContentResponse,
+    SourcePick,
     UpdateCustomDeckRequest,
 )
+from app.repositories.deck_repository import SourceSelection
 from app.services.deck_catalog import DeckCatalog, DeckCatalogError
 from app.services.deck_csv import DeckCsvError, parse_deck_csv
-from app.services.deck_io import deck_to_document
+from app.services.deck_io import (
+    DeckDocumentError,
+    deck_to_document,
+    parse_deck_document,
+    parsed_lessons,
+    parsed_to_document,
+)
+from app.services.library_match import KanjiChoiceInput
 
 logger = logging.getLogger(__name__)
 
@@ -46,10 +69,19 @@ async def _custom_response(catalog: DeckCatalog, deck_id: str, user_id: str) -> 
     selection = await catalog.get_selection(deck_id, user_id)
     if deck is None or selection is None:
         raise _not_found(deck_id)
-    kanji, vocab_ids = selection
     return CustomDeckResponse(
-        deck=DeckSummary.from_meta(deck.meta), kanji=kanji, vocab_ids=vocab_ids
+        deck=DeckSummary.from_meta(deck.meta),
+        sources=[
+            SourcePick(deck_id=pick.deck_id, kanji=pick.kanji, vocab_ids=pick.vocab_ids)
+            for pick in selection
+        ],
+        kanji=[value for pick in selection for value in pick.kanji],
+        vocab_ids=[value for pick in selection for value in pick.vocab_ids],
     )
+
+
+def _selections(picks: list[SourcePick]) -> list[SourceSelection]:
+    return [SourceSelection(pick.deck_id, list(pick.kanji), list(pick.vocab_ids)) for pick in picks]
 
 
 @router.get("", response_model=DeckListResponse)
@@ -85,6 +117,16 @@ async def import_deck(
             slug=payload.slug,
             title=payload.title,
             owner_id=user.id,
+            choices=[
+                KanjiChoiceInput(
+                    kanji=choice.kanji,
+                    readings=choice.readings,
+                    meaning=choice.meaning,
+                    words=choice.words,
+                )
+                for choice in payload.kanjibase
+            ],
+            lessons=None if payload.lessons is None else [lesson.model_dump() for lesson in payload.lessons],
         )
     except DeckCatalogError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -96,6 +138,155 @@ async def import_deck(
         imported_kanji=meta.kanji_count,
         imported_vocab=meta.vocab_count,
     )
+
+
+@router.post("/import/preview", response_model=ImportPreviewResponse)
+async def preview_import(
+    payload: ImportPreviewRequest, catalog: DeckCatalogDep, settings: SettingsDep, _: CurrentUserDep
+) -> ImportPreviewResponse:
+    """Read a deck file and compare its kanji with the library, saving nothing.
+
+    For CSV and JSON alike: the deck document ``POST /decks/import`` takes,
+    the rows that could not be read, and — for every kanji the synced library
+    (KanjiBase) also teaches — how its readings, meaning and words compare,
+    so the learner can choose what to take from KanjiBase.
+    """
+    issues: list[CsvIssuePublic] = []
+    issue_count = 0
+    if payload.format == "csv":
+        if not payload.text:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The sheet is empty.")
+        try:
+            sheet = parse_deck_csv(payload.text)
+        except DeckCsvError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        entries = sheet.entries
+        issues = [CsvIssuePublic(row=i.row, severity=i.severity, message=i.message) for i in sheet.issues]
+        issue_count = sheet.issue_count
+    else:
+        entries = payload.entries
+        if entries is None:
+            try:
+                entries = json.loads(payload.text or "")
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail="That is not valid JSON."
+                ) from exc
+
+    parsed = None
+    if entries:
+        try:
+            parsed = parse_deck_document(entries, slug="preview")
+        except DeckDocumentError as exc:
+            # A sheet's problems are already listed row by row; a JSON file's
+            # are the whole answer.
+            if payload.format == "json":
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    matches, unchanged = await catalog.match_library(parsed) if parsed is not None else ([], 0)
+
+    return ImportPreviewResponse(
+        entries=entries if isinstance(entries, list) else [],
+        kanji_count=sum(1 for e in parsed.entries if not e.kana) if parsed else 0,
+        word_count=parsed.vocab_count if parsed else 0,
+        kana_word_count=sum(len(e.vocab) for e in parsed.entries if e.kana) if parsed else 0,
+        issues=issues,
+        issue_count=issue_count,
+        matches=_matches_public(matches),
+        unchanged_count=unchanged,
+        document=parsed_to_document(parsed, language=settings.library_primary_language) if parsed else [],
+        language=settings.library_primary_language,
+        lessons=[LessonPublic(**lesson) for lesson in parsed_lessons(parsed)] if parsed else [],
+    )
+
+
+@router.post("/library/lookup", response_model=LibraryLookupResponse)
+async def lookup_library_kanji(
+    payload: LibraryLookupRequest, catalog: DeckCatalogDep, _: CurrentUserDep
+) -> LibraryLookupResponse:
+    """What KanjiBase (the library) has for kanji typed into the import page or
+    the deck editor: readings, meaning, courses, and its words the deck lacks."""
+    matches = await catalog.lookup_kanji(payload.kanji, payload.words)
+    return LibraryLookupResponse(matches=_matches_public(matches))
+
+
+def _matches_public(matches) -> list[KanjiMatchPublic]:
+    """KanjiBase matches as the import page and the deck editor show them."""
+    return [
+        KanjiMatchPublic(
+            kanji=m.kanji,
+            courses=m.courses,
+            library=LibraryKanjiPublic(
+                kunyomi=m.library_kunyomi, onyomi=m.library_onyomi, meanings=m.library_meanings
+            ),
+            file=FileKanjiPublic(kunyomi=m.file_kunyomi, onyomi=m.file_onyomi, meaning=m.file_meaning),
+            readings_differ=m.readings_differ,
+            meaning_differs=m.meaning_differs,
+            extra_words=[
+                ExtraWordPublic(
+                    kb_entity_id=w.kb_entity_id,
+                    tango=w.tango_raw,
+                    surface=w.surface,
+                    reading=w.reading,
+                    imi=w.imi,
+                    meanings=w.meanings,
+                    labels=w.labels,
+                )
+                for w in m.extra_words
+            ],
+        )
+        for m in matches
+    ]
+
+
+@router.get("/{deck_id}/editor", response_model=DeckEditorResponse)
+async def open_deck_editor(deck_id: str, catalog: DeckCatalogDep, user: CurrentUserDep) -> DeckEditorResponse:
+    """One of your own imported decks, to edit: every kanji and word, with
+    what KanjiBase has for its kanji."""
+    try:
+        opened = await catalog.editor_document(deck_id, user.id)
+    except DeckCatalogError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return DeckEditorResponse(
+        deck=DeckSummary.from_meta(opened.meta),
+        document=opened.document,
+        matches=_matches_public(opened.matches),
+        unchanged_count=opened.unchanged,
+        language=opened.language,
+        lessons=[LessonPublic(**lesson) for lesson in opened.lessons],
+    )
+
+
+@router.put("/{deck_id}/content", response_model=SaveDeckContentResponse)
+async def save_deck_content(
+    deck_id: str,
+    payload: SaveDeckContentRequest,
+    catalog: DeckCatalogDep,
+    session: SessionDep,
+    user: CurrentUserDep,
+) -> SaveDeckContentResponse:
+    """Save the deck editor's document over one of your own imported decks.
+
+    Updated in place: a word sent with its ``id`` keeps it, so custom decks,
+    homework and practice waiting to sync that use it are unaffected.
+    """
+    try:
+        deck, counts = await catalog.save_content(
+            deck_id,
+            user.id,
+            payload.entries,
+            title=payload.title,
+            choices=[
+                KanjiChoiceInput(
+                    kanji=choice.kanji, readings=choice.readings, meaning=choice.meaning, words=choice.words
+                )
+                for choice in payload.kanjibase
+            ],
+            lessons=[lesson.model_dump() for lesson in payload.lessons],
+        )
+    except DeckCatalogError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    await session.commit()
+    return SaveDeckContentResponse(deck=DeckSummary.from_meta(deck.meta), **counts)
 
 
 @router.post("/import/csv", response_model=CsvDeckResponse)
@@ -115,6 +306,7 @@ async def read_csv_deck(payload: CsvDeckRequest, _: CurrentUserDep) -> CsvDeckRe
         entries=deck.entries,
         kanji_count=deck.kanji_count,
         word_count=deck.word_count,
+        kana_word_count=deck.kana_word_count,
         issues=[
             CsvIssuePublic(row=item.row, severity=item.severity, message=item.message)
             for item in deck.issues
@@ -142,11 +334,7 @@ async def create_custom_deck(
 ) -> CustomDeckResponse:
     try:
         deck = await catalog.create_custom(
-            user.id,
-            title=payload.title,
-            source_deck_id=payload.source_deck_id,
-            kanji=payload.kanji,
-            vocab_ids=payload.vocab_ids,
+            user.id, title=payload.title, sources=_selections(payload.picks())
         )
     except DeckCatalogError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -162,14 +350,24 @@ async def update_custom_deck(
     session: SessionDep,
     user: CurrentUserDep,
 ) -> CustomDeckResponse:
+    sources = None if payload.sources is None else _selections(payload.sources)
+    if sources is None and (payload.kanji is not None or payload.vocab_ids is not None):
+        # An older client changing the selection of a one-source deck: it
+        # applies to the first source, and the others are kept as they are.
+        current = await catalog.get_selection(deck_id, user.id)
+        if not current:
+            raise _not_found(deck_id)
+        first = current[0]
+        sources = [
+            SourceSelection(
+                first.deck_id,
+                first.kanji if payload.kanji is None else payload.kanji,
+                first.vocab_ids if payload.vocab_ids is None else payload.vocab_ids,
+            ),
+            *current[1:],
+        ]
     try:
-        deck = await catalog.update_custom(
-            deck_id,
-            user.id,
-            title=payload.title,
-            kanji=payload.kanji,
-            vocab_ids=payload.vocab_ids,
-        )
+        deck = await catalog.update_custom(deck_id, user.id, title=payload.title, sources=sources)
     except DeckCatalogError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     await session.commit()
@@ -219,6 +417,25 @@ def _etags(header: str | None) -> set[str]:
     if not header:
         return set()
     return {part.strip() for part in header.split(",") if part.strip()}
+
+
+@router.get("/{deck_id}/usage", response_model=DeckUsageResponse)
+async def deck_usage(deck_id: str, catalog: DeckCatalogDep, user: CurrentUserDep) -> DeckUsageResponse:
+    """What uses one of your decks: asked before deleting it, so the
+    confirmation can say what will stop working."""
+    try:
+        usage = await catalog.deck_usage(deck_id, user.id)
+    except DeckCatalogError as exc:
+        raise _not_found(deck_id) from exc
+    return DeckUsageResponse(
+        classes=usage.classes,
+        custom_decks=usage.custom_decks,
+        custom_decks_deleted=usage.custom_decks_deleted,
+        others_custom_decks=usage.others_custom_decks,
+        others_custom_decks_deleted=usage.others_custom_decks_deleted,
+        homework=usage.homework,
+        answers=usage.answers,
+    )
 
 
 @router.delete("/{deck_id}", status_code=status.HTTP_204_NO_CONTENT)

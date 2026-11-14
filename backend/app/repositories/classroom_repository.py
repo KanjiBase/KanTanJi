@@ -6,6 +6,7 @@ import secrets
 import uuid
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -188,10 +189,32 @@ class ClassroomRepository:
         }
 
     async def shared_deck_ids(self, classroom_id: uuid.UUID) -> list[str]:
-        stmt = select(models.Deck.id, models.Deck.slug).where(
-            models.Deck.classroom_id == classroom_id
+        links = models.deck_classrooms.c
+        stmt = (
+            select(models.Deck.id, models.Deck.slug)
+            .join(models.deck_classrooms, links.deck_id == models.Deck.id)
+            .where(links.classroom_id == classroom_id)
+            .order_by(links.shared_at)
         )
         return [slug or str(deck_id) for deck_id, slug in await self._session.execute(stmt)]
+
+    async def share_deck(self, classroom_id: uuid.UUID, deck_id: uuid.UUID) -> None:
+        """Share a deck with a class too. Sharing it again changes nothing."""
+        await self._session.execute(
+            insert(models.deck_classrooms)
+            .values(deck_id=deck_id, classroom_id=classroom_id)
+            .on_conflict_do_nothing()
+        )
+
+    async def unshare_deck(self, classroom_id: uuid.UUID, deck_id: uuid.UUID) -> bool:
+        """Stop sharing a deck with one class; its other classes keep it."""
+        links = models.deck_classrooms.c
+        result = await self._session.execute(
+            delete(models.deck_classrooms).where(
+                links.deck_id == deck_id, links.classroom_id == classroom_id
+            )
+        )
+        return result.rowcount > 0
 
     # -- mapping ---------------------------------------------------------
     @staticmethod

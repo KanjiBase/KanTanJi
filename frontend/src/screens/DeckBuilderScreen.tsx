@@ -18,13 +18,14 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import KanjiPicker from '../components/KanjiPicker';
 import Screen from '../components/Screen';
 import TextField from '../components/TextField';
-import { useDeckSelection } from '../hooks/useDeckSelection';
+import { sectionKey, useDeckSelection } from '../hooks/useDeckSelection';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { meaningOf } from '../lib/meaning';
+import { isKanaEntry } from '../offline/kana';
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
-import type { DeckDetail, DeckMeta, KanjiEntry } from '../types';
+import type { DeckDetail, DeckMeta, KanjiEntry, Lesson } from '../types';
 
 type Props = {
   /** Opens the builder on an existing custom deck for editing. */
@@ -38,8 +39,11 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
   const { navigate } = useNavigation();
 
   const [sourceDecks, setSourceDecks] = useState<DeckMeta[]>([]);
-  const [source, setSource] = useState<DeckDetail | null>(null);
-  const [sourceId, setSourceId] = useState<string | null>(null);
+  //-- The decks this one is built from, in order, and those loaded so far.
+  const [sourceIds, setSourceIds] = useState<string[]>([]);
+  const [loaded, setLoaded] = useState<Record<string, DeckDetail>>({});
+  //-- A source waiting on "drop what you picked from it?".
+  const [removingSource, setRemovingSource] = useState<DeckMeta | null>(null);
 
   const [title, setTitle] = useState('');
   const [query, setQuery] = useState('');
@@ -54,7 +58,11 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const entries: KanjiEntry[] = source?.entries ?? [];
+  const sources = useMemo(
+    () => sourceIds.map((id) => loaded[id]).filter((deck): deck is DeckDetail => Boolean(deck)),
+    [sourceIds, loaded],
+  );
+  const entries: KanjiEntry[] = useMemo(() => sources.flatMap((deck) => deck.entries), [sources]);
   const selection = useDeckSelection(entries);
   const { reset } = selection;
 
@@ -62,7 +70,8 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
   const refreshDeckList = useCallback(async (signal?: AbortSignal) => {
     const decks = await listDecks(signal);
     // `can_be_source` is "owns its own kanji and words" — library decks and
-    // your own imports. A custom deck has nothing of its own to select from.
+    // your own imports. A custom deck is never a source, which is what keeps
+    // every custom deck one step from its content: no chains, no loops.
     setSourceDecks(decks.filter((deck) => deck.can_be_source));
     return decks;
   }, []);
@@ -74,18 +83,23 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
       setError(null);
       try {
         const decks = await refreshDeckList(controller.signal);
-        const sources = decks.filter((deck) => deck.can_be_source);
-        if (sources.length === 0) throw new ApiError(t('home.noDecks'), 404);
+        const available = decks.filter((deck) => deck.can_be_source);
+        if (available.length === 0) throw new ApiError(t('home.noDecks'), 404);
 
-        // Editing reuses the deck's own source so the selections still line up.
-        let startingSource = sources[0].id;
+        // Editing reopens the deck's own sources so the selections line up.
+        let starting = [available[0].id];
         if (editDeckId) {
           const saved = await fetchCustomDeck(editDeckId, controller.signal);
-          startingSource = saved.deck.source_deck_id ?? startingSource;
+          const picks =
+            saved.sources ??
+            (saved.deck.source_deck_id
+              ? [{ deck_id: saved.deck.source_deck_id, kanji: saved.kanji, vocab_ids: saved.vocab_ids }]
+              : []);
+          if (picks.length > 0) starting = picks.map((pick) => pick.deck_id);
           setTitle(saved.deck.title);
-          reset(saved.kanji, saved.vocab_ids);
+          reset(picks);
         }
-        setSourceId(startingSource);
+        setSourceIds(starting);
       } catch (err) {
         if (controller.signal.aborted || (err as Error)?.name === 'AbortError') return;
         setError(err instanceof ApiError ? err.message : t('decks.loadFailed'));
@@ -95,13 +109,26 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
     return () => controller.abort();
   }, [editDeckId, refreshDeckList, reset]);
 
+  // Each source is fetched once, when it is first chosen.
   useEffect(() => {
-    if (!sourceId) return;
+    const missing = sourceIds.filter((id) => !loaded[id]);
+    if (missing.length === 0) {
+      if (sourceIds.length > 0) setLoading(false);
+      return;
+    }
     const controller = new AbortController();
     (async () => {
       setLoading(true);
       try {
-        setSource(await fetchDeck(sourceId, controller.signal));
+        const fetched = await Promise.all(missing.map((id) => fetchDeck(id, controller.signal)));
+        if (controller.signal.aborted) return;
+        setLoaded((current) => {
+          const next = { ...current };
+          missing.forEach((id, index) => {
+            next[id] = fetched[index];
+          });
+          return next;
+        });
       } catch (err) {
         if (controller.signal.aborted || (err as Error)?.name === 'AbortError') return;
         setError(err instanceof ApiError ? err.message : t('decks.loadFailed'));
@@ -110,15 +137,30 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
       }
     })();
     return () => controller.abort();
-  }, [sourceId]);
+  }, [sourceIds, loaded]);
+
+  const toggleSource = (deck: DeckMeta) => {
+    if (!sourceIds.includes(deck.id)) {
+      setSourceIds((current) => [...current, deck.id]);
+      return;
+    }
+    // Taking a source away drops what was picked from it, so ask first.
+    if (selection.hasPicksFrom(deck.id)) setRemovingSource(deck);
+    else setSourceIds((current) => current.filter((id) => id !== deck.id));
+  };
+
+  const removeSource = (deck: DeckMeta) => {
+    selection.dropSource(deck.id);
+    setSourceIds((current) => current.filter((id) => id !== deck.id));
+  };
 
   // --- filtering -----------------------------------------------------------
-  const visibleEntries = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return entries;
-    return entries.filter(
-      (entry) =>
-        entry.kanji.includes(needle) ||
+  const matches = useCallback(
+    (entry: KanjiEntry) => {
+      const needle = query.trim().toLowerCase();
+      if (!needle) return true;
+      return (
+        (!isKanaEntry(entry) && entry.kanji.includes(needle)) ||
         entry.onyomi.some((r) => r.toLowerCase().includes(needle)) ||
         entry.kunyomi.some((r) => r.toLowerCase().includes(needle)) ||
         entry.vocab.some(
@@ -126,29 +168,51 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
             item.surface.includes(needle) ||
             item.reading.includes(needle) ||
             meaningOf(item, meaningLanguage).toLowerCase().includes(needle),
-        ),
-    );
-  }, [entries, query, meaningLanguage]);
+        )
+      );
+    },
+    [query, meaningLanguage],
+  );
+  const visibleCount = useMemo(() => entries.filter(matches).length, [entries, matches]);
+  // "kanji shown" counts kanji: the kana section is a row, not a kanji.
+  const kanjiTotal = useMemo(() => entries.filter((entry) => !isKanaEntry(entry)).length, [entries]);
+  const kanjiShown = useMemo(
+    () => entries.filter((entry) => !isKanaEntry(entry) && matches(entry)).length,
+    [entries, matches],
+  );
 
-  // Lesson by lesson for a course deck. A lesson's checkbox acts on the whole
-  // lesson even while a search narrows what is shown under it.
-  const sections = useMemo(() => {
-    const lessons = source?.lessons ?? [];
-    if (lessons.length === 0) {
-      return [{ key: 'all', lesson: null, entries: visibleEntries, lessonEntries: entries }];
-    }
-    return lessons
-      .map((lesson) => ({
-        key: lesson.key,
-        lesson,
-        entries: visibleEntries.filter((entry) => entry.lesson === lesson.key),
-        lessonEntries: entries.filter((entry) => entry.lesson === lesson.key),
-      }))
-      .filter((section) => section.entries.length > 0);
-  }, [source, visibleEntries, entries]);
-
-  // Another deck, another set of lessons.
-  useEffect(() => setOpenLessons(new Set()), [sourceId]);
+  // Per source, and within a course lesson by lesson. A lesson's checkbox acts
+  // on the whole lesson even while a search narrows what is shown under it.
+  const groups = useMemo(
+    () =>
+      sources.map((deck) => {
+        const visible = deck.entries.filter(matches);
+        const lessons = deck.lessons ?? [];
+        const keys = new Set(lessons.map((lesson) => lesson.key));
+        // Kanji in no lesson (and a personal deck's words without kanji,
+        // which are filed word by word) come last, under "Not in a lesson".
+        const loose = (entry: KanjiEntry) => !entry.lesson || !keys.has(entry.lesson);
+        const sections =
+          lessons.length === 0
+            ? [{ key: `${deck.id}:all`, lesson: null as Lesson | null, entries: visible, lessonEntries: deck.entries }]
+            : [
+                ...lessons.map((lesson) => ({
+                  key: `${deck.id}:${lesson.key}`,
+                  lesson: lesson as Lesson | null,
+                  entries: visible.filter((entry) => entry.lesson === lesson.key),
+                  lessonEntries: deck.entries.filter((entry) => entry.lesson === lesson.key),
+                })),
+                {
+                  key: `${deck.id}:*none`,
+                  lesson: { key: '*none', name: t('lessons.notInLesson'), kanji: [] } as Lesson | null,
+                  entries: visible.filter(loose),
+                  lessonEntries: deck.entries.filter(loose),
+                },
+              ].filter((section) => section.entries.length > 0);
+        return { deck, sections, visible: visible.length };
+      }),
+    [sources, matches, t],
+  );
 
   const toggleLessonOpen = (key: string) =>
     setOpenLessons((current) => {
@@ -160,11 +224,11 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
   // A search opens every lesson with a match, so nothing found stays hidden.
   const searching = query.trim().length > 0;
 
-  const toggleExpanded = (kanji: string) =>
+  const toggleExpanded = (key: string) =>
     setExpanded((current) => {
       const next = new Set(current);
-      if (next.has(kanji)) next.delete(kanji);
-      else next.add(kanji);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
 
@@ -178,7 +242,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
   };
 
   const save = async () => {
-    if (!sourceId) return;
+    if (sourceIds.length === 0) return;
     setError(null);
     setNotice(null);
 
@@ -193,14 +257,14 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
 
     setSaving(true);
     try {
-      const payload = {
-        title: title.trim(),
-        kanji: selection.kanji,
-        vocabIds: selection.vocabIds,
-      };
+      // Sources nothing was picked from are left out: they add nothing.
+      const picks = selection
+        .picks(sourceIds)
+        .filter((pick) => pick.kanji.length > 0 || pick.vocab_ids.length > 0);
+      const payload = { title: title.trim(), sources: picks };
       const saved = editingId
         ? await updateCustomDeck(editingId, payload)
-        : await createCustomDeck({ ...payload, sourceDeckId: sourceId });
+        : await createCustomDeck(payload);
 
       setEditingId(saved.deck.id);
       await refreshDeckList();
@@ -227,21 +291,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
     }
   };
 
-  const edit = async (deck: DeckMeta) => {
-    setError(null);
-    setNotice(null);
-    try {
-      const saved = await fetchCustomDeck(deck.id);
-      setEditingId(deck.id);
-      setTitle(saved.deck.title);
-      reset(saved.kanji, saved.vocab_ids);
-      if (saved.deck.source_deck_id) setSourceId(saved.deck.source_deck_id);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('common.unknownError'));
-    }
-  };
-
-  if (loading && !source) {
+  if (loading && sources.length === 0) {
     return (
       <Screen centerContent>
         <View style={styles.centered}>
@@ -284,17 +334,13 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
               <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>{t('decks.builtFrom')}</Text>
               <View style={styles.chips}>
                 {sourceDecks.map((deck) => {
-                  const active = deck.id === sourceId;
+                  const active = sourceIds.includes(deck.id);
                   return (
                     <Pressable
                       key={deck.id}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
-                      // Changing the source invalidates the current picks.
-                      onPress={() => {
-                        setSourceId(deck.id);
-                        selection.clear();
-                      }}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: active }}
+                      onPress={() => toggleSource(deck)}
                       style={[
                         styles.chip,
                         {
@@ -309,12 +355,14 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
                           { color: active ? palette.primary : palette.textMuted },
                         ]}
                       >
+                        {active ? '✓ ' : ''}
                         {deck.title}
                       </Text>
                     </Pressable>
                   );
                 })}
               </View>
+              <Text style={[styles.hint, { color: palette.textMuted }]}>{t('decks.sourcesHint')}</Text>
             </View>
           ) : null}
 
@@ -370,68 +418,94 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
           autoCapitalize="none"
         />
         <Text style={[styles.muted, { color: palette.textMuted }]}>
-          {t('decks.shown', { shown: visibleEntries.length, total: entries.length })}
+          {t('decks.shown', { shown: kanjiShown, total: kanjiTotal })}
         </Text>
 
-        <View style={styles.deckList}>
-          {/* A course deck is shown lesson by lesson, each with a checkbox for
-              the whole lesson; any other deck is one plain list. */}
-          {sections.map((section) => {
-            const open = !section.lesson || searching || openLessons.has(section.key);
-            return (
-              <View key={section.key} style={styles.lessonSection}>
-                {section.lesson ? (
-                  <View style={[styles.lessonHeader, { borderBottomColor: palette.border }]}>
-                    {/* The checkbox takes the whole lesson; the rest of the
-                        row folds it open or shut. */}
-                    <Pressable
-                      accessibilityRole="checkbox"
-                      accessibilityLabel={section.lesson.name}
-                      accessibilityState={{ checked: selection.lessonState(section.lessonEntries) === 'checked' }}
-                      onPress={() => selection.toggleLesson(section.lessonEntries)}
-                      hitSlop={6}
-                    >
-                      <Checkbox state={selection.lessonState(section.lessonEntries)} />
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityState={{ expanded: open }}
-                      accessibilityHint={open ? t('decks.collapseLesson') : t('decks.expandLesson')}
-                      disabled={searching}
-                      onPress={() => toggleLessonOpen(section.key)}
-                      style={styles.lessonToggle}
-                    >
-                      <Text style={[styles.lessonTitle, { color: palette.text }]}>{section.lesson.name}</Text>
-                      <Text style={[styles.muted, { color: palette.textMuted }]}>
-                        {t('decks.lessonKanji', { count: section.lessonEntries.length })}
-                      </Text>
-                      <Text style={[styles.chevron, { color: palette.textMuted }]}>{open ? '▲' : '▼'}</Text>
-                    </Pressable>
-                  </View>
-                ) : null}
-                {open
-                  ? section.entries.map((entry) => (
-                      <KanjiPicker
-                        key={entry.kanji}
-                        entry={entry}
-                        expanded={expanded.has(entry.kanji)}
-                        onToggleExpanded={() => toggleExpanded(entry.kanji)}
-                        selectedCount={selection.selectedCountFor(entry)}
-                        wholeSelected={selection.isKanjiSelected(entry.kanji)}
-                        isVocabSelected={selection.isVocabSelected}
-                        onToggleKanji={() => selection.toggleKanji(entry)}
-                        onToggleVocab={(item) => selection.toggleVocab(entry, item)}
-                      />
-                    ))
-                  : null}
-              </View>
-            );
-          })}
-          {visibleEntries.length === 0 ? (
-            <Banner>{t('decks.noMatch', { query })}</Banner>
-          ) : null}
-        </View>
+        {sourceIds.length === 0 ? <Banner>{t('decks.pickSource')}</Banner> : null}
+
+        {/* One block per source. A course deck is shown lesson by lesson, each
+            with a checkbox for the whole lesson; any other deck is one list. */}
+        {groups.map(({ deck, sections, visible }) => (
+          <View key={deck.id} style={styles.deckList}>
+            {sources.length > 1 ? (
+              <Text style={[styles.sourceTitle, { color: palette.text }]}>{deck.title}</Text>
+            ) : null}
+            {sections.map((section) => {
+              const open = !section.lesson || searching || openLessons.has(section.key);
+              return (
+                <View key={section.key} style={styles.lessonSection}>
+                  {section.lesson ? (
+                    <View style={[styles.lessonHeader, { borderBottomColor: palette.border }]}>
+                      {/* The checkbox takes the whole lesson; the rest of the
+                          row folds it open or shut. */}
+                      <Pressable
+                        accessibilityRole="checkbox"
+                        accessibilityLabel={section.lesson.name}
+                        accessibilityState={{ checked: selection.lessonState(section.lessonEntries) === 'checked' }}
+                        onPress={() => selection.toggleLesson(section.lessonEntries)}
+                        hitSlop={6}
+                      >
+                        <Checkbox state={selection.lessonState(section.lessonEntries)} />
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: open }}
+                        accessibilityHint={open ? t('decks.collapseLesson') : t('decks.expandLesson')}
+                        disabled={searching}
+                        onPress={() => toggleLessonOpen(section.key)}
+                        style={styles.lessonToggle}
+                      >
+                        <Text style={[styles.lessonTitle, { color: palette.text }]}>{section.lesson.name}</Text>
+                        <Text style={[styles.muted, { color: palette.textMuted }]}>
+                          {t('decks.lessonKanji', { count: section.lessonEntries.length })}
+                        </Text>
+                        <Text style={[styles.chevron, { color: palette.textMuted }]}>{open ? '▲' : '▼'}</Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                  {open
+                    ? section.entries.map((entry) => {
+                        const key = sectionKey(deck.id, entry.kanji);
+                        return (
+                          <KanjiPicker
+                            key={key}
+                            entry={entry}
+                            expanded={expanded.has(key)}
+                            onToggleExpanded={() => toggleExpanded(key)}
+                            selectedCount={selection.selectedCountFor(entry)}
+                            wholeSelected={selection.isKanjiSelected(entry)}
+                            isVocabSelected={selection.isVocabSelected}
+                            onToggleKanji={() => selection.toggleKanji(entry)}
+                            onToggleVocab={(item) => selection.toggleVocab(entry, item)}
+                          />
+                        );
+                      })
+                    : null}
+                </View>
+              );
+            })}
+            {searching && visible === 0 && sources.length > 1 ? (
+              <Text style={[styles.muted, { color: palette.textMuted }]}>{t('decks.noMatchHere')}</Text>
+            ) : null}
+          </View>
+        ))}
+        {sources.length > 0 && visibleCount === 0 ? (
+          <Banner>{t('decks.noMatch', { query })}</Banner>
+        ) : null}
       </View>
+      <ConfirmDialog
+        visible={removingSource !== null}
+        title={t('decks.removeSourceTitle')}
+        message={t('decks.removeSourceConfirm', { title: removingSource?.title ?? '' })}
+        confirmLabel={t('decks.removeSource')}
+        destructive
+        onCancel={() => setRemovingSource(null)}
+        onConfirm={() => {
+          const target = removingSource;
+          setRemovingSource(null);
+          if (target) removeSource(target);
+        }}
+      />
       <ConfirmDialog
         visible={deleting !== null}
         title={t('decks.deleteTitle')}
@@ -483,6 +557,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
+  sourceTitle: { fontSize: 17, fontWeight: '800', marginTop: spacing.sm },
+  hint: { fontSize: 13, lineHeight: 19 },
   lessonTitle: { fontSize: 16, fontWeight: '700', flexShrink: 1 },
   chevron: { marginLeft: 'auto', fontSize: 11, paddingHorizontal: spacing.lg },
   deckList: {

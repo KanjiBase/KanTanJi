@@ -13,6 +13,12 @@ type Props = {
   color?: string;
   /** Off inside a button, where selecting text would fight the tap. */
   selectable?: boolean;
+  /**
+   * Keep the furigana line even when the word has no furigana at all (a word
+   * written in kana), so it lines up with words that do. Off for a word shown
+   * on its own.
+   */
+  reserveEmpty?: boolean;
 };
 
 /**
@@ -28,14 +34,17 @@ export default function Ruby({
   showRuby = true,
   color,
   selectable = true,
+  reserveEmpty = true,
 }: Props) {
   const { palette } = useTheme();
   const rubySize = Math.max(11, Math.round(size * 0.34));
+  const rubyLine = reserveEmpty || segments.some((segment) => segment.ruby);
 
   return (
     <View style={styles.row}>
       {segments.map((segment, index) => (
         <View key={`${segment.text}-${index}`} style={styles.segment}>
+          {rubyLine ? (
           <Text
             style={[
               styles.ruby,
@@ -55,6 +64,7 @@ export default function Ruby({
           >
             {segment.ruby ?? ' '}
           </Text>
+          ) : null}
           <Text
             style={[
               styles.base,

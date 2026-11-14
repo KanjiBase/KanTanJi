@@ -231,6 +231,21 @@ class TestResultResponse(BaseModel):
     submission: SubmissionSummary | None = None
 
 
+class AnswerWord(BaseModel):
+    """The word a meaning prompt was asking for, revealed once it is answered."""
+
+    surface: str
+    reading: str
+    segments: list[RubySegment]
+
+    @classmethod
+    def of(cls, question: GeneratedQuestion) -> "AnswerWord | None":
+        if question.prompt_kind != "meaning":
+            return None
+        item = question.prompt
+        return cls(surface=item.surface, reading=item.reading, segments=item.segments)
+
+
 class AnswerResponse(BaseModel):
     question_id: str
     answer_type: AnswerType
@@ -248,6 +263,9 @@ class AnswerResponse(BaseModel):
     submitted_text: str | None = None
     expected_text: str | None = None
     diff: list[DiffCellPublic] = []
+    #: Meaning prompts: the word that was asked for (its surface is hidden
+    #: from the prompt), so the feedback can show it with its furigana.
+    answer_word: AnswerWord | None = None
 
     progress: SessionProgress
     #: Bamboo credited for this answer (0 for guests, who have no wallet).

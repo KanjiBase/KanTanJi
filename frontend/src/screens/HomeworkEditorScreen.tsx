@@ -3,6 +3,8 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../api/client';
 import { fetchDeck, listDecks } from '../api/decks';
+import TagPicker from '../components/TagPicker';
+import { deckTags, type TagCount } from '../lib/tags';
 import * as teaching from '../api/teaching';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
@@ -71,6 +73,11 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [lessonKeys, setLessonKeys] = useState<string[]>([]);
   const [readableOnly, setReadableOnly] = useState(false);
+  //-- Only a course knows which words use kanji not taught yet.
+  const [isCourse, setIsCourse] = useState(false);
+  //-- The deck's word tags, and the ones the homework practises (none = any word).
+  const [deckTagList, setDeckTagList] = useState<TagCount[]>([]);
+  const [labels, setLabels] = useState<string[]>([]);
   const [testId, setTestId] = useState<string | null>(null);
   const [dueAt, setDueAt] = useState('');
   const [passMark, setPassMark] = useState('60');
@@ -103,6 +110,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
           setQuestionCount(String(existing.question_count ?? 10));
           setLessonKeys(existing.lesson_keys ?? []);
           setReadableOnly(existing.max_level === 0);
+          setLabels(existing.labels ?? []);
           setTestId(existing.test_id);
           setDueAt(inputWhen(existing.due_at));
           setPassMark(String(Math.round(existing.min_pass_rate * 100)));
@@ -118,14 +126,19 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
     return () => controller.abort();
   }, [assignmentId, t]);
 
-  // The chosen deck's lessons, if it is a course.
+  // The chosen deck's lessons (a course's, or a personal deck's own) and its word tags.
   useEffect(() => {
     setLessons([]);
+    setDeckTagList([]);
+    setIsCourse(false);
     if (!deckId) return;
     let cancelled = false;
     fetchDeck(deckId)
       .then((deck) => {
-        if (!cancelled) setLessons(deck.lessons ?? []);
+        if (cancelled) return;
+        setLessons(deck.lessons ?? []);
+        setIsCourse(deck.kind === 'library');
+        setDeckTagList(deckTags(deck));
       })
       .catch(() => undefined);
     return () => {
@@ -167,7 +180,11 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
         mode: deck ? mode : null,
         question_count: deck ? Math.max(1, Math.min(50, Number(questionCount) || 10)) : null,
         lesson_keys: deck && lessons.length > 0 && lessonKeys.length > 0 ? lessonKeys : null,
-        max_level: deck && lessons.length > 0 && readableOnly ? 0 : null,
+        max_level: deck && isCourse && lessons.length > 0 && readableOnly ? 0 : null,
+        // Only tags the deck still has: one dropped since cannot narrow anything.
+        labels: deck && labels.some((tag) => deckTagList.some((item) => item.tag === tag))
+          ? labels.filter((tag) => deckTagList.some((item) => item.tag === tag))
+          : null,
         test_id: deck ? null : testId,
         due_at: parseWhen(dueAt),
         min_pass_rate: Math.max(0, Math.min(100, Number(passMark) || 0)) / 100,
@@ -284,6 +301,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
                     { value: 'tango_to_imi', label: t('home.pickMeanings') },
                     { value: 'tango_to_reading', label: t('home.typeReadings') },
                     { value: 'imi_to_tango', label: t('home.pickWords') },
+                    { value: 'imi_to_reading', label: t('home.writeWords') },
                   ]}
                 />
               </View>
@@ -298,14 +316,25 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
                       ? t('homework.allLessons')
                       : t('homework.someLessons', { count: lessonKeys.length })}
                   </Text>
-                  <OptionRow<'all' | 'readable'>
-                    selected={readableOnly ? 'readable' : 'all'}
-                    onSelect={(value) => setReadableOnly(value === 'readable')}
-                    choices={[
-                      { value: 'all', label: t('practice.wordsAll') },
-                      { value: 'readable', label: t('practice.wordsReadable') },
-                    ]}
-                  />
+                  {isCourse ? (
+                    <OptionRow<'all' | 'readable'>
+                      selected={readableOnly ? 'readable' : 'all'}
+                      onSelect={(value) => setReadableOnly(value === 'readable')}
+                      choices={[
+                        { value: 'all', label: t('practice.wordsAll') },
+                        { value: 'readable', label: t('practice.wordsReadable') },
+                      ]}
+                    />
+                  ) : null}
+                </View>
+              ) : null}
+              {deckTagList.length > 0 ? (
+                <View style={styles.field}>
+                  <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>{t('tags.chooseTags')}</Text>
+                  <TagPicker tags={deckTagList} selected={labels} onChange={setLabels} />
+                  <Text style={[styles.hint, { color: palette.textMuted }]}>
+                    {labels.length ? t('tags.someHint') : t('tags.anyHint')}
+                  </Text>
                 </View>
               ) : null}
               <TextField

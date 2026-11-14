@@ -4,6 +4,8 @@
     python -m app.cli import <file> [--slug] import one deck JSON file
     python -m app.cli export <deck> [-o f]   write a deck back out as JSON
     python -m app.cli decks                  list what is in the database
+    python -m app.cli seed-stats             made-up practice for the statistics (development)
+    python -m app.cli seed-word-labels       labels for the sample course in KanjiBase (development)
 """
 
 from __future__ import annotations
@@ -20,6 +22,8 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.db import models
 from app.db.seed import seed_all
+from app.db.seed_labels import SeedError, seed_word_labels
+from app.db.seed_stats import seed_stats
 from app.db.session import dispose_engine, session_scope
 from app.repositories.deck_repository import DeckRepository
 from app.repositories.user_repository import UserRepository
@@ -35,6 +39,37 @@ async def _seed(args: argparse.Namespace) -> int:
     async with session_scope() as session:
         result = await seed_all(session, settings, force=args.force)
     print(f"plants: {result['plants']}, demo users created: {result['demo_user']}")
+    return 0
+
+
+async def _seed_stats(args: argparse.Namespace) -> int:
+    try:
+        async with session_scope() as session:
+            result = await seed_stats(session, get_settings())
+    except RuntimeError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(
+        f"{result['answers']} answers in the course {result['deck']!r} for "
+        f"{', '.join(result['students'])}, in the class {result['classroom']!r} "
+        f"(join code {result['join_code']})"
+    )
+    return 0
+
+
+async def _seed_labels(args: argparse.Namespace) -> int:
+    try:
+        result = await seed_word_labels(get_settings())
+    except SeedError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    if not result["updated"]:
+        print("Every sample word KanjiBase has already has its labels; nothing to do.")
+        return 0
+    print(
+        f"Labelled {result['updated']} words in KanjiBase, released as {result['release']}. "
+        "Now: python -m app.cli sync-library"
+    )
     return 0
 
 
@@ -118,6 +153,18 @@ def build_parser() -> argparse.ArgumentParser:
     seed = sub.add_parser("seed", help="seed the garden catalogue and the demo accounts")
     seed.add_argument("--force", action="store_true", help="kept for compatibility; has no effect")
     seed.set_defaults(handler=_seed)
+
+    demo = sub.add_parser(
+        "seed-stats",
+        help="six weeks of made-up practice for a demo class, to show the statistics (development only)",
+    )
+    demo.set_defaults(handler=_seed_stats)
+
+    labels = sub.add_parser(
+        "seed-word-labels",
+        help="label the sample course's words in KanjiBase, then release (development only)",
+    )
+    labels.set_defaults(handler=_seed_labels)
 
     syncer = sub.add_parser("sync-library", help="update the library from KanjiBase's latest release")
     syncer.add_argument("--force", action="store_true", help="re-apply courses whose release is unchanged")

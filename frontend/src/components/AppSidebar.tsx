@@ -1,15 +1,27 @@
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+
+import { API_ORIGIN } from '../config/env';
 
 import { useAuth } from '../context/AuthContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useResponsive } from '../hooks/useResponsive';
-import { useI18n } from '../i18n';
+import { LANGUAGES, useI18n, type Language, type TranslationKey } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
-import { ROUTES, menuGroups, type RouteName } from '../navigation/routes';
+import { ROUTES, menuGroups, menuRouteOf, type RouteName } from '../navigation/routes';
 import { radius, spacing, useTheme } from '../theme';
+import OptionRow from './OptionRow';
 
 export const SIDEBAR_WIDTH = 248;
+
+/**
+ * Places outside the app, opened in a new tab (in the browser on a phone).
+ * KanjiBase's own pages are served by this app's backend, under `/db/`.
+ */
+const GO_TO: { labelKey: TranslationKey; url: () => string }[] = [
+  { labelKey: 'nav.originalMaterials', url: () => 'https://kanjibase.github.io/KanTanJi/' },
+  { labelKey: 'nav.kanjibase', url: () => `${API_ORIGIN}/db/` },
+];
 
 type Props = {
   open: boolean;
@@ -31,7 +43,7 @@ type Props = {
  */
 export default function AppSidebar({ open, onClose }: Props) {
   const { palette } = useTheme();
-  const { t } = useI18n();
+  const { t, language, setLanguage } = useI18n();
   const { isCompact } = useResponsive();
   const { route, navigate } = useNavigation();
   const { user } = useAuth();
@@ -77,7 +89,7 @@ export default function AppSidebar({ open, onClose }: Props) {
                 {t(group.titleKey)}
               </Text>
               {group.items.map(({ route: name, labelKey }) => {
-                const active = route.name === name;
+                const active = menuRouteOf(route.name, route.params) === name;
                 // Kept visible but inert offline, so the menu does not reshuffle
                 // every time the connection wobbles.
                 const unavailable = Boolean(ROUTES[name].requiresOnline) && !isOnline;
@@ -114,6 +126,42 @@ export default function AppSidebar({ open, onClose }: Props) {
               })}
             </View>
           ))}
+
+          {/* Pushed to the bottom: links out, then the language. */}
+          <View style={styles.footer}>
+            <View style={styles.group}>
+              <Text style={[styles.groupTitle, { color: palette.textMuted }]}>{t('nav.groupGoTo')}</Text>
+              {GO_TO.map(({ labelKey, url }) => (
+                <Pressable
+                  key={labelKey}
+                  accessibilityRole="link"
+                  accessibilityHint={t('nav.opensNewTab')}
+                  onPress={() => void Linking.openURL(url())}
+                  style={({ hovered }: any) => [
+                    styles.item,
+                    styles.external,
+                    { backgroundColor: hovered ? palette.surfaceAlt : 'transparent' },
+                  ]}
+                >
+                  <Text style={[styles.itemLabel, { color: palette.text }]} numberOfLines={1}>
+                    {t(labelKey)}
+                  </Text>
+                  <Text style={[styles.itemLabel, { color: palette.textMuted }]}>↗</Text>
+                </Pressable>
+              ))}
+            </View>
+            <View style={styles.group}>
+              <Text style={[styles.groupTitle, { color: palette.textMuted }]}>{t('settings.language')}</Text>
+              <View style={styles.language}>
+                <OptionRow<Language>
+                  size="sm"
+                  selected={language}
+                  onSelect={setLanguage}
+                  choices={LANGUAGES.map((item) => ({ value: item.code, label: t(item.labelKey) }))}
+                />
+              </View>
+            </View>
+          </View>
         </ScrollView>
       </View>
     </>
@@ -141,9 +189,24 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   scroll: {
+    // Tall enough to fill the panel, so the footer can sit at its bottom.
+    flexGrow: 1,
     paddingVertical: spacing.lg,
     paddingHorizontal: spacing.md,
     gap: spacing.xl,
+  },
+  footer: {
+    marginTop: 'auto',
+    gap: spacing.xl,
+  },
+  external: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  language: {
+    paddingHorizontal: spacing.md,
   },
   group: {
     gap: 2,
