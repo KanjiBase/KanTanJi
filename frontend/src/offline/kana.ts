@@ -126,3 +126,47 @@ export function creditFor(distance: number): number {
   if (distance === 1) return PARTIAL_CREDIT;
   return 0;
 }
+
+/** True when a learner can type the reading: hiragana, or katakana (テレビ). */
+export function isTypableWord(reading: string): boolean {
+  return isTypableReading(toHiragana(reading));
+}
+
+export type TypedGrade = {
+  credit: number;
+  /** The accepted form the answer was compared with, to show as the answer. */
+  comparedWith: string;
+  cells: DiffCell[];
+};
+
+/**
+ * Grades a typed answer against several accepted forms: an exact match with
+ * any is full credit, otherwise the nearest decides (½ for one character off).
+ * The plain-text half of `grade_typed` in
+ * `backend/app/services/answer_matching.py` — the forms are tried in the same
+ * order, so the same one is shown as the answer.
+ */
+export function gradeAgainstForms(typed: string, forms: string[]): TypedGrade {
+  const answer = normaliseReading(typed);
+  let best: { distance: number; cells: DiffCell[]; form: string } | null = null;
+  for (const form of forms) {
+    const { distance, cells } = diffReadings(answer, normaliseReading(form));
+    if (best === null || distance < best.distance) best = { distance, cells, form };
+    if (distance === 0) break;
+  }
+  if (best === null) return { credit: 0, comparedWith: '', cells: [] };
+  return { credit: creditFor(best.distance), comparedWith: best.form, cells: best.cells };
+}
+
+/**
+ * The deck's kana section: its words written without kanji. By the server's
+ * flag, or by the empty kanji a copy saved before the flag existed carries.
+ */
+export function isKanaEntry(entry: { kanji: string; kana?: boolean }): boolean {
+  return entry.kana ?? entry.kanji === '';
+}
+
+/** How an entry is named on screen: the kanji, or かな for the kana section. */
+export function entryLabel(entry: { kanji: string; kana?: boolean }): string {
+  return isKanaEntry(entry) ? 'かな' : entry.kanji;
+}

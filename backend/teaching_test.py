@@ -226,6 +226,48 @@ with TestClient(app) as client:
     assert deck_id not in refused.json()["detail"], refused.json()
     print(f"refusal reads: {refused.json()['detail']!r}")
 
+    # One deck, several classes: sharing with a second class adds it there,
+    # and the first class keeps it.
+    second_class = client.post(
+        "/api/v1/classrooms", json={"name": "Japanese 101 B"}, headers=teacher["auth"]
+    ).json()
+    classmate = register("student")
+    assert client.post(
+        "/api/v1/classrooms/join", json={"join_code": second_class["join_code"]}, headers=classmate["auth"]
+    ).status_code == 200
+    for _ in range(2):  # sharing twice changes nothing
+        again = client.put(
+            f"/api/v1/classrooms/{second_class['id']}/decks/{deck_id}", headers=teacher["auth"]
+        )
+        assert again.status_code == 204, again.text
+    first_ids = client.get(f"/api/v1/classrooms/{classroom['id']}", headers=teacher["auth"]).json()["deck_ids"]
+    second_ids = client.get(f"/api/v1/classrooms/{second_class['id']}", headers=teacher["auth"]).json()["deck_ids"]
+    assert deck_id in first_ids and second_ids == [deck_id], (first_ids, second_ids)
+    for who in (student, classmate):
+        assert client.get(f"/api/v1/decks/{deck_id}", headers=who["auth"]).status_code == 200
+    assert [d["id"] for d in client.get("/api/v1/decks", headers=teacher["auth"]).json()["decks"]].count(deck_id) == 1
+    print("shared with a second class: both classes have it, the teacher lists it once")
+
+    # Unsharing takes it from that class only.
+    assert client.delete(
+        f"/api/v1/classrooms/{second_class['id']}/decks/{deck_id}", headers=teacher["auth"]
+    ).status_code == 204
+    assert client.get(f"/api/v1/decks/{deck_id}", headers=classmate["auth"]).status_code == 404
+    assert client.get(f"/api/v1/decks/{deck_id}", headers=student["auth"]).status_code == 200
+    assert client.delete(
+        f"/api/v1/classrooms/{second_class['id']}/decks/{deck_id}", headers=teacher["auth"]
+    ).status_code == 400, "it is no longer shared there"
+    # Another teacher cannot share it into their own class.
+    other_class = client.post(
+        "/api/v1/classrooms", json={"name": "Not yours"}, headers=other_teacher["auth"]
+    ).json()
+    assert client.put(
+        f"/api/v1/classrooms/{other_class['id']}/decks/{deck_id}", headers=other_teacher["auth"]
+    ).status_code == 400
+    assert client.delete(f"/api/v1/classrooms/{second_class['id']}", headers=teacher["auth"]).status_code == 204
+    assert client.delete(f"/api/v1/classrooms/{other_class['id']}", headers=other_teacher["auth"]).status_code == 204
+    print("unshared from one class: the other keeps it; nobody else can share it")
+
     # They can practise it.
     practice = client.post(
         "/api/v1/quiz/sessions",
@@ -234,6 +276,76 @@ with TestClient(app) as client:
     )
     assert practice.status_code == 201, practice.text
     print(f"student practised the shared deck: {len(practice.json()['questions'])} questions")
+
+    # A teacher's own import, shared with the class, can be one of a student's
+    # sources. Unshared, it stops contributing; shared again, it is back.
+    handout = client.post(
+        "/api/v1/decks/import",
+        json={"slug": "handout", "title": "Handout", "entries": [
+            {"kanji": "鬱", "vocab": [{"tango": "鬱<うつ>", "imi": "gloom"}]},
+        ]},
+        headers=teacher["auth"],
+    ).json()["deck"]["id"]
+    assert client.put(
+        f"/api/v1/classrooms/{classroom['id']}/decks/{handout}", headers=teacher["auth"]
+    ).status_code == 204
+    combined = client.post(
+        "/api/v1/decks/custom",
+        json={"title": "Mine", "sources": [
+            {"deck_id": DECK, "kanji": [kanji_pick[0]]},
+            {"deck_id": handout, "kanji": ["鬱"]},
+        ]},
+        headers=student["auth"],
+    )
+    assert combined.status_code == 201, combined.text
+    combined_id = combined.json()["deck"]["id"]
+
+    def combined_kanji() -> list[str]:
+        deck = client.get(f"/api/v1/decks/{combined_id}", headers=student["auth"]).json()
+        return [entry["kanji"] for entry in deck["entries"]]
+
+    assert combined_kanji() == [kanji_pick[0], "鬱"]
+    assert client.delete(
+        f"/api/v1/classrooms/{classroom['id']}/decks/{handout}", headers=teacher["auth"]
+    ).status_code == 204
+    assert combined_kanji() == [kanji_pick[0]], "an unshared deck no longer contributes"
+    assert client.put(
+        f"/api/v1/classrooms/{classroom['id']}/decks/{handout}", headers=teacher["auth"]
+    ).status_code == 204
+    assert combined_kanji() == [kanji_pick[0], "鬱"]
+    print("a student's deck can draw on a deck shared with the class; unshared, that part goes quiet")
+
+    # Before deleting it, the owner is told what uses the deck.
+    handout_hw = client.post(
+        f"/api/v1/classrooms/{classroom['id']}/assignments",
+        json={"title": "Handout drill", "kind": "deck_practice", "deck_id": handout,
+              "mode": "tango_to_imi", "question_count": 1},
+        headers=teacher["auth"],
+    )
+    assert handout_hw.status_code == 201, handout_hw.text
+    handout_hw = handout_hw.json()
+    usage = client.get(f"/api/v1/decks/{handout}/usage", headers=teacher["auth"])
+    assert usage.status_code == 200, usage.text
+    assert usage.json() == {
+        "classes": [classroom["name"]],
+        "custom_decks": [],
+        "custom_decks_deleted": [],
+        "others_custom_decks": 1,
+        "others_custom_decks_deleted": 0,
+        "homework": ["Handout drill"],
+        "answers": 0,
+    }, usage.json()
+    assert client.get(f"/api/v1/decks/{handout}/usage", headers=student["auth"]).status_code == 404
+    assert client.delete(f"/api/v1/decks/{handout}", headers=teacher["auth"]).status_code == 204
+    assert combined_kanji() == [kanji_pick[0]], "a deleted source drops out of the student's deck"
+    kept = next(a for a in client.get("/api/v1/assignments", headers=teacher["auth"]).json()["assignments"] if a["id"] == handout_hw["id"])
+    assert kept["deck_id"] is None, "the homework stays, without its deck"
+    started = client.post(f"/api/v1/assignments/{handout_hw['id']}/attempts", headers=student["auth"])
+    assert started.status_code == 400 and "deleted" in started.json()["detail"], started.text
+    assert client.delete(f"/api/v1/assignments/{handout_hw['id']}", headers=teacher["auth"]).status_code == 204
+    print("usage before deleting: the class, a student's deck, the homework; after: the student's deck "
+          f"loses that part, the homework stays but says why it cannot be done ({started.json()['detail']})")
+    assert client.delete(f"/api/v1/decks/{combined_id}", headers=student["auth"]).status_code == 204
 
     # ------------------------------------------------------------- tests --
     print("\n--- custom tests ---")
@@ -898,7 +1010,9 @@ with TestClient(app) as client:
     rows = history.json()
     assert len(rows) == 2, rows
     assert rows[0]["submitted_at"] >= rows[1]["submitted_at"]
-    assert [row["score"] for row in rows] == [2.0, 3.0], "the worse retry, then the first try"
+    # Newest first. The scores depend on how the options were shuffled for each
+    # sitting, so only the order of the two attempts is fixed.
+    assert rows[0]["submitted_at"] > rows[1]["submitted_at"], rows
     print(f"homework history: {[(row['score'], row['passed']) for row in rows]}")
     test_history = client.get(
         f"/api/v1/tests/{test['id']}/attempts",

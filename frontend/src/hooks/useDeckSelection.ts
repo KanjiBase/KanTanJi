@@ -1,76 +1,109 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 
-import type { KanjiEntry, VocabItem } from '../types';
+import { isKanaEntry } from '../offline/kana';
+import type { KanjiEntry, SourcePick, VocabItem } from '../types';
 
 /**
- * Tracks what goes into a custom deck.
+ * The source deck an entry of a content deck comes from. Every word of a
+ * library or personal deck carries that deck's id, and an entry always has
+ * at least one word.
+ */
+export function sourceOf(entry: KanjiEntry): string {
+  return entry.vocab[0]?.deck_id ?? '';
+}
+
+/** One section of one source: the same kanji in two decks is two sections. */
+export function sectionKey(deckId: string, kanji: string): string {
+  return `${deckId}\u0000${kanji}`;
+}
+
+const entryKey = (entry: KanjiEntry) => sectionKey(sourceOf(entry), entry.kanji);
+const itemKey = (item: VocabItem) => sectionKey(item.deck_id, item.kanji);
+
+/**
+ * Tracks what goes into a custom deck, across all of its source decks.
  *
  * Two kinds of selection are kept apart so the saved deck stays meaningful:
- * a whole kanji (everything it teaches) and individual words. Selecting every
- * word of a kanji by hand collapses into "whole kanji", and unticking one word
- * of a whole kanji expands back into individual words — so the checkboxes
+ * a whole section (one kanji of one source, with everything it teaches, or
+ * that source's kana section) and individual words. Selecting every word of
+ * a section by hand collapses into "whole section", and unticking one word of
+ * a whole section expands back into individual words — so the checkboxes
  * always behave the way they look.
  */
 export function useDeckSelection(entries: KanjiEntry[]) {
-  const [kanji, setKanji] = useState<Set<string>>(new Set());
+  const [sections, setSections] = useState<Set<string>>(new Set());
   const [vocabIds, setVocabIds] = useState<Set<string>>(new Set());
+  //-- Which source each saved word came from, for a source that has not
+  //-- loaded (or failed to): its picks must survive a save untouched.
+  const savedOwners = useRef(new Map<string, string>());
 
-  const byKanji = useMemo(() => {
-    const map = new Map<string, VocabItem[]>();
-    for (const entry of entries) map.set(entry.kanji, entry.vocab);
+  const byKey = useMemo(() => {
+    const map = new Map<string, KanjiEntry>();
+    for (const entry of entries) map.set(entryKey(entry), entry);
     return map;
   }, [entries]);
 
-  const reset = useCallback((nextKanji: string[] = [], nextVocab: string[] = []) => {
-    setKanji(new Set(nextKanji));
-    setVocabIds(new Set(nextVocab));
+  /** Start from what a saved deck takes from each source. */
+  const reset = useCallback((picks: SourcePick[] = []) => {
+    savedOwners.current = new Map(
+      picks.flatMap((pick) => pick.vocab_ids.map((id) => [id, pick.deck_id] as [string, string])),
+    );
+    setSections(
+      new Set(picks.flatMap((pick) => pick.kanji.map((kanji) => sectionKey(pick.deck_id, kanji)))),
+    );
+    setVocabIds(new Set(picks.flatMap((pick) => pick.vocab_ids)));
   }, []);
 
-  const isKanjiSelected = useCallback((value: string) => kanji.has(value), [kanji]);
+  const isKanjiSelected = useCallback(
+    (entry: KanjiEntry) => sections.has(entryKey(entry)),
+    [sections],
+  );
 
   const isVocabSelected = useCallback(
-    (item: VocabItem) => kanji.has(item.kanji) || vocabIds.has(item.id),
-    [kanji, vocabIds],
+    (item: VocabItem) => sections.has(itemKey(item)) || vocabIds.has(item.id),
+    [sections, vocabIds],
   );
 
   const selectedCountFor = useCallback(
     (entry: KanjiEntry) =>
-      kanji.has(entry.kanji)
+      sections.has(entryKey(entry))
         ? entry.vocab.length
         : entry.vocab.filter((item) => vocabIds.has(item.id)).length,
-    [kanji, vocabIds],
+    [sections, vocabIds],
   );
 
   const toggleKanji = useCallback(
     (entry: KanjiEntry) => {
+      const key = entryKey(entry);
       const ids = entry.vocab.map((item) => item.id);
-      const wasWhole = kanji.has(entry.kanji);
+      const wasWhole = sections.has(key);
       const hasSome = !wasWhole && ids.some((id) => vocabIds.has(id));
 
       setVocabIds((current) => {
         const next = new Set(current);
-        // Either way the individual picks for this kanji become redundant.
+        // Either way the individual picks for this section become redundant.
         for (const id of ids) next.delete(id);
         return next;
       });
-      setKanji((current) => {
+      setSections((current) => {
         const next = new Set(current);
         // A partial selection fills up; a full one clears.
-        if (wasWhole) next.delete(entry.kanji);
-        else if (hasSome || ids.length > 0) next.add(entry.kanji);
+        if (wasWhole) next.delete(key);
+        else if (hasSome || ids.length > 0) next.add(key);
         return next;
       });
     },
-    [kanji, vocabIds],
+    [sections, vocabIds],
   );
 
   const toggleVocab = useCallback(
     (entry: KanjiEntry, item: VocabItem) => {
-      if (kanji.has(entry.kanji)) {
-        // Drop out of "whole kanji" mode, keeping every other word ticked.
-        setKanji((current) => {
+      const key = entryKey(entry);
+      if (sections.has(key)) {
+        // Drop out of "whole section" mode, keeping every other word ticked.
+        setSections((current) => {
           const next = new Set(current);
-          next.delete(entry.kanji);
+          next.delete(key);
           return next;
         });
         setVocabIds((current) => {
@@ -85,14 +118,14 @@ export function useDeckSelection(entries: KanjiEntry[]) {
       if (nextVocab.has(item.id)) nextVocab.delete(item.id);
       else nextVocab.add(item.id);
 
-      // All of them ticked by hand? Store it as the whole kanji instead.
+      // All of them ticked by hand? Store it as the whole section instead.
       if (entry.vocab.every((other) => nextVocab.has(other.id))) {
         for (const other of entry.vocab) nextVocab.delete(other.id);
-        setKanji((current) => new Set(current).add(entry.kanji));
+        setSections((current) => new Set(current).add(key));
       }
       setVocabIds(nextVocab);
     },
-    [kanji, vocabIds],
+    [sections, vocabIds],
   );
 
   /**
@@ -102,13 +135,14 @@ export function useDeckSelection(entries: KanjiEntry[]) {
   const lessonState = useCallback(
     (lessonEntries: KanjiEntry[]): 'checked' | 'partial' | 'unchecked' => {
       if (lessonEntries.length === 0) return 'unchecked';
-      if (lessonEntries.every((entry) => kanji.has(entry.kanji))) return 'checked';
+      if (lessonEntries.every((entry) => sections.has(entryKey(entry)))) return 'checked';
       const touched = lessonEntries.some(
-        (entry) => kanji.has(entry.kanji) || entry.vocab.some((item) => vocabIds.has(item.id)),
+        (entry) =>
+          sections.has(entryKey(entry)) || entry.vocab.some((item) => vocabIds.has(item.id)),
       );
       return touched ? 'partial' : 'unchecked';
     },
-    [kanji, vocabIds],
+    [sections, vocabIds],
   );
 
   /**
@@ -118,12 +152,13 @@ export function useDeckSelection(entries: KanjiEntry[]) {
    */
   const toggleLesson = useCallback(
     (lessonEntries: KanjiEntry[]) => {
-      const removing = lessonEntries.length > 0 && lessonEntries.every((entry) => kanji.has(entry.kanji));
-      setKanji((current) => {
+      const removing =
+        lessonEntries.length > 0 && lessonEntries.every((entry) => sections.has(entryKey(entry)));
+      setSections((current) => {
         const next = new Set(current);
         for (const entry of lessonEntries) {
-          if (removing) next.delete(entry.kanji);
-          else next.add(entry.kanji);
+          if (removing) next.delete(entryKey(entry));
+          else next.add(entryKey(entry));
         }
         return next;
       });
@@ -133,38 +168,78 @@ export function useDeckSelection(entries: KanjiEntry[]) {
         return next;
       });
     },
-    [kanji],
+    [sections],
   );
 
   const selectAll = useCallback(() => {
-    setKanji(new Set(entries.map((entry) => entry.kanji)));
+    setSections(new Set(entries.map(entryKey)));
     setVocabIds(new Set());
   }, [entries]);
 
   const clear = useCallback(() => {
-    setKanji(new Set());
+    setSections(new Set());
     setVocabIds(new Set());
   }, []);
 
+  /** Whether anything is picked from this source. */
+  const hasPicksFrom = useCallback(
+    (deckId: string) =>
+      [...sections].some((key) => key.startsWith(`${deckId}\u0000`)) ||
+      entries.some((entry) => sourceOf(entry) === deckId && entry.vocab.some((item) => vocabIds.has(item.id))),
+    [entries, sections, vocabIds],
+  );
+
+  /** Forget everything picked from a source that is being taken away. */
+  const dropSource = useCallback(
+    (deckId: string) => {
+      setSections((current) => new Set([...current].filter((key) => !key.startsWith(`${deckId}\u0000`))));
+      setVocabIds((current) => {
+        const gone = new Set(
+          entries.filter((entry) => sourceOf(entry) === deckId).flatMap((entry) => entry.vocab.map((item) => item.id)),
+        );
+        return new Set([...current].filter((id) => !gone.has(id)));
+      });
+    },
+    [entries],
+  );
+
+  /** The selection per source, in the given order, as the API takes it. */
+  const picks = useCallback(
+    (sourceIds: string[]): SourcePick[] => {
+      const owner = new Map(savedOwners.current);
+      for (const entry of entries) for (const item of entry.vocab) owner.set(item.id, item.deck_id);
+      return sourceIds.map((deckId) => ({
+        deck_id: deckId,
+        kanji: [...sections]
+          .filter((key) => key.startsWith(`${deckId}\u0000`))
+          .map((key) => key.slice(deckId.length + 1)),
+        vocab_ids: [...vocabIds].filter((id) => owner.get(id) === deckId),
+      }));
+    },
+    [entries, sections, vocabIds],
+  );
+
   const totalWords = useMemo(() => {
     let total = 0;
-    for (const [value, items] of byKanji) {
-      total += kanji.has(value) ? items.length : items.filter((i) => vocabIds.has(i.id)).length;
+    for (const [key, entry] of byKey) {
+      total += sections.has(key)
+        ? entry.vocab.length
+        : entry.vocab.filter((item) => vocabIds.has(item.id)).length;
     }
     return total;
-  }, [byKanji, kanji, vocabIds]);
+  }, [byKey, sections, vocabIds]);
 
+  /** Distinct kanji with something picked; the same kanji from two decks is one. */
   const touchedKanji = useMemo(() => {
-    const seen = new Set(kanji);
-    for (const entry of entries) {
-      if (entry.vocab.some((item) => vocabIds.has(item.id))) seen.add(entry.kanji);
+    const seen = new Set<string>();
+    for (const [key, entry] of byKey) {
+      if (isKanaEntry(entry)) continue;
+      if (sections.has(key) || entry.vocab.some((item) => vocabIds.has(item.id))) seen.add(entry.kanji);
     }
     return seen.size;
-  }, [entries, kanji, vocabIds]);
+  }, [byKey, sections, vocabIds]);
 
   return {
-    kanji: [...kanji],
-    vocabIds: [...vocabIds],
     totalWords,
     touchedKanji,
     isEmpty: totalWords === 0,
@@ -178,5 +253,8 @@ export function useDeckSelection(entries: KanjiEntry[]) {
     selectAll,
     clear,
     reset,
+    hasPicksFrom,
+    dropSource,
+    picks,
   };
 }

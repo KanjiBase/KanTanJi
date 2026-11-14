@@ -29,6 +29,8 @@ from app.services.classroom_service import ClassroomService
 from app.services.deck_catalog import DeckCatalog
 from app.services.garden_service import GardenService
 from app.services.quiz_service import QuizService
+from app.services.stats_recorder import StatsRecorder
+from app.services.stats_service import StatsService
 from app.services.sync_service import SyncService
 from app.services.text_analyzer import TextAnalyzer
 
@@ -118,15 +120,34 @@ def get_quiz_service(
 QuizServiceDep = Annotated[QuizService, Depends(get_quiz_service)]
 
 
+def get_stats_recorder(session: SessionDep) -> StatsRecorder:
+    return StatsRecorder(session)
+
+
+StatsRecorderDep = Annotated[StatsRecorder, Depends(get_stats_recorder)]
+
+
+def get_stats_service(
+    session: SessionDep, classrooms: ClassroomRepositoryDep, catalog: DeckCatalogDep
+) -> StatsService:
+    return StatsService(session, classrooms, catalog)
+
+
+StatsServiceDep = Annotated[StatsService, Depends(get_stats_service)]
+
+
 def get_sync_service(
     session: SessionDep,
     catalog: DeckCatalogDep,
     garden: GardenServiceDep,
     assessments: AssessmentServiceDep,
     settings: SettingsDep,
+    stats: StatsRecorderDep,
 ) -> SyncService:
     # Replays offline work through the same services the live endpoints use.
-    return SyncService(session, SyncRepository(session), catalog, garden, assessments, settings)
+    return SyncService(
+        session, SyncRepository(session), catalog, garden, assessments, settings, stats
+    )
 
 
 SyncServiceDep = Annotated[SyncService, Depends(get_sync_service)]

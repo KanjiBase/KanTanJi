@@ -175,17 +175,17 @@ class ClassroomService:
         deck = await self._decks.resolve(deck_id)
         if deck is None or str(deck.owner_id) != teacher.id:
             raise ClassroomError("You can only share decks you own.")
-        deck.classroom_id = classroom.id
+        # Added to this class; any other class it is shared with keeps it.
+        await self._classrooms.share_deck(classroom.id, deck.id)
         await self._session.flush()
 
     async def unshare_deck(self, classroom_id: str, teacher: User, deck_id: str) -> None:
         classroom = await self._owned(classroom_id, teacher)
         deck = await self._decks.resolve(deck_id)
-        if deck is None or deck.classroom_id != classroom.id:
-            raise ClassroomError("That deck is not shared with this class.")
-        if str(deck.owner_id) != teacher.id:
+        if deck is None or str(deck.owner_id) != teacher.id:
             raise ClassroomError("You can only manage decks you own.")
-        deck.classroom_id = None
+        if not await self._classrooms.unshare_deck(classroom.id, deck.id):
+            raise ClassroomError("That deck is not shared with this class.")
         await self._session.flush()
 
 

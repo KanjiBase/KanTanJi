@@ -185,6 +185,9 @@ class LibraryRepository:
                 self._session.add(row)
             row.position = position
             row.lesson_id = lesson_ids.get(str(entry.get("lesson"))) if entry.get("lesson") else None
+            # A course's kanji data is the shared row's, which is KanjiBase's:
+            # a library deck never keeps its own.
+            row.kunyomi = row.onyomi = row.meanings = None
             by_char[entry["char"]] = row
         # Kanji the course no longer teaches. Their words go with them (the
         # foreign key cascades), which is right: KanjiBase removed them from

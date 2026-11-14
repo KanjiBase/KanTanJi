@@ -3,35 +3,64 @@
 Three kinds of deck live side by side, all behind the same interface:
 
 ``library``
-    Ships with the app, or was published by an administrator — through the CLI or
-    through ``POST /decks/import`` with ``as_library``. Owns its rows, addressed
-    by slug, visible to everybody.
+    A course synced from KanjiBase. Owns its rows, addressed by slug, visible to
+    everybody.
 ``personal``
-    Imported by a learner from their own JSON. Owns its rows, addressed by UUID,
-    visible only to them — so an ordinary import can neither collide with nor
-    overwrite the shared library.
+    Imported by a learner from a JSON or CSV file. Owns its rows, addressed by
+    UUID, visible to its owner (and to a class it is shared with) — so an
+    ordinary import can neither collide with nor overwrite the shared library.
 ``custom``
-    A selection of kanji and words out of a deck the learner can see. Stores
-    references, never copies, so it cannot drift from its source.
+    A selection of kanji and words out of one or more library or personal decks
+    the learner can see. Stores references, never copies, so it cannot drift
+    from its sources. A custom deck is never a source itself, so references
+    are one level deep and cannot loop.
 """
 
 from __future__ import annotations
 
 import logging
 import uuid
+from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
 from app.db.models import CONTENT_KINDS, DeckKind
 from app.models.deck import Deck, DeckMeta
-from app.repositories.deck_repository import DeckRepository
-from app.services.deck_io import DeckDocumentError, ParsedDeck, deck_to_document, parse_deck_document
+from app.core.config import get_settings
+from app.repositories.deck_repository import DeckRepository, DeckUsage, SourceSelection
+from app.services.library_match import KanjiChoiceInput, KanjiMatch, apply_choices, match_library
+from app.services.deck_io import (
+    KANA_SECTION,
+    DeckDocumentError,
+    ParsedDeck,
+    ParsedKanji,
+    ParsedVocab,
+    deck_to_document,
+    is_kanji_character,
+    parse_deck_document,
+)
+from app.services.furigana import parse_tango, reading_of, surface_of
 
 logger = logging.getLogger(__name__)
 
 MAX_TITLE_LENGTH = 64
 MAX_DECKS_PER_USER = 50
+#: Decks one custom deck may be built from.
+MAX_SOURCES = 20
+
+
+@dataclass
+class EditorDocument:
+    """What the deck editor opens: the deck, its document and its matches."""
+
+    meta: DeckMeta
+    document: list[dict]
+    matches: list[KanjiMatch]
+    unchanged: int
+    language: str
+    #: The deck's lessons, in order, as ``{key, name}``.
+    lessons: list[dict]
 
 
 class DeckCatalogError(Exception):
@@ -81,7 +110,7 @@ class DeckCatalog:
         owner = _owner_uuid(user_id)
         return row if row is not None and owner is not None and row.owner_id == owner else None
 
-    async def get_selection(self, deck_id: str, user_id: str) -> tuple[list[str], list[str]] | None:
+    async def get_selection(self, deck_id: str, user_id: str) -> list[SourceSelection] | None:
         row = await self._owned_row(deck_id, user_id)
         if row is None or row.kind is not DeckKind.custom:
             return None
@@ -89,24 +118,15 @@ class DeckCatalog:
 
     # -- custom decks ----------------------------------------------------
     async def create_custom(
-        self,
-        owner_id: str,
-        *,
-        title: str,
-        source_deck_id: str,
-        kanji: list[str],
-        vocab_ids: list[str],
+        self, owner_id: str, *, title: str, sources: list[SourceSelection]
     ) -> Deck:
+        """A custom deck taking these sections and words from these sources."""
         owner = await self._check_quota(owner_id)
-
-        source = await self._visible_row(source_deck_id, owner_id)
-        if source is None or source.kind not in CONTENT_KINDS:
-            raise DeckCatalogError("That deck was not found.")
-
+        rows = await self._source_rows(sources, owner_id)
         deck = await self._decks.create_custom(
-            owner_id=owner, title=_clean_title(title), source=source
+            owner_id=owner, title=_clean_title(title), sources=rows
         )
-        return await self._apply_selection(deck, source, kanji, vocab_ids)
+        return await self._apply_selection(deck, list(zip(rows, sources)))
 
     async def update_custom(
         self,
@@ -114,26 +134,57 @@ class DeckCatalog:
         owner_id: str,
         *,
         title: str | None = None,
-        kanji: list[str] | None = None,
-        vocab_ids: list[str] | None = None,
+        sources: list[SourceSelection] | None = None,
     ) -> Deck:
+        """Rename it, or replace its sources and what it takes from each."""
         row = await self._owned_row(deck_id, owner_id)
         if row is None or row.kind is not DeckKind.custom:
             raise DeckCatalogError("That deck was not found.")
-        source = await self._session.get(models.Deck, row.source_deck_id)
-        if source is None:
-            raise DeckCatalogError("The deck this was built from no longer exists.")
-
         if title is not None:
             row.title = _clean_title(title)
 
-        current_kanji, current_vocab = await self._decks.get_selection(row)
-        return await self._apply_selection(
-            row,
-            source,
-            current_kanji if kanji is None else kanji,
-            current_vocab if vocab_ids is None else vocab_ids,
-        )
+        if sources is None:
+            # Only renamed: keep the selection, as long as a source is left.
+            current = await self._decks.sources_of(row)
+            if not current:
+                raise DeckCatalogError("The decks this was built from no longer exist.")
+            return await self._decks.load(row)
+
+        rows = await self._source_rows(sources, owner_id, deck=row)
+        await self._decks.set_sources(row, rows)
+        return await self._apply_selection(row, list(zip(rows, sources)))
+
+    async def _source_rows(
+        self, sources: list[SourceSelection], owner_id: str, *, deck: models.Deck | None = None
+    ) -> list[models.Deck]:
+        """The source decks, checked: visible to the owner, owning their content.
+
+        A custom deck is never accepted as a source — that is what keeps every
+        custom deck one level from its content, so references cannot loop.
+        (The database refuses it too, with a trigger.)
+        """
+        if not sources:
+            raise DeckCatalogError("Choose at least one deck to build from.")
+        if len(sources) > MAX_SOURCES:
+            raise DeckCatalogError(f"A deck can be built from at most {MAX_SOURCES} decks.")
+        rows: list[models.Deck] = []
+        seen: set[uuid.UUID] = set()
+        for source in sources:
+            row = await self._visible_row(source.deck_id, owner_id)
+            if row is None or row.kind not in CONTENT_KINDS or (deck is not None and row.id == deck.id):
+                raise DeckCatalogError("That deck was not found.")
+            if row.id in seen:
+                raise DeckCatalogError(f"{row.title} is listed twice.")
+            seen.add(row.id)
+            rows.append(row)
+        return rows
+
+    async def deck_usage(self, deck_id: str, owner_id: str) -> DeckUsage:
+        """What deleting one of the caller's decks would affect."""
+        row = await self._owned_row(deck_id, owner_id)
+        if row is None:
+            raise DeckCatalogError("That deck was not found.")
+        return await self._decks.usage(row)
 
     async def delete_deck(self, deck_id: str, owner_id: str) -> None:
         """Delete a deck the caller owns. The shared library is not deletable here."""
@@ -143,33 +194,31 @@ class DeckCatalog:
         await self._decks.delete(row)
 
     async def _apply_selection(
-        self,
-        deck: models.Deck,
-        source: models.Deck,
-        kanji: list[str],
-        vocab_ids: list[str],
+        self, deck: models.Deck, picks: list[tuple[models.Deck, SourceSelection]]
     ) -> Deck:
-        # Dedupe while keeping the order the learner picked things in.
-        kanji = list(dict.fromkeys(kanji))
-        vocab_ids = list(dict.fromkeys(vocab_ids))
+        """Store what the deck takes from each source, each checked against it."""
+        entry_ids: list[int] = []
+        vocab_ids: list[uuid.UUID] = []
+        for source, pick in picks:
+            # Dedupe while keeping the order the learner picked things in.
+            kanji = list(dict.fromkeys(pick.kanji))
+            words = list(dict.fromkeys(pick.vocab_ids))
 
-        known_kanji = await self._decks.kanji_ids_in_deck(source, kanji)
-        unknown = [value for value in kanji if value not in known_kanji]
-        if unknown:
-            raise DeckCatalogError(
-                f"These kanji are not in {source.title}: {', '.join(unknown)}"
-            )
+            sections = await self._decks.sections_in_deck(source, kanji)
+            unknown = [value or "かな" for value in kanji if value not in sections]
+            if unknown:
+                raise DeckCatalogError(
+                    f"These kanji are not in {source.title}: {', '.join(unknown)}"
+                )
+            known_vocab = await self._decks.vocab_ids_in_deck(source, words)
+            if len(known_vocab) != len(words):
+                missing = len(words) - len(known_vocab)
+                raise DeckCatalogError(f"{missing} selected word(s) are not in {source.title}.")
 
-        known_vocab = await self._decks.vocab_ids_in_deck(source, vocab_ids)
-        if len(known_vocab) != len(vocab_ids):
-            missing = len(vocab_ids) - len(known_vocab)
-            raise DeckCatalogError(f"{missing} selected word(s) are not in {source.title}.")
+            entry_ids.extend(sections[value] for value in kanji)
+            vocab_ids.extend(known_vocab)
 
-        await self._decks.set_selection(
-            deck,
-            kanji_ids=[known_kanji[value] for value in kanji],
-            vocab_ids=list(known_vocab),
-        )
+        await self._decks.set_selection(deck, entry_ids=entry_ids, vocab_ids=vocab_ids)
 
         loaded = await self._decks.load(deck)
         if not loaded.vocab:
@@ -184,17 +233,65 @@ class DeckCatalog:
         slug: str,
         title: str | None = None,
         owner_id: str,
+        choices: list[KanjiChoiceInput] | None = None,
+        lessons: list[dict] | None = None,
     ) -> Deck:
-        """Import a JSON deck document as the owner's personal deck."""
+        """Import a JSON deck document as the owner's personal deck.
+
+        ``choices`` takes KanjiBase's data for kanji the library also teaches.
+        The library is matched again here, so only the server's own data is
+        ever taken. ``lessons``, from the import page, lists the lessons the
+        document's entries refer to by key; a file names them instead.
+        """
         try:
-            parsed = parse_deck_document(raw, slug=slug, title=title)
+            parsed = parse_deck_document(raw, slug=slug, title=title, lessons=lessons)
         except DeckDocumentError as exc:
             raise DeckCatalogError(str(exc)) from exc
+        if choices:
+            matches, _ = await self.match_library(parsed)
+            apply_choices(parsed, matches, choices)
         return await self.import_parsed(parsed, owner_id=owner_id)
+
+    async def match_library(self, parsed: ParsedDeck) -> tuple[list[KanjiMatch], int]:
+        """The document's kanji the library also teaches, and how they compare."""
+        return await match_library(
+            self._decks, parsed, language=get_settings().library_primary_language
+        )
+
+    async def lookup_kanji(self, characters: list[str], words: list[str]) -> list[KanjiMatch]:
+        """What the library has for kanji typed into an editor.
+
+        ``words`` are the words already in the deck (as written in it, with
+        furigana), so KanjiBase's words it already has are not offered again.
+        """
+        entries = [ParsedKanji(character=c) for c in dict.fromkeys(characters) if is_kanji_character(c)]
+        if not entries:
+            return []
+        known = []
+        for tango in words:
+            segments = parse_tango(tango)
+            known.append(
+                ParsedVocab(
+                    tango_raw=tango,
+                    surface=surface_of(segments),
+                    reading=reading_of(segments),
+                    imi="-",
+                    segments=[],
+                )
+            )
+        parsed = ParsedDeck(
+            slug="lookup",
+            title="lookup",
+            entries=[*entries, ParsedKanji(character=KANA_SECTION, kana=True, vocab=known)],
+        )
+        matches, _ = await self.match_library(parsed)
+        return matches
 
     async def import_parsed(self, parsed: ParsedDeck, *, owner_id: str) -> Deck:
         owner = await self._check_quota(owner_id)
-        row = await self._decks.write_deck_content(parsed, owner_id=owner)
+        row = await self._decks.write_deck_content(
+            parsed, owner_id=owner, primary_language=get_settings().library_primary_language
+        )
         logger.info(
             "Imported personal deck %s (%s): %d kanji, %d words",
             parsed.slug,
@@ -203,6 +300,108 @@ class DeckCatalog:
             parsed.vocab_count,
         )
         return await self._decks.load(row)
+
+    # -- the deck editor ----------------------------------------------------
+    async def editor_document(self, deck_id: str, user_id: str) -> EditorDocument:
+        """One of the user's own decks, as the deck editor edits it.
+
+        The document has the import's shape, plus each word's ``id`` (so an
+        edit updates that row) and, per kanji, whether the deck keeps its own
+        readings and meaning or follows KanjiBase's. Its kanji are matched
+        against the library, as an import's are, to show what KanjiBase has.
+        """
+        row = await self._editable_row(deck_id, user_id)
+        language = get_settings().library_primary_language
+        lessons = [{"key": lesson.key, "name": lesson.name} for lesson in await self._decks.lesson_rows(row)]
+        document: list[dict] = []
+        for entry in await self._decks.editor_rows(row):
+            words = [
+                {
+                    "id": str(word.id),
+                    "tango": word.tango_raw,
+                    "imi": word.imi,
+                    "labels": list(word.labels or []),
+                    **({"meanings": dict(word.meanings)} if word.meanings else {}),
+                    **({"lesson": word.lesson.key} if word.lesson is not None else {}),
+                }
+                for word in entry.words
+            ]
+            if not entry.character:
+                document.append({"kanji": "", "vocab": words})
+                continue
+            meanings = dict(entry.meanings or {})
+            document.append(
+                {
+                    "kanji": entry.character,
+                    "onyomi": list(entry.onyomi or []),
+                    "kunyomi": list(entry.kunyomi or []),
+                    "imi": meanings.get(language) or next(iter(meanings.values()), ""),
+                    **({"meanings": meanings} if meanings else {}),
+                    # Nothing of its own: the deck shows (and follows) KanjiBase's.
+                    "kanjibase_readings": entry.kunyomi is None and entry.onyomi is None,
+                    "kanjibase_meaning": entry.meanings is None,
+                    **({"lesson": entry.lesson} if entry.lesson else {}),
+                    "vocab": words,
+                }
+            )
+        matches, unchanged = ([], 0)
+        if any(word for entry in document for word in entry["vocab"]):
+            matches, unchanged = await self.match_library(
+                parse_deck_document(document, slug=row.slug or "deck", title=row.title, lessons=lessons)
+            )
+        meta = (await self._decks.load(row)).meta
+        meta.is_owner = True
+        return EditorDocument(meta, document, matches, unchanged, language, lessons)
+
+    async def save_content(
+        self,
+        deck_id: str,
+        user_id: str,
+        raw: object,
+        *,
+        title: str | None = None,
+        choices: list[KanjiChoiceInput] | None = None,
+        lessons: list[dict] | None = None,
+    ) -> tuple[Deck, dict[str, int]]:
+        """Save the deck editor's document over one of the user's own decks.
+
+        Rows are updated in place (``DeckRepository.update_deck_content``), so
+        words keep their ids. KanjiBase choices work as at import: the library
+        is matched again here, and taking readings or a meaning makes the deck
+        follow KanjiBase's. ``lessons`` are the deck's lessons as the editor
+        left them (``{key, name}``, a new one with a key of the page's own);
+        without them the deck keeps none.
+        """
+        row = await self._editable_row(deck_id, user_id)
+        try:
+            parsed = parse_deck_document(
+                raw, slug=row.slug or "deck", title=title or row.title, lessons=lessons or []
+            )
+        except DeckDocumentError as exc:
+            raise DeckCatalogError(str(exc)) from exc
+        if choices:
+            matches, _ = await self.match_library(parsed)
+            apply_choices(parsed, matches, choices)
+        if title is not None:
+            row.title = _clean_title(title)
+        counts = await self._decks.update_deck_content(
+            row, parsed, primary_language=get_settings().library_primary_language
+        )
+        await self._session.flush()
+        deck = await self._decks.load(row)
+        deck.is_owner = True
+        return deck, counts
+
+    async def _editable_row(self, deck_id: str, user_id: str) -> models.Deck:
+        row = await self._owned_row(deck_id, user_id)
+        if row is None:
+            raise DeckCatalogError("That deck was not found.")
+        if row.kind is not DeckKind.personal:
+            raise DeckCatalogError(
+                "Only your own imported decks are edited here: a course comes from KanjiBase, "
+                "and a deck you built is changed in the deck builder."
+            )
+        return row
 
     async def export_document(self, deck_id: str, user_id: str | None) -> list[dict] | None:
         deck = await self.resolve(deck_id, user_id)

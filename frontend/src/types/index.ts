@@ -25,9 +25,11 @@ export type DeckMeta = {
   can_edit: boolean;
   /** Owns its own kanji and words, so a custom deck can be built from it. */
   can_be_source: boolean;
-  /** For custom decks, the deck their selections point into. */
+  /** For custom decks, the decks their selections point into, in order. */
+  source_deck_ids?: string[];
+  /** The first of `source_deck_ids` (older servers send only this). */
   source_deck_id: string | null;
-  /** Course decks synced from KanjiBase: how many lessons it has (0 otherwise). */
+  /** How many lessons it has: a course's, or a personal deck's own (0 otherwise). */
   lesson_count?: number;
   /** The KanjiBase release the course was last synced from. */
   release?: string | null;
@@ -36,6 +38,7 @@ export type DeckMeta = {
 export type VocabItem = {
   id: string;
   deck_id: string;
+  /** The kanji it is filed under; empty for a word written without kanji. */
   kanji: string;
   tango_raw: string;
   surface: string;
@@ -46,6 +49,8 @@ export type VocabItem = {
   /** Meaning per language, from KanjiBase. Missing for decks from JSON files. */
   meanings?: Record<string, string>;
   labels?: string[];
+  /** The word's own lesson key, where it is not its kanji's: a personal deck's words without kanji. */
+  lesson?: string | null;
   /**
    * Importance in its course: 0 = every kanji in it is already taught,
    * 1 = one comes later in the lesson, 2 = in a later lesson or not in the course.
@@ -54,16 +59,23 @@ export type VocabItem = {
 };
 
 export type KanjiEntry = {
+  /** The kanji; empty for the kana section. */
   kanji: string;
+  /**
+   * The deck's kana section: its words written without kanji. At most one per
+   * deck, always last, never counted as a kanji. Read it with `isKanaEntry`,
+   * which also recognises copies saved before the flag existed.
+   */
+  kana?: boolean;
   kunyomi: string[];
   onyomi: string[];
   meanings?: Record<string, string>;
-  /** Key of the lesson that teaches it, in a course deck. */
+  /** Key of the lesson that teaches it, in a deck with lessons. */
   lesson?: string | null;
   vocab: VocabItem[];
 };
 
-/** A section of a course deck. */
+/** A section of a deck: a course's, or one a personal deck was arranged into. */
 export type Lesson = {
   key: string;
   name: string;
@@ -77,8 +89,18 @@ export type DeckDetail = DeckMeta & {
 };
 
 /** A saved custom deck, together with the selections that produced it. */
+/** What a custom deck takes from one source deck. */
+export type SourcePick = {
+  deck_id: string;
+  /** Whole sections, by kanji; `''` is the kana section. */
+  kanji: string[];
+  vocab_ids: string[];
+};
+
 export type CustomDeck = {
   deck: DeckMeta;
+  /** Per source, in order. Missing from older servers, which send only the two lists below. */
+  sources?: SourcePick[];
   kanji: string[];
   vocab_ids: string[];
 };
@@ -219,6 +241,8 @@ export type AnswerResult = {
   submitted_text: string | null;
   expected_text: string | null;
   diff: DiffCell[];
+  /** Meaning prompts: the word asked for, revealed once answered. */
+  answer_word?: { surface: string; reading: string; segments: RubySegment[] } | null;
 
   progress: SessionProgress;
   bamboo_awarded: number;
@@ -396,6 +420,8 @@ export type Assignment = {
   /** Course decks: the lessons it covers (null = all) and the word level in play. */
   lesson_keys?: string[] | null;
   max_level?: number | null;
+  /** Only words with one of these tags (null = any word). */
+  labels?: string[] | null;
   test_id: string | null;
   test_title: string | null;
   due_at: string | null;
@@ -547,4 +573,152 @@ export type GardenState = {
   chests?: number;
   /** Recent days with streak practice, oldest first. */
   streak_days?: StreakDay[];
+};
+
+// --- statistics ------------------------------------------------------------
+/** Mirrors backend/app/schemas/stats.py. */
+export type KanjiStatus = 'weak' | 'learning' | 'strong' | 'few';
+export type StudentFlag = 'inactive' | 'low' | 'dropping';
+export type MistakeKind =
+  | 'other_reading'
+  | 'dakuten'
+  | 'small_tsu'
+  | 'long_vowel'
+  | 'small_kana'
+  | 'blank'
+  | 'wrong'
+  | 'shared_kanji'
+  | 'same_reading'
+  | 'other_choice';
+
+export type StatsThresholds = {
+  min_answers: number;
+  weak: number;
+  strong: number;
+  revisit_share: number;
+  min_student_answers: number;
+  /** An example or a mix-up is listed from this many repeats on. */
+  min_repeats: number;
+  inactive_days: number;
+  trend_days: number;
+};
+
+export type StatsTotals = {
+  answers: number;
+  accuracy: number | null;
+  active_days: number;
+  sessions: number;
+  kanji: number;
+  words: number;
+  streak: number | null;
+};
+
+export type SeriesPoint = { start: string; answers: number; accuracy: number | null };
+export type ModeStat = { mode: string; answers: number; accuracy: number | null };
+
+export type KanjiStat = {
+  kanji: string;
+  answers: number;
+  accuracy: number;
+  blamed: number;
+  status: KanjiStatus;
+  last_at: string;
+  mistakes: Record<string, number>;
+  students: number;
+  struggling: number;
+  lesson: string | null;
+};
+
+export type WordStat = {
+  key: string;
+  word: string;
+  reading: string;
+  meaning: string;
+  kanji: string[];
+  answers: number;
+  accuracy: number;
+  status: KanjiStatus;
+  typical_wrong: string | null;
+  typical_wrong_count: number;
+};
+
+export type MistakeExample = { word: string; expected: string; given: string; count: number };
+export type MistakeStat = { kind: MistakeKind; count: number; students: number; examples: MistakeExample[] };
+export type Confusion = {
+  word: string;
+  confused_with: string;
+  count: number;
+  kind: MistakeKind;
+  students: number;
+};
+
+export type LessonStat = {
+  key: string;
+  name: string;
+  position: number;
+  kanji_count: number;
+  practised: number;
+  answers: number;
+  accuracy: number | null;
+  weak: number;
+};
+
+export type StudentRow = {
+  student_id: string;
+  display_name: string;
+  username: string;
+  joined_at: string;
+  answers: number;
+  accuracy: number | null;
+  active_days: number;
+  last_at: string | null;
+  recent_accuracy: number | null;
+  previous_accuracy: number | null;
+  weak_kanji: number;
+  flags: StudentFlag[];
+};
+
+export type StatsReport = {
+  subject: {
+    kind: 'me' | 'student' | 'classroom';
+    id: string;
+    name: string;
+    joined_at: string | null;
+    member_count: number | null;
+  };
+  scope: { days: number | null; since: string | null; deck_id: string | null; deck_title: string | null };
+  thresholds: StatsThresholds;
+  totals: StatsTotals;
+  bucket: 'day' | 'week';
+  series: SeriesPoint[];
+  modes: ModeStat[];
+  kanji: KanjiStat[];
+  words: WordStat[];
+  mistakes: MistakeStat[];
+  confusions: Confusion[];
+  lessons: LessonStat[];
+  students: StudentRow[] | null;
+  revisit: string[] | null;
+};
+
+export type QuestionStat = {
+  question_id: string;
+  position: number;
+  prompt: string;
+  answer_type: 'choice' | 'text';
+  points: number;
+  answer: string;
+  answers: number;
+  average: number | null;
+  full_rate: number | null;
+  wrong_answers: { given: string; count: number }[];
+  kanji: string[];
+};
+
+export type TestStats = {
+  test_id: string;
+  title: string;
+  submissions: number;
+  students: number;
+  questions: QuestionStat[];
 };

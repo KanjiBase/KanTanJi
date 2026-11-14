@@ -26,12 +26,15 @@ export function TeacherTestCard({
   onEdit,
   onUseTemplate,
   onDelete,
+  onAnalyse,
   style,
 }: {
   test: TestForTeacher;
   onEdit: () => void;
   onUseTemplate: () => void;
   onDelete: () => void;
+  /** Opens the question analysis; offered once someone has sat it. */
+  onAnalyse?: () => void;
   style?: ViewStyle;
 }) {
   const { palette } = useTheme();
@@ -53,6 +56,9 @@ export function TeacherTestCard({
       actions={
         <>
           <Button size="sm" variant="secondary" label={t('common.edit')} onPress={onEdit} />
+          {onAnalyse && test.sat_count > 0 ? (
+            <Button size="sm" variant="secondary" label={t('stats.questionAnalysis')} onPress={onAnalyse} />
+          ) : null}
           {template ? (
             <Button size="sm" variant="secondary" label={t('tests.useTemplate')} onPress={onUseTemplate} />
           ) : null}

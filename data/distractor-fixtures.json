@@ -3888,6 +3888,70 @@
    "meaning": "labuť",
    "labels": [],
    "lesson": "8"
+  },
+  {
+   "id": "k0",
+   "surface": "ちょっと",
+   "reading": "ちょっと",
+   "meaning": "trochu, chvilku",
+   "labels": [],
+   "lesson": "kana"
+  },
+  {
+   "id": "k1",
+   "surface": "すこし",
+   "reading": "すこし",
+   "meaning": "trochu",
+   "labels": [],
+   "lesson": "kana"
+  },
+  {
+   "id": "k2",
+   "surface": "とても",
+   "reading": "とても",
+   "meaning": "velmi",
+   "labels": [],
+   "lesson": "kana"
+  },
+  {
+   "id": "k3",
+   "surface": "ここ",
+   "reading": "ここ",
+   "meaning": "tady, zde",
+   "labels": [],
+   "lesson": "kana"
+  },
+  {
+   "id": "k4",
+   "surface": "テレビ",
+   "reading": "テレビ",
+   "meaning": "televize",
+   "labels": [],
+   "lesson": "kana"
+  },
+  {
+   "id": "k5",
+   "surface": "ラジオ",
+   "reading": "ラジオ",
+   "meaning": "rádio",
+   "labels": [],
+   "lesson": "kana"
+  },
+  {
+   "id": "k6",
+   "surface": "カメラ",
+   "reading": "カメラ",
+   "meaning": "fotoaparát",
+   "labels": [],
+   "lesson": "kana"
+  },
+  {
+   "id": "k7",
+   "surface": "コーヒー",
+   "reading": "コーヒー",
+   "meaning": "káva",
+   "labels": [],
+   "lesson": "kana"
   }
  ],
  "word_type": [
@@ -3961,6 +4025,16 @@
     "i"
    ],
    "type": "i_adjective"
+  },
+  {
+   "surface": "ちょっと",
+   "labels": [],
+   "type": "noun"
+  },
+  {
+   "surface": "テレビ",
+   "labels": [],
+   "type": "noun"
   }
  ],
  "score": [
@@ -3981,7 +4055,7 @@
     "labels": [],
     "lesson": "2"
    },
-   "score": 10.0
+   "score": 16.0
   },
   {
    "prompt": {
@@ -4000,7 +4074,7 @@
     "labels": [],
     "lesson": "7"
    },
-   "score": 10.5
+   "score": 16.5
   },
   {
    "prompt": {
@@ -4019,7 +4093,7 @@
     "labels": [],
     "lesson": "7"
    },
-   "score": 2.5
+   "score": 8.5
   },
   {
    "prompt": {
@@ -4038,7 +4112,7 @@
     "labels": [],
     "lesson": "3"
    },
-   "score": 4.0
+   "score": 10.0
   },
   {
    "prompt": {
@@ -4057,7 +4131,7 @@
     "labels": [],
     "lesson": "2"
    },
-   "score": 8.0
+   "score": 14.0
   },
   {
    "prompt": {
@@ -4076,7 +4150,7 @@
     "labels": [],
     "lesson": "5"
    },
-   "score": 6.5
+   "score": 12.5
   },
   {
    "prompt": {
@@ -4095,7 +4169,7 @@
     "labels": [],
     "lesson": "5"
    },
-   "score": 6.5
+   "score": 12.5
   },
   {
    "prompt": {
@@ -4114,7 +4188,7 @@
     "labels": [],
     "lesson": "1"
    },
-   "score": 10.5
+   "score": 16.5
   },
   {
    "prompt": {
@@ -4133,7 +4207,7 @@
     "labels": [],
     "lesson": "1"
    },
-   "score": 8.5
+   "score": 14.5
   },
   {
    "prompt": {
@@ -4152,7 +4226,121 @@
     "labels": [],
     "lesson": "2"
    },
-   "score": 3.5
+   "score": 9.5
+  },
+  {
+   "prompt": {
+    "id": "k4",
+    "surface": "テレビ",
+    "reading": "テレビ",
+    "meaning": "televize",
+    "labels": [],
+    "lesson": "kana"
+   },
+   "candidate": {
+    "id": "k5",
+    "surface": "ラジオ",
+    "reading": "ラジオ",
+    "meaning": "rádio",
+    "labels": [],
+    "lesson": "kana"
+   },
+   "score": 10.5
+  },
+  {
+   "prompt": {
+    "id": "k4",
+    "surface": "テレビ",
+    "reading": "テレビ",
+    "meaning": "televize",
+    "labels": [],
+    "lesson": "kana"
+   },
+   "candidate": {
+    "id": "k7",
+    "surface": "コーヒー",
+    "reading": "コーヒー",
+    "meaning": "káva",
+    "labels": [],
+    "lesson": "kana"
+   },
+   "score": 9.5
+  },
+  {
+   "prompt": {
+    "id": "k4",
+    "surface": "テレビ",
+    "reading": "テレビ",
+    "meaning": "televize",
+    "labels": [],
+    "lesson": "kana"
+   },
+   "candidate": {
+    "id": "k0",
+    "surface": "ちょっと",
+    "reading": "ちょっと",
+    "meaning": "trochu, chvilku",
+    "labels": [],
+    "lesson": "kana"
+   },
+   "score": 8.5
+  },
+  {
+   "prompt": {
+    "id": "k4",
+    "surface": "テレビ",
+    "reading": "テレビ",
+    "meaning": "televize",
+    "labels": [],
+    "lesson": "kana"
+   },
+   "candidate": {
+    "id": "w390",
+    "surface": "学校",
+    "reading": "がっこう",
+    "meaning": "škola",
+    "labels": [],
+    "lesson": "7"
+   },
+   "score": 2.0
+  },
+  {
+   "prompt": {
+    "id": "k0",
+    "surface": "ちょっと",
+    "reading": "ちょっと",
+    "meaning": "trochu, chvilku",
+    "labels": [],
+    "lesson": "kana"
+   },
+   "candidate": {
+    "id": "k2",
+    "surface": "とても",
+    "reading": "とても",
+    "meaning": "velmi",
+    "labels": [],
+    "lesson": "kana"
+   },
+   "score": 9.5
+  },
+  {
+   "prompt": {
+    "id": "w390",
+    "surface": "学校",
+    "reading": "がっこう",
+    "meaning": "škola",
+    "labels": [],
+    "lesson": "7"
+   },
+   "candidate": {
+    "id": "k4",
+    "surface": "テレビ",
+    "reading": "テレビ",
+    "meaning": "televize",
+    "labels": [],
+    "lesson": "kana"
+   },
+   "score": 2.0
   }
  ],
  "too_close": [
@@ -4251,6 +4439,24 @@
     "w111",
     "w112",
     "w113"
+   ]
+  },
+  {
+   "prompt": "k4",
+   "count": 3,
+   "expected": [
+    "k5",
+    "k6",
+    "k1"
+   ]
+  },
+  {
+   "prompt": "k0",
+   "count": 3,
+   "expected": [
+    "k2",
+    "k3",
+    "k7"
    ]
   }
  ]

@@ -215,6 +215,8 @@ export type AssignmentDraft = {
   /** Course decks: lessons to cover (null = all) and the word level (null = all). */
   lesson_keys?: string[] | null;
   max_level?: number | null;
+  /** Only words with one of these tags (null = any word). */
+  labels?: string[] | null;
   test_id?: string | null;
   due_at?: string | null;
   min_pass_rate: number;

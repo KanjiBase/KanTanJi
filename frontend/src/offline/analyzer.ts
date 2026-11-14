@@ -9,7 +9,7 @@ import type {
   VocabItem,
 } from '../types';
 import { deckVocab } from './generators';
-import { containsKanji, isKanji } from './kana';
+import { containsKanji, isKanaEntry, isKanji } from './kana';
 
 /**
  * Port of `backend/app/services/text_analyzer.py`.
@@ -132,6 +132,8 @@ function kanjiReadings(decks: DeckDetail[]): Map<string, { kunyomi: string[]; on
   const readings = new Map<string, { kunyomi: string[]; onyomi: string[] }>();
   for (const deck of decks) {
     for (const entry of deck.entries) {
+      // The kana section is not a kanji and has no readings.
+      if (isKanaEntry(entry)) continue;
       if (!readings.has(entry.kanji)) {
         readings.set(entry.kanji, { kunyomi: entry.kunyomi, onyomi: entry.onyomi });
       }

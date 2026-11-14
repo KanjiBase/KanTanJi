@@ -328,6 +328,33 @@ async def main() -> None:
         assert {item["meanings"]["en"] for entry in mine["entries"] for item in entry["vocab"] if item["tango_raw"] == "一<いち>"} == {"number one"}
         ok("the custom deck kept the edited word (with its new meaning) and lost only the deleted one")
 
+        # ------------------------------------------ words without kanji --
+        # KanjiBase files a kana word under its anchor kanji, which takes it
+        # into that kanji's lesson. One without an anchor belongs to no course,
+        # so it never reaches the app.
+        print("\n--- words written without kanji ---")
+        await propose_and_merge(
+            kb,
+            reviewer,
+            [
+                {"op": "create", "entity_type": "vocab",
+                 "data": {"kanji": None, "anchor": "三", "tango": "さんかく", "meaning": {"cs": "trojúhelník", "en": "triangle"}}},
+                {"op": "create", "entity_type": "vocab",
+                 "data": {"kanji": None, "tango": "ちょっと", "meaning": {"cs": "trochu", "en": "a little"}}},
+            ],
+        )
+        assert (await kb.post("/releases", json={"tag": "t2b"}, headers=admin)).status_code == 201
+        summary = await sync()
+        assert summary.error is None and summary.courses[0]["words_added"] == 1, summary.courses
+        deck = (await api.get(f"/decks/{slug}")).json()
+        by_char = {entry["kanji"]: entry for entry in deck["entries"]}
+        anchored = next(item for item in by_char["三"]["vocab"] if item["surface"] == "さんかく")
+        assert anchored["kanji"] == "三" and anchored["level"] == 0 and anchored["reading"] == "さんかく"
+        assert by_char["三"]["lesson"] == "2"
+        assert not any(entry.get("kana") for entry in deck["entries"]), "a course has no kana section"
+        assert "ちょっと" not in {item["surface"] for entry in deck["entries"] for item in entry["vocab"]}
+        ok("an anchored kana word arrives under its anchor, in its lesson; an unanchored one does not")
+
         # ------------------------------------- the course is withdrawn --
         print("\n--- the course is taken off the catalogue ---")
         course = (await entities(kb, "collection"))[0]

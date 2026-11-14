@@ -1,13 +1,14 @@
 import type { AnswerInput } from '../api/quiz';
 import type { AnswerResult, DeckDetail, QuizSession, SessionProgress } from '../types';
 import {
+  imiToReading,
   imiToTango,
   tangoToImi,
   tangoToReading,
   type AnswerKey,
   type PoolOptions,
 } from './generators';
-import { creditFor, diffReadings, normaliseReading } from './kana';
+import { gradeAgainstForms, normaliseReading } from './kana';
 
 /**
  * Running a practice session on the device.
@@ -33,7 +34,7 @@ export type RawAnswer = {
   chosen_meaning?: string;
   /** Meaning → word: the word picked, as written. */
   chosen_word?: string;
-  /** Word → reading: what was typed. */
+  /** Word → reading, and meaning → word written: what was typed. */
   text?: string;
 };
 
@@ -84,13 +85,16 @@ export function buildOfflineSession(
     lessonKeys: options.lessonKeys && options.lessonKeys.length > 0 ? options.lessonKeys : null,
     maxLevel: options.maxLevel ?? null,
     language: options.language ?? null,
+    labels: options.labels && options.labels.length > 0 ? options.labels : null,
   };
   const generated =
     mode === 'tango_to_reading'
       ? tangoToReading(deck, questionCount, pool)
       : mode === 'imi_to_tango'
         ? imiToTango(deck, questionCount, choiceCount, pool)
-        : tangoToImi(deck, questionCount, choiceCount, pool);
+        : mode === 'imi_to_reading'
+          ? imiToReading(deck, questionCount, pool)
+          : tangoToImi(deck, questionCount, choiceCount, pool);
 
   if (generated.questions.length === 0) {
     throw new OfflineQuizError('offline.notEnoughData');
@@ -183,6 +187,7 @@ export function gradeOffline(
   let credit = 0;
   let selectedOptionId: string | null = null;
   let submittedText: string | null = null;
+  let expectedText = key.expectedText;
   let diff: AnswerResult['diff'] = [];
 
   if (key.answerType === 'choice') {
@@ -199,14 +204,18 @@ export function gradeOffline(
         : { vocab_id: key.vocabId, chosen_meaning: chosen },
     );
   } else {
-    const typed = normaliseReading('text' in input ? input.text : '');
+    const raw = 'text' in input ? input.text : '';
+    const typed = normaliseReading(raw);
     submittedText = typed;
-    const { distance, cells } = diffReadings(typed, key.expectedText ?? '');
-    diff = cells;
+    // The reading first, then any other accepted form (a word's kanji, a
+    // synonym) — the order the server tries them in.
+    const graded = gradeAgainstForms(raw, [key.expectedText ?? '', ...(key.acceptedForms ?? [])]);
+    diff = graded.cells;
+    expectedText = graded.comparedWith;
     // Nothing typed is no answer, whatever the distance: for a one-kana word
     // the empty string is "one edit away" and would otherwise earn half a
     // point. The server scores it 0, and the preview must agree.
-    credit = typed ? creditFor(distance) : 0;
+    credit = typed ? graded.credit : 0;
     state.raw.set(questionId, { vocab_id: key.vocabId, text: 'text' in input ? input.text : '' });
   }
 
@@ -222,8 +231,9 @@ export function gradeOffline(
     selected_option_id: selectedOptionId,
     correct_option_id: key.correctOptionId,
     submitted_text: submittedText,
-    expected_text: key.expectedText,
+    expected_text: expectedText,
     diff,
+    answer_word: key.word ?? null,
     progress: progressOf(state),
     // A preview of what the server will pay when this syncs.
     bamboo_awarded: bambooFor(credit, state.bambooPerPoint),
@@ -253,6 +263,7 @@ export function finishedOperation(sessionId: string): Record<string, unknown> | 
     // pool — and, for homework, checks it is the part the teacher set.
     lesson_keys: state.pool.lessonKeys,
     max_level: state.pool.maxLevel,
+    labels: state.pool.labels ?? null,
     meaning_language: state.pool.language,
     started_at: state.startedAt,
     completed_at: state.completedAt,

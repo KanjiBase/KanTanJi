@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n } from '../i18n';
 import { meaningOf } from '../lib/meaning';
+import { isKanaEntry } from '../offline/kana';
 import { radius, spacing, useTheme } from '../theme';
 import type { KanjiEntry, VocabItem } from '../types';
 import Checkbox, { type CheckState } from './Checkbox';
@@ -38,7 +39,12 @@ export default function KanjiPicker({
       ? 'partial'
       : 'unchecked';
 
-  const readings = [...entry.onyomi, ...entry.kunyomi].join(' · ');
+  // The kana section: the words written without kanji, shown as かな.
+  const kanaGroup = isKanaEntry(entry);
+  const label = kanaGroup ? 'かな' : entry.kanji;
+  const readings = kanaGroup
+    ? t('decks.kanaGroup')
+    : [...entry.onyomi, ...entry.kunyomi].join(' · ');
 
   return (
     <View
@@ -54,7 +60,7 @@ export default function KanjiPicker({
         <Pressable
           accessibilityRole="checkbox"
           accessibilityState={{ checked: wholeSelected }}
-          accessibilityLabel={`Select all ${entry.vocab.length} words for ${entry.kanji}`}
+          accessibilityLabel={`Select all ${entry.vocab.length} words for ${label}`}
           onPress={onToggleKanji}
           style={styles.checkboxHit}
         >
@@ -69,7 +75,9 @@ export default function KanjiPicker({
             { backgroundColor: hovered ? palette.surfaceAlt : 'transparent' },
           ]}
         >
-          <Text style={[styles.kanji, { color: palette.text }]}>{entry.kanji}</Text>
+          <Text style={[styles.kanji, kanaGroup && styles.kanaLabel, { color: palette.text }]}>
+            {label}
+          </Text>
           <View style={styles.headerText}>
             <Text style={[styles.readings, { color: palette.textMuted }]} numberOfLines={1}>
               {readings || '—'}
@@ -152,6 +160,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     minWidth: 40,
     textAlign: 'center',
+  },
+  // Two kana, not one kanji: smaller, so the tile keeps its width.
+  kanaLabel: {
+    fontSize: 20,
   },
   headerText: {
     flex: 1,

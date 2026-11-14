@@ -5,6 +5,7 @@ import type { UserRole } from '../types';
 import ClassesScreen from '../screens/ClassesScreen';
 import ClassroomScreen from '../screens/ClassroomScreen';
 import DeckBuilderScreen from '../screens/DeckBuilderScreen';
+import DeckEditorScreen from '../screens/DeckEditorScreen';
 import DeckImportScreen from '../screens/DeckImportScreen';
 import DeckLibraryScreen from '../screens/DeckLibraryScreen';
 import GardenScreen from '../screens/GardenScreen';
@@ -15,6 +16,7 @@ import LoginScreen from '../screens/LoginScreen';
 import QuizScreen from '../screens/QuizScreen';
 import ReaderScreen from '../screens/ReaderScreen';
 import SettingsScreen from '../screens/SettingsScreen';
+import StatsScreen from '../screens/StatsScreen';
 import TestEditorScreen from '../screens/TestEditorScreen';
 
 /**
@@ -37,10 +39,14 @@ export type RouteParamList = {
         lessonKeys?: string[];
         /** Only words up to this importance level (missing = all). */
         maxLevel?: number;
+        /** Only words with one of these tags (missing = any word). */
+        labels?: string[];
       }
     | undefined;
   reader: undefined;
   builder: { editDeckId?: string } | undefined;
+  /** The deck editor: one of your imported decks; without `deckId`, it asks which. */
+  deckEditor: { deckId?: string } | undefined;
   import: undefined;
   garden: undefined;
   classes: undefined;
@@ -54,6 +60,12 @@ export type RouteParamList = {
   homeworkEditor: { assignmentId?: string; classroomId?: string } | undefined;
   /** Homework and tests, on two tabs — for students and teachers alike. */
   homework: { tab?: 'homework' | 'tests' } | undefined;
+  /**
+   * Statistics. No params: your own (*My progress*). `classroomId`: a class,
+   * for its teacher, and with `studentId` one student of it. `testId`: a
+   * test's question analysis, for its author.
+   */
+  stats: { classroomId?: string; studentId?: string; testId?: string } | undefined;
   settings: undefined;
 };
 
@@ -83,10 +95,13 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
   quiz: { component: QuizScreen },
 
   builder: { component: DeckBuilderScreen, requiresAuth: true, requiresOnline: true },
+  deckEditor: { component: DeckEditorScreen, requiresAuth: true, requiresOnline: true },
   import: { component: DeckImportScreen, requiresAuth: true, requiresOnline: true },
   classes: { component: ClassesScreen, requiresAuth: true, requiresOnline: true },
   homework: { component: HomeworkScreen, requiresAuth: true },
   garden: { component: GardenScreen, requiresAuth: true },
+  // Worked out on the server from every graded answer.
+  stats: { component: StatsScreen, requiresAuth: true, requiresOnline: true },
   classroom: { component: ClassroomScreen, requiresAuth: true, requiresOnline: true },
   // The editors are reached from the Homework page rather than the menu: you
   // always arrive knowing whether you are creating or editing.
@@ -135,14 +150,16 @@ const MENU_GROUPS: MenuGroup[] = [
     items: [
       { route: 'home', labelKey: 'nav.home' },
       { route: 'decks', labelKey: 'nav.decks' },
-      { route: 'reader', labelKey: 'nav.reader' },
+      // { route: 'reader', labelKey: 'nav.reader' },
+      { route: 'stats', labelKey: 'nav.stats' },
     ],
   },
   {
     titleKey: 'nav.groupCreate',
     items: [
       { route: 'builder', labelKey: 'nav.builder' },
-      // { route: 'import', labelKey: 'nav.import' },
+      { route: 'deckEditor', labelKey: 'nav.deckEditor' },
+      { route: 'import', labelKey: 'nav.import' },
     ],
   },
   {
@@ -171,6 +188,20 @@ export function menuGroups(role: UserRole | null): MenuGroup[] {
       return roles === undefined || (role !== null && roles.includes(role));
     }),
   })).filter((group) => group.items.length > 0);
+}
+
+/**
+ * The menu entry a page belongs under, for the sidebar's highlight. Most pages
+ * are their own entry; a class's page and its statistics sit under Classes,
+ * and the editors and a test's question analysis under Homework — rather than
+ * lighting up *My progress* while a teacher looks at a class.
+ */
+export function menuRouteOf(name: RouteName, params?: unknown): RouteName {
+  const p = (params ?? {}) as { classroomId?: string; testId?: string };
+  if (name === 'stats') return p.testId ? 'homework' : p.classroomId ? 'classes' : 'stats';
+  if (name === 'classroom') return 'classes';
+  if (name === 'homeworkEditor' || name === 'testEditor') return 'homework';
+  return name;
 }
 
 export function isRouteName(value: string): value is RouteName {

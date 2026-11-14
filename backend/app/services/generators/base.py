@@ -126,6 +126,8 @@ class GeneratorContext:
     max_level: int | None = None
     #: Which language's meaning to ask with. ``None`` = the primary one.
     language: str | None = None
+    #: Only words with at least one of these tags (``None`` = any word).
+    labels: list[str] | None = None
 
 
 @runtime_checkable
@@ -151,11 +153,11 @@ def usable_vocab(deck: Deck, context: GeneratorContext | None = None) -> list[Vo
     and importance level, and with a meaning in the chosen language.
     """
     language = context.language if context else None
-    pool = deck.vocab_in(context.lesson_keys, context.max_level) if context else deck.vocab
+    pool = deck.vocab_in(context.lesson_keys, context.max_level, context.labels) if context else deck.vocab
     return [item for item in pool if item.meaning_in(language) and item.surface]
 
 
 def lesson_lookup(deck: Deck) -> Callable[[VocabItem], str | None]:
-    """Which lesson of a course each word is taught in (``None`` outside courses)."""
-    lessons = {item.id: entry.lesson for entry in deck.entries for item in entry.vocab}
+    """Which lesson each word is taught in (``None`` in a deck without lessons)."""
+    lessons = {item.id: entry.lesson_of(item) for entry in deck.entries for item in entry.vocab}
     return lambda item: lessons.get(item.id)
