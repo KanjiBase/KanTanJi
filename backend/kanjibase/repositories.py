@@ -6,7 +6,7 @@ from collections.abc import Iterable, Sequence
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Select, Text, delete, func, or_, select
+from sqlalchemy import Select, and_, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kanjibase.db.models import (
@@ -28,6 +28,7 @@ from kanjibase.db.models import (
     User,
 )
 from kanjibase.domain.documents import EntityType
+from kanjibase.domain.search import SearchIndex
 from kanjibase.domain.state import ContentState, Item
 
 
@@ -52,6 +53,11 @@ class UserRepository:
         self.session.add(user)
         await self.session.flush()
         return user
+
+
+#: (database, head revision) -> index. Content only changes through revisions,
+#: so one index serves every search until the next merge.
+_search_index: tuple[tuple[Any, ...], SearchIndex] | None = None
 
 
 class ContentRepository:
@@ -100,16 +106,30 @@ class ContentRepository:
         offset: int = 0,
         limit: int = 100,
     ) -> tuple[Sequence[Entity], int]:
+        if query and query.strip():
+            ranked = (await self.search_index()).search(entity_type, query, keys=keys)
+            page = ranked[offset : offset + limit]
+            found = await self.get_many(page)
+            return [found[i] for i in page if i in found], len(ranked)
         stmt: Select = select(Entity).where(Entity.type == entity_type.value)
         if keys is not None:
             stmt = stmt.where(Entity.key.in_(list(keys)))
-        if query:
-            like = f"%{query}%"
-            # The JSON document is searched as text: meanings, readings, tango.
-            stmt = stmt.where(or_(Entity.key.like(like), Entity.parent == query, func.cast(Entity.data, Text()).like(like)))
         total = (await self.session.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
         stmt = stmt.order_by(Entity.created_revision_id, Entity.key).offset(offset).limit(limit)
         return (await self.session.execute(stmt)).scalars().all(), total
+
+    async def search_index(self) -> SearchIndex:
+        global _search_index
+        head = await self.head_revision()
+        stamp = (str(self.session.bind.url), head.id if head else None, head.created_at if head else None)
+        if _search_index is None or _search_index[0] != stamp:
+            rows = await self.session.execute(
+                select(Entity.id, Entity.type, Entity.key, Entity.data)
+                .where(Entity.type.in_([EntityType.kanji.value, EntityType.vocab.value]))
+                .order_by(Entity.created_revision_id, Entity.key)
+            )
+            _search_index = (stamp, SearchIndex(rows.tuples().all()))
+        return _search_index[1]
 
     async def counts(self) -> dict[str, int]:
         rows = await self.session.execute(select(Entity.type, func.count()).group_by(Entity.type))
@@ -313,18 +333,33 @@ class ProposalRepository:
             for a, c, n, count, last in rows.all()
         ]
 
-    async def recent_anonymous(self, client: str | None, ip: str | None, since: datetime) -> int:
-        """Most guest proposals since ``since`` from this browser or this address."""
+    async def count_by(
+        self,
+        *,
+        user_id: str | None = None,
+        client: str | None = None,
+        ip: str | None = None,
+        since: datetime | None = None,
+        open_only: bool = False,
+    ) -> int:
+        """Proposals of an account, or most guest proposals from this browser or
+        this address — created since ``since``, or still waiting for review."""
+        if user_id is not None:
+            keys = [Proposal.author_id == user_id]
+        else:
+            keys = [
+                and_(column == value, Proposal.author_id.is_(None))
+                for column, value in ((Proposal.client_fingerprint, client), (Proposal.ip_fingerprint, ip))
+                if value is not None
+            ]
         counts = [0]
-        for column, value in ((Proposal.client_fingerprint, client), (Proposal.ip_fingerprint, ip)):
-            if value is None:
-                continue
-            result = await self.session.execute(
-                select(func.count())
-                .select_from(Proposal)
-                .where(column == value, Proposal.author_id.is_(None), Proposal.created_at >= since)
-            )
-            counts.append(result.scalar_one())
+        for key in keys:
+            stmt = select(func.count()).select_from(Proposal).where(key)
+            if since is not None:
+                stmt = stmt.where(Proposal.created_at >= since)
+            if open_only:
+                stmt = stmt.where(Proposal.status.in_(list(OPEN_STATUSES)))
+            counts.append((await self.session.execute(stmt)).scalar_one())
         return max(counts)
 
 

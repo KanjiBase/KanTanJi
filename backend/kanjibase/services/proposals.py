@@ -36,6 +36,7 @@ from kanjibase.domain.state import Overlay
 from kanjibase.repositories import ContentRepository, ProposalRepository
 from kanjibase.services.checks import CheckService, delta_out
 from kanjibase.services.content import ContentService, PlannedChange, moved_home, validated
+from kanjibase.services.limits import tier_limit
 
 
 @dataclass(frozen=True)
@@ -207,13 +208,31 @@ class ProposalService:
         return changes
 
     async def _rate_limit(self, author: Author) -> None:
-        if author.user is not None:
-            return
-        since = datetime.now(timezone.utc) - timedelta(hours=1)
-        # Per browser and per address, so rotating browser tokens does not help.
-        recent = await self.proposals.recent_anonymous(self.client_fingerprint(author), self.ip_fingerprint(author), since)
-        if recent >= self.settings.anonymous_proposals_per_hour:
-            raise RateLimited("Too many proposals from this browser — please try again later or sign in.")
+        s = self.settings
+        # Guests per browser and per address, so rotating browser tokens does not help.
+        who = {
+            "user_id": author.user.id if author.user else None,
+            "client": self.client_fingerprint(author),
+            "ip": self.ip_fingerprint(author),
+        }
+        hint = " or sign in" if author.user is None else ""
+        per_hour = tier_limit(author, s.anonymous_proposals_per_hour, s.contributor_proposals_per_hour)
+        if per_hour is not None:
+            since = datetime.now(timezone.utc) - timedelta(hours=1)
+            if await self.proposals.count_by(**who, since=since) >= per_hour:
+                raise RateLimited(f"Too many proposals in the last hour — please try again later{hint}.")
+        open_limit = tier_limit(author, s.anonymous_open_proposals, s.contributor_open_proposals)
+        if open_limit is not None and await self.proposals.count_by(**who, open_only=True) >= open_limit:
+            raise RateLimited(
+                f"You have {open_limit} proposals waiting for review — add to one of them, "
+                f"or wait until some are reviewed{hint}."
+            )
+
+    def _check_size(self, author: Author, count: int) -> None:
+        limit = tier_limit(author, self.settings.anonymous_proposal_changes, self.settings.contributor_proposal_changes)
+        if limit is not None and count > limit:
+            hint = " Sign in to propose more at once." if author.user is None else ""
+            raise InvalidData(f"A proposal can hold at most {limit} changes — split it into several.{hint}")
 
     async def create(
         self,
@@ -225,6 +244,8 @@ class ProposalService:
         source: ProposalSource = ProposalSource.web,
     ) -> Proposal:
         await self._rate_limit(author)
+        if source is ProposalSource.web:  # imports and fixes are big by nature
+            self._check_size(author, len(changes))
         prepared = await self._prepare(changes)
         head = await self.content.head_revision()
         proposal = Proposal(
@@ -278,6 +299,9 @@ class ProposalService:
             raise InvalidData("These entries are already part of the proposal; edit those changes instead.")
         offset = max((c.position for c in proposal.changes), default=-1) + 1
         pending = [c for c in proposal.changes if c.status is ChangeStatus.pending]
+        # The proposal's author may be a guest with a reviewer adding to it; the actor's tier counts.
+        if proposal.source is ProposalSource.web:
+            self._check_size(author, len(pending) + len(inputs))
         for change in await self._prepare(inputs, pending):
             change.position += offset
             proposal.changes.append(change)

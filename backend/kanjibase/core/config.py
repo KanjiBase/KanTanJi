@@ -87,9 +87,26 @@ class Settings(BaseSettings):
     #: anonymous visitors) but their proposals are attributed and listed first.
     open_registration: bool = True
 
-    # --- proposals -------------------------------------------------------
-    #: Anonymous proposals allowed per client per hour.
+    # --- limits ----------------------------------------------------------
+    # Safety nets against floods. Guests are counted per browser and per IP
+    # address, contributors per account; reviewers and admins are exempt.
+    # 0 turns a limit off.
+    #: Proposals opened per hour.
     anonymous_proposals_per_hour: int = 20
+    contributor_proposals_per_hour: int = 100
+    #: Proposals waiting for review at once.
+    anonymous_open_proposals: int = 10
+    contributor_open_proposals: int = 50
+    #: Changes in one proposal.
+    anonymous_proposal_changes: int = 100
+    contributor_proposal_changes: int = 1000
+    #: Kanji in one pack a guest may build (PDFs are much costlier).
+    anonymous_pack_kanji: int = 300
+    anonymous_pdf_kanji: int = 100
+    #: Build budget per hour, in points; a PDF costs most (see ``BUILD_COST``).
+    #: Packs someone else already built are free.
+    anonymous_build_points_per_hour: int = 30
+    contributor_build_points_per_hour: int = 200
 
     # --- generation ------------------------------------------------------
     #: Build packs inside the web process. Turn off when running ``kanjibase worker``.

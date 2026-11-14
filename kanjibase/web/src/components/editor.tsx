@@ -329,47 +329,6 @@ export function WordEditor({
             </button>
           ))}
         </div>
-        {open && !row.removed && (
-          <div className="stack" style={{ gap: 6 }}>
-            {d.examples.map((ex, i) => (
-              <div key={i} className="row" style={{ alignItems: "flex-start" }}>
-                <input
-                  className="input jp"
-                  style={{ flex: 2, width: "auto" }}
-                  value={ex.text}
-                  placeholder={t("Example sentence")}
-                  onChange={(e) => set({ examples: d.examples.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })}
-                />
-                <input
-                  className="input"
-                  style={{ flex: 2, width: "auto" }}
-                  value={ex.translation}
-                  placeholder={t("Translation")}
-                  onChange={(e) => set({ examples: d.examples.map((x, j) => (j === i ? { ...x, translation: e.target.value } : x)) })}
-                />
-                <button type="button" className="btn small ghost danger" onClick={() => set({ examples: d.examples.filter((_, j) => j !== i) })} aria-label={t("Remove example")}>
-                  ✕
-                </button>
-              </div>
-            ))}
-            <div className="row">
-              <button type="button" className="btn small" onClick={() => set({ examples: [...d.examples, { text: "", translation: "" } as Example] })}>
-                {t("Add example")}
-              </button>
-              <ImportanceSelect value={d.significance} onChange={(significance) => set({ significance })} />
-            </div>
-            <NotesEditor notes={d.notes} onChange={(notes) => set({ notes })} />
-          </div>
-        )}
-        {issues.length > 0 && (
-          <div className="stack" style={{ gap: 2 }}>
-            {issues.map((f) => (
-              <span key={f.id} className="row faint" style={{ gap: 6 }}>
-                <span className={`dot ${f.severity}`} /> {f.message}
-              </span>
-            ))}
-          </div>
-        )}
       </div>
       <div className="stack" style={{ gap: 6 }}>
         {!row.removed && (
@@ -383,6 +342,51 @@ export function WordEditor({
           </button>
         )}
       </div>
+      {((open && !row.removed) || issues.length > 0) && (
+        <div className="word-more stack" style={{ gap: 6 }}>
+          {open && !row.removed && (
+            <div className="stack" style={{ gap: 6 }}>
+              {d.examples.map((ex, i) => (
+                <div key={i} className="row" style={{ alignItems: "flex-start" }}>
+                  <input
+                    className="input jp"
+                    style={{ flex: 2, width: "auto" }}
+                    value={ex.text}
+                    placeholder={t("Example sentence")}
+                    onChange={(e) => set({ examples: d.examples.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })}
+                  />
+                  <input
+                    className="input"
+                    style={{ flex: 2, width: "auto" }}
+                    value={ex.translation}
+                    placeholder={t("Translation")}
+                    onChange={(e) => set({ examples: d.examples.map((x, j) => (j === i ? { ...x, translation: e.target.value } : x)) })}
+                  />
+                  <button type="button" className="btn small ghost danger" onClick={() => set({ examples: d.examples.filter((_, j) => j !== i) })} aria-label={t("Remove example")}>
+                    ✕
+                  </button>
+                </div>
+              ))}
+              <div className="row">
+                <button type="button" className="btn small" onClick={() => set({ examples: [...d.examples, { text: "", translation: "" } as Example] })}>
+                  {t("Add example")}
+                </button>
+                <ImportanceSelect value={d.significance} onChange={(significance) => set({ significance })} />
+              </div>
+              <NotesEditor notes={d.notes} onChange={(notes) => set({ notes })} />
+            </div>
+          )}
+          {issues.length > 0 && (
+            <div className="stack" style={{ gap: 2 }}>
+              {issues.map((f) => (
+                <span key={f.id} className="row faint" style={{ gap: 6 }}>
+                  <span className={`dot ${f.severity}`} /> {f.message}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

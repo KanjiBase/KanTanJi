@@ -338,3 +338,29 @@ async def test_export(client, reviewer_headers):
     await _course_via_api(client, reviewer_headers)
     dump = (await client.get("/export")).json()
     assert len(dump["kanji"]) == 2 and len(dump["vocab"]) == 2 and dump["revision_id"] == 1
+
+
+async def test_guests_cannot_build_huge_packs(client, settings, monkeypatch, reviewer_headers, contributor_headers):
+    cid = await _course_via_api(client, reviewer_headers)
+    monkeypatch.setattr(settings, "anonymous_pdf_kanji", 1)
+    body = {"options": {"format": "pdf", "selection": {"collection_id": cid}}}
+    assert (await client.post("/generate/preview", json=body)).json()["max_kanji"] == 1
+    r = await client.post("/generate", json=body)
+    assert r.status_code == 403 and "at most 1 kanji" in r.json()["detail"]
+    # Other formats have their own cap; accounts have none.
+    assert (await client.post("/generate/preview", json={**body, "options": {**body["options"], "format": "json"}})).json()["max_kanji"] == settings.anonymous_pack_kanji
+    assert (await client.post("/generate/preview", json=body, headers=contributor_headers)).json()["max_kanji"] is None
+
+
+async def test_build_budget_charges_fresh_builds_only(client, settings, monkeypatch, reviewer_headers):
+    cid = await _course_via_api(client, reviewer_headers)
+    monkeypatch.setattr(settings, "anonymous_build_points_per_hour", 2)
+    pack = lambda **o: {"options": {"format": "json", "selection": {"collection_id": cid}, **o}}  # noqa: E731
+    assert (await client.post("/generate", json=pack())).status_code == 202
+    # The same pack again is cached: free.
+    assert (await client.post("/generate", json=pack())).status_code == 202
+    assert (await client.post("/generate", json=pack(columns=2))).status_code == 202
+    r = await client.post("/generate", json=pack(include_notes=False))
+    assert r.status_code == 429
+    # Reviewers are not limited.
+    assert (await client.post("/generate", json=pack(include_notes=False), headers=reviewer_headers)).status_code == 202

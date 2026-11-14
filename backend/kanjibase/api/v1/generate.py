@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 from kanjibase.api.deps import (
+    AuthorDep,
     ContentRepositoryDep,
     JobRepositoryDep,
     OptionalUserDep,
@@ -23,6 +24,7 @@ from kanjibase.external.reference import ATTRIBUTION
 from kanjibase.generators.json_deck import app_library_document, deck_document
 from kanjibase.generators.material import Format, GenerateOptions, Selection, build_material
 from kanjibase.services.generation import EXTENSIONS, GenerationService, job_out, run_job, state_for
+from kanjibase.services.limits import BuildBudget, pack_kanji_limit
 from kanjibase.services.publishing import downloads_of
 from kanjibase.services.storage import LocalStorage
 
@@ -63,6 +65,8 @@ async def _queue(
     options: GenerateOptions,
     revision_id: int | None,
     user,
+    author,
+    budget: BuildBudget,
     session,
     jobs,
     content,
@@ -70,7 +74,7 @@ async def _queue(
     background: BackgroundTasks,
 ) -> dict[str, Any]:
     service = GenerationService(jobs, content, settings)
-    job, needs_run = await service.request(options, user, revision_id)
+    job, needs_run = await service.request(options, user, revision_id, author=author, budget=budget)
     await session.commit()
     if needs_run and settings.inline_jobs:
         background.add_task(run_job, job.id, settings)
@@ -80,8 +84,10 @@ async def _queue(
 @router.post("/generate", status_code=202)
 async def generate(
     body: GenerateIn,
+    request: Request,
     background: BackgroundTasks,
     user: OptionalUserDep,
+    author: AuthorDep,
     session: SessionDep,
     jobs: JobRepositoryDep,
     content: ContentRepositoryDep,
@@ -93,11 +99,13 @@ async def generate(
         if release is None:
             raise NotFound(f"Release {body.release} not found.")
         revision_id = release.revision_id
-    return await _queue(body.options, revision_id, user, session, jobs, content, settings, background)
+    return await _queue(
+        body.options, revision_id, user, author, request.app.state.build_budget, session, jobs, content, settings, background
+    )
 
 
 @router.post("/generate/preview")
-async def preview(body: GenerateIn, content: ContentRepositoryDep) -> dict[str, Any]:
+async def preview(body: GenerateIn, content: ContentRepositoryDep, author: AuthorDep, settings: SettingsDep) -> dict[str, Any]:
     """What a pack would contain — instant, for the builder's live summary."""
     state, revision = await state_for(content, None)
     try:
@@ -117,6 +125,8 @@ async def preview(body: GenerateIn, content: ContentRepositoryDep) -> dict[str, 
         "word_count": words,
         "card_count": cards,
         "missing": material.missing,
+        #: Most kanji this requester may build into one pack; null when unlimited.
+        "max_kanji": pack_kanji_limit(author, settings, body.options.format),
         "by_significance": {
             str(level): sum(1 for k in material.kanji for w in k.words if min(w.significance, 2) == level)
             for level in (0, 1, 2)
