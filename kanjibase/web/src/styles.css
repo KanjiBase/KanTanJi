@@ -305,9 +305,26 @@ ins.d { background: var(--add-bg); color: var(--add); }
 .note-list p { margin: 0; white-space: pre-wrap; }
 .words { width: 100%; border-collapse: collapse; }
 .words td { padding: 10px 8px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.words tr.removed td { opacity: 0.45; text-decoration: line-through; }
 .words td.w { font-family: var(--font-jp); font-size: 22px; white-space: nowrap; }
-.label-chip { font-size: 12px; padding: 0 7px; border-radius: 999px; background: var(--indigo-soft); color: var(--indigo); margin-right: 4px; }
-.label-chip.fukisokuna { background: var(--del-bg); color: var(--del); }
+/* furigana sits above the line box; leave room so it doesn't ride over the chips (or the line above when wrapping) */
+.words .example { line-height: 2.1; margin-top: 2px; }
+.tag-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; }
+.tag-chips .pill { font-size: 12px; padding: 0 7px; text-decoration: none; }
+/* tags are links (outlined, ↗ on hover); word properties are filled chips */
+.tag-link { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--rule); color: var(--ink-soft); text-decoration: none; white-space: nowrap; transition: border-color .12s, color .12s, background .12s; }
+.tag-link::before { content: "#"; opacity: .5; }
+.tag-link.managed { border-color: color-mix(in srgb, var(--indigo) 45%, transparent); color: var(--indigo); }
+.tag-link:hover, .tag-link:focus-visible { background: var(--indigo-soft); border-color: var(--indigo); color: var(--indigo); }
+.label-chip { --lc: var(--indigo); display: inline-block; font-size: 12px; font-weight: 600; padding: 0 8px; border-radius: 999px; background: color-mix(in srgb, var(--lc) 18%, transparent); color: color-mix(in srgb, var(--lc) 70%, var(--ink)); margin-right: 4px; cursor: help; }
+.label-chip:not([title]) { cursor: default; }
+/* same families as the generated decks (generators/anki.py LABEL_COLORS) */
+.label-chip.ichidan, .label-chip.godan { --lc: #658B18; }
+.label-chip.jidoushi, .label-chip.tadoushi { --lc: #28835F; }
+.label-chip.i, .label-chip.na { --lc: #ACA52F; }
+.label-chip.suru { --lc: #4A90E2; }
+.label-chip.fukisokuna { --lc: #E65563; }
+.label-chip.meishi { --lc: #0967A4; }
 
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
 .lesson-strip { display: flex; flex-wrap: wrap; gap: 0; margin-top: 8px; }

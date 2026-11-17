@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 
 from kanjibase.domain import furigana
 from kanjibase.domain.slugs import SLUG_MAX_LENGTH, SLUG_PATTERN
+from kanjibase.domain.tagging import normalise_tags
 
 
 class EntityType(str, enum.Enum):
@@ -50,6 +51,10 @@ Slug = Annotated[str, StringConstraints(pattern=SLUG_PATTERN, max_length=SLUG_MA
 
 class _Doc(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+def _clean_tags(value: list[str]) -> list[str]:
+    return normalise_tags(value)
 
 
 class TextFormat(str, enum.Enum):
@@ -99,7 +104,10 @@ class KanjiDoc(_Doc):
     #: (the sheets' trailing-dash convention: ``kanji-``).
     significance: int = 0
     notes: list[Note] = Field(default_factory=list)
+    #: Source tags (``jlpt:N5``, ``wk:3``) and free tags; see :mod:`kanjibase.domain.tagging`.
     tags: list[str] = Field(default_factory=list)
+
+    clean_tags = field_validator("tags")(_clean_tags)
 
     @field_validator("onyomi", "kunyomi", mode="before")
     @classmethod
@@ -135,6 +143,11 @@ class VocabDoc(_Doc):
     #: Anki note GUID, fixed when the word is created so later furigana edits do
     #: not reset anyone's review history.
     anki_guid: str | None = None
+    #: Source tags (``genki:L03``, ``jlpt:N5``, ``wk:12``) and free tags; kept
+    #: across sheet re-imports (see :mod:`kanjibase.domain.tagging`).
+    tags: list[str] = Field(default_factory=list)
+
+    clean_tags = field_validator("tags")(_clean_tags)
 
     @model_validator(mode="after")
     def _anchor_needs_no_kanji(self) -> VocabDoc:

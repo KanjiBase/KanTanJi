@@ -103,11 +103,13 @@ class ContentRepository:
         *,
         query: str | None = None,
         keys: Sequence[str] | None = None,
+        tag: str | None = None,
         offset: int = 0,
         limit: int = 100,
     ) -> tuple[Sequence[Entity], int]:
-        if query and query.strip():
-            ranked = (await self.search_index()).search(entity_type, query, keys=keys)
+        tag = tag.strip() if tag and tag.strip() else None
+        if (query and query.strip()) or tag:
+            ranked = (await self.search_index()).search(entity_type, query or "", keys=keys, tag=tag)
             page = ranked[offset : offset + limit]
             found = await self.get_many(page)
             return [found[i] for i in page if i in found], len(ranked)

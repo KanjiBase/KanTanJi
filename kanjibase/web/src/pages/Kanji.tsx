@@ -4,10 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 import { apiUrl, get, query } from "../api/client";
 import type { AssetData, Entity, Health, HistoryEntry, KanjiDetail, Page } from "../api/types";
 import { useI18n } from "../i18n";
-import { Cell, Empty, ErrorBox, Loading, Reading, Ruby, Tabs, timeAgo } from "../components/ui";
+import { Cell, Empty, ErrorBox, LabelChip, Loading, Reading, Ruby, RubyText, Tabs, timeAgo } from "../components/ui";
 import { FieldDiffTable } from "../components/diff";
 import { FindingList } from "../components/findings";
-import { KanjiEditor } from "../components/editor";
+import { KanjiEditor, TagChips } from "../components/editor";
 import { readingList } from "../lib/readings";
 
 function History({ id }: { id: string }) {
@@ -114,6 +114,14 @@ export function KanjiPage() {
                 </dd>
               </>
             )}
+            {!!k.tags?.length && (
+              <>
+                <dt>{t("Tags")}</dt>
+                <dd>
+                  <TagChips tags={k.tags} />
+                </dd>
+              </>
+            )}
             {ref.kanjidic && (
               <>
                 <dt>{t("Reference")}</dt>
@@ -121,7 +129,8 @@ export function KanjiPage() {
                   {[
                     ref.kanjidic.strokes && t("{n} strokes", { n: ref.kanjidic.strokes }),
                     ref.kanjidic.grade && t("grade {n}", { n: ref.kanjidic.grade }),
-                    ref.kanjidic.jlpt && `JLPT N${ref.kanjidic.jlpt}`,
+                    // KANJIDIC2 keeps the pre-2010 JLPT levels 1–4; the N-level is a jlpt: tag.
+                    ref.kanjidic.jlpt && t("old JLPT {n}", { n: ref.kanjidic.jlpt }),
                     ref.kanjidic.en.slice(0, 4).join(", "),
                   ]
                     .filter(Boolean)
@@ -135,8 +144,12 @@ export function KanjiPage() {
             <div className="note-list">
               {k.notes.map((n, i) => (
                 <p key={i} className={n.significance ? "minor" : undefined}>
-                  {n.label && <b>{n.label}: </b>}
-                  {n.text}
+                  {n.label && (
+                    <b>
+                      <Ruby text={n.label} />:{" "}
+                    </b>
+                  )}
+                  <RubyText text={n.text} />
                 </p>
               ))}
             </div>
@@ -190,14 +203,13 @@ export function KanjiPage() {
                             <div>{w.data.meaning[lang] ?? Object.values(w.data.meaning)[0]}</div>
                             <div>
                               {w.data.labels.map((l) => (
-                                <span key={l} className={`label-chip ${l}`}>
-                                  {t(l)}
-                                </span>
+                                <LabelChip key={l} label={l} />
                               ))}
                               {w.data.significance > 0 && <span className="label-chip">{"−".repeat(w.data.significance)}</span>}
+                              <TagChips tags={w.data.tags} />
                             </div>
                             {w.data.examples.map((ex, i) => (
-                              <div key={i} className="faint">
+                              <div key={i} className="faint example">
                                 <Ruby text={ex.text} hidden={!showFurigana} /> {ex.translation}
                               </div>
                             ))}

@@ -59,6 +59,38 @@ def not_a_kanji(r: Rule, ctx: CheckContext):
 
 
 @rule(
+    "kanji.no_words",
+    title="Kanji without words",
+    description="No word is listed under the kanji, neither written with it nor anchored to it. "
+    "Its cards and study sheets would have nothing to practise it with.",
+    severity=Severity.error,
+    category="Structure",
+)
+def no_words(r: Rule, ctx: CheckContext):
+    for item in ctx.state.kanji:
+        if not ctx.state.vocab_by_kanji.get(item.data["char"]):
+            yield ctx.finding(r, EntityType.kanji, item.id, f"{item.data['char']} has no words.")
+
+
+@rule(
+    "kanji.one_word",
+    title="Kanji with only one word",
+    description="Only one word is listed under the kanji (written with it or anchored to it). One word is "
+    "thin practice and usually shows a single reading; add another. Kanji with no words are reported "
+    "separately.",
+    severity=Severity.warning,
+    category="Structure",
+)
+def one_word(r: Rule, ctx: CheckContext):
+    for item in ctx.state.kanji:
+        words = ctx.state.vocab_by_kanji.get(item.data["char"], [])
+        if len(words) == 1:
+            yield ctx.finding(
+                r, EntityType.kanji, item.id, f"{item.data['char']} has only one word.", related=[words[0].id]
+            )
+
+
+@rule(
     "kanji.reading_script",
     title="Reading in the wrong script",
     description="On'yomi are written in katakana, kun'yomi in hiragana.",

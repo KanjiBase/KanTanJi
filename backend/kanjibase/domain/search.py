@@ -30,6 +30,7 @@ from typing import Any
 
 from kanjibase.domain import furigana
 from kanjibase.domain.documents import EntityType, reading_texts, readings_of, word_home
+from kanjibase.domain.tagging import tag_matches, tag_sort_key
 
 EXACT, PREFIX, SUBSTRING = 3, 2, 1
 
@@ -206,6 +207,7 @@ class _Entry:
     fields: list[_Field] = field(default_factory=list)
     #: Kanji only: surface and reading of each word listed under it.
     words: list[str] = field(default_factory=list)
+    tags: list[str] = field(default_factory=list)
 
 
 def _kanji_entry(entity_id: str, key: str, data: dict[str, Any]) -> _Entry:
@@ -223,6 +225,7 @@ def _kanji_entry(entity_id: str, key: str, data: dict[str, Any]) -> _Entry:
             _Field(MEANING, _meaning_values(data.get("meaning") or {})),
             _Field(EXTRA, [fold(t) for t in data.get("tags") or []]),
         ],
+        tags=list(data.get("tags") or []),
     )
 
 
@@ -237,7 +240,9 @@ def _vocab_entry(entity_id: str, key: str, data: dict[str, Any]) -> _Entry:
             _Field(MEANING, _meaning_values(data.get("meaning") or {})),
             _Field(EXTRA, [form for ex in examples for form in _word_forms(ex.get("text", ""))], kana=True),
             _Field(EXTRA, [fold(ex.get("translation", "")) for ex in examples]),
+            _Field(EXTRA, [fold(t) for t in data.get("tags") or []]),
         ],
+        tags=list(data.get("tags") or []),
     )
 
 
@@ -263,15 +268,35 @@ class SearchIndex:
             if home in kanji:
                 kanji[home].words.extend(forms)
 
-    def search(self, entity_type: EntityType, query: str, *, keys: Iterable[str] | None = None) -> list[str]:
-        """Ids of the matching entries, best first; ``keys`` limits them to those keys."""
+    def tagged(self, entity_type: EntityType, tag: str, *, keys: Iterable[str] | None = None) -> list[str]:
+        """Ids of the entries carrying ``tag`` (a whole tag or a namespace such as
+        ``genki``), in tag order — Genki lesson, JLPT N5 first, WaniKani level —
+        then in the order they were added."""
+        wanted = set(keys) if keys is not None else None
+        found: list[tuple[tuple[int, int, str], int, str]] = []
+        for position, entry in enumerate(self.entries.get(entity_type.value, [])):
+            if wanted is not None and entry.key not in wanted:
+                continue
+            matching = [t for t in entry.tags if tag_matches(t, tag)]
+            if matching:
+                found.append((min(map(tag_sort_key, matching)), position, entry.id))
+        found.sort()
+        return [entity_id for _, _, entity_id in found]
+
+    def search(
+        self, entity_type: EntityType, query: str, *, keys: Iterable[str] | None = None, tag: str | None = None
+    ) -> list[str]:
+        """Ids of the matching entries, best first; ``keys`` limits them to those
+        keys, ``tag`` to entries carrying that tag (see :meth:`tagged`)."""
         query_terms = terms(query)
         if not query_terms:
-            return []
+            return self.tagged(entity_type, tag, keys=keys) if tag else []
         wanted = set(keys) if keys is not None else None
         scored: list[tuple[int, int, str]] = []
         for position, entry in enumerate(self.entries.get(entity_type.value, [])):
             if wanted is not None and entry.key not in wanted:
+                continue
+            if tag and not any(tag_matches(t, tag) for t in entry.tags):
                 continue
             total = 0
             for term in query_terms:

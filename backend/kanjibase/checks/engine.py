@@ -208,7 +208,7 @@ class Report:
 
 def _load_rules() -> None:
     # Importing the modules registers their rules.
-    from kanjibase.checks.rules import assets, collections, kanji, text, vocab  # noqa: F401
+    from kanjibase.checks.rules import assets, collections, kanji, tags, text, vocab  # noqa: F401
 
 
 def all_rules() -> list[Rule]:
