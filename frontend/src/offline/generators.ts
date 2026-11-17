@@ -1,3 +1,4 @@
+import { wordLesson } from '../lib/lessons';
 import { meaningOf } from '../lib/meaning';
 import type { DeckDetail, QuizOption, QuizQuestion, RubySegment, VocabItem } from '../types';
 import { containsKanji, isTypableReading, isTypableWord } from './kana';
@@ -77,8 +78,7 @@ export function deckVocab(deck: DeckDetail, pool: PoolOptions = {}): VocabItem[]
   return deck.entries
     .flatMap((entry) =>
       entry.vocab.filter((item) => {
-        // A word's own lesson (a personal deck's word without kanji), else its kanji's.
-        const lesson = item.lesson ?? entry.lesson ?? null;
+        const lesson = wordLesson(entry, item);
         return wanted === null || (lesson != null && wanted.has(lesson));
       }),
     )
@@ -91,7 +91,7 @@ export function deckVocab(deck: DeckDetail, pool: PoolOptions = {}): VocabItem[]
 function lessonLookup(deck: DeckDetail): LessonOf {
   const lessons = new Map<string, string | null>();
   for (const entry of deck.entries) {
-    for (const item of entry.vocab) lessons.set(item.id, item.lesson ?? entry.lesson ?? null);
+    for (const item of entry.vocab) lessons.set(item.id, wordLesson(entry, item));
   }
   return (item) => lessons.get(item.id) ?? null;
 }

@@ -18,7 +18,7 @@ import TextField from '../components/TextField';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { badWhen, inputWhen, parseWhen } from '../lib/when';
-import { useNavigation } from '../navigation/NavigationContext';
+import { useNavigation, useUnsavedChanges } from '../navigation/NavigationContext';
 import { spacing, useTheme } from '../theme';
 import {
   isTemplate,
@@ -81,6 +81,18 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
   const [testId, setTestId] = useState<string | null>(null);
   const [dueAt, setDueAt] = useState('');
   const [passMark, setPassMark] = useState('60');
+
+  // The form as it was opened: leaving with anything else loses work.
+  const snapshot = JSON.stringify([
+    title, instructions, classIds, kind, deckId, mode, questionCount,
+    lessonKeys, readableOnly, labels, testId, dueAt, passMark,
+  ]);
+  const [opened, setOpened] = useState<string | null>(null);
+  useEffect(() => {
+    if (!loading && opened === null) setOpened(snapshot);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading]);
+  useUnsavedChanges(opened !== null && snapshot !== opened && !busy);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -191,7 +203,8 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
       };
       if (assignmentId) await teaching.updateAssignment(assignmentId, draft);
       else await teaching.createAssignment(draft);
-      navigate('homework', { tab: 'homework' });
+      // Saved: nothing is lost by leaving.
+      navigate('homework', { tab: 'homework' }, { force: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('common.unknownError'));
     } finally {

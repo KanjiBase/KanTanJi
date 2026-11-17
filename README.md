@@ -184,7 +184,8 @@ becomes one library deck, with its **lessons as sections**:
   KanjiBase's importance level 0.
 - Homework can be set for chosen lessons and that same level; the server checks a student's attempt
   practised exactly those.
-- In the deck builder, a whole lesson can be ticked in one go.
+- In the deck builder, a whole lesson can be ticked in one go. Every word sits in its own lesson:
+  an imported deck's words without kanji show up lesson by lesson, not in one pile.
 - Every word carries **Czech and English** meanings. Settings → *Meanings shown in* picks the
   language: by default the app's own, but English UI with Czech meanings (or the reverse) works too.
   Practice is graded in the language it was shown in.
@@ -269,12 +270,14 @@ A word may carry **tags**, all optional:
 - **CSV:** `raberu`, as in KanjiBase's sheets, or `tag`, each repeatable.
 - **Export** writes them back.
 
-### Deck editor
+### Deck builder
 
-**Deck editor** (in the menu) edits your own imported decks with the same review-and-edit view as
-the import page. Its list holds **all your own decks**:
-- **Edit** on an imported deck opens it here; on a deck you built from others, in the deck builder.
-- **New deck** opens the deck builder.
+**Deck builder** (in the menu) is the one page for your own decks. Its list holds **all of them**,
+and an imported deck is edited here with the same review-and-edit view as the import page:
+- **Edit** on an imported deck opens that editor; on a deck built from others, the page that picks
+  its kanji and words.
+- **New deck** opens that picking page: a new deck put together from courses and your imports,
+  lesson by lesson. It has no menu entry of its own.
 - **Delete** first asks the server what uses the deck (`GET /decks/{id}/usage`), and the
   confirmation lists what will stop working: the classes it is shared with, your decks built from
   it (deleted with it if built from it alone), other people's, homework on it, devices' copies and
@@ -291,7 +294,7 @@ the import page. Its list holds **all your own decks**:
 
 **Saving updates the deck in place.** Every word keeps its id, so custom decks built on the deck,
 homework set on it and practice still waiting to sync keep working. Courses are edited in
-KanjiBase; decks you built from others, in the deck builder.
+KanjiBase; decks you built from others, on the picking page.
 
 ### Importing a deck file
 
@@ -998,8 +1001,9 @@ Deliberate for this stage of the project:
 - There is no progress history yet, only the score of the round you are playing.
 - Passwords use PBKDF2-HMAC-SHA256 at 200k rounds rather than argon2. It is isolated in
   `app/core/security.py` behind `hash_password`/`verify_password`.
-- The deck builder loads a whole deck and renders every kanji as a plain list. Fine for 80; a
-  `FlatList` would be wanted for several hundred.
+- The deck builder loads a whole deck. It renders one lesson at a time on a desktop and folded
+  lessons on a phone, but a deck without lessons is drawn whole; a `FlatList` would be wanted for
+  several hundred kanji in one piece.
 - **Grading, the furigana engine and the garden rules exist in Python *and* TypeScript**, because
   the device runs them offline. The server stays the judge — it re-grades every synced session and
   replays every garden change — and four checks compare the two sides (see Tests). The duplication
@@ -1089,14 +1093,15 @@ python -m pytest
 ```
 
 ```bash
-# The device side. check:grading and check:garden need nothing; the rest need the stack up.
+# The device side. check:grading, check:garden and check:builder need nothing; the rest need the stack up.
 cd frontend
-npm run check:offline      # all five below
+npm run check:offline      # all six below
 npm run check:grading      # TS grading vs the shared fixtures
 npm run check:quiz         # generators + grading invariants, distractor fixtures, the outbox payload
 npm run check:analyzer     # offline furigana vs the server's own analyser
 npm run check:garden       # TS garden rules vs data/care-fixtures.json, and queue replay
 npm run check:sync         # sessions played by the TS engine, re-graded by the real server
+npm run check:builder      # the deck builder's lessons and what ticking them picks
 npm run check:pwa          # headless Chrome: install, stop the server, practise, recover
 ```
 

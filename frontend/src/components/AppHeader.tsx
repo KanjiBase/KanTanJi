@@ -32,7 +32,7 @@ export default function AppHeader({ sidebarOpen, onToggleSidebar }: Props) {
   const { isDark, toggleDark } = useAppTheme();
   const { t } = useI18n();
   const { isCompact } = useResponsive();
-  const { navigate, reset } = useNavigation();
+  const { navigate, reset, hasUnsavedChanges } = useNavigation();
   const { user, isAuthenticated, isGuest, logout } = useAuth();
   const { garden, bamboo } = useGarden();
   const sync = useSync();
@@ -45,8 +45,9 @@ export default function AppHeader({ sidebarOpen, onToggleSidebar }: Props) {
     setConfirmingSignOut(false);
     void logout();
     // `reset`, not `navigate`: the history behind us is full of screens
-    // that now need a sign-in, and going back to them would bounce.
-    reset('home');
+    // that now need a sign-in, and going back to them would bounce. Forced:
+    // the sign-out dialog already said unsaved changes go too.
+    reset('home', { force: true });
   };
 
   // Hand in what is queued first, then sign out — but only if it all went:
@@ -165,11 +166,14 @@ export default function AppHeader({ sidebarOpen, onToggleSidebar }: Props) {
       <Dialog
         visible={confirmingSignOut}
         title={t('signOut.title')}
-        subtitle={
+        subtitle={[
           sync.pendingCount > 0
             ? t('signOut.bodyPending', { count: sync.pendingCount })
-            : t('signOut.body')
-        }
+            : t('signOut.body'),
+          hasUnsavedChanges ? t('signOut.unsaved') : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
         onClose={() => setConfirmingSignOut(false)}
         footer={
           <>

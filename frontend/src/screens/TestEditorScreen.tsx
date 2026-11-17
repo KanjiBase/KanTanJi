@@ -14,7 +14,7 @@ import TypedAnswerFields from '../components/TypedAnswerFields';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { badWhen, inputWhen, parseWhen } from '../lib/when';
-import { useNavigation } from '../navigation/NavigationContext';
+import { useNavigation, useUnsavedChanges } from '../navigation/NavigationContext';
 import { spacing, useTheme } from '../theme';
 import { isTemplate, type Classroom, type Test } from '../types';
 
@@ -78,6 +78,15 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
   const [availableFrom, setAvailableFrom] = useState('');
   const [dueAt, setDueAt] = useState('');
   const [questions, setQuestions] = useState<QuestionDraft[]>([blankQuestion('choice')]);
+
+  // The form as it was opened: leaving with anything else loses work.
+  const snapshot = JSON.stringify([title, description, selectedClasses, availableFrom, dueAt, questions]);
+  const [opened, setOpened] = useState<string | null>(null);
+  useEffect(() => {
+    if (!loading && opened === null) setOpened(snapshot);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading]);
+  useUnsavedChanges(opened !== null && snapshot !== opened && !busy);
 
   const draftFrom = useCallback((test: Test) => {
     setTitle(test.title);
@@ -192,7 +201,8 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
       // A template is only ever read from; saving from one creates a new test.
       if (testId) await teaching.updateTest(testId, draft);
       else await teaching.createTest(draft);
-      navigate('homework', { tab: 'tests' });
+      // Saved: nothing is lost by leaving.
+      navigate('homework', { tab: 'tests' }, { force: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('common.unknownError'));
     } finally {
