@@ -27,6 +27,7 @@ export interface KanjiData {
   radical: number | null;
   significance: number;
   notes: Note[];
+  /** Source tags (jlpt:N5, wk:12) and free tags. */
   tags: string[];
 }
 
@@ -48,6 +49,8 @@ export interface VocabData {
   position: number;
   notes: Note[];
   anki_guid: string | null;
+  /** Source tags (genki:L03, jlpt:N5, wk:12) and free tags. Missing on entries saved before tags existed. */
+  tags?: string[];
 }
 
 export interface Lesson {

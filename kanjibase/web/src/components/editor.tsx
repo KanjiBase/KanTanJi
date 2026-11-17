@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiUrl, get, getGuestName, post, query, setGuestName } from "../api/client";
 import type {
@@ -177,6 +177,82 @@ function NotesEditor({ notes, onChange, disabled = false }: { notes: Note[]; onC
   );
 }
 
+/** Tags filled from the Genki / JLPT / WaniKani lists (kanjibase backfill-tags). */
+export const MANAGED_TAG = /^(genki|jlpt|wk):/;
+
+/** A tag as people read it: jlpt:N3 → JLPT N3, wk:13 → WaniKani level 13,
+ * genki:L03 → Genki lesson 3; free tags as written. */
+export function tagName(tag: string, t: (s: string, v?: Record<string, string | number>) => string): string {
+  const [source, value = ""] = tag.split(/:(.*)/s);
+  if (source === "jlpt" && value) return `JLPT ${value}`;
+  if (source === "wk" && /^\d+$/.test(value)) return t("WaniKani level {n}", { n: Number(value) });
+  if (source === "genki" && /^L\d+$/i.test(value)) return t("Genki lesson {n}", { n: Number(value.slice(1)) });
+  return tag;
+}
+
+/** Read-only tag chips; each opens the list of entries with that tag. Drawn as
+ * links (outlined) so they don't read as word properties (filled label chips). */
+export function TagChips({ tags }: { tags?: string[] }) {
+  const { t } = useI18n();
+  if (!tags?.length) return null;
+  return (
+    <span className="tag-chips">
+      {tags.map((tag) => (
+        <Link
+          key={tag}
+          to={`/?tag=${encodeURIComponent(tag)}`}
+          className={`tag-link ${MANAGED_TAG.test(tag) ? "managed" : ""}`}
+          title={`${t("Open every entry tagged {tag}", { tag })}${MANAGED_TAG.test(tag) ? ` · ${t("From the Genki / JLPT / WaniKani lists")}` : ""}`}
+        >
+          {tagName(tag, t)}
+        </Link>
+      ))}
+    </span>
+  );
+}
+
+/** Tag chips: list-managed ones highlighted, free tags typed in (Enter or comma adds). */
+export function TagsInput({ tags, onChange, disabled = false }: { tags: string[]; onChange: (v: string[]) => void; disabled?: boolean }) {
+  const { t } = useI18n();
+  const [draft, setDraft] = useState("");
+  const add = () => {
+    const tag = draft.trim().replace(/\s+/g, " ");
+    if (tag && !tags.includes(tag)) onChange([...tags, tag]);
+    setDraft("");
+  };
+  return (
+    <div className="row" style={{ gap: 4, alignItems: "center" }} aria-label={t("Tags")}>
+      {tags.map((tag) => (
+        <span key={tag} className={`pill ${MANAGED_TAG.test(tag) ? "indigo" : ""}`} title={MANAGED_TAG.test(tag) ? `${tag} · ${t("From the Genki / JLPT / WaniKani lists")}` : undefined}>
+          {tagName(tag, t)}
+          {!disabled && (
+            <button type="button" className="btn small ghost" style={{ padding: "0 2px", minHeight: 0 }} onClick={() => onChange(tags.filter((x) => x !== tag))} aria-label={t("Remove tag {tag}", { tag })}>
+              ✕
+            </button>
+          )}
+        </span>
+      ))}
+      {!disabled && (
+        <input
+          className="input"
+          style={{ width: 140 }}
+          value={draft}
+          placeholder={t("Add tag")}
+          aria-label={t("Add tag")}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={add}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === ",") {
+              e.preventDefault();
+              add();
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 function DictionarySuggestions({ tango, onPick }: { tango: string; onPick: (markup: string, irregular: boolean) => void }) {
   const { t } = useI18n();
   const word = useDebounced(surface(tango), 400);
@@ -322,10 +398,11 @@ export function WordEditor({
               type="button"
               className={`btn small ${d.labels.includes(label) ? "primary" : "ghost"}`}
               aria-pressed={d.labels.includes(label)}
+              title={t(`${label}.detail`) === `${label}.detail` ? undefined : t(`${label}.detail`)}
               disabled={row.removed}
               onClick={() => set({ labels: d.labels.includes(label) ? d.labels.filter((l) => l !== label) : [...d.labels, label] })}
             >
-              {label}
+              {t(label)}
             </button>
           ))}
         </div>
@@ -347,21 +424,28 @@ export function WordEditor({
           {open && !row.removed && (
             <div className="stack" style={{ gap: 6 }}>
               {d.examples.map((ex, i) => (
-                <div key={i} className="row" style={{ alignItems: "flex-start" }}>
-                  <input
-                    className="input jp"
-                    style={{ flex: 2, width: "auto" }}
-                    value={ex.text}
-                    placeholder={t("Example sentence")}
-                    onChange={(e) => set({ examples: d.examples.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })}
-                  />
-                  <input
-                    className="input"
-                    style={{ flex: 2, width: "auto" }}
-                    value={ex.translation}
-                    placeholder={t("Translation")}
-                    onChange={(e) => set({ examples: d.examples.map((x, j) => (j === i ? { ...x, translation: e.target.value } : x)) })}
-                  />
+                <div key={i} className="row example-edit" style={{ alignItems: "flex-start", flexWrap: "nowrap" }}>
+                  <div className="stack" style={{ gap: 4, flex: 1, minWidth: 0 }}>
+                    {ex.text && parse(ex.text).segments.some((s) => s.ruby) && (
+                      <div className="faint">
+                        <Ruby text={ex.text} />
+                      </div>
+                    )}
+                    <input
+                      className="input jp"
+                      value={ex.text}
+                      placeholder={t("Example sentence")}
+                      aria-label={t("Example sentence")}
+                      onChange={(e) => set({ examples: d.examples.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })}
+                    />
+                    <input
+                      className="input"
+                      value={ex.translation}
+                      placeholder={t("Translation")}
+                      aria-label={t("Translation")}
+                      onChange={(e) => set({ examples: d.examples.map((x, j) => (j === i ? { ...x, translation: e.target.value } : x)) })}
+                    />
+                  </div>
                   <button type="button" className="btn small ghost danger" onClick={() => set({ examples: d.examples.filter((_, j) => j !== i) })} aria-label={t("Remove example")}>
                     ✕
                   </button>
@@ -374,6 +458,7 @@ export function WordEditor({
                 <ImportanceSelect value={d.significance} onChange={(significance) => set({ significance })} />
               </div>
               <NotesEditor notes={d.notes} onChange={(notes) => set({ notes })} />
+              <TagsInput tags={d.tags ?? []} onChange={(tags) => set({ tags })} />
             </div>
           )}
           {issues.length > 0 && (
@@ -581,6 +666,10 @@ export function KanjiFields({ kanji, onChange, kanjidic }: { kanji: KanjiData; o
       <div className="stack" style={{ gap: 4 }}>
         <span className="muted">{t("Notes")}</span>
         <NotesEditor notes={kanji.notes} onChange={(notes) => onChange({ ...kanji, notes })} />
+      </div>
+      <div className="stack" style={{ gap: 4 }}>
+        <span className="muted">{t("Tags")}</span>
+        <TagsInput tags={kanji.tags ?? []} onChange={(tags) => onChange({ ...kanji, tags })} />
       </div>
     </div>
   );

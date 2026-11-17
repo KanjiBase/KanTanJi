@@ -26,6 +26,7 @@ from typing import Any
 from xml.etree import ElementTree as ET
 
 from kanjibase.domain import furigana
+from kanjibase.domain.tagging import TagIndex
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +54,8 @@ class ReferenceData:
     words: dict[str, dict[str, str]] = field(default_factory=dict)
     #: Kangxi number -> radical info incl. localised ``meaning``
     radicals: dict[int, dict[str, Any]] = field(default_factory=dict)
+    #: Genki / JLPT / WaniKani lists behind the managed tags (see ``tag_sources``)
+    tags: TagIndex = field(default_factory=TagIndex)
 
     @property
     def has_kanjidic(self) -> bool:
@@ -116,6 +119,9 @@ def load_reference(data_dir: Path, language: str = "cs") -> ReferenceData:
         data.words = _read_gz_json(external / FURIGANA_FILE)
     else:
         logger.warning("JmdictFurigana extract missing (%s) — word reading checks skipped.", external / FURIGANA_FILE)
+    from kanjibase.external.tag_sources import load_tag_index
+
+    data.tags = load_tag_index(external)
     return data
 
 

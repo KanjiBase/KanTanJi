@@ -3,8 +3,8 @@
 An import never writes directly: it produces the creates/updates/deletes that
 would make the database match the sheet, and those become an ordinary
 proposal. The sheet only owns the fields it can express — a re-import keeps
-English meanings, radical overrides, attached assets and, crucially, each word's
-Anki GUID.
+English meanings, radical overrides, attached assets, tags and, crucially, each
+word's Anki GUID.
 
 Modes:
 
@@ -28,6 +28,7 @@ from kanjibase.domain import furigana
 from kanjibase.domain.documents import EntityType, validate_document
 from kanjibase.domain.slugs import section_slugs, slugify
 from kanjibase.domain.state import ContentState, Item
+from kanjibase.domain.tagging import TagIndex
 from kanjibase.importers.sheet_rows import ParsedSheets, RowIssue
 from kanjibase.services.proposals import ChangeInput
 
@@ -199,10 +200,22 @@ class Planner:
                     self._emit(EntityType.collection, head, None)
 
 
-def plan_import(parsed: ParsedSheets, state: ContentState, *, language: str, mode: Mode = "merge") -> ImportPlan:
+def plan_import(
+    parsed: ParsedSheets,
+    state: ContentState,
+    *,
+    language: str,
+    mode: Mode = "merge",
+    tags: TagIndex | None = None,
+) -> ImportPlan:
+    """``tags``: the reference lists; created and updated entries get their
+    Genki / JLPT / WaniKani tags (only added, see :mod:`kanjibase.importers.tags`)."""
+    from kanjibase.importers.tags import tag_changes
+
     planner = Planner(state, language=language, mode=mode)
     planner.plan.issues.extend(parsed.issues)
     planner.kanji(parsed)
     planner.vocab(parsed)
     planner.collections(parsed)
+    planner.plan.changes = tag_changes(planner.plan.changes, tags)
     return planner.plan

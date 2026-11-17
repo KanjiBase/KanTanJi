@@ -32,3 +32,5 @@ kanjibase/web/dist/
 
 # other
 compares.txt
+*.dump
+kb-backup-*.tgz

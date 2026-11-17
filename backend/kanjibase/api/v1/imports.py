@@ -52,7 +52,7 @@ async def _read(files: list[UploadFile], settings) -> dict[str, Rows]:
 async def _plan(sheets: dict[str, Rows], mode: Mode, checks, settings) -> tuple[ImportPlan, Any, Any]:
     parsed = parse_sheets(sheets, language=settings.primary_language)
     state, _ = await checks.head()
-    plan = plan_import(parsed, state, language=settings.primary_language, mode=mode)
+    plan = plan_import(parsed, state, language=settings.primary_language, mode=mode, tags=checks.reference.tags)
     overlay = [
         Overlay(c.entity_id, c.entity_type, None if c.op is ChangeOp.delete else c.data)
         for c in plan.changes

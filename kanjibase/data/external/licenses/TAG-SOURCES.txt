@@ -1,0 +1,17 @@
+Tag lists (tags-*.json.gz)
+
+JLPT vocabulary levels
+  Jonathan Waller, JLPT Resources, http://www.tanos.co.uk/jlpt/ — Creative Commons BY.
+  Packaged as CSV by open-anki-jlpt-decks, https://github.com/jamsinclair/open-anki-jlpt-decks
+  Copyright (c) 2020 Jamie Sinclair — MIT License.
+
+JLPT kanji levels and WaniKani kanji levels
+  kanji-data, https://github.com/davidluzgouveia/kanji-data
+  Copyright (c) 2019 David Gouveia — MIT License.
+
+WaniKani vocabulary levels (only when built with WANIKANI_API_TOKEN)
+  WaniKani API, https://www.wanikani.com — subject to WaniKani's terms; such an
+  extract is for local use and is not to be committed or redistributed.
+
+Genki vocabulary
+  data/genki.csv in this repository.

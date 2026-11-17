@@ -151,7 +151,8 @@ async def test_autofix_proposes_safe_fixes_once(client, reviewer_headers):
     # The rest goes in one click, a delete included; the radical stays a person's call.
     r = await client.post("/checks/autofix", json={}, headers=ANON)
     assert r.status_code == 201, r.text
-    assert r.json()["counts"] == {"create": 0, "update": 0, "delete": 1}
+    # Updates: the source tags (tags.missing) of 一, 二 and the words.
+    assert r.json()["counts"]["create"] == 0 and r.json()["counts"]["delete"] == 1
     assert (await client.post(f"/proposals/{r.json()['id']}/merge", json={}, headers=reviewer_headers)).status_code == 200
     rules = {f["rule"] for f in (await client.get("/checks/health")).json()["findings"]}
     assert "kanji.radical_override" in rules and "vocab.duplicate" not in rules
