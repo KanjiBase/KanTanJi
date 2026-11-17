@@ -55,10 +55,11 @@ async def list_entities(
     type: EntityType = EntityType.kanji,
     q: str | None = None,
     keys: Annotated[list[str] | None, Query()] = None,
+    tag: Annotated[str | None, Query(description="A whole tag (genki:L04) or a namespace (genki).")] = None,
     offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
 ) -> dict[str, Any]:
-    rows, total = await content.search(type, query=q, keys=keys, offset=offset, limit=limit)
+    rows, total = await content.search(type, query=q, keys=keys, tag=tag, offset=offset, limit=limit)
     return {"total": total, "items": [entity_out(r) for r in rows]}
 
 

@@ -33,6 +33,34 @@ export function Ruby({ text, hidden = false }: { text: string; hidden?: boolean 
   );
 }
 
+/** Free text with furigana markup (notes): ruby line by line, so one broken
+ * line does not spoil the rest. */
+export function RubyText({ text }: { text: string }) {
+  const lines = text.split("\n");
+  return (
+    <>
+      {lines.map((line, i) => (
+        <span key={i}>
+          <Ruby text={line} />
+          {i < lines.length - 1 && "\n"}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** Word property (godan, fukisokuna…): its name, the explanation on hover —
+ * the same title / detail pair the generated decks show. */
+export function LabelChip({ label }: { label: string }) {
+  const t = useT();
+  const detail = t(`${label}.detail`);
+  return (
+    <span className={`label-chip ${label}`} title={detail === `${label}.detail` ? undefined : detail}>
+      {t(label)}
+    </span>
+  );
+}
+
 export function Reading({ value }: { value: string }) {
   const [stem, okuri] = value.split("・");
   return (

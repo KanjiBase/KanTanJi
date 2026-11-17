@@ -121,6 +121,49 @@ export function ImportPage() {
             </div>
           </div>
           <details className="panel">
+            <summary>{t("Sheet format")}</summary>
+            <div className="stack" style={{ marginTop: 8 }}>
+              <span>{t("Sheets have no header. Each row is a list of key | value cell pairs, in any order; its keys decide what the row is. Keys ignore case and a leading $.")}</span>
+              <code className="jp" style={{ whiteSpace: "pre-wrap" }}>
+                {[
+                  "kanji | 一 | imi | jedna, první | onyomi | イチ | kunyomi | ひと.つ",
+                  "kanji | 一 | tango | 一<いち>年<ねん>生<せい> | imi | prvák | raberu | meishi",
+                  "kanji | 動 | tango | 動<うご>かす | imi | hýbat | tsukaikata | 机<つくえ>を動<うご>かす。Hýbat stolem.",
+                  "ID | 1 | setto | První kandži | kijutsu | popis sady",
+                  "ID | 1 | subid | 3 | setto | Lekce 3 | junban | 3 | IDS | 一, 二, 三",
+                ].join("\n")}
+              </code>
+              <table className="table">
+                <tbody>
+                  {(
+                    [
+                      ["kanji", t("Kanji row: one character. In a word row, the kanji the word belongs to.")],
+                      ["imi", t("Meaning.")],
+                      ["onyomi, kunyomi", t("Readings, separated by , or 、. A dot marks okurigana (ひと.つ becomes ひと・つ). May repeat.")],
+                      ["tango", t("Word row. Furigana in brackets after each kanji: 漢<かん>字<じ>, or for a whole group: <大人><おとな>.")],
+                      ["anchor", t("Kanji a word written without kanji is taught with (see below).")],
+                      ["raberu", t("Word label, may repeat: {labels}. Other values become notes.", { labels: "ichidan, godan, tadoushi, jidoushi, suru, i, na, fukisokuna, meishi" })],
+                      ["tsukaikata", t("Example sentence, may repeat. The translation follows the last 。")],
+                      ["ID, setto, kijutsu", t("Set row: set ID, name and description.")],
+                      ["ID, subid, setto, junban, IDS", t("Lesson row: set ID, lesson key, name, order (number) and its kanji separated by commas.")],
+                      [t("any other key"), t("Note labelled with the key. A last cell without a value is a note without a label; <br> breaks a line.")],
+                    ] as const
+                  ).map(([k, d]) => (
+                    <tr key={k}>
+                      <td>
+                        <code>{k}</code>
+                      </td>
+                      <td>{d}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <span>{t("Trailing dashes on a key lower importance: tango- and tango-- are less important words, onyomi- / kunyomi- minor readings, a note key with - a minor note. kanji-, setto- and subid- hide the entry from published material.")}</span>
+              <span>{t("Prefix a key with [md] to write its value in Markdown, e.g. [md]備考.")}</span>
+              <span className="faint">{t("Keys other than readings, raberu, tsukaikata and notes may appear only once per row. A known key with no value is skipped; a value that is itself a known key counts as a missing value. Rows with a radical key are ignored, radicals come from KANJIDIC2. Delimiter (comma, semicolon or tab) and encoding are detected automatically.")}</span>
+            </div>
+          </details>
+          <details className="panel">
             <summary>{t("Words without kanji")}</summary>
             <div className="stack" style={{ marginTop: 8 }}>
               <span>{t("Leave out the kanji key for a word written without kanji:")}</span>

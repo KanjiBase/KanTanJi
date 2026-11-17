@@ -171,6 +171,7 @@ What they cover:
   capitalised word is likely a name or a place), stray whitespace, mixed
   bracket widths.
 * **Structure:**
+  * a kanji with no words (neither written with it nor anchored to it);
   * a word that does not contain its kanji;
   * a word under an undefined kanji;
   * a section of an ordering listing an undefined kanji;
@@ -189,6 +190,9 @@ reference data is kept in the repository as compact gzipped JSON in
 | `kanjidic.json.gz` | KANJIDIC2 (EDRDG) | CC BY-SA 4.0 |
 | `jmdict-furigana.json.gz` | JmdictFurigana (Doublevil), from JMdict | CC BY-SA 4.0 |
 | `hanzi-writer-ja.json.gz` | hanzi-writer-data-ja (mnako), from AnimCJK — stroke order for 3,821 characters | Arphic Public License, text in `data/external/licenses/` |
+| `tags-genki.json.gz` | `data/genki.csv` (Genki I + II vocabulary, lessons 0–23) | — |
+| `tags-jlpt.json.gz` | JLPT N5–N1: Jonathan Waller's lists (tanos.co.uk) via open-anki-jlpt-decks; kanji levels from kanji-data | CC BY / MIT |
+| `tags-wanikani.json.gz` | WaniKani levels: kanji from kanji-data; vocabulary from the WaniKani API (token) | MIT (kanji); vocabulary not redistributable — do not commit an extract built with a token |
 
 The old KanTanJi repository pulled the stroke data in as a git submodule; here
 it is compiled into one file instead (built from upstream commit `d0cd248`,
@@ -196,6 +200,53 @@ it is compiled into one file instead (built from upstream commit `d0cd248`,
 `python -m kanjibase.cli reference build` — it downloads the sources (or takes
 local copies via `--kanjidic`, `--furigana`, `--strokes <checkout>`). The
 dictionary attribution is shown in the UI and in exports.
+
+### Source tags: Genki, JLPT, WaniKani
+
+Kanji and words carry `tags`: managed ones filled from the lists above —
+`genki:L00`…`genki:L23`, `jlpt:N5`…`jlpt:N1`, `wk:1`…`wk:60` — plus any
+free tags typed in the editor. Words match a list by spelling *and* reading,
+so 時 (じ) and 時 (とき) never share tags. Tagging only ever adds: tags are not
+sheet-owned (re-imports keep them), and managed tags the lists stop supporting
+are reported by the `tags.stale` check, never removed. A namespace whose list
+is not installed is left alone.
+
+`data/genki.csv` is `reading,spelling,English,lesson[,Czech[,kanji spelling]]`.
+The Czech column is filled for the words the import creates. The kanji
+spelling column is for words Genki writes in kana (`やせる` -> `痩せる`): such
+a word is matched under that spelling too, and is created under its kanji when
+one has an entry — otherwise it stays a kana word. Kanji a word needs are
+added first like any other kanji (a sheet import); without one the word is
+skipped, or kept in kana.
+
+A word goes under the first of its kanji that has no words yet, else the first
+that has an entry, so a kanji added for a Genki word gets it (大丈夫 -> 丈).
+
+```bash
+# compile the lists (WANIKANI_API_TOKEN adds WaniKani vocabulary)
+python -m kanjibase.cli reference tags --genki ../data/genki.csv --jlpt --wanikani
+# create the Genki words the database lacks; the report also names words other
+# lists place in Genki that genki.csv is missing
+python -m kanjibase.cli import-genki ../data/genki.csv --dry-run --report genki-report.csv
+python -m kanjibase.cli import-genki ../data/genki.csv [--allow-orphans] --merge-as <reviewer>
+# re-place words an earlier run created after revision REV (the last one before
+# it): move them to the kanji this run would pick, delete copies of words that
+# were there before; their meanings, tags and edits are kept
+python -m kanjibase.cli import-genki ../data/genki.csv --repair-since REV --dry-run --report repair.csv
+# tag everything already there (idempotent; second run changes nothing)
+python -m kanjibase.cli backfill-tags --dry-run --verbose
+python -m kanjibase.cli backfill-tags --merge-as <reviewer>
+```
+
+From then on every sheet import tags what it creates or updates, and the
+`tags.missing` check (with a safe fix) catches entries added in the editor.
+
+**Listing by tag.** The *Kanji* page has a tag filter (a Genki lesson, a JLPT
+level, a WaniKani level, or a whole list): it lists the matching words in
+lesson / level order, kana words included. Tag chips on kanji and words link
+to the same list. API: `GET /db/api/v1/entities?type=vocab&tag=genki:L04` —
+`tag` is a whole tag (case-insensitive) or a namespace (`genki`), and combines
+with `q`.
 
 ## Output: packs
 

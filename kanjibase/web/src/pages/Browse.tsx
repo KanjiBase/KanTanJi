@@ -5,10 +5,21 @@ import { get, query } from "../api/client";
 import type { CollectionData, Entity, Health, KanjiData, Page, Severity, VocabData } from "../api/types";
 import { useI18n } from "../i18n";
 import { Empty, ErrorBox, Loading, Ruby } from "../components/ui";
+import { TagChips } from "../components/editor";
 
 const RANK: Record<Severity, number> = { error: 0, warning: 1, info: 2 };
 /** Words shown under a search; the rest are reached through their kanji. */
 const WORD_LIMIT = 50;
+/** Words shown for a tag: the API's page maximum, enough for any Genki lesson or JLPT level. */
+const TAG_WORD_LIMIT = 1000;
+
+const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+/** The source-list tags offered in the filter (``backfill-tags`` fills them). */
+const TAG_GROUPS: [string, string, [string, string][]][] = [
+  ["Genki", "genki", range(0, 23).map((n) => [`genki:L${String(n).padStart(2, "0")}`, `Genki L${String(n).padStart(2, "0")}`])],
+  ["JLPT", "jlpt", [5, 4, 3, 2, 1].map((n) => [`jlpt:N${n}`, `JLPT N${n}`])],
+  ["WaniKani", "wk", range(1, 60).map((n) => [`wk:${n}`, `WaniKani ${n}`])],
+];
 
 export function useHealthByKanji() {
   const health = useQuery({ queryKey: ["health"], queryFn: () => get<Health>("/checks/health") });
@@ -36,6 +47,7 @@ export function BrowsePage() {
   const collectionId = params.get("ordering") ?? "";
   const lessonKey = params.get("section") ?? "";
   const onlyIssues = params.get("issues") === "1";
+  const tag = params.get("tag") ?? "";
 
   const collections = useQuery({
     queryKey: ["entities", "collection"],
@@ -49,13 +61,13 @@ export function BrowsePage() {
   }, [course, lessonKey]);
 
   const kanji = useQuery({
-    queryKey: ["entities", "kanji", q],
-    queryFn: () => get<Page<Entity<KanjiData>>>(`/entities${query({ type: "kanji", q, limit: 1000 })}`),
+    queryKey: ["entities", "kanji", q, tag],
+    queryFn: () => get<Page<Entity<KanjiData>>>(`/entities${query({ type: "kanji", q, tag, limit: 1000 })}`),
   });
   const words = useQuery({
-    queryKey: ["entities", "vocab", q],
-    queryFn: () => get<Page<Entity<VocabData>>>(`/entities${query({ type: "vocab", q, limit: WORD_LIMIT })}`),
-    enabled: !!q,
+    queryKey: ["entities", "vocab", q, tag],
+    queryFn: () => get<Page<Entity<VocabData>>>(`/entities${query({ type: "vocab", q, tag, limit: tag ? TAG_WORD_LIMIT : WORD_LIMIT })}`),
+    enabled: !!q || !!tag,
   });
   const issues = useHealthByKanji();
 
@@ -105,7 +117,7 @@ export function BrowsePage() {
             placeholder={t("Search a kanji, word, reading (also romaji) or meaning")}
             aria-label={t("Search")}
           />
-          <select className="select" style={{ flex: "1 1 160px", width: "auto" }} value={collectionId} onChange={(e) => set("ordering", e.target.value)} aria-label={t("Ordering")}>
+          <select className="select" style={{ flex: "1 1 160px", width: "auto", maxWidth: "100%" }} value={collectionId} onChange={(e) => set("ordering", e.target.value)} aria-label={t("Ordering")}>
             <option value="">{t("All orderings")}</option>
             {collections.data?.items.map((c) => (
               <option key={c.id} value={c.id}>
@@ -114,7 +126,7 @@ export function BrowsePage() {
             ))}
           </select>
           {course && (
-            <select className="select" style={{ flex: "1 1 140px", width: "auto" }} value={lessonKey} onChange={(e) => set("section", e.target.value)} aria-label={t("Section")}>
+            <select className="select" style={{ flex: "1 1 140px", width: "auto", maxWidth: "100%" }} value={lessonKey} onChange={(e) => set("section", e.target.value)} aria-label={t("Section")}>
               <option value="">{t("All sections")}</option>
               {[...course.data.lessons].sort((a, b) => a.order - b.order).map((l) => (
                 <option key={l.key} value={l.key}>
@@ -123,6 +135,20 @@ export function BrowsePage() {
               ))}
             </select>
           )}
+          <select className="select" style={{ flex: "1 1 140px", width: "auto" }} value={tag} onChange={(e) => set("tag", e.target.value)} aria-label={t("Tag")}>
+            <option value="">{t("All tags")}</option>
+            {TAG_GROUPS.map(([label, namespace, tags]) => (
+              <optgroup key={namespace} label={label}>
+                <option value={namespace}>{t("{list}: all", { list: label })}</option>
+                {tags.map(([value, name]) => (
+                  <option key={value} value={value}>
+                    {name}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+            {tag && !TAG_GROUPS.some(([, ns, tags]) => ns === tag || tags.some(([v]) => v === tag)) && <option value={tag}>{tag}</option>}
+          </select>
           <label className="check">
             <input type="checkbox" checked={onlyIssues} onChange={(e) => set("issues", e.target.checked ? "1" : "")} />
             {t("Only with issues")}
@@ -135,8 +161,8 @@ export function BrowsePage() {
       {kanji.isLoading ? (
         <Loading />
       ) : !shown.length ? (
-        <Empty>
-          {q || keys || onlyIssues ? t("No kanji match these filters.") : t("No kanji yet. Import your sheets or add the first kanji.")}
+        tag && (words.isLoading || !!words.data?.items.length) ? null : <Empty>
+          {q || keys || onlyIssues || tag ? t("No kanji match these filters.") : t("No kanji yet. Import your sheets or add the first kanji.")}
         </Empty>
       ) : (
         <>
@@ -159,7 +185,7 @@ export function BrowsePage() {
         </>
       )}
 
-      {q && !!words.data?.items.length && (
+      {(q || tag) && !!words.data?.items.length && (
         <>
           <h2>{t("Words")}</h2>
           <p className="faint">
@@ -181,8 +207,8 @@ export function BrowsePage() {
                       </td>
                       <td>
                         <div>{w.data.meaning[lang] ?? Object.values(w.data.meaning)[0]}</div>
-                        <div className="faint" lang="ja">
-                          {home ?? t("Without kanji")}
+                        <div className="faint">
+                          <span lang="ja">{home ?? t("Without kanji")}</span> <TagChips tags={w.data.tags} />
                         </div>
                       </td>
                     </tr>

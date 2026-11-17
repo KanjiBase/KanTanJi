@@ -50,6 +50,19 @@ def test_kanji_absent_offers_anchor_for_kana_word(reference):
     assert findings([K(), V("一", "二<に>")], reference, "vocab.kanji_absent")[0].fix is None
 
 
+def test_kanji_without_words(reference):
+    [f] = findings([K("一"), K("二"), V("一", "一<いち>")], reference, "kanji.no_words")
+    assert f.severity is Severity.error and "二" in f.message
+    assert not findings([K("二"), V(None, "ふたつ", anchor="二")], reference, "kanji.no_words")
+
+
+def test_kanji_with_one_word(reference):
+    [f] = findings([K("一"), K("二"), V("一", "一<いち>"), V("一", "一<ひと>つ"), V("二", "二<に>")], reference, "kanji.one_word")
+    assert f.severity is Severity.warning and "二" in f.message
+    assert len(findings([K("二"), V(None, "ふたつ", anchor="二")], reference, "kanji.one_word")) == 1
+    assert not findings([K("二")], reference, "kanji.one_word")  # no words: kanji.no_words
+
+
 def test_kanji_required(reference):
     assert len(findings([V(None, "一<いち>")], reference, "vocab.kanji_required")) == 1
     assert not findings([V(None, "あっさり")], reference, "vocab.kanji_required")

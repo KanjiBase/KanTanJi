@@ -9,10 +9,14 @@
     python -m kanjibase.cli worker
     python -m kanjibase.cli publish                           # build the public downloads now
     python -m kanjibase.cli backfill-slugs --merge-as admin   # store link names, so renames keep them
+    python -m kanjibase.cli reference tags --genki ../data/genki.csv --jlpt --wanikani
+    python -m kanjibase.cli import-genki ../data/genki.csv --dry-run --report genki-report.csv
+    python -m kanjibase.cli backfill-tags --dry-run           # Genki / JLPT / WaniKani tags, add-only
 
 ``import-sheets`` reads ``KANJIBASE_GOOGLE_SERVICE`` (service-account JSON) and
 ``KANJIBASE_GOOGLE_FOLDER`` (Drive folder id); the old ``GOOGLE_SERVICE`` /
-``FOLDER_ID`` names work too.
+``FOLDER_ID`` names work too. ``reference tags --wanikani`` reads
+``WANIKANI_API_TOKEN`` (without it only kanji get WaniKani levels).
 """
 
 from __future__ import annotations
@@ -78,7 +82,9 @@ async def _import(sheets: dict, args, source: ProposalSource) -> None:
         reference = get_reference(settings.data_dir, settings.primary_language)
         checks = CheckService(content, SuppressionRepository(session), reference, language=settings.primary_language)
         parsed = parse_sheets(sheets, language=settings.primary_language)
-        plan = plan_import(parsed, await content.load_state(), language=settings.primary_language, mode=args.mode)
+        plan = plan_import(
+            parsed, await content.load_state(), language=settings.primary_language, mode=args.mode, tags=reference.tags
+        )
         for issue in plan.issues:
             print(f"  [{issue.severity}] {issue.sheet} row {issue.row}: {issue.message}")
         print(f"Changes: {json.dumps(plan.stats()['changes'], ensure_ascii=False)}")
@@ -187,6 +193,7 @@ async def _backfill_sheets(args) -> None:
     """Add what older imports of these sheets lost; never overwrites (see importers.backfill)."""
     from kanjibase.external.reference import get_reference
     from kanjibase.importers.backfill import plan_backfill
+    from kanjibase.importers.tags import tag_changes
 
     settings = get_settings()
     sheets = {}
@@ -199,6 +206,7 @@ async def _backfill_sheets(args) -> None:
             if issue.severity != "info":
                 print(f"  [{issue.severity}] {issue.sheet} row {issue.row}: {issue.message}")
         plan = plan_backfill(parsed, await content.load_state(), language=settings.primary_language)
+        plan.changes = tag_changes(plan.changes, get_reference(settings.data_dir, settings.primary_language).tags)
         for kind, items in plan.added.items():
             print(f"{kind} ({len(items)}):")
             for item in items:
@@ -229,6 +237,111 @@ async def _backfill_sheets(args) -> None:
             print(f"Merged as revision {await service.merge(proposal, author)}")
 
 
+async def _open_proposal(session, content, args, *, name: str, title: str, description: str, changes, source) -> None:
+    """Open a proposal with ``changes``; merge it when ``--merge-as`` names a reviewer."""
+    from kanjibase.external.reference import get_reference
+
+    settings = get_settings()
+    user = await UserRepository(session).by_username(args.merge_as) if args.merge_as else None
+    if args.merge_as and user is None:
+        sys.exit(f"No user {args.merge_as!r}")
+    reference = get_reference(settings.data_dir, settings.primary_language)
+    checks = CheckService(content, SuppressionRepository(session), reference, language=settings.primary_language)
+    service = ProposalService(ProposalRepository(session), content, ContentService(content, reference), checks, settings)
+    author = Author(user=user, name=name)
+    proposal = await service.create(title=title, description=description, changes=changes, author=author, source=source)
+    print(f"Opened proposal #{proposal.id}")
+    if user is not None:
+        print(f"Merged as revision {await service.merge(proposal, author)}")
+
+
+async def _backfill_tags(args) -> None:
+    """Add Genki / JLPT / WaniKani tags to every kanji and word; never removes one."""
+    from kanjibase.external.reference import get_reference
+    from kanjibase.importers.tags import plan_tag_backfill
+
+    settings = get_settings()
+    index = get_reference(settings.data_dir, settings.primary_language).tags
+    if not index:
+        sys.exit("No tag lists installed - run `kanjibase reference tags` first.")
+    print(f"Tag lists installed: {', '.join(sorted(index.namespaces))}")
+    async with session_scope() as session:
+        content = ContentRepository(session)
+        plan = plan_tag_backfill(await content.load_state(), index)
+        print(plan.summary())
+        if args.verbose and plan.stale:
+            print("Tags the lists do not support (fix by hand if wrong):")
+            for line in plan.stale:
+                print(f"  {line}")
+        if args.dry_run or not plan.changes:
+            return
+        await _open_proposal(
+            session,
+            content,
+            args,
+            name="backfill-tags",
+            title=args.title or "Štítky Genki / JLPT / WaniKani",
+            description="Written by kanjibase backfill-tags: only adds tags from the reference lists; "
+            "existing tags are kept.\n\n" + plan.summary(),
+            changes=plan.changes,
+            source=ProposalSource.api,
+        )
+
+
+async def _import_genki(args) -> None:
+    """Create the Genki words the database lacks; report on the whole list."""
+    from kanjibase.external.reference import get_reference
+    from kanjibase.external.tag_sources import load_genki_hints, parse_genki
+    from kanjibase.importers.genki import plan_genki_import, write_report
+
+    settings = get_settings()
+    reference = get_reference(settings.data_dir, settings.primary_language)
+    genki = parse_genki(Path(args.file).read_text(encoding="utf-8-sig"))
+    async with session_scope() as session:
+        content = ContentRepository(session)
+        own: set[str] = set()
+        if args.repair_since is not None:
+            from sqlalchemy import select
+
+            from kanjibase.db.models import Entity
+
+            rows = await session.execute(
+                select(Entity.id).where(Entity.type == EntityType.vocab.value, Entity.created_revision_id > args.repair_since)
+            )
+            own = set(rows.scalars().all())
+            print(f"Words created after revision {args.repair_since}: {len(own)}")
+        plan = plan_genki_import(
+            genki,
+            await content.load_state(),
+            reference,
+            language=settings.primary_language,
+            genki_hints=load_genki_hints(settings.external_dir),
+            tags=reference.tags,
+            allow_orphans=args.allow_orphans,
+            own=own,
+        )
+        print(plan.summary())
+        print("Per lesson:")
+        for lesson, counts in plan.per_lesson().items():
+            print(f"  L{lesson:02d}: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
+        if args.report:
+            write_report(plan, Path(args.report))
+            print(f"Report written to {args.report}")
+        if args.dry_run or not plan.changes:
+            return
+        await _open_proposal(
+            session,
+            content,
+            args,
+            name="import-genki",
+            title=args.title or "Slovíčka Genki I + II",
+            description="Written by kanjibase import-genki: words of Genki I + II missing from the database. "
+            "Czech meanings come from the list's fifth column, English from the third.\n\n" + plan.summary(),
+            changes=plan.changes,
+            source=ProposalSource.csv,
+        )
+
+
 async def _publish(_args) -> None:
     from kanjibase.services.publishing import publish_once
 
@@ -244,6 +357,23 @@ async def _worker(_args) -> None:
 
 def _reference(args) -> None:
     from kanjibase.external.reference import build_reference
+
+    if args.action == "tags":
+        from kanjibase.external.tag_sources import build_tag_sources
+
+        if not (args.genki or args.jlpt or args.wanikani):
+            sys.exit("Name at least one list: --genki PATH, --jlpt, --wanikani")
+        written = build_tag_sources(
+            get_settings().data_dir,
+            genki_path=Path(args.genki) if args.genki else None,
+            jlpt=args.jlpt,
+            jlpt_dir=Path(args.jlpt_dir) if args.jlpt_dir else None,
+            kanji_data_path=Path(args.kanji_data) if args.kanji_data else None,
+            wanikani=args.wanikani,
+            wanikani_token=os.environ.get("WANIKANI_API_TOKEN"),
+        )
+        print("Tag lists written:", ", ".join(written))
+        return
 
     build_reference(
         get_settings().data_dir,
@@ -304,11 +434,39 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--merge-as", help="Merge right away as this reviewer; otherwise the proposal stays open.")
     p.set_defaults(run=_backfill_sheets)
 
+    p = sub.add_parser("backfill-tags", help="Add Genki / JLPT / WaniKani tags to existing kanji and words.")
+    p.add_argument("--title")
+    p.add_argument("--dry-run", action="store_true", help="Only print what would be added.")
+    p.add_argument("--verbose", action="store_true", help="List tags the lists do not support.")
+    p.add_argument("--merge-as", help="Merge right away as this reviewer; otherwise the proposal stays open.")
+    p.set_defaults(run=_backfill_tags)
+
+    p = sub.add_parser("import-genki", help="Create Genki I + II words the database lacks.")
+    p.add_argument("file", help="data/genki.csv")
+    p.add_argument("--title")
+    p.add_argument("--dry-run", action="store_true", help="Only report.")
+    p.add_argument("--report", help="Write a CSV report (one line per word) here.")
+    p.add_argument("--allow-orphans", action="store_true", help="Also create words whose kanji have no entry yet.")
+    p.add_argument(
+        "--repair-since",
+        type=int,
+        metavar="REVISION",
+        help="Re-place words an earlier run created after this revision: move them to the kanji this run "
+        "would pick, delete copies of words that were already there.",
+    )
+    p.add_argument("--merge-as", help="Merge right away as this reviewer; otherwise the proposal stays open.")
+    p.set_defaults(run=_import_genki)
+
     p = sub.add_parser("reference")
-    p.add_argument("action", choices=["build"])
+    p.add_argument("action", choices=["build", "tags"])
     p.add_argument("--kanjidic", help="Local kanjidic2.xml(.gz) instead of downloading.")
     p.add_argument("--furigana", help="Local JmdictFurigana.json instead of downloading.")
     p.add_argument("--strokes", help="Local hanzi-writer-data-ja checkout instead of downloading.")
+    p.add_argument("--genki", help="tags: the Genki list (data/genki.csv).")
+    p.add_argument("--jlpt", action="store_true", help="tags: JLPT levels (downloaded unless --jlpt-dir).")
+    p.add_argument("--jlpt-dir", help="tags: folder with n1.csv ... n5.csv from open-anki-jlpt-decks.")
+    p.add_argument("--kanji-data", help="tags: local kanji-data kanji.json instead of downloading.")
+    p.add_argument("--wanikani", action="store_true", help="tags: WaniKani levels (vocabulary needs WANIKANI_API_TOKEN).")
     p.set_defaults(run=None)
 
     args = parser.parse_args(argv)
