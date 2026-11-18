@@ -645,6 +645,8 @@ export const cs: Dictionary = {
   'offline.banner':
     'Offline — vše, co uděláte, se uloží v zařízení a synchronizuje se po připojení.',
   'offline.pinnedBanner': 'Offline režim je připnutý. Vypněte ho v Nastavení pro připojení.',
+  'offline.hide': 'Skrýt oznámení o offline režimu',
+  'offline.show': 'Offline — zobrazit oznámení',
   'offline.noSavedDeck': 'Tento balíček ještě není stažený. Stačí se jednou připojit.',
   'offline.notEnoughData': 'Tento balíček nemá dost slov pro toto cvičení.',
   'offline.sessionExpired': 'Tato offline relace už není dostupná. Začněte novou.',

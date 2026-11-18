@@ -644,6 +644,8 @@ export const en = {
 
   'offline.banner': 'Offline — everything you do is saved on this device and syncs when you reconnect.',
   'offline.pinnedBanner': 'Offline mode is pinned on. Turn it off in Settings to reconnect.',
+  'offline.hide': 'Hide the offline notice',
+  'offline.show': 'Offline — show the notice',
   'offline.noSavedDeck': 'This deck has not been downloaded yet. Connect once and it will be.',
   'offline.notEnoughData': 'That deck does not have enough words for this exercise.',
   'offline.sessionExpired': 'This offline session is no longer available. Start a new one.',

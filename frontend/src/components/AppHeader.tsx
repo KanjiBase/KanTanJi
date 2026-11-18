@@ -12,6 +12,7 @@ import { radius, spacing, useAppTheme, useTheme } from '../theme';
 import BambooBadge from './Bamboo';
 import Button from './Button';
 import Dialog from './Dialog';
+import OfflineIcon from './OfflineIcon';
 import SignOutIcon from './SignOutIcon';
 
 const androidStatusBarHeight = Platform.OS === 'android' ? StatusBar.currentHeight ?? 0 : 0;
@@ -19,6 +20,9 @@ const androidStatusBarHeight = Platform.OS === 'android' ? StatusBar.currentHeig
 type Props = {
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
+  /** The offline notice was closed; the bar shows an icon for it instead. */
+  offlineHidden: boolean;
+  onShowOffline: () => void;
 };
 
 /**
@@ -28,7 +32,7 @@ type Props = {
  * stays the same height whatever the user's role, and practice is only ever
  * reached by choosing a deck.
  */
-export default function AppHeader({ sidebarOpen, onToggleSidebar }: Props) {
+export default function AppHeader({ sidebarOpen, onToggleSidebar, offlineHidden, onShowOffline }: Props) {
   const { palette } = useTheme();
   const { isDark, toggleDark } = useAppTheme();
   const { t } = useI18n();
@@ -106,15 +110,21 @@ export default function AppHeader({ sidebarOpen, onToggleSidebar }: Props) {
         </View>
 
         <View style={styles.right}>
-          <Pressable
-            accessibilityRole="switch"
-            accessibilityState={{ checked: isDark }}
-            accessibilityLabel={t('settings.appearance')}
-            onPress={toggleDark}
-            style={[styles.iconButton, { backgroundColor: palette.surfaceAlt }]}
-          >
-            <Text style={styles.icon}>{isDark ? '☀️' : '🌙'}</Text>
-          </Pressable>
+          {/* Offline, with the notice under the bar closed: tapping opens it again. */}
+          {!isOnline && offlineHidden ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('offline.show')}
+              onPress={onShowOffline}
+              style={[
+                styles.iconButton,
+                { backgroundColor: palette.warningSoft, borderWidth: 1, borderColor: palette.warning },
+              ]}
+            >
+              <OfflineIcon color={palette.warning} gap={palette.warningSoft} />
+            </Pressable>
+          ) : null}
+
 
           {/* Shown only when there is something to say, so a synced app has a
               quiet header. Tapping it syncs now — the manual sync for when the
@@ -130,7 +140,17 @@ export default function AppHeader({ sidebarOpen, onToggleSidebar }: Props) {
                 {syncLabel}
               </Text>
             </Pressable>
-          ) : null}
+          ) : null}          
+          
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityState={{ checked: isDark }}
+            accessibilityLabel={t('settings.appearance')}
+            onPress={toggleDark}
+            style={[styles.iconButton, { backgroundColor: palette.surfaceAlt }]}
+          >
+            <Text style={styles.icon}>{isDark ? '☀️' : '🌙'}</Text>
+          </Pressable>
 
           {isAuthenticated && garden ? (
             <Pressable onPress={() => navigate('garden')} accessibilityRole="link">

@@ -7,7 +7,7 @@ import AppSidebar from './src/components/AppSidebar';
 import OfflineBanner from './src/components/OfflineBanner';
 import { AuthProvider } from './src/context/AuthContext';
 import { GardenProvider } from './src/context/GardenContext';
-import { NetworkProvider } from './src/context/NetworkContext';
+import { NetworkProvider, useNetwork } from './src/context/NetworkContext';
 import { SyncProvider } from './src/context/SyncContext';
 import { useResponsive } from './src/hooks/useResponsive';
 import { I18nProvider } from './src/i18n';
@@ -25,14 +25,24 @@ function AppShell() {
   const [sidebarOpen, setSidebarOpen] = useState(!isCompact);
   useEffect(() => setSidebarOpen(!isCompact), [isCompact]);
 
+  // The offline notice, closed by the user: the header then shows an icon
+  // instead. Only for this spell offline — the next one shows the notice again.
+  const { isOnline } = useNetwork();
+  const [offlineHidden, setOfflineHidden] = useState(false);
+  useEffect(() => {
+    if (isOnline) setOfflineHidden(false);
+  }, [isOnline]);
+
   return (
     <View style={[styles.root, { backgroundColor: palette.background }]}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
       <AppHeader
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((open) => !open)}
+        offlineHidden={offlineHidden}
+        onShowOffline={() => setOfflineHidden(false)}
       />
-      <OfflineBanner />
+      <OfflineBanner offlineHidden={offlineHidden} onHideOffline={() => setOfflineHidden(true)} />
       <View style={styles.body}>
         <AppSidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
         <View style={styles.content}>
