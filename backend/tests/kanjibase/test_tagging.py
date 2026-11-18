@@ -273,3 +273,14 @@ def test_same_kana_with_other_kanji_is_another_word(reference):
     (change,) = plan.changes
     assert change.entity_id == "c1" and change.data["kanji"] == "側"
     assert change.data["meaning"] == {"cs": "vedle", "en": "near"} and change.data["tags"] == ["genki:L04", "mine"]
+
+
+def test_respelled_genki_words_keep_tags_of_kana_list_entries():
+    head = "expression,reading,meaning,tags,guid\n"
+    jlpt = {5: head + "いくら,いくら,how much,,a\n", 1: head + "かく,かく,thus,,b\n", 3: head + "描く,かく,to draw,,c\n"}
+    genki = "いくら,,how much,2,kolik,幾ら\nかく,,to draw,15,kreslit,描く\n"
+    index = TagIndex.from_sources([compile_genki(genki), compile_jlpt(jlpt, {})])
+    assert index.for_word("幾<いく>ら") == {"genki:L02", "jlpt:N5"}
+    # the list has 描く itself: its kana かく (another word) does not count
+    assert index.for_word("描<か>く") == {"genki:L15", "jlpt:N3"}
+    assert index.stale("vocab", {"tango": "幾<いく>ら", "tags": ["jlpt:N5"]}) == []

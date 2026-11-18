@@ -136,6 +136,9 @@ class TagIndex:
     words: dict[tuple[str, str], set[str]] = field(default_factory=lambda: defaultdict(set))
     #: Namespaces whose list is installed; only those are tagged or reported.
     namespaces: set[str] = field(default_factory=set)
+    #: Kanji spelling -> kana spelling of the same word (from genki.csv, which
+    #: knows that its やせる is 痩せる): lists that write the word in kana still count.
+    aliases: dict[tuple[str, str], set[tuple[str, str]]] = field(default_factory=lambda: defaultdict(set))
 
     @classmethod
     def from_sources(cls, sources: Iterable[dict[str, Any]]) -> TagIndex:
@@ -151,6 +154,8 @@ class TagIndex:
             self.kanji[char].update(tags)
         for surface, reading, tags in source.get("words", []):
             self.words[(surface, reading)].update(tags)
+        for surface, reading, kana in source.get("aliases", []):
+            self.aliases[(surface, reading)].add((kana, reading))
 
     def __bool__(self) -> bool:
         return bool(self.namespaces)
@@ -158,8 +163,18 @@ class TagIndex:
     # -- lookups -----------------------------------------------------------
     def for_word(self, tango: str) -> set[str]:
         """Tags of the word with this spelling *and* reading — a spelling alone
-        is not enough (時 read じ and 時 read とき are different list entries)."""
-        return set(self.words.get(word_key(tango), ()))
+        is not enough (時 read じ and 時 read とき are different list entries).
+
+        A word Genki writes in kana but the database in kanji (やせる / 痩せる)
+        also takes the kana entry's tags — only from a list that has no entry
+        for the kanji spelling, so 描く keeps JLPT's 描く and never gets the
+        unrelated kana かく."""
+        key = word_key(tango)
+        tags = set(self.words.get(key, ()))
+        own = {namespace_of(tag) for tag in tags}
+        for alias in self.aliases.get(key, ()):
+            tags.update(t for t in self.words.get(alias, ()) if namespace_of(t) not in own and namespace_of(t) != "genki")
+        return tags
 
     def expected(self, entity_type: str, data: dict[str, Any]) -> set[str]:
         if entity_type == "kanji":

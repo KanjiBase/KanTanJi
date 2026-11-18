@@ -71,7 +71,37 @@ export function useDebounced<T>(value: T, ms: number): T {
   return out;
 }
 
-const IMPORTANCE = ["normal", "advanced (−)", "rare (−−)"];
+export const IMPORTANCE = ["normal", "advanced (−)", "rare (−−)"];
+
+/** What each importance level means, and how the sheet writes it (trailing dashes on the key). */
+const IMPORTANCE_HELP = [
+  "Core word, learn it with the kanji.",
+  "Less important word: one dash in the sheet (tango-).",
+  "Rare word: two dashes in the sheet (tango--).",
+];
+
+/** Words carry their importance as a left bar, as on the printed sheets:
+ * dark for core words, lighter for less important ones. */
+export const importanceClass = (significance: number) => `imp-${Math.min(Math.max(significance, 0), 2)}`;
+
+export function importanceTitle(significance: number, t: (s: string) => string): string {
+  const level = Math.min(Math.max(significance, 0), 2);
+  return `${t("Importance")}: ${t(IMPORTANCE[level])} — ${t(IMPORTANCE_HELP[level])}`;
+}
+
+/** Key to the left bars of a word list. */
+export function ImportanceLegend() {
+  const { t } = useI18n();
+  return (
+    <span className="importance-legend faint" title={t("The left bar of a word shows its importance.")}>
+      {IMPORTANCE.map((label, i) => (
+        <span key={label} className={importanceClass(i)} title={importanceTitle(i, t)}>
+          {t(label)}
+        </span>
+      ))}
+    </span>
+  );
+}
 
 function ImportanceSelect({ value, onChange }: { value: number; onChange: (v: number) => void }) {
   const { t } = useI18n();
@@ -294,6 +324,7 @@ export function WordEditor({
   onMove,
   homeField = false,
   home = null,
+  removable,
 }: {
   row: WordRow;
   index: number;
@@ -307,6 +338,8 @@ export function WordEditor({
   homeField?: boolean;
   /** Kanji the word is listed under now; another one typed in moves it there. */
   home?: string | null;
+  /** Offer Remove/Keep; defaults to on when the word is part of a reorderable list. */
+  removable?: boolean;
 }) {
   const { t } = useI18n();
   const d = row.data;
@@ -413,7 +446,7 @@ export function WordEditor({
             {open ? t("Less") : t("More")}
           </button>
         )}
-        {onMove && (
+        {(removable ?? !!onMove) && (
           <button type="button" className={`btn small ${row.removed ? "" : "danger"}`} onClick={() => onChange({ ...row, removed: !row.removed })}>
             {row.removed ? t("Keep") : t("Remove")}
           </button>
