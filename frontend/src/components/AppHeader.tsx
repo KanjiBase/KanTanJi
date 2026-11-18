@@ -12,6 +12,7 @@ import { radius, spacing, useAppTheme, useTheme } from '../theme';
 import BambooBadge from './Bamboo';
 import Button from './Button';
 import Dialog from './Dialog';
+import SignOutIcon from './SignOutIcon';
 
 const androidStatusBarHeight = Platform.OS === 'android' ? StatusBar.currentHeight ?? 0 : 0;
 
@@ -95,10 +96,11 @@ export default function AppHeader({ sidebarOpen, onToggleSidebar }: Props) {
             <Text style={[styles.icon, { color: palette.text }]}>☰</Text>
           </Pressable>
 
-          <Pressable onPress={() => navigate('home')} accessibilityRole="link">
+          <Pressable onPress={() => navigate('home')} accessibilityRole="link" accessibilityLabel="Kantanji">
             <View style={styles.brand}>
               <Text style={[styles.brandMark, { color: palette.primary }]}>簡</Text>
-              <Text style={[styles.brandText, { color: palette.text }]}>Kantanji</Text>
+              {/* On a phone the mark alone: the bar has little room to spare. */}
+              {!isCompact ? <Text style={[styles.brandText, { color: palette.text }]}>Kantanji</Text> : null}
             </View>
           </Pressable>
         </View>
@@ -136,14 +138,27 @@ export default function AppHeader({ sidebarOpen, onToggleSidebar }: Props) {
             </Pressable>
           ) : null}
 
-          {isAuthenticated ? (
+          {isAuthenticated && isCompact ? (
+            // On a phone, an icon: a door with 出 on it, and the way out.
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('nav.signOut')}
+              onPress={() => setConfirmingSignOut(true)}
+              style={({ hovered }: any) => [
+                styles.iconButton,
+                { backgroundColor: hovered ? palette.primarySoft : palette.surfaceAlt },
+              ]}
+            >
+              <SignOutIcon color={palette.text} />
+            </Pressable>
+          ) : isAuthenticated ? (
             <Pressable
               accessibilityRole="button"
               onPress={() => setConfirmingSignOut(true)}
               style={styles.navItem}
             >
               <Text style={[styles.navLabel, { color: palette.textMuted }]} numberOfLines={1}>
-                {isCompact ? t('nav.signOut') : `${user?.display_name} · ${t('nav.signOut')}`}
+                {`${user?.display_name} · ${t('nav.signOut')}`}
               </Text>
             </Pressable>
           ) : (
