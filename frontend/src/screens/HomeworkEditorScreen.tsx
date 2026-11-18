@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../api/client';
 import { fetchDeck, listDecks } from '../api/decks';
 import TagPicker from '../components/TagPicker';
-import { deckTags, type TagCount } from '../lib/tags';
+import { countTags, deckTags, type TagCount } from '../lib/tags';
+import { deckVocab } from '../offline/generators';
 import * as teaching from '../api/teaching';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
@@ -24,6 +25,7 @@ import {
   isTemplate,
   type AssignmentKind,
   type Classroom,
+  type DeckDetail,
   type DeckMeta,
   type Lesson,
   type TestForTeacher,
@@ -77,6 +79,8 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
   const [isCourse, setIsCourse] = useState(false);
   //-- The deck's word tags, and the ones the homework practises (none = any word).
   const [deckTagList, setDeckTagList] = useState<TagCount[]>([]);
+  //-- The chosen deck in full, to count its tags over the chosen lessons.
+  const [deckDetail, setDeckDetail] = useState<DeckDetail | null>(null);
   const [labels, setLabels] = useState<string[]>([]);
   const [testId, setTestId] = useState<string | null>(null);
   const [dueAt, setDueAt] = useState('');
@@ -142,6 +146,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
   useEffect(() => {
     setLessons([]);
     setDeckTagList([]);
+    setDeckDetail(null);
     setIsCourse(false);
     if (!deckId) return;
     let cancelled = false;
@@ -151,6 +156,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
         setLessons(deck.lessons ?? []);
         setIsCourse(deck.kind === 'library');
         setDeckTagList(deckTags(deck));
+        setDeckDetail(deck);
       })
       .catch(() => undefined);
     return () => {
@@ -165,6 +171,20 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
     setReadableOnly(false);
     setDeckId(id);
   };
+
+  // Tags of the words the chosen lessons and level put in play.
+  const tagsInPlay = useMemo(
+    () =>
+      deckDetail
+        ? countTags(
+            deckVocab(deckDetail, {
+              lessonKeys,
+              maxLevel: isCourse && readableOnly ? 0 : null,
+            }),
+          )
+        : [],
+    [deckDetail, lessonKeys, isCourse, readableOnly],
+  );
 
   const save = async () => {
     setError(null);
@@ -344,7 +364,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
               {deckTagList.length > 0 ? (
                 <View style={styles.field}>
                   <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>{t('tags.chooseTags')}</Text>
-                  <TagPicker tags={deckTagList} selected={labels} onChange={setLabels} />
+                  <TagPicker tags={tagsInPlay} selected={labels} onChange={setLabels} />
                   <Text style={[styles.hint, { color: palette.textMuted }]}>
                     {labels.length ? t('tags.someHint') : t('tags.anyHint')}
                   </Text>

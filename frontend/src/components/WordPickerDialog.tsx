@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, Text } from 'react-native';
 
 import { useI18n } from '../i18n';
+import { sortTags, tagName } from '../lib/tags';
 import { useTheme } from '../theme';
 import type { KanjiEntry, VocabItem } from '../types';
 import Button from './Button';
@@ -25,6 +26,7 @@ export default function WordPickerDialog({ entry, isSelected, onToggleWord, onTo
   const words = entry?.vocab ?? [];
   const picked = words.filter(isSelected).length;
   const readings = entry ? [...entry.onyomi, ...entry.kunyomi].join(' · ') : '';
+  const kanjiTags = sortTags((entry?.tags ?? []).map((tag) => ({ tag }))).map(({ tag }) => tagName(tag, t));
 
   return (
     <Dialog
@@ -43,6 +45,9 @@ export default function WordPickerDialog({ entry, isSelected, onToggleWord, onTo
         </>
       }
     >
+      {kanjiTags.length > 0 ? (
+        <Text style={[styles.tags, { color: palette.primary }]}>{kanjiTags.join(' · ')}</Text>
+      ) : null}
       <Text style={[styles.count, { color: palette.textMuted }]}>
         {t('decks.wordCount', { count: picked, total: words.length })}
       </Text>
@@ -53,4 +58,5 @@ export default function WordPickerDialog({ entry, isSelected, onToggleWord, onTo
 
 const styles = StyleSheet.create({
   count: { fontSize: 13 },
+  tags: { fontSize: 13, fontWeight: '700' },
 });

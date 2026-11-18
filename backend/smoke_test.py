@@ -156,6 +156,26 @@ print(
     f"{len(DISTRACTORS['too_close'])} meaning pairs, {len(DISTRACTORS['picks'])} picks agree"
 )
 
+# ---------------------------------------------------------- tag filter ----
+# Choosing tags: any within a group, all groups at once. The same cases as the
+# device's `deckVocab` (`frontend/scripts/check-tags.mts`).
+from app.models.deck import Deck as DomainDeck  # noqa: E402
+from app.services.tag_groups import tag_group  # noqa: E402
+
+TAG_FIXTURES = json.loads((settings.data_dir / "tag-filter-fixtures.json").read_text(encoding="utf-8"))
+print("\n--- tag filter (shared fixtures) ---")
+for case in TAG_FIXTURES["groups"]:
+    assert tag_group(case["tag"]) == case["group"], (case, tag_group(case["tag"]))
+for number, case in enumerate(TAG_FIXTURES["cases"]):
+    word = VocabItem(
+        id=f"w{number}", deck_id="", kanji="", tango_raw="x", surface="x", reading="x",
+        segments=[], imi="x", labels=case["word"],
+    )
+    deck = DomainDeck(id="tags", db_id=uuid.uuid4(), title="tags", entries=[KanjiEntry(kanji="", kana=True, vocab=[word])])
+    got = len(deck.vocab_in(labels=case["chosen"] or None)) == 1
+    assert got == case["in"], (case, got)
+print(f"{len(TAG_FIXTURES['groups'])} groups and {len(TAG_FIXTURES['cases'])} choices agree")
+
 # ------------------------------------------------------- typed test answers --
 # A teacher's typed question can accept its kana form and further answers,
 # plain or regular expressions. Graded only on the server (tests are never

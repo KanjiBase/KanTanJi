@@ -18,11 +18,12 @@ import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n, type TranslationKey } from '../i18n';
-import { deckTags, type TagCount } from '../lib/tags';
+import { countTags } from '../lib/tags';
+import { deckVocab } from '../offline/generators';
 import { cachedDeckList, downloadedDeckIds, getOfflineDeck } from '../offline/cache';
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
-import type { DeckMeta, Lesson } from '../types';
+import type { DeckDetail, DeckMeta, Lesson } from '../types';
 
 /**
  * The two exercises, as the learner picks between them.
@@ -63,7 +64,7 @@ function sourceOf(deck: DeckMeta): Exclude<Source, 'all'> {
  */
 export default function DeckLibraryScreen() {
   const { palette } = useTheme();
-  const { t } = useI18n();
+  const { t, meaningLanguage } = useI18n();
   const { isWide } = useResponsive();
   const { navigate } = useNavigation();
   const { isAuthenticated, isGuest } = useAuth();
@@ -81,9 +82,9 @@ export default function DeckLibraryScreen() {
   //-- A course deck's lessons, and which of them to practise. Empty = all.
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [chosenLessons, setChosenLessons] = useState<string[]>([]);
-  //-- The deck's word tags (KanjiBase's labels, or a deck's own), and which
-  //-- to practise. Empty = any word.
-  const [tags, setTags] = useState<TagCount[]>([]);
+  //-- The chosen deck in full: its word tags are counted over the words the
+  //-- chosen lessons and level put in play. Which tags to practise; empty = any.
+  const [deckDetail, setDeckDetail] = useState<DeckDetail | null>(null);
   const [chosenTags, setChosenTags] = useState<string[]>([]);
   //-- `readable`: only words whose every kanji is already taught at that point.
   const [words, setWords] = useState<'all' | 'readable'>('all');
@@ -140,6 +141,21 @@ export default function DeckLibraryScreen() {
   // Only a course knows which words use kanji its lessons have not taught yet.
   const isCourse = selectedDeck?.kind === 'library';
 
+  // Tags of the words the chosen lessons and level put in play — the words
+  // practice would draw from, before the tags narrow them.
+  const maxLevel = words === 'readable' && isCourse ? 0 : null;
+  const hasTags = useMemo(
+    () => Boolean(deckDetail?.entries.some((entry) => entry.vocab.some((item) => (item.labels ?? []).length > 0))),
+    [deckDetail],
+  );
+  const tags = useMemo(
+    () =>
+      deckDetail
+        ? countTags(deckVocab(deckDetail, { lessonKeys: chosenLessons, maxLevel, language: meaningLanguage }))
+        : [],
+    [deckDetail, chosenLessons, maxLevel, meaningLanguage],
+  );
+
   // A deck's lessons (a course's, or a personal deck's own) and its word tags
   // come with the deck itself — from the device's copy when there is one, so
   // this works offline.
@@ -147,7 +163,7 @@ export default function DeckLibraryScreen() {
     setChosenLessons([]);
     setLessons([]);
     setChosenTags([]);
-    setTags([]);
+    setDeckDetail(null);
     if (!selected) return;
     let cancelled = false;
     (async () => {
@@ -155,7 +171,7 @@ export default function DeckLibraryScreen() {
         const deck = (await getOfflineDeck(selected)) ?? (await fetchDeck(selected));
         if (cancelled) return;
         setLessons(deck.lessons ?? []);
-        setTags(deckTags(deck));
+        setDeckDetail(deck);
       } catch {
         // No lessons or tags to offer; the whole deck can still be practised.
       }
@@ -415,7 +431,7 @@ export default function DeckLibraryScreen() {
       ) : null}
 
       {/* 2c — the deck's word tags, for any deck that has some. */}
-      {tags.length > 0 ? (
+      {hasTags ? (
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('tags.chooseTags')}</Text>
           <TagPicker tags={tags} selected={chosenTags} onChange={setChosenTags} />

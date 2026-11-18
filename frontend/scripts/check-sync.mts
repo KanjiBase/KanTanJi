@@ -16,6 +16,7 @@
 
 import { buildOfflineSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
 import { creditFor } from '../src/offline/kana.ts';
+import { matchesTags, tagGroup } from '../src/lib/tags.ts';
 import type { DeckDetail } from '../src/types/index.ts';
 
 const BASE = (process.argv[2] ?? 'http://localhost:3000').replace(/\/+$/, '');
@@ -212,15 +213,28 @@ async function main(): Promise<void> {
   // device and the server must draw the same pool, or the server refuses it.
   if (course) {
     const courseDeck = await json<DeckDetail>(`/decks/${encodeURIComponent(course.id)}`, { token });
+    // Tags from two groups where some words have both (e.g. a Genki lesson
+    // and a word type), so the session tests "one from each group"; else the
+    // two commonest tags, any group.
     const tagged = new Map<string, number>();
+    const pairs = new Map<string, number>();
     for (const item of courseDeck.entries.flatMap((entry) => entry.vocab)) {
-      for (const tag of item.labels ?? []) tagged.set(tag, (tagged.get(tag) ?? 0) + 1);
+      const labels = item.labels ?? [];
+      for (const tag of labels) tagged.set(tag, (tagged.get(tag) ?? 0) + 1);
+      for (const a of labels) {
+        for (const b of labels) {
+          if (a < b && tagGroup(a) !== tagGroup(b)) pairs.set(`${a}\t${b}`, (pairs.get(`${a}\t${b}`) ?? 0) + 1);
+        }
+      }
     }
-    const tags = [...tagged].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([tag]) => tag);
+    const bestPair = [...pairs].sort((a, b) => b[1] - a[1])[0];
+    const tags = bestPair
+      ? bestPair[0].split('\t')
+      : [...tagged].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([tag]) => tag);
     if (tags.length === 0) {
       console.log('--- (the course has no word tags: tag sessions skipped) ---');
     } else {
-      console.log(`--- the course, words tagged ${tags.join(' or ')} ---`);
+      console.log(`--- the course, words tagged ${tags.join(' + ')} (groups: ${tags.map(tagGroup).join(', ')}) ---`);
       for (const mode of MODES) {
         const session = buildOfflineSession(courseDeck, mode, 6, 4, { bambooPerPoint: perPoint, labels: tags });
         const op = finishedOperation(session.id);
@@ -232,7 +246,7 @@ async function main(): Promise<void> {
         const done = finishedOperation(session.id)!;
         const everyTagged = session.questions.every((question) => {
           const item = courseDeck.entries.flatMap((entry) => entry.vocab).find((word) => word.id === question.prompt.vocab_id);
-          return (item?.labels ?? []).some((tag) => tags.includes(tag));
+          return matchesTags(item?.labels, tags);
         });
         const payload = Object.fromEntries(Object.entries(done).filter(([key]) => !key.startsWith('local_')));
         const response = await json<{ results: { status: string; score: number; reason: string | null }[] }>('/sync', {

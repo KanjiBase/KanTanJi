@@ -35,8 +35,9 @@
     "check:garden": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-garden.mts",
     "check:sync": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-sync.mts",
     "check:builder": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-builder.mts",
+    "check:tags": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-tags.mts",
     "check:pwa": "node scripts/check-pwa.cjs",
-    "check:offline": "npm run check:grading && npm run check:quiz && npm run check:analyzer && npm run check:garden && npm run check:sync && npm run check:builder",
+    "check:offline": "npm run check:grading && npm run check:quiz && npm run check:analyzer && npm run check:garden && npm run check:sync && npm run check:builder && npm run check:tags",
     "art:preview": "node scripts/render-art.cjs",
     "pwa:icons": "node scripts/make-pwa-icons.cjs"
   },

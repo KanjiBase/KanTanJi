@@ -85,12 +85,18 @@ async def entities(kb: httpx.AsyncClient, kind: str) -> list[dict]:
     return (await kb.get("/entities", params={"type": kind})).json()["items"]
 
 
-def kanji(char: str, cs: str, en: str) -> dict:
-    return {"op": "create", "entity_type": "kanji", "data": {"char": char, "meaning": {"cs": cs, "en": en}, "onyomi": ["オン"], "kunyomi": ["くん"]}}
+def kanji(char: str, cs: str, en: str, tags: list[str] | None = None) -> dict:
+    data = {"char": char, "meaning": {"cs": cs, "en": en}, "onyomi": ["オン"], "kunyomi": ["くん"]}
+    return {"op": "create", "entity_type": "kanji", "data": {**data, **({"tags": tags} if tags else {})}}
 
 
-def word(kanji_char: str, tango: str, cs: str, en: str) -> dict:
-    return {"op": "create", "entity_type": "vocab", "data": {"kanji": kanji_char, "tango": tango, "meaning": {"cs": cs, "en": en}}}
+def word(kanji_char: str, tango: str, cs: str, en: str, labels: list[str] | None = None, tags: list[str] | None = None) -> dict:
+    data = {"kanji": kanji_char, "tango": tango, "meaning": {"cs": cs, "en": en}}
+    if labels:
+        data["labels"] = labels
+    if tags:
+        data["tags"] = tags
+    return {"op": "create", "entity_type": "vocab", "data": data}
 
 
 async def main() -> None:
@@ -117,10 +123,10 @@ async def main() -> None:
             kb,
             reviewer,
             [
-                kanji("一", "jedna", "one"),
+                kanji("一", "jedna", "one", tags=["wk:1", "jlpt:N5"]),
                 kanji("二", "dva", "two"),
                 kanji("三", "tři", "three"),
-                word("一", "一<いち>", "jedna", "one"),
+                word("一", "一<いち>", "jedna", "one", labels=["meishi"], tags=["numbers", "genki:L01", "jlpt:N5"]),
                 word("一", "一<いち>三<さん>", "jedna tři", "one three"),
                 word("二", "二<に>", "dva", "two"),
                 word("二", "二<ふた>つ", "dvě věci", "two things"),
@@ -161,9 +167,15 @@ async def main() -> None:
         assert words["一<いち>"]["meanings"] == {"cs": "jedna", "en": "one"}
         assert words["一<いち>"]["imi"] == "jedna", "imi carries the primary language"
         assert words["一<いち>"]["level"] == 0 and words["一<いち>三<さん>"]["level"] == 2
+        # KanjiBase's grammar labels and its tags make one list of tags here.
+        assert words["一<いち>"]["labels"] == ["meishi", "genki:L01", "jlpt:N5", "numbers"], words["一<いち>"]["labels"]
+        assert words["一<いち>三<さん>"]["labels"] == []
+        kanji_tags = {entry["kanji"]: entry["tags"] for entry in deck["entries"]}
+        assert kanji_tags["一"] == ["jlpt:N5", "wk:1"] and kanji_tags["二"] == [], kanji_tags
         listed = (await api.get("/decks")).json()["decks"]
         assert any(item["id"] == slug and item["lesson_count"] == 2 for item in listed)
         ok("one library deck: lessons, both languages, importance levels")
+        ok("words carry KanjiBase's labels and tags as one list; kanji carry their own tags")
 
         again = await sync()
         assert again.courses == [] and again.unchanged, again
@@ -296,13 +308,16 @@ async def main() -> None:
         # ------------------------------------------ KanjiBase edits it --
         print("\n--- KanjiBase edits, adds and deletes words ---")
         kb_words = {item["data"]["tango"]: item for item in await entities(kb, "vocab")}
+        kb_kanji = {item["data"]["char"]: item for item in await entities(kb, "kanji")}
         one = kb_words["一<いち>"]
         await propose_and_merge(
             kb,
             reviewer,
             [
                 {"op": "update", "entity_type": "vocab", "entity_id": one["id"],
-                 "data": {**one["data"], "meaning": {"cs": "jednička", "en": "number one"}}},
+                 "data": {**one["data"], "meaning": {"cs": "jednička", "en": "number one"}, "tags": ["genki:L02"]}},
+                {"op": "update", "entity_type": "kanji", "entity_id": kb_kanji["一"]["id"],
+                 "data": {**kb_kanji["一"]["data"], "tags": ["jlpt:N4"]}},
                 {"op": "delete", "entity_type": "vocab", "entity_id": kb_words["二<ふた>つ"]["id"]},
                 word("三", "三<みっ>つ", "tři věci", "three things"),
             ],
@@ -320,7 +335,10 @@ async def main() -> None:
             library_deck = await session.scalar(select(models.Deck).where(models.Deck.kb_collection_id == course_id))
             assert one_id == str(word_row_id(library_deck.id, one["id"])), "the id is derived, not stored by chance"
         assert words["一<いち>"]["meanings"]["en"] == "number one" and words["一<いち>"]["imi"] == "jednička"
+        assert words["一<いち>"]["labels"] == ["meishi", "genki:L02"], words["一<いち>"]["labels"]
+        assert {entry["kanji"]: entry["tags"] for entry in deck["entries"]}["一"] == ["jlpt:N4"]
         ok("the edited word kept its id and took the new meaning")
+        ok("changed tags reach the word and the kanji at the next release")
 
         mine = (await api.get(f"/decks/{custom_id}", headers=auth)).json()
         kept = {item["tango_raw"] for entry in mine["entries"] for item in entry["vocab"]}

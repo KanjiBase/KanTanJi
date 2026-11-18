@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n } from '../i18n';
+import { shortTagName, sortTags } from '../lib/tags';
 import { radius, spacing, useTheme } from '../theme';
 import type { KanjiEntry } from '../types';
 import Checkbox, { type CheckState } from './Checkbox';
@@ -29,6 +30,10 @@ export default function KanjiTile({ entry, picked, onToggle, onOpenWords }: Prop
   const total = entry.vocab.length;
   const state: CheckState = picked === 0 ? 'unchecked' : picked === total ? 'checked' : 'partial';
   const readings = [...entry.onyomi, ...entry.kunyomi].join(' · ');
+  // KanjiBase's tags on the kanji (its JLPT and WaniKani level…), in short.
+  const tags = sortTags((entry.tags ?? []).map((tag) => ({ tag })))
+    .map(({ tag }) => shortTagName(tag, t))
+    .join(' · ');
 
   return (
     <View
@@ -55,6 +60,11 @@ export default function KanjiTile({ entry, picked, onToggle, onOpenWords }: Prop
         <Text style={[styles.count, { color: palette.textMuted }]}>
           {picked > 0 ? `${picked}/${total}` : t('decks.wordTotal', { count: total })}
         </Text>
+        {tags ? (
+          <Text style={[styles.tags, { color: palette.primary }]} numberOfLines={1}>
+            {tags}
+          </Text>
+        ) : null}
       </Pressable>
       <Pressable
         accessibilityRole="button"
@@ -91,6 +101,7 @@ const styles = StyleSheet.create({
   check: { position: 'absolute', top: 6, left: 6 },
   kanji: { fontSize: 36, fontWeight: '700', lineHeight: 44 },
   count: { fontSize: 12 },
+  tags: { fontSize: 11, fontWeight: '700', paddingHorizontal: spacing.xs },
   words: {
     borderTopWidth: 1,
     paddingVertical: 6,

@@ -251,19 +251,35 @@ row files the word under 味 instead, as KanjiBase does.
 
 ### Word tags
 
-A word may carry **tags**, all optional:
-- **KanjiBase's word labels** arrive with the library and are shown by name: ichidan, godan,
-  transitive, intransitive, する verb, い- and な-adjective, irregular reading, noun.
-- **Your own decks** can have any tag besides, e.g. *food*, from a file or typed in the editors.
-  KanjiBase's nine are always a tap away there, under *KanjiBase tags* on each word.
+A word may carry **tags**, all optional. They come in groups:
+
+| Group | Tags | Shown as |
+| --- | --- | --- |
+| Word type | KanjiBase's nine grammar labels | ichidan, godan, transitive, intransitive, する verb, い- and な-adjective, irregular reading, noun |
+| Genki | `genki:L00`…`genki:L23` | Genki lesson 3 |
+| JLPT | `jlpt:N5`…`jlpt:N1` | JLPT N5 |
+| WaniKani | `wk:1`…`wk:60` | WaniKani level 12 |
+| Other | anything else: KanjiBase's free tags, a deck's own (*food*) | as written |
+
+- **From KanjiBase:** a word's grammar labels and its tags (lists and free ones) arrive with the
+  library as one list, at every release. Names follow the rule in the table, so a tag added or
+  renamed in KanjiBase shows up with no change here. KanjiBase also tags **kanji** (their JLPT
+  and WaniKani level): the deck builder shows them on each kanji and finds kanji by them.
+- **Your own decks** can have any tag besides, from a file or typed in the editors. KanjiBase's
+  nine are always a tap away there, under *KanjiBase tags* on each word.
 
 **Where they are used:**
-- **Practice:** the Practise page offers a deck's tags, with how many words carry each. Pick some
-  and only words with at least one of them are asked.
+- **Practice:** the Practise page offers the tags of the words the chosen lessons (and "only
+  words I can read") put in play, grouped, with how many words carry each, and a search once there
+  are many. **Within a group any chosen tag will do; across groups, all of them:** *Genki lesson 3*
+  + *godan* asks the godan verbs of lesson 3.
 - **Homework:** the homework editor offers the same filter, and the server checks an attempt
   practised the tags the teacher set.
 - **Offline:** the filter works offline like the lesson filter. The device and the server draw the
-  same pool, which `check:sync` verifies.
+  same pool: `data/tag-filter-fixtures.json` holds both to the same answers, and `check:sync`
+  plays a session across two groups.
+- **A development KanjiBase** can borrow tags from the public one:
+  `python -m app.cli seed-word-tags` (then `sync-library`).
 
 **In files:**
 - **JSON:** a word's `labels` (or `tags`): a list, or a comma-separated string.
@@ -740,6 +756,7 @@ python -m app.cli users                   # list accounts and roles
 python -m app.cli set-role <user> admin   # the only way to make an administrator
 python -m app.cli seed-stats              # a demo class with six weeks of practice (development)
 python -m app.cli seed-word-labels        # the sample course's word labels into KanjiBase (development)
+python -m app.cli seed-word-tags          # tags for KanjiBase, borrowed from kantanji.eu (development)
 ```
 
 ### API (manages your own decks)
@@ -1093,15 +1110,16 @@ python -m pytest
 ```
 
 ```bash
-# The device side. check:grading, check:garden and check:builder need nothing; the rest need the stack up.
+# The device side. check:grading, check:garden, check:builder and check:tags need nothing; the rest need the stack up.
 cd frontend
-npm run check:offline      # all six below
+npm run check:offline      # all seven below
 npm run check:grading      # TS grading vs the shared fixtures
 npm run check:quiz         # generators + grading invariants, distractor fixtures, the outbox payload
 npm run check:analyzer     # offline furigana vs the server's own analyser
 npm run check:garden       # TS garden rules vs data/care-fixtures.json, and queue replay
 npm run check:sync         # sessions played by the TS engine, re-graded by the real server
 npm run check:builder      # the deck builder's lessons and what ticking them picks
+npm run check:tags         # tag groups and the filter vs data/tag-filter-fixtures.json, names, counts
 npm run check:pwa          # headless Chrome: install, stop the server, practise, recover
 ```
 

@@ -18,6 +18,7 @@ import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { groupEntries, groupWordCount, lessonGroups, NO_LESSON, type LessonGroup } from '../lib/builderLessons';
 import { meaningOf } from '../lib/meaning';
+import { tagName } from '../lib/tags';
 import { useNavigation, useUnsavedChanges } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
 import type { DeckDetail, DeckMeta, KanjiEntry, SourcePick, VocabItem } from '../types';
@@ -212,8 +213,12 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
       entry.kanji.includes(needle) ||
       entry.onyomi.some((r) => r.toLowerCase().includes(needle)) ||
       entry.kunyomi.some((r) => r.toLowerCase().includes(needle)) ||
+      // Its KanjiBase tags, as written (jlpt:N5) or as shown (JLPT N5).
+      (entry.tags ?? []).some(
+        (tag) => tag.toLowerCase().includes(needle) || tagName(tag, t).toLowerCase().includes(needle),
+      ) ||
       entry.vocab.some(wordMatches),
-    [needle, wordMatches],
+    [needle, wordMatches, t],
   );
 
   // A lesson's checkbox acts on the whole lesson even while a search narrows

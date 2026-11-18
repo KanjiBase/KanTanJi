@@ -70,6 +70,8 @@ export type KanjiEntry = {
   kunyomi: string[];
   onyomi: string[];
   meanings?: Record<string, string>;
+  /** KanjiBase's tags on the kanji itself (`jlpt:N5`, `wk:1`, free tags). */
+  tags?: string[];
   /** Key of the lesson that teaches it, in a deck with lessons. */
   lesson?: string | null;
   vocab: VocabItem[];
