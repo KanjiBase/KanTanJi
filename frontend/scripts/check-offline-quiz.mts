@@ -13,7 +13,9 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { DEFAULT_RULES } from '../src/offline/garden.ts';
 import { containsKanji, entryLabel, isKanaEntry } from '../src/offline/kana.ts';
+import { payoutRules } from '../src/offline/payout.ts';
 import { buildOfflineSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
 import {
   meaningsTooClose,
@@ -272,19 +274,41 @@ async function main(): Promise<void> {
     `progress accumulates (${miss.progress.answered} answered, ${miss.progress.score} points)`,
   );
 
-  // The estimate shown while playing must match what the server pays:
-  // floored per answer, so a half-right answer at 10 per point shows 5.
-  const paid = buildOfflineSession(deck, 'tango_to_reading', 2, 4, { bambooPerPoint: 10 });
-  const [p1, p2] = paid.questions;
-  const r1 = gradeOffline(paid.id, p1.id, { text: vocabById.get(p1.prompt.vocab_id)?.reading ?? '' });
-  const t2 = vocabById.get(p2.prompt.vocab_id)?.reading ?? '';
-  const r2 = gradeOffline(paid.id, p2.id, { text: t2.slice(0, -1) });
-  check(r1.bamboo_awarded === 10, `a right answer previews 10 bamboo (${r1.bamboo_awarded})`);
-  check(r2.bamboo_awarded === 5, `a one-off answer previews 5 (${r2.bamboo_awarded})`);
-  const paidOp = finishedOperation(paid.id) as Record<string, any> | null;
-  check(paidOp?.local_bamboo === 15, 'the queued session remembers the estimate it showed');
+  // The estimate shown while playing must match what the server pays: right
+  // answers in a row multiply, a near miss holds the combo, a mistake costs
+  // (`data/practice-payout-fixtures.json` has the rules in full).
+  const rules = payoutRules(DEFAULT_RULES);
+  const paid = buildOfflineSession(deck, 'tango_to_reading', 5, 4, { payout: rules });
+  const readingOf = (q: (typeof paid.questions)[number]) => vocabById.get(q.prompt.vocab_id)?.reading ?? '';
+  const [p1, p2, p3, p4, p5] = paid.questions;
+  const r1 = gradeOffline(paid.id, p1.id, { text: readingOf(p1) });
+  const r2 = gradeOffline(paid.id, p2.id, { text: readingOf(p2) });
+  const r3 = gradeOffline(paid.id, p3.id, { text: readingOf(p3) });
+  const t4 = readingOf(p4).slice(0, -1);
+  const r4 = gradeOffline(paid.id, p4.id, { text: t4 || 'ぬ' });
+  const r5 = gradeOffline(paid.id, p5.id, { text: 'ぬぬぬぬぬぬ' });
+  check(r1.bamboo_awarded === 10 && r2.bamboo_awarded === 10, `right answers preview 10 each (${r1.bamboo_awarded}, ${r2.bamboo_awarded})`);
   check(
-    paidOp?.answers?.[1]?.text === t2.slice(0, -1),
+    r3.bamboo_awarded === 15 && r3.combo === 3 && r3.multiplier === 1.5,
+    `the third in a row pays ×1.5 (${r3.bamboo_awarded}, combo ${r3.combo})`,
+  );
+  check(
+    r4.score === 0.5 ? r4.bamboo_awarded === 7 && r4.combo === 3 : true,
+    `a one-off answer pays half a point at ×1.5, floored, and holds the combo (${r4.bamboo_awarded})`,
+  );
+  check(
+    // A one-kana reading leaves no near miss to type: then that was a mistake
+    // already, and broke the combo — and this second one in a row costs 10.
+    r4.score === 0.5
+      ? r5.bamboo_awarded === -5 && r5.combo === 0 && r5.combo_broken === true
+      : r5.bamboo_awarded === -10 && r5.combo === 0,
+    `a mistake costs 5 and breaks the combo (${r5.bamboo_awarded}, broken ${r5.combo_broken})`,
+  );
+  const paidOp = finishedOperation(paid.id) as Record<string, any> | null;
+  const shown = [r1, r2, r3, r4, r5].reduce((total, r) => total + r.bamboo_awarded, 0);
+  check(paidOp?.local_bamboo === shown, `the queued session remembers the net it showed (${paidOp?.local_bamboo})`);
+  check(
+    paidOp?.answers?.[3]?.text === (t4 || 'ぬ'),
     'a typed answer is sent exactly as typed, for the server to normalise',
   );
 
@@ -299,11 +323,11 @@ async function main(): Promise<void> {
       ...deck,
       entries: [{ ...deck.entries[0], vocab: [tiny] }],
     };
-    const lone = buildOfflineSession(single, 'tango_to_reading', 1, 4, { bambooPerPoint: 10 });
+    const lone = buildOfflineSession(single, 'tango_to_reading', 1, 4, { payout: rules });
     const blank = gradeOffline(lone.id, lone.questions[0].id, { text: '' });
     check(
-      blank.score === 0 && blank.bamboo_awarded === 0,
-      `an empty answer to ${tiny.surface} (${tiny.reading}) scores 0, as on the server`,
+      blank.score === 0 && blank.bamboo_awarded === -rules.missPenalty,
+      `an empty answer to ${tiny.surface} (${tiny.reading}) scores 0 and costs a mistake, as on the server`,
     );
   } else {
     check(true, 'no one-kana word in this deck to test the empty answer on');

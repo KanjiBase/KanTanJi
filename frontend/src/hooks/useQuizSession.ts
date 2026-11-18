@@ -10,6 +10,7 @@ import { useSync } from '../context/SyncContext';
 import { useI18n } from '../i18n';
 import { cachedDeckList, getOfflineDeck } from '../offline/cache';
 import { enqueue } from '../offline/outbox';
+import { payoutRules } from '../offline/payout';
 import {
   buildOfflineSession,
   finishedOperation,
@@ -107,10 +108,10 @@ export function useQuizSession({
   const lessonKey = lessonKeys && lessonKeys.length > 0 ? [...lessonKeys].sort().join('|') : '';
   //-- The same for the tags. A tab cannot appear in a tag (they are trimmed).
   const labelKey = labels && labels.length > 0 ? [...labels].sort().join('\t') : '';
-  //-- Read when a session is built, so the live estimate cannot jump mid-quiz
-  //-- when a sync brings new rules.
-  const perPoint = useRef(rules.bamboo_per_point);
-  perPoint.current = rules.bamboo_per_point;
+  //-- Read when a session is built, so what an answer pays cannot change
+  //-- mid-quiz when a sync brings new rules.
+  const payout = useRef(payoutRules(rules));
+  payout.current = payoutRules(rules);
   //-- Read when the deck is loaded: a connection that comes and goes mid-quiz
   //-- must not rebuild the session.
   const { isOnline } = useNetwork();
@@ -164,8 +165,8 @@ export function useQuizSession({
         if (controller.signal.aborted) return;
         const built = buildOfflineSession(deck, mode, questionCount, choiceCount, {
           assignmentId: assignmentId ?? null,
-          // Guests have no wallet, so there is nothing to estimate.
-          bambooPerPoint: isAuthenticated ? perPoint.current : 0,
+          // Guests have no wallet: nothing is paid, nothing taken.
+          payout: isAuthenticated ? payout.current : null,
           lessonKeys: lessonKey ? lessonKey.split('|') : null,
           maxLevel: maxLevel ?? null,
           labels: labelKey ? labelKey.split('\t') : null,
@@ -211,6 +212,15 @@ export function useQuizSession({
   const bambooEarned =
     bambooOverride ?? answered.reduce((total, item) => total + item.bamboo_awarded, 0);
   const allAnswered = questions.length > 0 && answered.length === questions.length;
+  //-- The combo: right answers in a row after the latest answer, the best of
+  //-- the session, and what mistakes cost. Practice only.
+  const latest = [...questions].reverse().find((item) => results[item.id])?.id;
+  const combo = latest ? (results[latest].combo ?? 0) : 0;
+  const bestCombo = answered.reduce((best, item) => Math.max(best, item.combo ?? 0), 0);
+  const lostToMistakes = answered.reduce(
+    (total, item) => total + Math.max(0, -item.bamboo_awarded),
+    0,
+  );
   //-- A handed-in test goes straight to its marks: there is no single "last
   //-- question" to dwell on.
   const isFinished = allAnswered && (resultsShown || isTestMode(session));
@@ -340,6 +350,11 @@ export function useQuizSession({
     maxScore,
     submission,
     bambooEarned,
+    /** Right answers in a row, as of the latest answer. */
+    combo,
+    bestCombo,
+    /** Bamboo mistakes took this session, as a positive number. */
+    lostToMistakes,
     isFinished,
     isLastQuestion,
     isSubmitting,

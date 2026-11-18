@@ -204,11 +204,12 @@ async function main() {
   check(drained, 'the app noticed the server was back and emptied the outbox');
   const bambooAfter = await evaluate(`fetch('/api/v1/garden', { headers: { Authorization: 'Bearer ' + JSON.parse(localStorage.getItem('@kantanji/session')).token } }).then((r) => r.json()).then((g) => g.bamboo)`);
   // Exactly what the device previewed — not merely "more than before": the
-  // test answers blindly, so a session can legitimately score nothing.
+  // test answers blindly, so a session can legitimately cost bamboo, though
+  // never below zero.
   const previewed = Number(queued.ops[0]?.local_bamboo ?? NaN);
   check(
-    bambooAfter - bambooBefore === previewed,
-    `the server paid what the device previewed (${bambooBefore} -> ${bambooAfter}, previewed +${previewed})`,
+    bambooAfter === Math.max(0, bambooBefore + previewed),
+    `the server paid what the device previewed (${bambooBefore} -> ${bambooAfter}, previewed ${previewed >= 0 ? '+' : ''}${previewed})`,
   );
 
   // ------------------------------------------------- deleting an account --

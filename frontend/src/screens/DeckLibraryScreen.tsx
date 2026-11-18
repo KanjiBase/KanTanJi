@@ -14,6 +14,7 @@ import PageHeader from '../components/PageHeader';
 import Screen from '../components/Screen';
 import TextField from '../components/TextField';
 import { useAuth } from '../context/AuthContext';
+import { useGarden } from '../context/GardenContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import { useResponsive } from '../hooks/useResponsive';
@@ -68,6 +69,21 @@ export default function DeckLibraryScreen() {
   const { isWide } = useResponsive();
   const { navigate } = useNavigation();
   const { isAuthenticated, isGuest } = useAuth();
+  const { rules: gardenRules } = useGarden();
+  //-- How practice pays, from the server's rules: shown to those it pays.
+  const comboHint = (() => {
+    const tiers = [...(gardenRules.combo_tiers ?? [])].sort((a, b) => a.at - b.at);
+    if (tiers.length === 0 && !gardenRules.miss_penalty) return null;
+    return t('decks.comboHint', {
+      tiers: tiers
+        .map((tier) =>
+          t('decks.comboTier', { multiplier: String(Math.round(tier.multiplier * 10) / 10), count: tier.at }),
+        )
+        .join(', '),
+      penalty: gardenRules.miss_penalty,
+      max: Math.max(gardenRules.miss_penalty, gardenRules.miss_penalty_max),
+    });
+  })();
   const { isOnline } = useNetwork();
   const { version } = useSync();
 
@@ -464,6 +480,9 @@ export default function DeckLibraryScreen() {
                 })
               : t('practice.pickFirst')}
           </Text>
+          {isAuthenticated && comboHint ? (
+            <Text style={[styles.deckMeta, { color: palette.textMuted }]}>{comboHint}</Text>
+          ) : null}
           <Button
             label={t('practice.start')}
             disabled={selected === null}

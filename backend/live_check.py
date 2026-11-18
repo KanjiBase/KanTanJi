@@ -82,6 +82,8 @@ assert question["prompt"]["reading"] == "" and question["options"] == []
 _, wallet_before = call("GET", "/garden", token=token)
 print("\n  answer                 typed            score  bamboo")
 total = 0.0
+#: The balance as each answer leaves it: a mistake costs, but never below zero.
+expected_balance = wallet_before["bamboo"]
 for index, item in enumerate(session["questions"]):
     _, probe = call(
         "POST",
@@ -91,16 +93,19 @@ for index, item in enumerate(session["questions"]):
     )
     truth = probe["expected_text"]
     total += probe["score"]
+    expected_balance = max(0, expected_balance + probe["bamboo_awarded"])
+    assert probe["bamboo_balance"] == expected_balance, probe
     print(
         f"  {item['prompt']['surface']:<8} {truth:<12} {probe['submitted_text']:<12} "
-        f"{probe['score']:<6} +{probe['bamboo_awarded']}"
+        f"{probe['score']:<6} {probe['bamboo_awarded']:+d}"
     )
 progress = probe["progress"]
 _, wallet_after = call("GET", "/garden", token=token)
 print(f"\n  progress: {progress}")
 print(f"  bamboo {wallet_before['bamboo']} -> {wallet_after['bamboo']}")
 assert progress["finished"] is True
-assert wallet_after["bamboo"] - wallet_before["bamboo"] == int(total * 10)
+# Answered "ぬ" throughout: mostly mistakes, which now cost bamboo.
+assert wallet_after["bamboo"] == expected_balance
 
 # ---------------------------------------------------------------- garden ----
 status, shop = call("GET", "/garden/shop", token=token)

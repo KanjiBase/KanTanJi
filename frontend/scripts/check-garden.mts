@@ -134,6 +134,27 @@ const late = replay(
   now,
 );
 check(late.garden.bamboo === 110, 'an out-of-order practice still earns');
+
+// A session whose mistakes cost more than it earned takes bamboo, but never
+// below zero — and a purchase queued after it is refused, as the server
+// refuses it replaying the same queue in the same order.
+const costly = replay(
+  base,
+  [
+    op('practice.finished', { completed_at: new Date(now - 30 * 60_000).toISOString(), local_bamboo: -150 }),
+    op('garden.place', { client_item_id: 'd', plant_id: 'lantern', x: 0.5, y: 0.5 }), // 0 left: refused
+    op('practice.finished', { completed_at: new Date(now - 20 * 60_000).toISOString(), local_bamboo: 45 }),
+    op('garden.place', { client_item_id: 'e', plant_id: 'lantern', x: 0.5, y: 0.5 }), // 45: affordable
+  ],
+  plants,
+  rules,
+  now,
+);
+check(
+  costly.garden.bamboo === 45 - 40 && costly.garden.items.map((item) => item.client_id).join(',') === 'e',
+  `a costly session stops at zero; the purchase after it is refused, the one after earning is not (${costly.garden.bamboo}, ${costly.garden.items.map((i) => i.client_id)})`,
+);
+check(costly.pending.earned === -105, `pending bamboo is the sessions' net (${costly.pending.earned})`);
 check(late.garden.care.sessions_to_recover === rules.recovery_sessions - 1, 'but does not count towards care');
 
 // Refunds follow the server: half the price, rounded down.

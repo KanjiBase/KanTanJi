@@ -28,6 +28,7 @@ from app.services.generators import (
     get_generator,
 )
 from app.services.kana import normalise_reading
+from app.services.practice_payout import PayoutRules, PayoutState, step
 
 
 #: `mode` of a session built from a teacher's stored questions.
@@ -46,6 +47,14 @@ class RewardSink(Protocol):
     """
 
     async def award_bamboo(self, user_id: str, score: float) -> int: ...
+
+    def payout_rules(self) -> PayoutRules:
+        """What practice pays per answer: the combo and the penalties."""
+        ...
+
+    async def apply_bamboo(self, user_id: str, delta: int) -> int:
+        """Add (or take) bamboo, never below zero; returns the new balance."""
+        ...
 
     async def balance(self, user_id: str) -> int: ...
 
@@ -76,6 +85,8 @@ class QuizSession:
     test_id: str | None = None
     #: Guards the one-shot "you practised" signal to the garden.
     practice_recorded: bool = False
+    #: Practice only: right and wrong answers in a row, for what each pays.
+    payout: PayoutState = field(default_factory=PayoutState)
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
     @property
@@ -293,9 +304,10 @@ class QuizService:
             self._grade_text(question, text)
         question.answered = True
 
-        # Rewards follow how well it was answered, not what the question was
-        # worth, so a heavily weighted test question cannot farm bamboo.
-        awarded, balance = await self._reward(session, question.credit)
+        # Paid as practice on the device pays: right answers in a row
+        # multiply, mistakes cost (`practice_payout`). By how well it was
+        # answered, not what the question was worth.
+        awarded, balance = await self._reward_practice(session, question.credit)
         return question, awarded, balance
 
     async def submit_all(
@@ -372,7 +384,19 @@ class QuizService:
         question.shown_answer = grade.compared_with
 
     # -- rewards ---------------------------------------------------------
+    async def _reward_practice(self, session: QuizSession, credit: float) -> tuple[int, int | None]:
+        if self._rewards is None or session.owner_id is None:
+            return 0, None
+        awarded = step(session.payout, credit, self._rewards.payout_rules()).amount
+        balance = await self._rewards.apply_bamboo(session.owner_id, awarded)
+        session.bamboo_awarded += awarded
+        if session.is_finished and not session.practice_recorded:
+            session.practice_recorded = True
+            await self._rewards.record_practice(session.owner_id)
+        return awarded, balance
+
     async def _reward(self, session: QuizSession, score: float) -> tuple[int, int | None]:
+        """A test's payout: flat, from the paper's total credit."""
         if self._rewards is None or session.owner_id is None:
             return 0, None
         awarded = await self._rewards.award_bamboo(session.owner_id, score)

@@ -9,6 +9,7 @@ import {
   type PoolOptions,
 } from './generators';
 import { gradeAgainstForms, normaliseReading } from './kana';
+import { step, type PayoutRules, type PayoutState } from './payout';
 
 /**
  * Running a practice session on the device.
@@ -21,8 +22,9 @@ import { gradeAgainstForms, normaliseReading } from './kana';
  * Grading here is a **preview**: it is what the learner sees straight away. The
  * finished session is queued for sync as raw answers (`finishedOperation`) and
  * graded again by the server, which alone decides what bamboo is paid and what
- * the teacher sees. The bamboo shown here is the same calculation, so the two
- * agree unless the deck changed in between.
+ * the teacher sees. The bamboo shown here is the same calculation — the combo
+ * and the penalties of `payout.ts` — so the two agree unless the deck changed
+ * in between.
  *
  * Teacher tests never run here: their answer key stays on the server.
  */
@@ -43,7 +45,13 @@ type LocalState = {
   mode: string;
   assignmentId: string | null;
   pool: PoolOptions;
-  bambooPerPoint: number;
+  /** What each answer pays, fixed when the session is built. */
+  payout: PayoutRules | null;
+  /** Right and wrong answers in a row so far. */
+  run: PayoutState;
+  /** Bamboo per question, in the order answered: negative for a mistake. */
+  paid: Map<string, number>;
+  bestCombo: number;
   startedAt: string;
   keys: Map<string, AnswerKey>;
   /** Option text by option id, per question — a choice is sent as its text. */
@@ -70,8 +78,11 @@ export class OfflineQuizError extends Error {}
 export type LocalSessionOptions = PoolOptions & {
   /** Set for an attempt at homework: the result is filed when it syncs. */
   assignmentId?: string | null;
-  /** From the server's garden rules; 0 shows no bamboo estimate. */
-  bambooPerPoint?: number;
+  /**
+   * What each answer pays (`payoutRules` of the server's garden rules). Left
+   * out — a guest, who has no wallet — nothing is shown as paid or taken.
+   */
+  payout?: PayoutRules | null;
 };
 
 export function buildOfflineSession(
@@ -110,7 +121,10 @@ export function buildOfflineSession(
       mode,
       assignmentId: options.assignmentId ?? null,
       pool,
-      bambooPerPoint: options.bambooPerPoint ?? 0,
+      payout: options.payout ?? null,
+      run: { combo: 0, misses: 0 },
+      paid: new Map(),
+      bestCombo: 0,
       startedAt: new Date().toISOString(),
       keys: generated.keys,
       optionText: new Map(
@@ -166,9 +180,24 @@ function progressOf(state: LocalState): SessionProgress {
   };
 }
 
-/** Bamboo for one answer — floored per answer, exactly as the server pays it. */
-export function bambooFor(credit: number, perPoint: number): number {
-  return Math.floor(Math.max(0, credit) * perPoint);
+/** How the session's bamboo stands, for the results. */
+export type SessionPayoutSummary = {
+  net: number;
+  bestCombo: number;
+  /** Bamboo taken by mistakes, as a positive number. */
+  lostToMistakes: number;
+};
+
+export function payoutSummary(sessionId: string): SessionPayoutSummary | null {
+  if (!current || current.sessionId !== sessionId) return null;
+  const { state } = current;
+  let net = 0;
+  let lost = 0;
+  for (const amount of state.paid.values()) {
+    net += amount;
+    if (amount < 0) lost -= amount;
+  }
+  return { net, bestCombo: state.bestCombo, lostToMistakes: lost };
 }
 
 export function gradeOffline(
@@ -221,6 +250,12 @@ export function gradeOffline(
 
   state.answered.set(questionId, credit);
   if (state.answered.size === state.total) state.completedAt = new Date().toISOString();
+  // In the order answered, as the server pays it when the session syncs.
+  const paid = state.payout
+    ? step(state.run, credit, state.payout)
+    : { amount: 0, multiplier: 1, combo: 0, comboBroken: false };
+  state.paid.set(questionId, paid.amount);
+  state.bestCombo = Math.max(state.bestCombo, paid.combo);
 
   return {
     question_id: questionId,
@@ -235,9 +270,12 @@ export function gradeOffline(
     diff,
     answer_word: key.word ?? null,
     progress: progressOf(state),
-    // A preview of what the server will pay when this syncs.
-    bamboo_awarded: bambooFor(credit, state.bambooPerPoint),
+    // A preview of what the server will pay (or take) when this syncs.
+    bamboo_awarded: paid.amount,
     bamboo_balance: null,
+    combo: paid.combo,
+    multiplier: paid.multiplier,
+    combo_broken: paid.comboBroken,
     submission: null,
   };
 }
@@ -252,8 +290,9 @@ export function finishedOperation(sessionId: string): Record<string, unknown> | 
   const { state } = current;
   if (state.completedAt === null) return null;
 
+  // The session's net: negative when mistakes cost more than it earned.
   let estimate = 0;
-  for (const credit of state.answered.values()) estimate += bambooFor(credit, state.bambooPerPoint);
+  for (const amount of state.paid.values()) estimate += amount;
 
   return {
     deck_id: state.deckId,

@@ -423,6 +423,25 @@ Results are recorded against the test, separately from homework submissions.
 Every point pays **10 bamboo** (so a half point pays 5). Spend it in the shop on plants, water,
 decorations and animals. Removing something refunds half its price.
 
+**Practice rewards a run and punishes guessing:**
+
+| Answer | Bamboo | The combo |
+| ------ | ------ | --------- |
+| Right | 10 × the combo's multiplier: **×1.5** from 3 in a row, **×2** from 6, **×3** from 10 | grows by one |
+| One kana off (half a point) | 5 × the multiplier | stays as it is |
+| Wrong (or left empty) | **−5**, then −10, then −15 for each further one in a row | is lost |
+
+- Any answer that earns something starts the count of mistakes again.
+- Ten right in a row pay 175 instead of 100. Six wrong in a row cost 75.
+- A combo lasts one session. The balance never goes below zero.
+- Homework attempts pay the same way. A teacher's test pays flat, from the paper's total, as it
+  gives no feedback answer by answer.
+- The device shows each answer's bamboo as it is given ("+15 ×1.5", "−10"), with a combo badge above
+  the question. The server pays the same when the session syncs: both run the same rule
+  (`practice_payout.py` and `offline/payout.ts`), held to `data/practice-payout-fixtures.json`.
+- All the numbers are settings (see [Configuration](#configuration)), sent to the device with the
+  garden's rules.
+
 **There is no grid.** The garden is a free-form scene: drop anything anywhere, drag it around, resize
 it, and move it in front of or behind its neighbours. Positions are stored as fractions of the scene
 rather than pixels, so a layout you built on a phone looks the same on a desktop window. Because
@@ -965,6 +984,10 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
 | `KANTANJI_DATA_DIR` | `../data` | Seed JSON |
 | `KANTANJI_SEED_ON_STARTUP` | `true` | Import `data/` when the app starts |
 | `KANTANJI_BAMBOO_PER_POINT` | `10` | Reward rate |
+| `KANTANJI_COMBO_TIERS` | `[[3, 1.5], [6, 2], [10, 3]]` | Right answers in a row → multiplier (JSON); `[]` for none |
+| `KANTANJI_MISS_PENALTY` | `5` | Bamboo a wrong answer in practice costs; `0` for none |
+| `KANTANJI_MISS_PENALTY_STEP` | `5` | How much more each further wrong answer in a row costs |
+| `KANTANJI_MISS_PENALTY_MAX` | `15` | The most one wrong answer costs; equal to the penalty makes it flat |
 | `KANTANJI_GARDEN_SIZE` | `8` | Grid is `size × size` |
 | `KANTANJI_MAX_ANALYZE_LENGTH` | `5000` | Reader input limit |
 | `KANTANJI_LIBRARY_SYNC_ENABLED` | `true` | The background library sync (off only in the test suites, which sync themselves) |
@@ -1110,9 +1133,9 @@ python -m pytest
 ```
 
 ```bash
-# The device side. check:grading, check:garden, check:builder and check:tags need nothing; the rest need the stack up.
+# The device side. check:grading, check:garden, check:builder, check:tags and check:payout need nothing; the rest need the stack up.
 cd frontend
-npm run check:offline      # all seven below
+npm run check:offline      # all eight below
 npm run check:grading      # TS grading vs the shared fixtures
 npm run check:quiz         # generators + grading invariants, distractor fixtures, the outbox payload
 npm run check:analyzer     # offline furigana vs the server's own analyser
@@ -1120,6 +1143,7 @@ npm run check:garden       # TS garden rules vs data/care-fixtures.json, and que
 npm run check:sync         # sessions played by the TS engine, re-graded by the real server
 npm run check:builder      # the deck builder's lessons and what ticking them picks
 npm run check:tags         # tag groups and the filter vs data/tag-filter-fixtures.json, names, counts
+npm run check:payout       # the combo and the penalties vs data/practice-payout-fixtures.json
 npm run check:pwa          # headless Chrome: install, stop the server, practise, recover
 ```
 
