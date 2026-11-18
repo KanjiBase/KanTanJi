@@ -5,6 +5,7 @@ import { fetchDeck, listDecks } from '../api/decks';
 import { fetchSession, submitTest, type AnswerInput } from '../api/quiz';
 import { useAuth } from '../context/AuthContext';
 import { useGarden } from '../context/GardenContext';
+import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import { useI18n } from '../i18n';
 import { cachedDeckList, getOfflineDeck } from '../offline/cache';
@@ -49,22 +50,25 @@ export type UseQuizSessionOptions = {
 };
 
 /**
- * The deck to play, from the device first.
+ * The deck to play: as the server has it when online, the device's copy when not.
  *
- * A downloaded copy starts the session instantly and works with no
- * connection; only a deck that has never been downloaded is fetched (and so
- * downloaded) now.
+ * Online, the copy is revalidated (`fetchDeck` sends its ETag, so an unchanged
+ * deck costs an empty 304) — a copy downloaded before the deck was edited, by
+ * its owner in the deck editor or by KanjiBase, would otherwise play old words
+ * and lessons that the server, re-grading the session, no longer has. Offline,
+ * or if the request fails, the copy is used as it is.
  */
-async function resolveDeck(deckId: string | undefined, signal: AbortSignal): Promise<DeckDetail> {
+async function resolveDeck(deckId: string | undefined, signal: AbortSignal, online: boolean): Promise<DeckDetail> {
   let target = deckId;
   if (!target) {
     const decks = (await cachedDeckList()) ?? (await listDecks(signal));
     if (decks.length === 0) throw new ApiError('No decks are available yet.', 404);
     target = decks[0].id;
   }
-  const local = await getOfflineDeck(target);
+  const local = online ? null : await getOfflineDeck(target);
   if (local) return local;
   try {
+    // Falls back to the device's copy by itself when the request cannot be made.
     return await fetchDeck(target, signal);
   } catch (error) {
     if (error instanceof ApiError && error.isNetworkError) {
@@ -107,6 +111,11 @@ export function useQuizSession({
   //-- when a sync brings new rules.
   const perPoint = useRef(rules.bamboo_per_point);
   perPoint.current = rules.bamboo_per_point;
+  //-- Read when the deck is loaded: a connection that comes and goes mid-quiz
+  //-- must not rebuild the session.
+  const { isOnline } = useNetwork();
+  const online = useRef(isOnline);
+  online.current = isOnline;
   //-- Set once the finished session is in the outbox.
   const [isQueued, setIsQueued] = useState(false);
 
@@ -151,7 +160,7 @@ export function useQuizSession({
           return;
         }
 
-        const deck = await resolveDeck(deckId, controller.signal);
+        const deck = await resolveDeck(deckId, controller.signal, online.current);
         if (controller.signal.aborted) return;
         const built = buildOfflineSession(deck, mode, questionCount, choiceCount, {
           assignmentId: assignmentId ?? null,

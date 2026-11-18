@@ -157,8 +157,11 @@ export default function DeckLibraryScreen() {
   );
 
   // A deck's lessons (a course's, or a personal deck's own) and its word tags
-  // come with the deck itself — from the device's copy when there is one, so
-  // this works offline.
+  // come with the deck itself. The device's copy shows at once (and is all
+  // there is offline); then the server's, which `fetchDeck` revalidates by
+  // ETag. A copy from before the deck was edited — lessons or tags added in
+  // the deck editor, a KanjiBase release — would otherwise hide them until
+  // the next full sync.
   useEffect(() => {
     setChosenLessons([]);
     setLessons([]);
@@ -168,10 +171,19 @@ export default function DeckLibraryScreen() {
     let cancelled = false;
     (async () => {
       try {
-        const deck = (await getOfflineDeck(selected)) ?? (await fetchDeck(selected));
+        const local = await getOfflineDeck(selected);
         if (cancelled) return;
+        if (local) {
+          setLessons(local.lessons ?? []);
+          setDeckDetail(local);
+        }
+        const deck = await fetchDeck(selected);
+        if (cancelled || deck === local) return;
         setLessons(deck.lessons ?? []);
         setDeckDetail(deck);
+        // A lesson picked from the old copy that the deck no longer has.
+        const keys = new Set((deck.lessons ?? []).map((lesson) => lesson.key));
+        setChosenLessons((current) => current.filter((key) => keys.has(key)));
       } catch {
         // No lessons or tags to offer; the whole deck can still be practised.
       }
