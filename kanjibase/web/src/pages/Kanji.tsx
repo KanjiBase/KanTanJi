@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { apiUrl, get, query } from "../api/client";
 import type { AssetData, Entity, Health, HistoryEntry, KanjiDetail, Page } from "../api/types";
@@ -7,7 +7,7 @@ import { useI18n } from "../i18n";
 import { Cell, Empty, ErrorBox, LabelChip, Loading, Reading, Ruby, RubyText, Tabs, timeAgo } from "../components/ui";
 import { FieldDiffTable } from "../components/diff";
 import { FindingList } from "../components/findings";
-import { KanjiEditor, TagChips } from "../components/editor";
+import { ImportanceLegend, importanceClass, importanceTitle, KanjiEditor, TagChips } from "../components/editor";
 import { readingList } from "../lib/readings";
 
 function History({ id }: { id: string }) {
@@ -36,7 +36,9 @@ function History({ id }: { id: string }) {
 export function KanjiPage() {
   const { char = "" } = useParams();
   const { t, lang } = useI18n();
-  const [editing, setEditing] = useState(false);
+  const [params] = useSearchParams();
+  // `?edit=1` (e.g. from Data health) opens the editor straight away.
+  const [editing, setEditing] = useState(params.get("edit") === "1");
   const [tab, setTab] = useState<"words" | "issues" | "history" | "files">("words");
   const [showFurigana, setShowFurigana] = useState(true);
   const detail = useQuery({
@@ -49,7 +51,7 @@ export function KanjiPage() {
     queryKey: ["entities", "asset"],
     queryFn: () => get<Page<Entity<AssetData>>>(`/entities${query({ type: "asset", limit: 1000 })}`),
   });
-  useEffect(() => setEditing(false), [char]);
+  useEffect(() => setEditing(params.get("edit") === "1"), [char]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const hash = window.location.hash.slice(1);
     if (hash) document.getElementById(hash)?.scrollIntoView({ block: "center" });
@@ -186,17 +188,20 @@ export function KanjiPage() {
           />
           {tab === "words" && (
             <>
-              <label className="check" style={{ marginBottom: 8 }}>
-                <input type="checkbox" checked={showFurigana} onChange={(e) => setShowFurigana(e.target.checked)} />
-                {t("Show furigana")}
-              </label>
+              <div className="row" style={{ marginBottom: 8, justifyContent: "space-between" }}>
+                <label className="check">
+                  <input type="checkbox" checked={showFurigana} onChange={(e) => setShowFurigana(e.target.checked)} />
+                  {t("Show furigana")}
+                </label>
+                <ImportanceLegend />
+              </div>
               {d.vocab.length ? (
                 <div className="panel flush scroll-x">
                   <table className="words">
                     <tbody>
                       {d.vocab.map((w) => (
                         <tr key={w.id} id={w.id}>
-                          <td className="w">
+                          <td className={`w ${importanceClass(w.data.significance)}`} title={importanceTitle(w.data.significance, t)}>
                             <Ruby text={w.data.tango} hidden={!showFurigana} />
                           </td>
                           <td>
@@ -205,7 +210,6 @@ export function KanjiPage() {
                               {w.data.labels.map((l) => (
                                 <LabelChip key={l} label={l} />
                               ))}
-                              {w.data.significance > 0 && <span className="label-chip">{"−".repeat(w.data.significance)}</span>}
                               <TagChips tags={w.data.tags} />
                             </div>
                             {w.data.examples.map((ex, i) => (

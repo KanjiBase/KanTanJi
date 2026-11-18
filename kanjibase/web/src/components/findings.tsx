@@ -14,11 +14,14 @@ export function FindingRow({
   selectable,
   selected,
   onToggle,
+  canSelect,
   actions,
   tone,
 }: {
   finding: Finding;
   selectable?: boolean;
+  /** Whether the checkbox is enabled; by default only for findings with a fix not yet proposed. */
+  canSelect?: boolean;
   selected?: boolean;
   onToggle?: () => void;
   actions?: React.ReactNode;
@@ -33,7 +36,7 @@ export function FindingRow({
           type="checkbox"
           checked={selected}
           onChange={onToggle}
-          disabled={!finding.fix || finding.proposal != null}
+          disabled={!(canSelect ?? (!!finding.fix && finding.proposal == null))}
           aria-label={t("Select")}
           title={finding.fix ? finding.fix.label : t("No automatic fix")}
           style={{ marginTop: 5 }}

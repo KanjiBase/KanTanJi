@@ -212,10 +212,15 @@ def parse_genki(text: str) -> GenkiList:
 
 def compile_genki(text: str) -> dict[str, Any]:
     words: dict[tuple[str, str], set[str]] = defaultdict(set)
+    aliases: set[tuple[str, str, str]] = set()
     for entry in parse_genki(text).entries:
         for key in entry.keys():
             words[key].update(genki_tag(lesson) for lesson in entry.lessons)
-    return _source("genki", {}, words)
+        if entry.kanji_spelling:
+            for reading in [entry.reading, *entry.alternatives]:
+                (spelled, kana), (plain, _) = key_of(entry.kanji_spelling, reading), key_of(entry.surface, reading)
+                aliases.add((spelled, kana, plain))
+    return {**_source("genki", {}, words), "aliases": sorted(list(a) for a in aliases)}
 
 
 # --------------------------------------------------------------------------

@@ -307,6 +307,14 @@ ins.d { background: var(--add-bg); color: var(--add); }
 .words td { padding: 10px 8px; border-bottom: 1px solid var(--rule); vertical-align: top; }
 .words tr.removed td { opacity: 0.45; text-decoration: line-through; }
 .words td.w { font-family: var(--font-jp); font-size: 22px; white-space: nowrap; }
+/* importance as a left bar, as on the printed sheets (KanTanJi html_pdf_generator): 5px bar,
+   same width, fading shade per level; in the app accent so it follows the theme */
+.words td.imp-0, .importance-legend .imp-0 { box-shadow: inset 5px 0 0 var(--indigo); }
+.words td.imp-1, .importance-legend .imp-1 { box-shadow: inset 5px 0 0 color-mix(in srgb, var(--indigo) 45%, transparent); }
+.words td.imp-2, .importance-legend .imp-2 { box-shadow: inset 5px 0 0 color-mix(in srgb, var(--indigo) 20%, transparent); }
+.words td.w { padding-left: 14px; }
+.importance-legend { display: inline-flex; gap: 12px; font-size: 12px; }
+.importance-legend span { padding-left: 8px; }
 /* furigana sits above the line box; leave room so it doesn't ride over the chips (or the line above when wrapping) */
 .words .example { line-height: 2.1; margin-top: 2px; }
 .tag-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; }

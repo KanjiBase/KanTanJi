@@ -4,6 +4,8 @@ import { docDiff } from "../lib/docdiff";
 import { parseReadings } from "../lib/readings";
 import { computeChanges, emptyKanji, withHome, wordHome, type WordRow } from "../components/editor";
 import { computeKanaChanges } from "../pages/Kana";
+import { fixFindingsUrl, involvedIds, MAX_EDIT } from "../pages/FixFindings";
+import type { Finding } from "../api/types";
 import type { Entity, KanjiData, VocabData } from "../api/types";
 
 describe("furigana", () => {
@@ -152,5 +154,20 @@ describe("editor change set", () => {
   it("creates the kanji when there is no original", () => {
     const changes = computeChanges(null, { ...emptyKanji("二") }, [], [], [], "new-id");
     expect(changes).toEqual([{ op: "create", entity_type: "kanji", entity_id: "new-id", data: emptyKanji("二") }]);
+  });
+});
+
+describe("editing findings from Data health", () => {
+  const finding = (id: string, entity_id: string, related: string[] = []): Finding => ({
+    id, rule: "vocab.duplicate", severity: "error", entity_type: "vocab", entity_id, key: "一", field: null, message: "", fix: null, related,
+  });
+
+  it("collects each word and its related ones once, in order", () => {
+    expect(involvedIds([finding("a", "w2", ["w1"]), finding("b", "w1", ["w2", "w3"])])).toEqual(["w2", "w1", "w3"]);
+  });
+
+  it("caps how many findings one edit link carries", () => {
+    const ids = Array.from({ length: MAX_EDIT + 5 }, (_, i) => `f${i}`);
+    expect(fixFindingsUrl(ids).split(",")).toHaveLength(MAX_EDIT);
   });
 });

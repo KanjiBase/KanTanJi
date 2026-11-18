@@ -52,13 +52,24 @@ async def meta(reference: ReferenceDep) -> dict[str, Any]:
 @router.get("/entities")
 async def list_entities(
     content: ContentRepositoryDep,
+    session: SessionDep,
     type: EntityType = EntityType.kanji,
     q: str | None = None,
     keys: Annotated[list[str] | None, Query()] = None,
+    ids: Annotated[
+        list[str] | None,
+        Query(description="Exact entity ids, of any type; other filters are ignored. Unknown ids are skipped."),
+    ] = None,
     tag: Annotated[str | None, Query(description="A whole tag (genki:L04) or a namespace (genki).")] = None,
     offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
 ) -> dict[str, Any]:
+    if ids:
+        wanted = list(dict.fromkeys(ids))[:1000]
+        found = await content.get_many(wanted)
+        pending = {c.entity_id: c.proposal_id for c in await ProposalRepository(session).open_for_entities(found)}
+        items = [{**entity_out(found[i]), "proposal": pending.get(i)} for i in wanted if i in found]
+        return {"total": len(items), "items": items}
     rows, total = await content.search(type, query=q, keys=keys, tag=tag, offset=offset, limit=limit)
     return {"total": total, "items": [entity_out(r) for r in rows]}
 

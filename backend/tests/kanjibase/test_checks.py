@@ -213,8 +213,15 @@ def test_duplicate_translation(empty_reference):
     ressha = V("車", "列<れっ>車<しゃ>", "Vlak ")
     out = findings([K("電"), K("車"), densha, ressha], empty_reference, "vocab.duplicate_meaning")
     assert {f.entity_id for f in out} == {densha.id, ressha.id}
-    other = V("車", "列<れっ>車<しゃ>", "vlak (dálkový)")
-    assert findings([K("電"), K("車"), densha, other], empty_reference, "vocab.duplicate_meaning")
+    reordered = V("車", "列<れっ>車<しゃ>", "vlak; Vlak")
+    assert findings([K("電"), K("車"), densha, reordered], empty_reference, "vocab.duplicate_meaning")
+    # Partial overlap or a distinguishing note is not ambiguous.
+    noted = V("車", "列<れっ>車<しゃ>", "vlak (dálkový)")
+    assert not findings([K("電"), K("車"), densha, noted], empty_reference, "vocab.duplicate_meaning")
+    partial = V("車", "列<れっ>車<しゃ>", "vlak; souprava")
+    assert not findings([K("電"), K("車"), densha, partial], empty_reference, "vocab.duplicate_meaning")
+    same_note = V("電", "電<でん>車<しゃ>", "vlak (dálkový)")
+    assert findings([K("電"), K("車"), same_note, noted], empty_reference, "vocab.duplicate_meaning")
     distinct = V("車", "列<れっ>車<しゃ>", "rychlík")
     assert not findings([K("電"), K("車"), densha, distinct], empty_reference, "vocab.duplicate_meaning")
 

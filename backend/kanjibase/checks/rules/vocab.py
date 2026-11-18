@@ -383,11 +383,15 @@ def _same_meaning(a: str, b: str) -> bool:
     category="Duplicates",
 )
 def duplicate_meaning(r: Rule, ctx: CheckContext):
-    groups: dict[tuple[str, ...], list] = defaultdict(list)
+    # Only whole-translation matches are ambiguous: "alkohol (ze Západu)" vs "saké; alkohol" is fine,
+    # the learner can tell them apart. Notes in parentheses distinguish, so they are part of the key.
+    groups: dict[tuple, list] = defaultdict(list)
     for item in ctx.state.vocab:
         meaning = item.data.get("meaning", {}).get(ctx.language, "")
-        key = normalise_meaning(meaning)
-        if key:
+        senses = normalise_meaning(meaning)
+        notes = tuple(sorted(" ".join(n.lower().split()) for n in _NOTE_IN_PARENS.findall(meaning)))
+        key = (senses, notes)
+        if senses:
             groups[key].append(item)
     for key, items in groups.items():
         surfaces = {furigana.strip(i.data["tango"]) for i in items}
@@ -399,7 +403,7 @@ def duplicate_meaning(r: Rule, ctx: CheckContext):
                 r,
                 EntityType.vocab,
                 item.id,
-                f"\"{', '.join(key)}\" is also the translation of {', '.join(others)}.",
+                f"\"{item.data['meaning'][ctx.language].strip()}\" is also the translation of {', '.join(others)}.",
                 field=f"meaning.{ctx.language}",
                 related=[i.id for i in items if i.id != item.id],
             )
