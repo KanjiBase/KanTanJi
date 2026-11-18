@@ -194,6 +194,36 @@ async def test_preview_gives_live_feedback(client, reviewer_headers):
     assert {"furigana.syntax", "text.capitalized"} <= rules
 
 
+async def test_entities_by_ids_for_editing_findings(client, reviewer_headers):
+    await seed(
+        client,
+        reviewer_headers,
+        [
+            {"op": "create", "entity_type": "kanji", "data": kanji_doc()},
+            {"op": "create", "entity_type": "vocab", "data": vocab_doc()},
+            {"op": "create", "entity_type": "vocab", "data": vocab_doc()},
+        ],
+    )
+    dup = next(f for f in (await client.get("/checks/health")).json()["findings"] if f["rule"] == "vocab.duplicate")
+    kanji_id = (await client.get("/kanji/一")).json()["kanji"]["id"]
+    ids = [dup["entity_id"], *dup["related"], kanji_id, "missing", dup["entity_id"]]
+    out = await client.get("/entities", params={"ids": ids})
+    assert out.status_code == 200, out.text
+    items = out.json()["items"]
+    # Requested order, duplicates and unknown ids dropped, any entity type.
+    assert [i["id"] for i in items] == [dup["entity_id"], *dup["related"], kanji_id]
+    assert {i["type"] for i in items} == {"vocab", "kanji"}
+    assert all(i["proposal"] is None for i in items)
+
+    pending = await client.post(
+        "/proposals",
+        json={"title": "drop", "changes": [{"op": "delete", "entity_type": "vocab", "entity_id": dup["entity_id"]}]},
+        headers=reviewer_headers,
+    )
+    marked = (await client.get("/entities", params={"ids": [dup["entity_id"]]})).json()["items"]
+    assert marked[0]["proposal"] == pending.json()["id"]
+
+
 async def test_rules_listing(client):
     rules = (await client.get("/checks/rules")).json()
     assert any(r["code"] == "vocab.duplicate_meaning" for r in rules)

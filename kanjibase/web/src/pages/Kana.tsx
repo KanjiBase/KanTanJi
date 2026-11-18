@@ -1,35 +1,15 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { get, getGuestName, post, query, setGuestName } from "../api/client";
-import type { ChangeInput, Delta, Entity, Meta, Page, ProposalSummary, VocabData } from "../api/types";
+import { Fragment, useEffect, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { get, query } from "../api/client";
+import type { Entity, Meta, Page, VocabData } from "../api/types";
 import { useI18n } from "../i18n";
-import { useAuth } from "../lib/auth";
-import { emptyWord, same, useDebounced, WordEditor, wordHome, type WordRow } from "../components/editor";
+import { emptyWord, useDebounced, WordEditor, wordHome } from "../components/editor";
+import { computeWordChanges, ProposePanel, useWordDraft, type StoredWord } from "../components/wordlist";
 import { Empty, ErrorBox, LabelChip, Loading, Ruby, useToast } from "../components/ui";
 
-interface KanaWord {
-  id: string;
-  data: VocabData;
-}
-
-/** Build the proposed changes from the edited list; words keep their stored order. */
-export function computeKanaChanges(words: KanaWord[], rows: WordRow[]): ChangeInput[] {
-  const changes: ChangeInput[] = [];
-  const byId = new Map(words.map((w) => [w.id, w]));
-  for (const row of rows) {
-    if (row.removed) {
-      if (!row.isNew) changes.push({ op: "delete", entity_type: "vocab", entity_id: row.id });
-      continue;
-    }
-    if (!row.data.tango.trim()) continue;
-    const data = row.data as unknown as Record<string, unknown>;
-    const before = byId.get(row.id);
-    if (row.isNew || !before) changes.push({ op: "create", entity_type: "vocab", entity_id: row.id, data });
-    else if (!same(before.data, row.data)) changes.push({ op: "update", entity_type: "vocab", entity_id: row.id, data });
-  }
-  return changes;
-}
+/** Kept for existing callers; the logic lives with the shared word list. */
+export const computeKanaChanges = computeWordChanges;
 
 /** Plain-text match on the spelling (furigana markup dropped) and every meaning. */
 function matches(data: VocabData, needle: string): boolean {
@@ -39,16 +19,13 @@ function matches(data: VocabData, needle: string): boolean {
 
 export function KanaPage() {
   const { t, lang } = useI18n();
-  const { user, isReviewer } = useAuth();
   const toast = useToast();
   const client = useQueryClient();
+  const location = useLocation();
   const meta = useQuery({ queryKey: ["meta"], queryFn: () => get<Meta>("/meta"), staleTime: Infinity });
-  const words = useQuery({ queryKey: ["kana"], queryFn: () => get<KanaWord[]>("/kana") });
+  const words = useQuery({ queryKey: ["kana"], queryFn: () => get<StoredWord[]>("/kana") });
+  const { rows, setRows, update, changes, introduced } = useWordDraft(words.data);
 
-  const [rows, setRows] = useState<WordRow[]>([]);
-  const [title, setTitle] = useState("");
-  const [guestName, setGuest] = useState(getGuestName());
-  const [mergeNow, setMergeNow] = useState(true);
   const [text, setText] = useState("");
   const [open, setOpen] = useState<Set<string>>(new Set());
   const q = useDebounced(text.trim(), 300);
@@ -59,42 +36,15 @@ export function KanaPage() {
     enabled: !!q,
   });
 
+  // `/kana#<id>` (a link to one word) opens that word and scrolls to it.
   useEffect(() => {
-    if (words.data) setRows(words.data.map((w) => ({ id: w.id, isNew: false, removed: false, data: structuredClone(w.data) })));
-  }, [words.data]);
-
-  const changes = useMemo(() => computeKanaChanges(words.data ?? [], rows), [words.data, rows]);
-
-  const debounced = useDebounced(changes, 700);
-  const preview = useQuery({
-    queryKey: ["preview", debounced],
-    queryFn: () => post<Delta>("/checks/preview", { changes: debounced }),
-    enabled: debounced.length > 0,
-    placeholderData: (prev) => prev,
-  });
-  const introduced = preview.data?.introduced ?? [];
-
-  const submit = useMutation({
-    mutationFn: async (merge: boolean) => {
-      if (!user) setGuestName(guestName);
-      const proposal = await post<ProposalSummary>("/proposals", {
-        title,
-        description: "",
-        changes,
-        author_name: user ? undefined : guestName || undefined,
-      });
-      if (merge) await post(`/proposals/${proposal.id}/merge`, {});
-      return { proposal, merge };
-    },
-    onSuccess: ({ proposal, merge }) => {
-      toast(merge ? t("Merged.") : t("Proposal #{id} opened. A reviewer will look at it.", { id: proposal.id }));
-      setTitle("");
-      setOpen(new Set());
-      client.invalidateQueries({ queryKey: ["kana"] });
-      // A word anchored elsewhere now shows on that kanji's page.
-      if (merge) client.invalidateQueries({ queryKey: ["kanji"] });
-    },
-  });
+    const id = decodeURIComponent(location.hash.slice(1));
+    if (!id || !rows.some((r) => r.id === id)) return;
+    setOpen((o) => (o.has(id) ? o : new Set([...o, id])));
+    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: "center" }));
+    // Only on arrival or once the words load, not on every edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.hash, rows.length > 0]);
 
   if (words.isLoading) return <Loading />;
 
@@ -183,7 +133,7 @@ export function KanaPage() {
                                 count={1}
                                 meta={meta.data}
                                 issues={introduced.filter((f) => f.entity_id === row.id)}
-                                onChange={(next) => setRows(rows.map((r) => (r.id === row.id ? next : r)))}
+                                onChange={update}
                                 onMove={() => undefined}
                                 homeField
                                 home={wordHome(words.data?.find((w) => w.id === row.id)?.data)}
@@ -203,38 +153,16 @@ export function KanaPage() {
         </section>
 
         <aside className="stack sticky">
-          <section className="panel stack">
-            <b>{t("Propose")}</b>
-            <div className="row">
-              <span className="pill add">+{changes.filter((c) => c.op === "create").length}</span>
-              <span className="pill indigo">~{changes.filter((c) => c.op === "update").length}</span>
-              <span className="pill del">−{changes.filter((c) => c.op === "delete").length}</span>
-              <span className="faint">{t("changes")}</span>
-            </div>
-            <label className="field">
-              <span>{t("Summary")}</span>
-              <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} />
-            </label>
-            {!user && (
-              <label className="field">
-                <span>{t("Your name (optional)")}</span>
-                <input className="input" value={guestName} onChange={(e) => setGuest(e.target.value)} />
-                <span className="hint">{t("You are not signed in. A reviewer will check your proposal before it is used.")}</span>
-              </label>
-            )}
-            {isReviewer && (
-              <label className="check">
-                <input type="checkbox" checked={mergeNow} onChange={(e) => setMergeNow(e.target.checked)} />
-                <span>{t("Merge right away")}</span>
-              </label>
-            )}
-            <ErrorBox error={submit.error} />
-            <div>
-              <button className="btn primary" disabled={!changes.length || submit.isPending} onClick={() => submit.mutate(isReviewer && mergeNow)}>
-                {isReviewer && mergeNow ? t("Propose and merge") : t("Propose changes")}
-              </button>
-            </div>
-          </section>
+          <ProposePanel
+            changes={changes}
+            onSaved={({ proposal, merge }) => {
+              toast(merge ? t("Merged.") : t("Proposal #{id} opened. A reviewer will look at it.", { id: proposal.id }));
+              setOpen(new Set());
+              client.invalidateQueries({ queryKey: ["kana"] });
+              // A word anchored elsewhere now shows on that kanji's page.
+              if (merge) client.invalidateQueries({ queryKey: ["kanji"] });
+            }}
+          />
         </aside>
       </div>
     </>

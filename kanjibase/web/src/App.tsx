@@ -10,6 +10,7 @@ import { PasswordDialog } from "./components/password";
 import { BrowsePage } from "./pages/Browse";
 import { KanjiPage, EntityRedirect } from "./pages/Kanji";
 import { KanaPage } from "./pages/Kana";
+import { FixFindingsPage } from "./pages/FixFindings";
 import { ProposalsPage } from "./pages/Proposals";
 import { ProposalPage } from "./pages/Proposal";
 import { MyProposalsPage } from "./pages/MyProposals";
@@ -139,6 +140,7 @@ export default function App() {
         <Route path="proposals/mine" element={<MyProposalsPage />} />
         <Route path="proposals/:id" element={<ProposalPage />} />
         <Route path="health" element={<SignedIn><HealthPage /></SignedIn>} />
+        <Route path="health/edit" element={<SignedIn><FixFindingsPage /></SignedIn>} />
         <Route path="import" element={<SignedIn><ImportPage /></SignedIn>} />
         <Route path="build" element={<BuildPage />} />
         <Route path="catalog" element={<CatalogPage />} />

@@ -1,15 +1,20 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { get, post } from "../api/client";
-import type { Health, ProposalSummary, Rule, Severity } from "../api/types";
+import type { Finding, Health, ProposalSummary, Rule, Severity } from "../api/types";
 import { useI18n } from "../i18n";
 import { useAuth } from "../lib/auth";
 import { FindingRow } from "../components/findings";
+import { fixFindingsUrl, MAX_EDIT } from "./FixFindings";
 import { Empty, ErrorBox, Loading, SeverityPills, useToast } from "../components/ui";
 
 const COLORS: Record<Severity, string> = { error: "var(--del)", warning: "var(--warn)", info: "var(--info)" };
 const SHOW = 300;
+
+const isFixable = (f: Finding) => !!f.fix && f.proposal == null;
+/** Words are edited from here directly; kanji open their own editor. */
+const isEditable = (f: Finding) => f.entity_type === "vocab";
 
 export function HealthPage() {
   const { t } = useI18n();
@@ -17,8 +22,18 @@ export function HealthPage() {
   const toast = useToast();
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const [rule, setRule] = useState("");
-  const [severity, setSeverity] = useState<Severity | "">("");
+  // Filters live in the URL so coming back from the editor restores the view.
+  const [params, setParams] = useSearchParams();
+  const rule = params.get("rule") ?? "";
+  const severity = (params.get("severity") ?? "") as Severity | "";
+  const setFilter = (key: "rule" | "severity", value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  };
+  const setRule = (v: string) => setFilter("rule", v);
+  const setSeverity = (v: Severity | "") => setFilter("severity", v);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const health = useQuery({ queryKey: ["health"], queryFn: () => get<Health>("/checks/health") });
   const rules = useQuery({ queryKey: ["rules"], queryFn: () => get<Rule[]>("/checks/rules"), staleTime: Infinity });
@@ -28,8 +43,14 @@ export function HealthPage() {
     () => (health.data?.findings ?? []).filter((f) => (!rule || f.rule === rule) && (!severity || f.severity === severity)),
     [health.data, rule, severity],
   );
-  const fixable = findings.filter((f) => f.fix && f.proposal == null);
+  const fixable = findings.filter(isFixable);
   const safe = fixable.filter((f) => f.fix?.safe);
+  const byId = useMemo(() => new Map((health.data?.findings ?? []).map((f) => [f.id, f])), [health.data]);
+  const chosen = [...selected].map((id) => byId.get(id)).filter((f): f is Finding => !!f);
+  const toFix = chosen.filter(isFixable);
+  const toEdit = chosen.filter(isEditable);
+  const from = params.toString() ? `?${params}` : "";
+  const edit = (ids: string[]) => navigate(fixFindingsUrl(ids), { state: { from } });
 
   const onProposed = (p: ProposalSummary) => {
     toast(t("Proposal #{id} opened with {n} fixes.", { id: p.id, n: p.counts.update + p.counts.delete }));
@@ -39,7 +60,7 @@ export function HealthPage() {
     navigate(`/proposals/${p.id}`);
   };
   const fix = useMutation({
-    mutationFn: () => post<ProposalSummary>("/checks/fixes", { finding_ids: [...selected] }),
+    mutationFn: () => post<ProposalSummary>("/checks/fixes", { finding_ids: toFix.map((f) => f.id) }),
     onSuccess: onProposed,
   });
   const autofix = useMutation({
@@ -149,6 +170,7 @@ export function HealthPage() {
                   key={`${f.id}${f.entity_id}`}
                   finding={f}
                   selectable
+                  canSelect={isFixable(f) || isEditable(f)}
                   selected={selected.has(f.id)}
                   onToggle={() => {
                     const next = new Set(selected);
@@ -157,11 +179,23 @@ export function HealthPage() {
                     setSelected(next);
                   }}
                   actions={
-                    isReviewer && (
-                      <button className="btn small ghost" onClick={() => suppress.mutate(f.id)} title={t("Mark as intended")}>
-                        {t("It's fine")}
-                      </button>
-                    )
+                    <>
+                      {isEditable(f) && (
+                        <button className="btn small" onClick={() => edit([f.id])} title={t("Edit this word and the related ones")}>
+                          {t("Edit")}
+                        </button>
+                      )}
+                      {f.entity_type === "kanji" && (
+                        <Link className="btn small" to={`/kanji/${encodeURIComponent(f.key)}?edit=1`}>
+                          {t("Edit")}
+                        </Link>
+                      )}
+                      {isReviewer && (
+                        <button className="btn small ghost" onClick={() => suppress.mutate(f.id)} title={t("Mark as intended")}>
+                          {t("It's fine")}
+                        </button>
+                      )}
+                    </>
                   }
                 />
               ))}
@@ -170,11 +204,23 @@ export function HealthPage() {
           )}
           {selected.size > 0 && (
             <div className="bulk">
-              <b>{t("{n} fixes selected", { n: selected.size })}</b>
+              <b>{t("{n} selected", { n: selected.size })}</b>
               <div className="row">
-                <button className="btn primary" disabled={fix.isPending} onClick={() => fix.mutate()}>
-                  {t("Propose these fixes")}
-                </button>
+                {toFix.length > 0 && (
+                  <button className="btn primary" disabled={fix.isPending} onClick={() => fix.mutate()}>
+                    {t("Propose these fixes ({n})", { n: toFix.length })}
+                  </button>
+                )}
+                {toEdit.length > 0 && (
+                  <button
+                    className="btn"
+                    disabled={toEdit.length > MAX_EDIT}
+                    title={toEdit.length > MAX_EDIT ? t("Pick at most {n} to edit at once.", { n: MAX_EDIT }) : undefined}
+                    onClick={() => edit(toEdit.map((f) => f.id))}
+                  >
+                    {t("Edit these ({n})", { n: toEdit.length })}
+                  </button>
+                )}
                 <button className="btn ghost" onClick={() => setSelected(new Set())}>
                   {t("Clear")}
                 </button>
