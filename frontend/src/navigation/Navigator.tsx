@@ -30,6 +30,11 @@ export default function Navigator() {
   }, [needsLogin, wrongRole, needsNetwork, replace, route.name]);
 
   if (needsLogin || wrongRole || needsNetwork) return null;
+  // A page that needs an account waits for the saved session: rendered before
+  // it is restored, its first requests would go out without the token and it
+  // would show what a signed-out visitor sees (the builder, reloaded, offered
+  // only the public courses).
+  if (definition.requiresAuth && !isAuthenticated && !settled) return null;
 
   const Screen = definition.component;
   return <Screen {...(route.params ?? {})} />;

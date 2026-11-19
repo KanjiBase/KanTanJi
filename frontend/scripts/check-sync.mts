@@ -16,7 +16,9 @@
 
 import { buildOfflineSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
 import { creditFor } from '../src/offline/kana.ts';
-import type { DeckDetail } from '../src/types/index.ts';
+import { payoutRules } from '../src/offline/payout.ts';
+import { matchesTags, tagGroup } from '../src/lib/tags.ts';
+import type { DeckDetail, GardenRules } from '../src/types/index.ts';
 
 const BASE = (process.argv[2] ?? 'http://localhost:3000').replace(/\/+$/, '');
 const API = `${BASE}/api/v1`;
@@ -53,20 +55,26 @@ async function main(): Promise<void> {
     method: 'POST',
     body: JSON.stringify({ username: name, password: 'password123' }),
   });
-  const { rules } = await json<{ rules: { bamboo_per_point: number } }>('/garden/shop', { token });
+  const { rules } = await json<{ rules: GardenRules }>('/garden/shop', { token });
   const perPoint = rules.bamboo_per_point;
+  // What each answer pays, combo and penalties included, as the server says.
+  const payout = payoutRules(rules);
 
   const { decks } = await json<{ decks: { id: string }[] }>('/decks', { token });
   const deck = await json<DeckDetail>(`/decks/${encodeURIComponent(decks[0].id)}`, { token });
-  console.log(`deck ${deck.id}, ${perPoint} bamboo per point\n`);
+  console.log(
+    `deck ${deck.id}, ${perPoint} bamboo per point, combo ${JSON.stringify(rules.combo_tiers)}, ` +
+      `mistakes ${rules.miss_penalty}+${rules.miss_penalty_step} up to ${rules.miss_penalty_max}\n`,
+  );
 
   let rounds = 0;
   const playRounds = async (playDeck: DeckDetail, label: string) => {
     const playVocab = new Map(playDeck.entries.flatMap((entry) => entry.vocab).map((item) => [item.id, item]));
     for (const mode of MODES) {
       console.log(`--- ${mode}${label} ---`);
-      for (let round = 0; round < 3; round += 1) {
-        const session = buildOfflineSession(playDeck, mode, 12, 4, { bambooPerPoint: perPoint });
+      // The fourth round is all right answers: a combo through every tier.
+      for (let round = 0; round < 4; round += 1) {
+        const session = buildOfflineSession(playDeck, mode, 12, 4, { payout });
         let shownBamboo = 0;
         let shownScore = 0;
 
@@ -76,7 +84,7 @@ async function main(): Promise<void> {
           // A spread of answers: right, wrong, and — when typing — one kana off,
           // in katakana, or left empty; writing a word, also its kanji. Varies
           // by round so the mix changes.
-          const pick = (index + round) % 5;
+          const pick = round === 3 ? 0 : (index + round) % 5;
           let result;
           if (!isTyped(mode)) {
             // Word -> meaning offers meanings; meaning -> word offers words.
@@ -104,6 +112,9 @@ async function main(): Promise<void> {
         });
 
         const op = finishedOperation(session.id)!;
+        // What the session pays: mistakes cost only what it earned, so a bad
+        // round comes to 0 — on the results screen, in the queue, on the server.
+        const shownTotal = Math.max(0, shownBamboo);
         const payload = Object.fromEntries(Object.entries(op).filter(([key]) => !key.startsWith('local_')));
         const response = await json<{ results: { status: string; score: number; bamboo_awarded: number; reason: string | null }[] }>(
           '/sync',
@@ -117,8 +128,11 @@ async function main(): Promise<void> {
         );
         const outcome = response.results[0];
         check(
-          outcome.status === 'applied' && outcome.score === shownScore && outcome.bamboo_awarded === shownBamboo,
-          `round ${round + 1}: device showed ${shownScore} pts / ${shownBamboo} bamboo, server gave ${outcome.score} / ${outcome.bamboo_awarded}${outcome.reason ? ` (${outcome.reason})` : ''}`,
+          outcome.status === 'applied' &&
+            outcome.score === shownScore &&
+            outcome.bamboo_awarded === shownTotal &&
+            op.local_bamboo === shownTotal,
+          `round ${round + 1}: device showed ${shownScore} pts / ${shownTotal} bamboo (answers ${shownBamboo}), server gave ${outcome.score} / ${outcome.bamboo_awarded}${outcome.reason ? ` (${outcome.reason})` : ''}`,
         );
         rounds += 1;
       }
@@ -176,7 +190,7 @@ async function main(): Promise<void> {
     );
     for (const mode of MODES) {
       const session = buildOfflineSession(courseDeck, mode, 8, 4, {
-        bambooPerPoint: perPoint,
+        payout,
         lessonKeys: firstLesson ? [firstLesson] : null,
         maxLevel: 0,
         language: 'en',
@@ -212,17 +226,30 @@ async function main(): Promise<void> {
   // device and the server must draw the same pool, or the server refuses it.
   if (course) {
     const courseDeck = await json<DeckDetail>(`/decks/${encodeURIComponent(course.id)}`, { token });
+    // Tags from two groups where some words have both (e.g. a Genki lesson
+    // and a word type), so the session tests "one from each group"; else the
+    // two commonest tags, any group.
     const tagged = new Map<string, number>();
+    const pairs = new Map<string, number>();
     for (const item of courseDeck.entries.flatMap((entry) => entry.vocab)) {
-      for (const tag of item.labels ?? []) tagged.set(tag, (tagged.get(tag) ?? 0) + 1);
+      const labels = item.labels ?? [];
+      for (const tag of labels) tagged.set(tag, (tagged.get(tag) ?? 0) + 1);
+      for (const a of labels) {
+        for (const b of labels) {
+          if (a < b && tagGroup(a) !== tagGroup(b)) pairs.set(`${a}\t${b}`, (pairs.get(`${a}\t${b}`) ?? 0) + 1);
+        }
+      }
     }
-    const tags = [...tagged].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([tag]) => tag);
+    const bestPair = [...pairs].sort((a, b) => b[1] - a[1])[0];
+    const tags = bestPair
+      ? bestPair[0].split('\t')
+      : [...tagged].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([tag]) => tag);
     if (tags.length === 0) {
       console.log('--- (the course has no word tags: tag sessions skipped) ---');
     } else {
-      console.log(`--- the course, words tagged ${tags.join(' or ')} ---`);
+      console.log(`--- the course, words tagged ${tags.join(' + ')} (groups: ${tags.map(tagGroup).join(', ')}) ---`);
       for (const mode of MODES) {
-        const session = buildOfflineSession(courseDeck, mode, 6, 4, { bambooPerPoint: perPoint, labels: tags });
+        const session = buildOfflineSession(courseDeck, mode, 6, 4, { payout, labels: tags });
         const op = finishedOperation(session.id);
         if (!op) {
           session.questions.forEach((question) =>
@@ -232,7 +259,7 @@ async function main(): Promise<void> {
         const done = finishedOperation(session.id)!;
         const everyTagged = session.questions.every((question) => {
           const item = courseDeck.entries.flatMap((entry) => entry.vocab).find((word) => word.id === question.prompt.vocab_id);
-          return (item?.labels ?? []).some((tag) => tags.includes(tag));
+          return matchesTags(item?.labels, tags);
         });
         const payload = Object.fromEntries(Object.entries(done).filter(([key]) => !key.startsWith('local_')));
         const response = await json<{ results: { status: string; score: number; reason: string | null }[] }>('/sync', {
@@ -284,7 +311,7 @@ async function main(): Promise<void> {
     console.log('--- a deck of my own, its first lesson (kana words included) ---');
     for (const mode of MODES) {
       const session = buildOfflineSession(ownDeck, mode, 8, 4, {
-        bambooPerPoint: perPoint,
+        payout,
         lessonKeys: one ? [one] : null,
       });
       session.questions.forEach((question, index) =>

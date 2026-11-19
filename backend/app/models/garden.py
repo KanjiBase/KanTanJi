@@ -159,3 +159,19 @@ class GardenRules(BaseModel):
     streak_half_ratio: float = 0.5
     #: Shorter practices do not count towards the streak.
     streak_min_questions: int = 5
+    #: Practice pays more for right answers in a row (``practice_payout``)…
+    combo_tiers: list[ComboTier] = []
+    #: …and takes bamboo for wrong ones, more for several in a row.
+    miss_penalty: int = 0
+    miss_penalty_step: int = 0
+    miss_penalty_max: int = 0
+
+
+class ComboTier(BaseModel):
+    """From ``at`` right answers in a row, each pays ``multiplier`` × a point."""
+
+    at: int
+    multiplier: float
+
+
+GardenRules.model_rebuild()

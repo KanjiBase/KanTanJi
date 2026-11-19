@@ -280,10 +280,14 @@ async def test_app_library_document(client, reviewer_headers, admin_headers):
         client,
         reviewer_headers,
         [
-            {"op": "create", "entity_type": "kanji", "data": kanji_doc(meaning="jedna")},
+            {"op": "create", "entity_type": "kanji", "data": kanji_doc(meaning="jedna") | {"tags": ["wk:1", "jlpt:N5"]}},
             {"op": "create", "entity_type": "kanji", "data": kanji_doc("二", "dva", onyomi=["ニ"], kunyomi=["ふた"])},
             {"op": "create", "entity_type": "kanji", "data": kanji_doc("三", "tři", onyomi=["サン"], kunyomi=["みっ・つ"])},
-            {"op": "create", "entity_type": "vocab", "data": vocab_doc(meaning="jedna") | {"meaning": {"cs": "jedna", "en": "one"}}},
+            {
+                "op": "create",
+                "entity_type": "vocab",
+                "data": vocab_doc(meaning="jedna") | {"meaning": {"cs": "jedna", "en": "one"}, "tags": ["numbers", "genki:L01"]},
+            },
             {"op": "create", "entity_type": "vocab", "data": vocab_doc("一", "一<いち>三<さん>", "jedna tři")},
             {"op": "create", "entity_type": "vocab", "data": vocab_doc("二", "二<に>", "dva")},
             {
@@ -315,6 +319,9 @@ async def test_app_library_document(client, reviewer_headers, admin_headers):
     assert words["一<いち>"]["meaning"] == {"cs": "jedna", "en": "one"} and words["一<いち>"]["id"]
     # Importance comes from the course order: 三 is taught in a later lesson.
     assert words["一<いち>"]["level"] == 0 and words["一<いち>三<さん>"]["level"] == 2
+    # Tags travel with kanji and words, normalised (list tags first, in order).
+    assert by_char["一"]["tags"] == ["jlpt:N5", "wk:1"] and by_char["二"]["tags"] == []
+    assert words["一<いち>"]["tags"] == ["genki:L01", "numbers"] and words["一<いち>三<さん>"]["tags"] == []
 
     # Unchanged since the copy the app holds: an empty 304.
     etag = response.headers["etag"]

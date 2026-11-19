@@ -60,6 +60,8 @@ def app_library_document(material: Material, collection: Any, *, release: str | 
                 "meaning": dict(entry.data.get("meaning", {})),
                 "onyomi": reading_texts(entry.data, "onyomi"),
                 "kunyomi": reading_texts(entry.data, "kunyomi"),
+                # Source tags (jlpt:N5, wk:3) and free tags; see domain.tagging.
+                "tags": list(entry.data.get("tags", [])),
                 "lesson": lesson_key,
                 "words": [
                     {
@@ -67,6 +69,7 @@ def app_library_document(material: Material, collection: Any, *, release: str | 
                         "tango": word.data["tango"],
                         "meaning": dict(word.data.get("meaning", {})),
                         "labels": list(word.data.get("labels", [])),
+                        "tags": list(word.data.get("tags", [])),
                         "level": word.significance,
                     }
                     for word in entry.words

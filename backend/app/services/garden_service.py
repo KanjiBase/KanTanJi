@@ -26,6 +26,7 @@ from app.core.config import Settings
 from app.db import models
 from app.models.garden import (
     CareStage,
+    ComboTier,
     Garden,
     GardenCare,
     GardenRules,
@@ -37,6 +38,7 @@ from app.models.garden import (
 )
 from app.repositories.garden_repository import GardenRepository
 from app.services.garden_catalogue import cached_drop_rates
+from app.services.practice_payout import PayoutRules
 
 logger = logging.getLogger(__name__)
 
@@ -248,6 +250,18 @@ class GardenService:
         row.bamboo += amount
         return amount
 
+    async def apply_bamboo(self, user_id: str, delta: int) -> int:
+        """Add a practice's payout, or take back part of what it paid earlier.
+
+        A synced session never pays less than nothing; answering one question
+        at a time can take back what that same session already paid, when a
+        mistake follows. The balance never goes below zero either way, so
+        nobody is ever in debt to the garden. Returns the new balance.
+        """
+        row = await self._require_row(user_id)
+        row.bamboo = max(0, row.bamboo + delta)
+        return row.bamboo
+
     async def balance(self, user_id: str) -> int:
         return (await self._require_row(user_id)).bamboo
 
@@ -267,6 +281,23 @@ class GardenService:
             streak_half_sessions=self._settings.streak_half_sessions,
             streak_half_ratio=self._settings.streak_half_ratio,
             streak_min_questions=self._settings.streak_min_questions,
+            combo_tiers=[
+                ComboTier(at=at, multiplier=multiplier)
+                for at, multiplier in sorted(self._settings.combo_tiers)
+            ],
+            miss_penalty=self._settings.miss_penalty,
+            miss_penalty_step=self._settings.miss_penalty_step,
+            miss_penalty_max=self._settings.miss_penalty_max,
+        )
+
+    def payout_rules(self) -> PayoutRules:
+        """What practice pays per answer: the combo and the penalties."""
+        return PayoutRules(
+            per_point=self._settings.bamboo_per_point,
+            combo_tiers=tuple(self._settings.combo_tiers),
+            miss_penalty=self._settings.miss_penalty,
+            miss_penalty_step=self._settings.miss_penalty_step,
+            miss_penalty_max=self._settings.miss_penalty_max,
         )
 
     def drop_rates(self) -> dict[Rarity, float]:

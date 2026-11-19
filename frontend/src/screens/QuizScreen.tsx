@@ -20,13 +20,19 @@ import { useQuizSession } from '../hooks/useQuizSession';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
-import { spacing, useTheme } from '../theme';
+import { multiplierFor, payoutRules } from '../offline/payout';
+import { radius, spacing, useTheme } from '../theme';
 
 const OPTION_BADGES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 
 /** Trims the trailing ".0" so a whole score reads "7" rather than "7.0". */
 function formatScore(score: number): string {
   return Number.isInteger(score) ? String(score) : score.toFixed(1);
+}
+
+/** A combo multiplier as shown: "1.5", "2". */
+function formatMultiplier(multiplier: number): string {
+  return String(Math.round(multiplier * 10) / 10);
 }
 
 type Props = {
@@ -193,10 +199,24 @@ export default function QuizScreen({
 
             {isAuthenticated ? (
               <View style={styles.reward}>
+                {/* Never negative: mistakes cost only what the session earned. */}
                 <Text style={[styles.muted, { color: palette.textMuted }]}>
                   {t('quiz.bambooEarned')}
                 </Text>
-                <BambooBadge amount={quiz.bambooEarned} size="large" prefix="+" />
+                <BambooBadge amount={quiz.bambooEarned} size="large" signed />
+                {/* Practice only: a test pays flat, from the paper's total. */}
+                {!quiz.isTest && (quiz.bestCombo > 0 || quiz.lostToMistakes > 0) ? (
+                  <Text style={[styles.muted, { color: palette.textMuted }]}>
+                    {[
+                      quiz.bestCombo > 0 ? t('quiz.bestCombo', { count: quiz.bestCombo }) : '',
+                      quiz.lostToMistakes > 0
+                        ? t('quiz.lostToMistakes', { amount: quiz.lostToMistakes })
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Text>
+                ) : null}
               </View>
             ) : (
               <Banner>{t('quiz.signInForBamboo')}</Banner>
@@ -340,6 +360,35 @@ export default function QuizScreen({
         ? t('quiz.hideFurigana')
         : t('quiz.showFurigana');
 
+  // The combo, from two right answers in a row — signed-in practice only, as
+  // it is about bamboo. While a mistake that broke one is on screen, that
+  // instead; the next answer clears it.
+  const latestResult = quiz.result;
+  const comboBroken = Boolean(latestResult?.combo_broken) && !isTest;
+  const comboShown = isAuthenticated && !isTest && quiz.combo >= 2;
+  const comboMultiplier = comboShown
+    ? multiplierFor(quiz.combo, payoutRules(gardenRules))
+    : 1;
+  const comboPill = !isAuthenticated ? null : comboBroken ? (
+    <View
+      accessibilityLiveRegion="polite"
+      style={[styles.comboPill, { backgroundColor: palette.dangerSoft, borderColor: palette.danger }]}
+    >
+      <Text style={[styles.comboText, { color: palette.danger }]}>{t('quiz.comboLost')}</Text>
+    </View>
+  ) : comboShown ? (
+    <View
+      accessibilityLiveRegion="polite"
+      style={[styles.comboPill, { backgroundColor: palette.warningSoft, borderColor: palette.warning }]}
+    >
+      <Text style={[styles.comboText, { color: palette.warning }]}>
+        {comboMultiplier > 1
+          ? t('quiz.comboWithMultiplier', { count: quiz.combo, multiplier: formatMultiplier(comboMultiplier) })
+          : t('quiz.combo', { count: quiz.combo })}
+      </Text>
+    </View>
+  ) : null;
+
   const page = (
     <>
       <View style={styles.progressBlock}>
@@ -347,6 +396,7 @@ export default function QuizScreen({
           <Text style={[styles.muted, { color: palette.textMuted }]}>
             {t('quiz.questionOf', { current: quiz.questionNumber, total: quiz.total })}
           </Text>
+          {comboPill}
           <Text style={[styles.muted, { color: palette.textMuted }]}>
             {t('quiz.pointsScored', { score: formatScore(quiz.score) })}
           </Text>
@@ -538,9 +588,14 @@ export default function QuizScreen({
             </Banner>
           )}
 
-          {result.bamboo_awarded > 0 ? (
+          {result.bamboo_awarded !== 0 ? (
             <View style={styles.rewardInline}>
-              <BambooBadge amount={result.bamboo_awarded} prefix="+" />
+              <BambooBadge amount={result.bamboo_awarded} signed />
+              {result.bamboo_awarded > 0 && (result.multiplier ?? 1) > 1 ? (
+                <Text style={[styles.multiplier, { color: palette.warning }]}>
+                  {`×${formatMultiplier(result.multiplier ?? 1)}`}
+                </Text>
+              ) : null}
             </View>
           ) : null}
 
@@ -608,6 +663,8 @@ const styles = StyleSheet.create({
   progressHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.sm,
   },
   promptBlock: {
     alignItems: 'center',
@@ -688,7 +745,18 @@ const styles = StyleSheet.create({
   rewardInline: {
     flexDirection: 'row',
     justifyContent: 'center',
+    alignItems: 'center',
+    gap: spacing.sm,
   },
+  multiplier: { fontSize: 15, fontWeight: '800' },
+  comboPill: {
+    borderWidth: 1,
+    borderRadius: radius.pill,
+    paddingVertical: 2,
+    paddingHorizontal: spacing.md,
+    flexShrink: 1,
+  },
+  comboText: { fontSize: 13, fontWeight: '700' },
   reward: {
     alignItems: 'center',
     gap: spacing.sm,

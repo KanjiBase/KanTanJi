@@ -5,7 +5,13 @@ import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import { useI18n } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
-import { spacing, useTheme } from '../theme';
+import { radius, spacing, useTheme } from '../theme';
+
+type Props = {
+  /** The user closed the offline notice; it stays closed until back online. */
+  offlineHidden: boolean;
+  onHideOffline: () => void;
+};
 
 /**
  * A persistent strip under the header for the things worth interrupting for:
@@ -16,7 +22,7 @@ import { spacing, useTheme } from '../theme';
  * Deliberately always mounted and conditionally empty rather than mounted
  * conditionally, so appearing and disappearing does not remount the page below.
  */
-export default function OfflineBanner() {
+export default function OfflineBanner({ offlineHidden, onHideOffline }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
   const { navigate } = useNavigation();
@@ -56,14 +62,29 @@ export default function OfflineBanner() {
     );
   }
 
+  // Offline can last a while, and on a phone the strip costs real room: it can
+  // be hidden, and the header then shows an offline icon that brings it back.
+  if (offlineHidden) return null;
+
   return (
     <View
       accessibilityRole="alert"
-      style={[styles.bar, { backgroundColor: palette.warningSoft, borderBottomColor: palette.border }]}
+      style={[styles.bar, styles.row, { backgroundColor: palette.warningSoft, borderBottomColor: palette.border }]}
     >
-      <Text style={[styles.text, { color: palette.warning }]}>
+      {/* As wide as the X, so the text stays centred. */}
+      <View style={styles.close} />
+      <Text style={[styles.text, styles.grow, { color: palette.warning }]}>
         {isForcedOffline ? t('offline.pinnedBanner') : t('offline.banner')}
       </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('offline.hide')}
+        onPress={onHideOffline}
+        hitSlop={8}
+        style={({ hovered }: any) => [styles.close, hovered && { backgroundColor: palette.surface }]}
+      >
+        <Text style={[styles.closeMark, { color: palette.warning }]}>✕</Text>
+      </Pressable>
     </View>
   );
 }
@@ -80,4 +101,18 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textAlign: 'center',
   },
+  row: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.sm,
+  },
+  grow: { flex: 1 },
+  close: {
+    width: 26,
+    height: 26,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  closeMark: { fontSize: 13, fontWeight: '700' },
 });

@@ -49,6 +49,14 @@ export const DEFAULT_RULES: GardenRules = {
   streak_half_sessions: 3,
   streak_half_ratio: 0.5,
   streak_min_questions: 5,
+  combo_tiers: [
+    { at: 3, multiplier: 1.5 },
+    { at: 6, multiplier: 2 },
+    { at: 10, multiplier: 3 },
+  ],
+  miss_penalty: 5,
+  miss_penalty_step: 5,
+  miss_penalty_max: 15,
 };
 
 const HOUR = 3_600_000;
@@ -276,8 +284,10 @@ export function replay(
 
   for (const op of queue) {
     if (op.kind === 'practice.finished') {
+      // Negative after a bad session; the balance stops at zero, as on the
+      // server, so a purchase queued after it is refused the same way there.
       const earned = Number(op.local_bamboo ?? 0);
-      garden = { ...garden, bamboo: garden.bamboo + earned };
+      garden = { ...garden, bamboo: Math.max(0, garden.bamboo + earned) };
       pending.earned += earned;
       pending.practices += 1;
       // The server only moves the care clock forward; so does this.

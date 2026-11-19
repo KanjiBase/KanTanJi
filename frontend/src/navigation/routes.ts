@@ -157,7 +157,8 @@ const MENU_GROUPS: MenuGroup[] = [
   {
     titleKey: 'nav.groupCreate',
     items: [
-      { route: 'builder', labelKey: 'nav.builder' },
+      // One entry for your decks: the list of them, editing, and New deck,
+      // which opens the page that puts a deck together from others.
       { route: 'deckEditor', labelKey: 'nav.deckEditor' },
       { route: 'import', labelKey: 'nav.import' },
     ],
@@ -201,6 +202,8 @@ export function menuRouteOf(name: RouteName, params?: unknown): RouteName {
   if (name === 'stats') return p.testId ? 'homework' : p.classroomId ? 'classes' : 'stats';
   if (name === 'classroom') return 'classes';
   if (name === 'homeworkEditor' || name === 'testEditor') return 'homework';
+  // New deck (and editing a deck built from others) lives under the deck builder.
+  if (name === 'builder') return 'deckEditor';
   return name;
 }
 
