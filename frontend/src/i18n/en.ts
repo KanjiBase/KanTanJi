@@ -146,7 +146,6 @@ export const en = {
   'quiz.praiseLow': ' — worth another round.',
   'quiz.bambooEarned': 'Bamboo earned',
   'quiz.signInForBamboo': 'Sign in to earn bamboo for your garden while you practise.',
-  'quiz.bambooLost': 'Bamboo lost',
   'quiz.combo': '🔥 {count} in a row',
   'quiz.comboWithMultiplier': '🔥 {count} in a row · ×{multiplier}',
   'quiz.comboLost': 'Combo lost',
@@ -256,7 +255,7 @@ export const en = {
   'decks.wordCount': '{count} of {total} words',
   'decks.wordTotal': '{count} words',
   'decks.comboHint':
-    'Right answers in a row pay more ({tiers}). Each mistake costs {penalty} bamboo, more for several in a row (up to {max}).',
+    'Right answers in a row pay more ({tiers}). Each mistake costs {penalty} bamboo, more for several in a row (up to {max}) — but only from what that session earned, never from bamboo you already have.',
   'decks.comboTier': '×{multiplier} from {count}',
   'decks.shareWithClass': 'Share with a class',
   'decks.sharedWith': 'Shared with {name}',
@@ -599,6 +598,11 @@ export const en = {
     '{count} student(s) have already handed this in. Their results stay as they were marked.',
   'homework.needTitle': 'Give the homework a title.',
   'homework.needClass': 'Choose at least one class.',
+  'homework.unsharedTitle': 'Share the deck with the class?',
+  'homework.unsharedBody':
+    '“{deck}” is your own deck and is not shared with {classes}, so those students could not open this homework. Share it with them and save the homework?',
+  'homework.shareAndSave': 'Share and save',
+  'homework.keepEditing': 'Keep editing',
   'homework.noClasses': 'You have no classes yet. Create one on the Classes page first.',
   'homework.forClasses': 'Set for these classes',
   'homework.dueDateOptional': 'Deadline ({optional})',
@@ -733,6 +737,7 @@ export const en = {
   'sync.policyAnyHint': 'Syncs by itself whenever there is a connection, mobile data included.',
   'sync.policyManualHint': 'Never syncs by itself — tap Sync now when you want to.',
   'sync.storageTitle': 'Storage on this device',
+  'sync.storageSummary': '{size} used · downloaded decks: {count}',
   'sync.storageUsed': '{size} used ({engine}).',
   'sync.storageQuota': 'This browser allows up to {quota}.',
   'sync.notPersisted':

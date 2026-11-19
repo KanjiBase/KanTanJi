@@ -135,8 +135,9 @@ const late = replay(
 );
 check(late.garden.bamboo === 110, 'an out-of-order practice still earns');
 
-// A session whose mistakes cost more than it earned takes bamboo, but never
-// below zero — and a purchase queued after it is refused, as the server
+// The device never queues a session below zero (mistakes cost only what it
+// earned), but replay floors the balance at zero anyway, as the server's
+// wallet does — and a purchase queued after it is refused, as the server
 // refuses it replaying the same queue in the same order.
 const costly = replay(
   base,

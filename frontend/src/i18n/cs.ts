@@ -145,7 +145,6 @@ export const cs: Dictionary = {
   'quiz.praiseLow': ' — zkuste to ještě jednou.',
   'quiz.bambooEarned': 'Získaný bambus',
   'quiz.signInForBamboo': 'Přihlaste se a při procvičování získávejte bambus pro svou zahradu.',
-  'quiz.bambooLost': 'Ztracený bambus',
   'quiz.combo': '🔥 {count} v řadě',
   'quiz.comboWithMultiplier': '🔥 {count} v řadě · ×{multiplier}',
   'quiz.comboLost': 'Série přerušena',
@@ -256,7 +255,7 @@ export const cs: Dictionary = {
   'decks.wordCount': '{count} z {total} slov',
   'decks.wordTotal': '{count} slov',
   'decks.comboHint':
-    'Správné odpovědi v řadě vynesou víc ({tiers}). Každá chyba ubere {penalty} bambusu, chyby v řadě víc (nejvýš {max}).',
+    'Správné odpovědi v řadě vynesou víc ({tiers}). Každá chyba ubere {penalty} bambusu, chyby v řadě víc (nejvýš {max}) — ale jen z toho, co cvičení vyneslo, nikdy z bambusu, který už máte.',
   'decks.comboTier': '×{multiplier} od {count}',
   'decks.shareWithClass': 'Sdílet se třídou',
   'decks.sharedWith': 'Sdíleno s {name}',
@@ -599,6 +598,11 @@ export const cs: Dictionary = {
     'Odevzdaných řešení: {count}. Jejich výsledky zůstanou tak, jak byly ohodnoceny.',
   'homework.needTitle': 'Dejte úkolu název.',
   'homework.needClass': 'Vyberte alespoň jednu třídu.',
+  'homework.unsharedTitle': 'Sdílet balíček se třídou?',
+  'homework.unsharedBody':
+    '„{deck}“ je váš vlastní balíček a se třídou {classes} není sdílený, takže by žáci tento úkol nemohli otevřít. Sdílet ho a úkol uložit?',
+  'homework.shareAndSave': 'Sdílet a uložit',
+  'homework.keepEditing': 'Pokračovat v úpravách',
   'homework.noClasses': 'Zatím nemáte žádnou třídu. Nejdřív ji vytvořte na stránce Třídy.',
   'homework.forClasses': 'Zadat těmto třídám',
   'homework.dueDateOptional': 'Termín ({optional})',
@@ -734,6 +738,7 @@ export const cs: Dictionary = {
   'sync.policyAnyHint': 'Synchronizuje se sama při jakémkoli připojení, i na mobilních datech.',
   'sync.policyManualHint': 'Nikdy sama — klepněte na Synchronizovat, když budete chtít.',
   'sync.storageTitle': 'Úložiště v tomto zařízení',
+  'sync.storageSummary': '{size} využito · stažené balíčky: {count}',
   'sync.storageUsed': 'Využito {size} ({engine}).',
   'sync.storageQuota': 'Tento prohlížeč povoluje až {quota}.',
   'sync.notPersisted':

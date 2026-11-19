@@ -251,11 +251,12 @@ class GardenService:
         return amount
 
     async def apply_bamboo(self, user_id: str, delta: int) -> int:
-        """Add a practice's net payout, which a bad session makes negative.
+        """Add a practice's payout, or take back part of what it paid earlier.
 
-        The balance never goes below zero: a learner who has spent everything
-        loses nothing more, and so is never in debt to the garden. Returns the
-        new balance.
+        A synced session never pays less than nothing; answering one question
+        at a time can take back what that same session already paid, when a
+        mistake follows. The balance never goes below zero either way, so
+        nobody is ever in debt to the garden. Returns the new balance.
         """
         row = await self._require_row(user_id)
         row.bamboo = max(0, row.bamboo + delta)

@@ -112,6 +112,9 @@ async function main(): Promise<void> {
         });
 
         const op = finishedOperation(session.id)!;
+        // What the session pays: mistakes cost only what it earned, so a bad
+        // round comes to 0 — on the results screen, in the queue, on the server.
+        const shownTotal = Math.max(0, shownBamboo);
         const payload = Object.fromEntries(Object.entries(op).filter(([key]) => !key.startsWith('local_')));
         const response = await json<{ results: { status: string; score: number; bamboo_awarded: number; reason: string | null }[] }>(
           '/sync',
@@ -125,8 +128,11 @@ async function main(): Promise<void> {
         );
         const outcome = response.results[0];
         check(
-          outcome.status === 'applied' && outcome.score === shownScore && outcome.bamboo_awarded === shownBamboo,
-          `round ${round + 1}: device showed ${shownScore} pts / ${shownBamboo} bamboo, server gave ${outcome.score} / ${outcome.bamboo_awarded}${outcome.reason ? ` (${outcome.reason})` : ''}`,
+          outcome.status === 'applied' &&
+            outcome.score === shownScore &&
+            outcome.bamboo_awarded === shownTotal &&
+            op.local_bamboo === shownTotal,
+          `round ${round + 1}: device showed ${shownScore} pts / ${shownTotal} bamboo (answers ${shownBamboo}), server gave ${outcome.score} / ${outcome.bamboo_awarded}${outcome.reason ? ` (${outcome.reason})` : ''}`,
         );
         rounds += 1;
       }

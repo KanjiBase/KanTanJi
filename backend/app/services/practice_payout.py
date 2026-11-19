@@ -14,6 +14,9 @@ One answer at a time, in the order they were given:
   answer in a row, up to ``miss_penalty_max``. Any answer that earns credit
   starts the count again. A cap equal to the first penalty makes it flat.
 
+Mistakes are paid for out of what the session earns, never out of the wallet:
+a session that comes to less than nothing pays nothing (:func:`settle`).
+
 The device runs the same rules (``frontend/src/offline/payout.ts``) to show the
 bamboo as it is earned, and both are held to ``data/practice-payout-fixtures.json``.
 A combo lasts one session. With nothing paid per point (a guest, who has no
@@ -61,10 +64,13 @@ class Step:
 
 @dataclass
 class SessionPayout:
+    #: What each answer counts for, mistakes negative.
     per_answer: list[int] = field(default_factory=list)
+    #: What the session pays: never below zero.
     net: int = 0
     best_combo: int = 0
-    #: Bamboo taken by mistakes, as a positive number.
+    #: What mistakes actually took from the session's earnings, as a positive
+    #: number.
     lost_to_mistakes: int = 0
 
 
@@ -111,6 +117,20 @@ def step(state: PayoutState, credit: float, rules: PayoutRules) -> Step:
     return Step(amount=-max(0, penalty), multiplier=1.0, combo=0, combo_broken=broken)
 
 
+def settle(amounts: Sequence[int]) -> tuple[int, int]:
+    """What a session's answers come to: ``(net, lost_to_mistakes)``.
+
+    Penalties count against what the session earns, so a later right answer
+    pays back an earlier mistake. A bad session ends at zero instead of below:
+    it earns nothing but takes nothing already in the wallet. What mistakes
+    lost is every penalty when the session earned enough to cover them, else
+    all it earned.
+    """
+    earned = sum(amount for amount in amounts if amount > 0)
+    net = max(0, sum(amounts))
+    return net, earned - net
+
+
 def session_payout(credits: Sequence[float], rules: PayoutRules) -> SessionPayout:
     """Every answer of a finished session, in the order given."""
     state = PayoutState()
@@ -118,8 +138,6 @@ def session_payout(credits: Sequence[float], rules: PayoutRules) -> SessionPayou
     for credit in credits:
         paid = step(state, credit, rules)
         payout.per_answer.append(paid.amount)
-        payout.net += paid.amount
         payout.best_combo = max(payout.best_combo, paid.combo)
-        if paid.amount < 0:
-            payout.lost_to_mistakes -= paid.amount
+    payout.net, payout.lost_to_mistakes = settle(payout.per_answer)
     return payout

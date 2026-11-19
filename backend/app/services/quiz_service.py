@@ -87,6 +87,9 @@ class QuizSession:
     practice_recorded: bool = False
     #: Practice only: right and wrong answers in a row, for what each pays.
     payout: PayoutState = field(default_factory=PayoutState)
+    #: Practice only: what the answers so far count for, before the session's
+    #: zero floor — mistakes can make it negative, the payout never is.
+    payout_total: int = 0
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
     @property
@@ -388,8 +391,13 @@ class QuizService:
         if self._rewards is None or session.owner_id is None:
             return 0, None
         awarded = step(session.payout, credit, self._rewards.payout_rules()).amount
-        balance = await self._rewards.apply_bamboo(session.owner_id, awarded)
-        session.bamboo_awarded += awarded
+        # The wallet moves by what the session pays so far, which stops at
+        # zero: a mistake takes back what this session paid, never more.
+        before = max(0, session.payout_total)
+        session.payout_total += awarded
+        paid = max(0, session.payout_total) - before
+        balance = await self._rewards.apply_bamboo(session.owner_id, paid)
+        session.bamboo_awarded += paid
         if session.is_finished and not session.practice_recorded:
             session.practice_recorded = True
             await self._rewards.record_practice(session.owner_id)

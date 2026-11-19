@@ -10,7 +10,7 @@ import { useSync } from '../context/SyncContext';
 import { useI18n } from '../i18n';
 import { cachedDeckList, getOfflineDeck } from '../offline/cache';
 import { enqueue } from '../offline/outbox';
-import { payoutRules } from '../offline/payout';
+import { payoutRules, settle } from '../offline/payout';
 import {
   buildOfflineSession,
   finishedOperation,
@@ -209,18 +209,16 @@ export function useQuizSession({
 
   const answered = Object.values(results);
   const score = answered.reduce((total, item) => total + item.score, 0);
-  const bambooEarned =
-    bambooOverride ?? answered.reduce((total, item) => total + item.bamboo_awarded, 0);
+  //-- Mistakes cost only what the session earned: the total never goes below 0.
+  const totals = settle(answered.map((item) => item.bamboo_awarded));
+  const bambooEarned = bambooOverride ?? totals.net;
   const allAnswered = questions.length > 0 && answered.length === questions.length;
   //-- The combo: right answers in a row after the latest answer, the best of
   //-- the session, and what mistakes cost. Practice only.
   const latest = [...questions].reverse().find((item) => results[item.id])?.id;
   const combo = latest ? (results[latest].combo ?? 0) : 0;
   const bestCombo = answered.reduce((best, item) => Math.max(best, item.combo ?? 0), 0);
-  const lostToMistakes = answered.reduce(
-    (total, item) => total + Math.max(0, -item.bamboo_awarded),
-    0,
-  );
+  const lostToMistakes = totals.lostToMistakes;
   //-- A handed-in test goes straight to its marks: there is no single "last
   //-- question" to dwell on.
   const isFinished = allAnswered && (resultsShown || isTestMode(session));

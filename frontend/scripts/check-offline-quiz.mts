@@ -307,6 +307,18 @@ async function main(): Promise<void> {
   const paidOp = finishedOperation(paid.id) as Record<string, any> | null;
   const shown = [r1, r2, r3, r4, r5].reduce((total, r) => total + r.bamboo_awarded, 0);
   check(paidOp?.local_bamboo === shown, `the queued session remembers the net it showed (${paidOp?.local_bamboo})`);
+
+  // Mistakes cost only what the session earned: one right answer, then three
+  // wrong (10, −5, −10, −15) comes to 0, not −20.
+  const bad = buildOfflineSession(deck, 'tango_to_reading', 4, 4, { payout: rules });
+  const badAmounts = bad.questions.map(
+    (q, i) => gradeOffline(bad.id, q.id, { text: i === 0 ? readingOf(q) : 'ぬぬぬぬぬぬ' }).bamboo_awarded,
+  );
+  const badOp = finishedOperation(bad.id) as Record<string, any> | null;
+  check(
+    badAmounts.join(',') === '10,-5,-10,-15' && badOp?.local_bamboo === 0,
+    `a bad session queues 0, never a loss (${badAmounts.join(', ')} -> ${badOp?.local_bamboo})`,
+  );
   check(
     paidOp?.answers?.[3]?.text === (t4 || 'ぬ'),
     'a typed answer is sent exactly as typed, for the server to normalise',

@@ -199,8 +199,9 @@ export default function QuizScreen({
 
             {isAuthenticated ? (
               <View style={styles.reward}>
+                {/* Never negative: mistakes cost only what the session earned. */}
                 <Text style={[styles.muted, { color: palette.textMuted }]}>
-                  {quiz.bambooEarned < 0 ? t('quiz.bambooLost') : t('quiz.bambooEarned')}
+                  {t('quiz.bambooEarned')}
                 </Text>
                 <BambooBadge amount={quiz.bambooEarned} size="large" signed />
                 {/* Practice only: a test pays flat, from the paper's total. */}

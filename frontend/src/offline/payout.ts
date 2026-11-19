@@ -17,6 +17,8 @@ import type { ComboTier, GardenRules } from '../types';
  *   `miss_penalty_step` for each further wrong answer in a row, up to
  *   `miss_penalty_max`.
  *
+ * Mistakes are paid for out of what the session earns, never out of the
+ * wallet: a session that comes to less than nothing pays nothing (`settle`).
  * With nothing paid per point (a guest) nothing is taken either.
  */
 
@@ -41,12 +43,18 @@ export type PayoutStep = {
   comboBroken: boolean;
 };
 
-export type SessionPayout = {
-  perAnswer: number[];
+/** What a session's answers come to. */
+export type SessionTotals = {
+  /** What the session pays: never below zero. */
   net: number;
-  bestCombo: number;
-  /** Bamboo taken by mistakes, as a positive number. */
+  /** What mistakes actually took from the session's earnings, as a positive number. */
   lostToMistakes: number;
+};
+
+export type SessionPayout = SessionTotals & {
+  /** What each answer counts for, mistakes negative. */
+  perAnswer: number[];
+  bestCombo: number;
 };
 
 const FULL_CREDIT = 1;
@@ -113,16 +121,32 @@ export function step(state: PayoutState, credit: number, rules: PayoutRules): Pa
   return { amount: penalty === 0 ? 0 : -penalty, multiplier: 1, combo: 0, comboBroken: broken };
 }
 
+/**
+ * What a session's answers come to (the server's `settle`). Penalties count
+ * against what the session earns, so a later right answer pays back an earlier
+ * mistake; a bad session ends at zero instead of below — it earns nothing but
+ * takes nothing already in the wallet.
+ */
+export function settle(amounts: number[]): SessionTotals {
+  let sum = 0;
+  let earned = 0;
+  for (const amount of amounts) {
+    sum += amount;
+    if (amount > 0) earned += amount;
+  }
+  const net = Math.max(0, sum);
+  return { net, lostToMistakes: earned - net };
+}
+
 /** Every answer of a session, in the order given. */
 export function sessionPayout(credits: number[], rules: PayoutRules): SessionPayout {
   const state: PayoutState = { combo: 0, misses: 0 };
-  const payout: SessionPayout = { perAnswer: [], net: 0, bestCombo: 0, lostToMistakes: 0 };
+  const perAnswer: number[] = [];
+  let bestCombo = 0;
   for (const credit of credits) {
     const paid = step(state, credit, rules);
-    payout.perAnswer.push(paid.amount);
-    payout.net += paid.amount;
-    payout.bestCombo = Math.max(payout.bestCombo, paid.combo);
-    if (paid.amount < 0) payout.lostToMistakes -= paid.amount;
+    perAnswer.push(paid.amount);
+    bestCombo = Math.max(bestCombo, paid.combo);
   }
-  return payout;
+  return { perAnswer, bestCombo, ...settle(perAnswer) };
 }

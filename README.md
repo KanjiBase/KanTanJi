@@ -96,7 +96,12 @@ retroactively change who was late.
 **The teacher's Homework page** has the same two tabs a student's has, **Homework** and **Tests**,
 with the same class and status filters:
 - **Writing** either one is a page of its own, opened from the button in the header ("New homework"
-  or "New test"). A class page has a "New homework" button that preselects that class.
+  or "New test"). Homework lives only here: a class page shows the class's code, shared decks and
+  students.
+- **A personal deck not shared with every chosen class** is caught on saving: students only see a
+  personal deck shared with their class, so the editor names the classes that lack it and offers
+  **Share and save** (shares it with them, then saves) or **Keep editing** (nothing saved).
+  Library courses are open to everyone and never ask.
 - **Classes are chosen from a dropdown with a search box**, several at once, for homework as for
   tests. On the cards they show as tags. A student is only told about the classes they are in.
 - **Homework can be set for several classes**, and **edited** afterwards: title, classes, the
@@ -432,8 +437,11 @@ decorations and animals. Removing something refunds half its price.
 | Wrong (or left empty) | **−5**, then −10, then −15 for each further one in a row | is lost |
 
 - Any answer that earns something starts the count of mistakes again.
-- Ten right in a row pay 175 instead of 100. Six wrong in a row cost 75.
-- A combo lasts one session. The balance never goes below zero.
+- Ten right in a row pay 175 instead of 100.
+- **A session never ends below zero.** Mistakes cost only what that session earned, so a later
+  right answer pays back an earlier mistake (−5, −10, +10, +10, +15 pays 20), and a bad session
+  pays 0 instead of taking bamboo you already had. The results show what mistakes actually took.
+- A combo lasts one session.
 - Homework attempts pay the same way. A teacher's test pays flat, from the paper's total, as it
   gives no feedback answer by answer.
 - The device shows each answer's bamboo as it is given ("+15 ×1.5", "−10"), with a combo badge above

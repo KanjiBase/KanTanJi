@@ -231,7 +231,7 @@ class SyncService:
 
         # Paid answer by answer in the order given, as the device showed it:
         # right answers in a row multiply, mistakes cost (`practice_payout`).
-        # The net can be negative; the balance stops at zero.
+        # Mistakes cost only what the session earned: a bad one pays 0.
         awarded = session_payout(credits, self._garden.payout_rules()).net
         await self._garden.apply_bamboo(user.id, awarded)
         await self._garden.record_practice(user.id, at=completed_at)

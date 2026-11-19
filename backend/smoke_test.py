@@ -1007,10 +1007,11 @@ with TestClient(app) as client:
     ).json()
     after = client.get("/api/v1/garden", headers=auth).json()["bamboo"]
     print(f"choice answer: score {answer['score']}, bamboo {before} -> {after}")
-    # The first answer of a session: a point if right, the first penalty if wrong.
+    # The first answer of a session: a point if right, the first penalty if
+    # wrong — which, with nothing earned yet, takes nothing from the wallet.
     expected = settings.bamboo_per_point if answer["score"] >= 1 else -settings.miss_penalty
     assert answer["bamboo_awarded"] == expected, answer
-    assert after == max(0, before + expected) and answer["bamboo_balance"] == after
+    assert after == before + max(0, expected) and answer["bamboo_balance"] == after
 
     reading = client.post(
         "/api/v1/quiz/sessions",

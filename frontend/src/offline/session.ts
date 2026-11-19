@@ -9,7 +9,7 @@ import {
   type PoolOptions,
 } from './generators';
 import { gradeAgainstForms, normaliseReading } from './kana';
-import { step, type PayoutRules, type PayoutState } from './payout';
+import { settle, step, type PayoutRules, type PayoutState } from './payout';
 
 /**
  * Running a practice session on the device.
@@ -51,7 +51,6 @@ type LocalState = {
   run: PayoutState;
   /** Bamboo per question, in the order answered: negative for a mistake. */
   paid: Map<string, number>;
-  bestCombo: number;
   startedAt: string;
   keys: Map<string, AnswerKey>;
   /** Option text by option id, per question — a choice is sent as its text. */
@@ -124,7 +123,6 @@ export function buildOfflineSession(
       payout: options.payout ?? null,
       run: { combo: 0, misses: 0 },
       paid: new Map(),
-      bestCombo: 0,
       startedAt: new Date().toISOString(),
       keys: generated.keys,
       optionText: new Map(
@@ -178,26 +176,6 @@ function progressOf(state: LocalState): SessionProgress {
     total: state.total,
     finished: credits.length === state.total,
   };
-}
-
-/** How the session's bamboo stands, for the results. */
-export type SessionPayoutSummary = {
-  net: number;
-  bestCombo: number;
-  /** Bamboo taken by mistakes, as a positive number. */
-  lostToMistakes: number;
-};
-
-export function payoutSummary(sessionId: string): SessionPayoutSummary | null {
-  if (!current || current.sessionId !== sessionId) return null;
-  const { state } = current;
-  let net = 0;
-  let lost = 0;
-  for (const amount of state.paid.values()) {
-    net += amount;
-    if (amount < 0) lost -= amount;
-  }
-  return { net, bestCombo: state.bestCombo, lostToMistakes: lost };
 }
 
 export function gradeOffline(
@@ -255,7 +233,6 @@ export function gradeOffline(
     ? step(state.run, credit, state.payout)
     : { amount: 0, multiplier: 1, combo: 0, comboBroken: false };
   state.paid.set(questionId, paid.amount);
-  state.bestCombo = Math.max(state.bestCombo, paid.combo);
 
   return {
     question_id: questionId,
@@ -290,9 +267,8 @@ export function finishedOperation(sessionId: string): Record<string, unknown> | 
   const { state } = current;
   if (state.completedAt === null) return null;
 
-  // The session's net: negative when mistakes cost more than it earned.
-  let estimate = 0;
-  for (const amount of state.paid.values()) estimate += amount;
+  // What the session pays: mistakes cost only what it earned, so never below 0.
+  const estimate = settle([...state.paid.values()]).net;
 
   return {
     deck_id: state.deckId,
