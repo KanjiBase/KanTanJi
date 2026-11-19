@@ -12,6 +12,7 @@
     python -m kanjibase.cli reference tags --genki ../data/genki.csv --jlpt --wanikani
     python -m kanjibase.cli import-genki ../data/genki.csv --dry-run --report genki-report.csv
     python -m kanjibase.cli backfill-tags --dry-run           # Genki / JLPT / WaniKani tags, add-only
+    python -m kanjibase.cli apply-changeset changes.json --dry-run  # reviewed edits -> open proposal
 
 ``import-sheets`` reads ``KANJIBASE_GOOGLE_SERVICE`` (service-account JSON) and
 ``KANJIBASE_GOOGLE_FOLDER`` (Drive folder id); the old ``GOOGLE_SERVICE`` /
@@ -255,6 +256,80 @@ async def _open_proposal(session, content, args, *, name: str, title: str, descr
         print(f"Merged as revision {await service.merge(proposal, author)}")
 
 
+async def _apply_changeset(args) -> None:
+    """Open a proposal from a reviewed changeset file, replayed onto the current head.
+
+    The file is a JSON list of ``{op, entity_type, entity_id, label, base, data}``
+    prepared against a backup. ``base`` is the entry as the backup had it; where the
+    database has moved since, the change is merged field by field (as proposals
+    rebase). An entry whose field the database changed differently, an update of a
+    deleted entry or a create of a word that exists by now is left out and listed.
+    """
+    from kanjibase.domain import furigana
+    from kanjibase.domain.diff import merge3
+    from kanjibase.external.reference import get_reference
+    from kanjibase.importers.tags import tag_changes
+
+    settings = get_settings()
+    entries = json.loads(Path(args.file).read_text(encoding="utf-8"))
+    async with session_scope() as session:
+        content = ContentRepository(session)
+        state = await content.load_state()
+        changes: list[ChangeInput] = []
+        rebased: list[str] = []
+        skipped: list[str] = []
+        for entry in entries:
+            label = entry.get("label") or entry["entity_id"]
+            entity_type = EntityType(entry["entity_type"])
+            if entry["op"] == "create":
+                data = entry["data"]
+                home = data.get("kanji") or data.get("anchor")
+                surface = furigana.strip(data.get("tango", ""))
+                if state.get(entry["entity_id"]) is not None or (
+                    entity_type is EntityType.vocab
+                    and any(furigana.strip(w.data["tango"]) == surface for w in state.vocab_by_kanji.get(home, []))
+                ):
+                    skipped.append(f"{label}: exists by now")
+                    continue
+                changes.append(ChangeInput(ChangeOp.create, entity_type, entry["entity_id"], data))
+                continue
+            head = state.get(entry["entity_id"])
+            if head is None:
+                skipped.append(f"{label}: deleted since the backup")
+                continue
+            data = entry["data"]
+            if head.data != entry["base"]:
+                merged = merge3(entry["base"], head.data, data)
+                if merged.conflicts:
+                    skipped.append(f"{label}: changed since the backup in {', '.join(merged.conflicts)}")
+                    continue
+                rebased.append(label)
+                data = merged.merged
+            if data != head.data:
+                changes.append(ChangeInput(ChangeOp.update, entity_type, entry["entity_id"], data))
+        changes = tag_changes(changes, get_reference(settings.data_dir, settings.primary_language).tags)
+        print(f"{len(changes)} entries to change ({sum(c.op is ChangeOp.create for c in changes)} new)")
+        print(f"Merged onto entries edited since the backup ({len(rebased)}):")
+        for line in rebased:
+            print(f"  {line}")
+        print(f"Left out, review by hand ({len(skipped)}):")
+        for line in skipped:
+            print(f"  {line}")
+        if args.dry_run or not changes:
+            return
+        await _open_proposal(
+            session,
+            content,
+            args,
+            name="apply-changeset",
+            title=args.title or f"Changes from {Path(args.file).name}",
+            description=f"Written by kanjibase apply-changeset from {Path(args.file).name}."
+            + (f"\n\nLeft out (changed since): {len(skipped)}" if skipped else ""),
+            changes=changes,
+            source=ProposalSource.sheets,
+        )
+
+
 async def _backfill_tags(args) -> None:
     """Add Genki / JLPT / WaniKani tags to every kanji and word; never removes one."""
     from kanjibase.external.reference import get_reference
@@ -433,6 +508,13 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--dry-run", action="store_true", help="Only print what would be added.")
     p.add_argument("--merge-as", help="Merge right away as this reviewer; otherwise the proposal stays open.")
     p.set_defaults(run=_backfill_sheets)
+
+    p = sub.add_parser("apply-changeset", help="Open a proposal from a reviewed changeset (JSON).")
+    p.add_argument("file")
+    p.add_argument("--title")
+    p.add_argument("--dry-run", action="store_true", help="Only print what would change.")
+    p.add_argument("--merge-as", help="Merge right away as this reviewer; otherwise the proposal stays open.")
+    p.set_defaults(run=_apply_changeset)
 
     p = sub.add_parser("backfill-tags", help="Add Genki / JLPT / WaniKani tags to existing kanji and words.")
     p.add_argument("--title")

@@ -158,6 +158,10 @@ function ReadingsInput({ value, onChange, label, placeholder }: { value: Reading
   );
 }
 
+/** Headings the sheets use, offered so the same kind of note is always called the same. */
+export const NOTE_HEADINGS = ["備考", "注意"] as const;
+const NOTE_HEADINGS_ID = "note-headings";
+
 /** Free-form notes (the sheets' extra columns such as 備考). */
 function NotesEditor({ notes, onChange, disabled = false }: { notes: Note[]; onChange: (v: Note[]) => void; disabled?: boolean }) {
   const { t } = useI18n();
@@ -171,6 +175,7 @@ function NotesEditor({ notes, onChange, disabled = false }: { notes: Note[]; onC
               className="input jp"
               style={{ flex: 1, width: "auto" }}
               value={note.label}
+              list={NOTE_HEADINGS_ID}
               placeholder={t("Note heading (optional)")}
               aria-label={t("Note heading (optional)")}
               disabled={disabled}
@@ -198,7 +203,17 @@ function NotesEditor({ notes, onChange, disabled = false }: { notes: Note[]; onC
           </div>
         </div>
       ))}
-      <div>
+      <datalist id={NOTE_HEADINGS_ID}>
+        {NOTE_HEADINGS.map((h) => (
+          <option key={h} value={h} />
+        ))}
+      </datalist>
+      <div className="row" style={{ gap: 4 }}>
+        {NOTE_HEADINGS.map((label) => (
+          <button key={label} type="button" className="btn small jp" disabled={disabled} onClick={() => onChange([...notes, { label, text: "", format: "plain", significance: 0 }])}>
+            + {label}
+          </button>
+        ))}
         <button type="button" className="btn small" disabled={disabled} onClick={() => onChange([...notes, { label: "", text: "", format: "plain", significance: 0 }])}>
           {t("Add note")}
         </button>

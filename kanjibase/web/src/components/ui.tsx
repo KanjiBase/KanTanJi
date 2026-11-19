@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { parse } from "../lib/furigana";
 import { diffChars } from "../lib/textdiff";
 import { useT } from "../i18n";
-import type { ProposalAuthor, Severity, SeverityCount } from "../api/types";
+import type { Note, ProposalAuthor, Severity, SeverityCount } from "../api/types";
 
 /** A kanji in its manuscript square. */
 export function Cell({ char, size = "", title }: { char: string; size?: "" | "xl" | "l" | "s" | "xs"; title?: string }) {
@@ -46,6 +46,25 @@ export function RubyText({ text }: { text: string }) {
         </span>
       ))}
     </>
+  );
+}
+
+/** Notes as read-only text: heading in bold, minor ones greyed out. */
+export function NoteList({ notes, className }: { notes: Note[] | undefined; className?: string }) {
+  if (!notes?.length) return null;
+  return (
+    <div className={`note-list${className ? ` ${className}` : ""}`}>
+      {notes.map((n, i) => (
+        <p key={i} className={n.significance ? "minor" : undefined}>
+          {n.label && (
+            <b>
+              <Ruby text={n.label} />:{" "}
+            </b>
+          )}
+          <RubyText text={n.text} />
+        </p>
+      ))}
+    </div>
   );
 }
 

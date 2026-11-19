@@ -8,8 +8,10 @@
  * caches of the same data would disagree about what is current.
  *
  * Every file in the bundle has a content hash in its name, so a new deploy is
- * a new precache list; Workbox downloads it in the background and the new
- * version takes over the next time the app is opened.
+ * a new precache list. Workbox downloads it in the background; skipWaiting +
+ * clientsClaim make the new worker take over open tabs at once instead of
+ * waiting for every window to close, and index.html reloads the page when the
+ * controller changes so it runs the new bundle.
  */
 module.exports = {
   globDirectory: 'dist/',
@@ -26,4 +28,6 @@ module.exports = {
   navigateFallbackDenylist: [/^\/api\//, /^\/db(\/|$)/],
   ignoreURLParametersMatching: [/^utm_/, /^fbclid$/],
   cleanupOutdatedCaches: true,
+  skipWaiting: true,
+  clientsClaim: true,
 };

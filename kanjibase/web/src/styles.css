@@ -258,7 +258,8 @@ ins.d { background: var(--add-bg); color: var(--add); }
 .bars { display: flex; flex-direction: column; gap: 6px; }
 .bar { display: grid; grid-template-columns: minmax(0, 1fr) 54px; gap: 10px; align-items: center; font-size: 14px; }
 .bar .track { height: 8px; background: var(--paper); border-radius: 4px; overflow: hidden; margin-top: 4px; }
-.bar .fill { height: 100%; border-radius: 4px; }
+.bar .fill { height: 100%; border-radius: 4px; display: flex; overflow: hidden; }
+.bar .fill > span { height: 100%; flex-basis: 0; }
 .bar button { all: unset; cursor: pointer; display: block; }
 .bar button:hover .label { text-decoration: underline; }
 
@@ -317,6 +318,7 @@ ins.d { background: var(--add-bg); color: var(--add); }
 .importance-legend span { padding-left: 8px; }
 /* furigana sits above the line box; leave room so it doesn't ride over the chips (or the line above when wrapping) */
 .words .example { line-height: 2.1; margin-top: 2px; }
+.words .word-notes { margin-top: 4px; gap: 2px; }
 .tag-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; }
 .tag-chips .pill { font-size: 12px; padding: 0 7px; text-decoration: none; }
 /* tags are links (outlined, ↗ on hover); word properties are filled chips */
