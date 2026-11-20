@@ -138,6 +138,9 @@ class Kanji(Base):
     meanings: Mapped[dict[str, str]] = mapped_column(
         JSONB, nullable=False, default=dict, server_default="{}"
     )
+    #: KanjiBase's tags on the kanji (``jlpt:N5``, ``wk:1``, free tags), from
+    #: the library sync. Empty for kanji KanjiBase does not have.
+    tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
 
 
 #: The decks a custom deck draws from, in the order its builder lists them.

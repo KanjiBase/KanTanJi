@@ -253,6 +253,8 @@ class DeckRepository:
             kunyomi=list(_own(row.kunyomi, kanji.kunyomi if kanji else None) or []),
             onyomi=list(_own(row.onyomi, kanji.onyomi if kanji else None) or []),
             meanings=dict(_own(row.meanings, kanji.meanings if kanji else None) or {}),
+            # KanjiBase's, from the shared row: a deck never keeps its own.
+            tags=list(kanji.tags or []) if kanji is not None else [],
             lesson=row.lesson.key if row.lesson is not None else None,
             vocab=[self._to_domain_vocab(item, character, deck_public) for item in items],
         )

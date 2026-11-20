@@ -110,14 +110,15 @@ with TestClient(app) as client:
     print(f"graded {result['score']}/{result['max_score']}, paid {result['bamboo_awarded']}")
     assert result["status"] == "applied", result
     assert (result["score"], result["max_score"]) == (3.0, 5.0), result
-    assert result["bamboo_awarded"] == 3 * PER_POINT
-    assert balance(student) == start + 3 * PER_POINT
+    # Right, right, right at ×1.5, then two mistakes in a row: 10 + 10 + 15 - 5 - 10.
+    assert result["bamboo_awarded"] == 20, result
+    assert balance(student) == start + 20
 
     # The whole point of receipts: a retry is answered, not re-applied.
     replay = sync(student, [practice])["results"][0]
     assert replay["replayed"] is True and replay["status"] == "applied", replay
-    assert replay["bamboo_awarded"] == 3 * PER_POINT
-    assert balance(student) == start + 3 * PER_POINT, "a replay must not pay twice"
+    assert replay["bamboo_awarded"] == 20
+    assert balance(student) == start + 20, "a replay must not pay twice"
     print("replaying the same operation is answered from its receipt; no second payout")
 
     # ---------------------------------------------------- practice: reading --
@@ -154,8 +155,9 @@ with TestClient(app) as client:
     print(f"graded {result['score']}/{result['max_score']}, paid {result['bamboo_awarded']}")
     assert result["status"] == "applied", result
     assert result["score"] == 2.5, result
-    # Floored per answer, like live practice: 10 + 5 + 0 + 0 + 10.
-    assert result["bamboo_awarded"] == PER_POINT + PER_POINT // 2 + PER_POINT
+    # Right, one short (half a point), two mistakes in a row, right:
+    # 10 + 5 - 5 - 10 + 10.
+    assert result["bamboo_awarded"] == 10, result
     assert balance(student) == before + result["bamboo_awarded"]
 
     # ----------------------------------------------- practice: meaning -> word --
@@ -187,8 +189,73 @@ with TestClient(app) as client:
     print(f"graded {result['score']}/{result['max_score']}, paid {result['bamboo_awarded']}")
     assert result["status"] == "applied", result
     assert (result["score"], result["max_score"]) == (3.0, 5.0), result
-    assert result["bamboo_awarded"] == 3 * PER_POINT
-    assert balance(student) == before + 3 * PER_POINT
+    assert result["bamboo_awarded"] == 20, result
+    assert balance(student) == before + 20
+
+    # ------------------------------------------- the combo and the penalties --
+    print("\n--- the combo and the penalties ---")
+    rules = shop["rules"]
+    assert [(tier["at"], tier["multiplier"]) for tier in rules["combo_tiers"]] == [(3, 1.5), (6, 2.0), (10, 3.0)], rules
+    assert (rules["miss_penalty"], rules["miss_penalty_step"], rules["miss_penalty_max"]) == (5, 5, 15), rules
+    flawless = vocab[30:40]
+    before = balance(student)
+    result = sync(
+        student,
+        [
+            op(
+                "practice.finished",
+                deck_id=DECK,
+                mode="tango_to_imi",
+                completed_at=now().isoformat(),
+                answers=[{"vocab_id": item["id"], "chosen_meaning": item["imi"]} for item in flawless],
+            )
+        ],
+    )["results"][0]
+    # Ten in a row, through every tier: 10 10 15 15 15 20 20 20 20 30.
+    assert result["status"] == "applied" and result["bamboo_awarded"] == 175, result
+    assert balance(student) == before + 175
+    print(f"ten right in a row pay {result['bamboo_awarded']} (not {10 * PER_POINT})")
+
+    # Mistakes cost more for several in a row, but only out of what the session
+    # earned: a bad session pays 0 and takes nothing from the wallet.
+    def right_answer(item):
+        return {"vocab_id": item["id"], "chosen_meaning": item["imi"]}
+
+    def wrong_answer(item):
+        return {
+            "vocab_id": item["id"],
+            "chosen_meaning": next(v["imi"] for v in vocab if v["imi"].lower() != item["imi"].lower()),
+        }
+
+    def practice(answers):
+        return op(
+            "practice.finished",
+            deck_id=DECK,
+            mode="tango_to_imi",
+            completed_at=now().isoformat(),
+            answers=answers,
+        )
+
+    learner = register()
+    starting = balance(learner)
+    costly = practice([wrong_answer(item) for item in vocab[40:46]])
+    result = sync(learner, [costly])["results"][0]
+    # -5 -10 -15 -15 -15 -15 comes to 0, not -75.
+    assert result["status"] == "applied" and result["bamboo_awarded"] == 0, result
+    assert balance(learner) == starting, (starting, balance(learner))
+    again = sync(learner, [costly])["results"][0]
+    assert again["replayed"] is True and balance(learner) == starting, "a replay changes nothing"
+    # One right, then three wrong: 10 -5 -10 -15. The mistakes take back the
+    # 10 the session earned, and no more.
+    result = sync(learner, [practice([right_answer(vocab[46])] + [wrong_answer(item) for item in vocab[47:50]])])
+    assert result["results"][0]["bamboo_awarded"] == 0 and balance(learner) == starting, result
+    # Later right answers pay back earlier mistakes: -5 -10 +10 +10 +15 = 20.
+    result = sync(
+        learner,
+        [practice([wrong_answer(vocab[50]), wrong_answer(vocab[51])] + [right_answer(item) for item in vocab[52:55]])],
+    )
+    assert result["results"][0]["bamboo_awarded"] == 20 and balance(learner) == starting + 20, result
+    print("a bad session pays 0, never less (six wrong: 0, not -75); later right answers pay back earlier mistakes (20)")
 
     # Sending a meaning where a word was asked for earns nothing.
     result = sync(

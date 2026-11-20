@@ -1,3 +1,5 @@
+import { wordLesson } from '../lib/lessons';
+import { matchesTags } from '../lib/tags';
 import { meaningOf } from '../lib/meaning';
 import type { DeckDetail, QuizOption, QuizQuestion, RubySegment, VocabItem } from '../types';
 import { containsKanji, isTypableReading, isTypableWord } from './kana';
@@ -73,17 +75,16 @@ export type PoolOptions = {
  */
 export function deckVocab(deck: DeckDetail, pool: PoolOptions = {}): VocabItem[] {
   const wanted = pool.lessonKeys && pool.lessonKeys.length > 0 ? new Set(pool.lessonKeys) : null;
-  const tags = pool.labels && pool.labels.length > 0 ? new Set(pool.labels) : null;
   return deck.entries
     .flatMap((entry) =>
       entry.vocab.filter((item) => {
-        // A word's own lesson (a personal deck's word without kanji), else its kanji's.
-        const lesson = item.lesson ?? entry.lesson ?? null;
+        const lesson = wordLesson(entry, item);
         return wanted === null || (lesson != null && wanted.has(lesson));
       }),
     )
     .filter((item) => pool.maxLevel == null || (item.level ?? 0) <= pool.maxLevel)
-    .filter((item) => tags === null || (item.labels ?? []).some((label) => tags.has(label)))
+    // One of the chosen tags from each group they are in (see `matchesTags`).
+    .filter((item) => matchesTags(item.labels, pool.labels))
     .filter((item) => meaningOf(item, pool.language) && item.surface);
 }
 
@@ -91,7 +92,7 @@ export function deckVocab(deck: DeckDetail, pool: PoolOptions = {}): VocabItem[]
 function lessonLookup(deck: DeckDetail): LessonOf {
   const lessons = new Map<string, string | null>();
   for (const entry of deck.entries) {
-    for (const item of entry.vocab) lessons.set(item.id, item.lesson ?? entry.lesson ?? null);
+    for (const item of entry.vocab) lessons.set(item.id, wordLesson(entry, item));
   }
   return (item) => lessons.get(item.id) ?? null;
 }

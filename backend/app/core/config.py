@@ -93,6 +93,15 @@ class Settings(BaseSettings):
     garden_refund_ratio: float = 0.5
     #: Bamboo awarded per point scored in a practice exercise.
     bamboo_per_point: int = 10
+    #: Right answers in a row multiply what practice pays: ``(in a row,
+    #: multiplier)``. As JSON in the environment: ``[[3, 1.5], [6, 2], [10, 3]]``.
+    combo_tiers: list[tuple[int, float]] = [(3, 1.5), (6, 2.0), (10, 3.0)]
+    #: A wrong answer in practice costs this much bamboo, ``miss_penalty_step``
+    #: more for each further one in a row, up to ``miss_penalty_max``. A cap
+    #: equal to the first penalty makes it flat; 0 turns penalties off.
+    miss_penalty: int = 5
+    miss_penalty_step: int = 5
+    miss_penalty_max: int = 15
     #: Scenes are free-placement, so a cap replaces the old 8×8 tile limit.
     garden_max_items: int = 120
     #: How small and how large a single item may be drawn.

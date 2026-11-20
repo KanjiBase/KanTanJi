@@ -1,0 +1,107 @@
+{
+  "_comment": "What practice pays per answer: a combo of right answers multiplies, mistakes cost more for several in a row. Checked on both sides: smoke_test.py (server, practice_payout.py) and npm run check:payout (device, offline/payout.ts). A case's `rules` override the defaults above it. Credits: 1 right, 0.5 a typed answer one kana off, 0 wrong. `amounts` are what each answer counts for; `net` is what the session pays, never below zero; `lost` is what mistakes took from what the session earned.",
+  "rules": {
+    "per_point": 10,
+    "combo_tiers": [[3, 1.5], [6, 2.0], [10, 3.0]],
+    "miss_penalty": 5,
+    "miss_penalty_step": 5,
+    "miss_penalty_max": 15
+  },
+  "cases": [
+    {
+      "name": "three right: the third reaches ×1.5",
+      "credits": [1, 1, 1],
+      "amounts": [10, 10, 15], "combos": [1, 2, 3], "broken": [false, false, false],
+      "net": 35, "best_combo": 3, "lost": 0
+    },
+    {
+      "name": "ten right: every tier",
+      "credits": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+      "amounts": [10, 10, 15, 15, 15, 20, 20, 20, 20, 30], "combos": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+      "broken": [false, false, false, false, false, false, false, false, false, false],
+      "net": 175, "best_combo": 10, "lost": 0
+    },
+    {
+      "name": "wrong answers in a row cost more, up to the cap; with nothing earned, the session pays 0",
+      "credits": [0, 0, 0, 0],
+      "amounts": [-5, -10, -15, -15], "combos": [0, 0, 0, 0], "broken": [false, false, false, false],
+      "net": 0, "best_combo": 0, "lost": 0
+    },
+    {
+      "name": "a right answer starts the misses again",
+      "credits": [0, 0, 1, 0],
+      "amounts": [-5, -10, 10, -5], "combos": [0, 0, 1, 0], "broken": [false, false, false, false],
+      "net": 0, "best_combo": 1, "lost": 10
+    },
+    {
+      "name": "later right answers pay back earlier mistakes",
+      "credits": [0, 0, 1, 1, 1],
+      "amounts": [-5, -10, 10, 10, 15], "combos": [0, 0, 1, 2, 3], "broken": [false, false, false, false, false],
+      "net": 20, "best_combo": 3, "lost": 15
+    },
+    {
+      "name": "mistakes take only what the session earned, never more",
+      "credits": [1, 0, 0, 0],
+      "amounts": [10, -5, -10, -15], "combos": [1, 0, 0, 0], "broken": [false, false, false, false],
+      "net": 0, "best_combo": 1, "lost": 10
+    },
+    {
+      "name": "a near miss holds the combo at its multiplier",
+      "credits": [1, 1, 1, 0.5, 1],
+      "amounts": [10, 10, 15, 7, 15], "combos": [1, 2, 3, 3, 4], "broken": [false, false, false, false, false],
+      "net": 57, "best_combo": 4, "lost": 0
+    },
+    {
+      "name": "a near miss starts the misses again",
+      "credits": [0, 0.5, 0],
+      "amounts": [-5, 5, -5], "combos": [0, 0, 0], "broken": [false, false, false],
+      "net": 0, "best_combo": 0, "lost": 5
+    },
+    {
+      "name": "near misses before any tier pay half a point",
+      "credits": [1, 1, 0.5, 0.5],
+      "amounts": [10, 10, 5, 5], "combos": [1, 2, 2, 2], "broken": [false, false, false, false],
+      "net": 30, "best_combo": 2, "lost": 0
+    },
+    {
+      "name": "a mistake breaks a combo of six, which starts again from one",
+      "credits": [1, 1, 1, 1, 1, 1, 0, 1, 1, 1],
+      "amounts": [10, 10, 15, 15, 15, 20, -5, 10, 10, 15], "combos": [1, 2, 3, 4, 5, 6, 0, 1, 2, 3],
+      "broken": [false, false, false, false, false, false, true, false, false, false],
+      "net": 115, "best_combo": 6, "lost": 5
+    },
+    {
+      "name": "broken right at the first tier",
+      "credits": [1, 1, 1, 0],
+      "amounts": [10, 10, 15, -5], "combos": [1, 2, 3, 0], "broken": [false, false, false, true],
+      "net": 30, "best_combo": 3, "lost": 5
+    },
+    {
+      "name": "a near miss keeps the combo for the mistake to break",
+      "credits": [1, 1, 1, 0.5, 0],
+      "amounts": [10, 10, 15, 7, -5], "combos": [1, 2, 3, 3, 0], "broken": [false, false, false, false, true],
+      "net": 37, "best_combo": 3, "lost": 5
+    },
+    {
+      "name": "a guest has no wallet: nothing paid, nothing taken",
+      "rules": { "per_point": 0 },
+      "credits": [0, 1, 0],
+      "amounts": [0, 0, 0], "combos": [0, 0, 0], "broken": [false, false, false],
+      "net": 0, "best_combo": 0, "lost": 0
+    },
+    {
+      "name": "a cap equal to the first penalty makes it flat",
+      "rules": { "miss_penalty_max": 5 },
+      "credits": [0, 0, 0],
+      "amounts": [-5, -5, -5], "combos": [0, 0, 0], "broken": [false, false, false],
+      "net": 0, "best_combo": 0, "lost": 0
+    },
+    {
+      "name": "no tiers and no penalty: the old flat rule",
+      "rules": { "combo_tiers": [], "miss_penalty": 0, "miss_penalty_step": 0, "miss_penalty_max": 0 },
+      "credits": [1, 1, 1, 0.5, 0],
+      "amounts": [10, 10, 10, 5, 0], "combos": [1, 2, 3, 3, 0], "broken": [false, false, false, false, false],
+      "net": 35, "best_combo": 3, "lost": 0
+    }
+  ]
+}

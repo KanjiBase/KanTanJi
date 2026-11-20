@@ -96,7 +96,12 @@ retroactively change who was late.
 **The teacher's Homework page** has the same two tabs a student's has, **Homework** and **Tests**,
 with the same class and status filters:
 - **Writing** either one is a page of its own, opened from the button in the header ("New homework"
-  or "New test"). A class page has a "New homework" button that preselects that class.
+  or "New test"). Homework lives only here: a class page shows the class's code, shared decks and
+  students.
+- **A personal deck not shared with every chosen class** is caught on saving: students only see a
+  personal deck shared with their class, so the editor names the classes that lack it and offers
+  **Share and save** (shares it with them, then saves) or **Keep editing** (nothing saved).
+  Library courses are open to everyone and never ask.
 - **Classes are chosen from a dropdown with a search box**, several at once, for homework as for
   tests. On the cards they show as tags. A student is only told about the classes they are in.
 - **Homework can be set for several classes**, and **edited** afterwards: title, classes, the
@@ -184,7 +189,8 @@ becomes one library deck, with its **lessons as sections**:
   KanjiBase's importance level 0.
 - Homework can be set for chosen lessons and that same level; the server checks a student's attempt
   practised exactly those.
-- In the deck builder, a whole lesson can be ticked in one go.
+- In the deck builder, a whole lesson can be ticked in one go. Every word sits in its own lesson:
+  an imported deck's words without kanji show up lesson by lesson, not in one pile.
 - Every word carries **Czech and English** meanings. Settings → *Meanings shown in* picks the
   language: by default the app's own, but English UI with Czech meanings (or the reverse) works too.
   Practice is graded in the language it was shown in.
@@ -250,31 +256,49 @@ row files the word under 味 instead, as KanjiBase does.
 
 ### Word tags
 
-A word may carry **tags**, all optional:
-- **KanjiBase's word labels** arrive with the library and are shown by name: ichidan, godan,
-  transitive, intransitive, する verb, い- and な-adjective, irregular reading, noun.
-- **Your own decks** can have any tag besides, e.g. *food*, from a file or typed in the editors.
-  KanjiBase's nine are always a tap away there, under *KanjiBase tags* on each word.
+A word may carry **tags**, all optional. They come in groups:
+
+| Group | Tags | Shown as |
+| --- | --- | --- |
+| Word type | KanjiBase's nine grammar labels | ichidan, godan, transitive, intransitive, する verb, い- and な-adjective, irregular reading, noun |
+| Genki | `genki:L00`…`genki:L23` | Genki lesson 3 |
+| JLPT | `jlpt:N5`…`jlpt:N1` | JLPT N5 |
+| WaniKani | `wk:1`…`wk:60` | WaniKani level 12 |
+| Other | anything else: KanjiBase's free tags, a deck's own (*food*) | as written |
+
+- **From KanjiBase:** a word's grammar labels and its tags (lists and free ones) arrive with the
+  library as one list, at every release. Names follow the rule in the table, so a tag added or
+  renamed in KanjiBase shows up with no change here. KanjiBase also tags **kanji** (their JLPT
+  and WaniKani level): the deck builder shows them on each kanji and finds kanji by them.
+- **Your own decks** can have any tag besides, from a file or typed in the editors. KanjiBase's
+  nine are always a tap away there, under *KanjiBase tags* on each word.
 
 **Where they are used:**
-- **Practice:** the Practise page offers a deck's tags, with how many words carry each. Pick some
-  and only words with at least one of them are asked.
+- **Practice:** the Practise page offers the tags of the words the chosen lessons (and "only
+  words I can read") put in play, grouped, with how many words carry each, and a search once there
+  are many. **Within a group any chosen tag will do; across groups, all of them:** *Genki lesson 3*
+  + *godan* asks the godan verbs of lesson 3.
 - **Homework:** the homework editor offers the same filter, and the server checks an attempt
   practised the tags the teacher set.
 - **Offline:** the filter works offline like the lesson filter. The device and the server draw the
-  same pool, which `check:sync` verifies.
+  same pool: `data/tag-filter-fixtures.json` holds both to the same answers, and `check:sync`
+  plays a session across two groups.
+- **A development KanjiBase** can borrow tags from the public one:
+  `python -m app.cli seed-word-tags` (then `sync-library`).
 
 **In files:**
 - **JSON:** a word's `labels` (or `tags`): a list, or a comma-separated string.
 - **CSV:** `raberu`, as in KanjiBase's sheets, or `tag`, each repeatable.
 - **Export** writes them back.
 
-### Deck editor
+### Deck builder
 
-**Deck editor** (in the menu) edits your own imported decks with the same review-and-edit view as
-the import page. Its list holds **all your own decks**:
-- **Edit** on an imported deck opens it here; on a deck you built from others, in the deck builder.
-- **New deck** opens the deck builder.
+**Deck builder** (in the menu) is the one page for your own decks. Its list holds **all of them**,
+and an imported deck is edited here with the same review-and-edit view as the import page:
+- **Edit** on an imported deck opens that editor; on a deck built from others, the page that picks
+  its kanji and words.
+- **New deck** opens that picking page: a new deck put together from courses and your imports,
+  lesson by lesson. It has no menu entry of its own.
 - **Delete** first asks the server what uses the deck (`GET /decks/{id}/usage`), and the
   confirmation lists what will stop working: the classes it is shared with, your decks built from
   it (deleted with it if built from it alone), other people's, homework on it, devices' copies and
@@ -291,7 +315,7 @@ the import page. Its list holds **all your own decks**:
 
 **Saving updates the deck in place.** Every word keeps its id, so custom decks built on the deck,
 homework set on it and practice still waiting to sync keep working. Courses are edited in
-KanjiBase; decks you built from others, in the deck builder.
+KanjiBase; decks you built from others, on the picking page.
 
 ### Importing a deck file
 
@@ -403,6 +427,28 @@ Results are recorded against the test, separately from homework submissions.
 
 Every point pays **10 bamboo** (so a half point pays 5). Spend it in the shop on plants, water,
 decorations and animals. Removing something refunds half its price.
+
+**Practice rewards a run and punishes guessing:**
+
+| Answer | Bamboo | The combo |
+| ------ | ------ | --------- |
+| Right | 10 × the combo's multiplier: **×1.5** from 3 in a row, **×2** from 6, **×3** from 10 | grows by one |
+| One kana off (half a point) | 5 × the multiplier | stays as it is |
+| Wrong (or left empty) | **−5**, then −10, then −15 for each further one in a row | is lost |
+
+- Any answer that earns something starts the count of mistakes again.
+- Ten right in a row pay 175 instead of 100.
+- **A session never ends below zero.** Mistakes cost only what that session earned, so a later
+  right answer pays back an earlier mistake (−5, −10, +10, +10, +15 pays 20), and a bad session
+  pays 0 instead of taking bamboo you already had. The results show what mistakes actually took.
+- A combo lasts one session.
+- Homework attempts pay the same way. A teacher's test pays flat, from the paper's total, as it
+  gives no feedback answer by answer.
+- The device shows each answer's bamboo as it is given ("+15 ×1.5", "−10"), with a combo badge above
+  the question. The server pays the same when the session syncs: both run the same rule
+  (`practice_payout.py` and `offline/payout.ts`), held to `data/practice-payout-fixtures.json`.
+- All the numbers are settings (see [Configuration](#configuration)), sent to the device with the
+  garden's rules.
 
 **There is no grid.** The garden is a free-form scene: drop anything anywhere, drag it around, resize
 it, and move it in front of or behind its neighbours. Positions are stored as fractions of the scene
@@ -737,6 +783,7 @@ python -m app.cli users                   # list accounts and roles
 python -m app.cli set-role <user> admin   # the only way to make an administrator
 python -m app.cli seed-stats              # a demo class with six weeks of practice (development)
 python -m app.cli seed-word-labels        # the sample course's word labels into KanjiBase (development)
+python -m app.cli seed-word-tags          # tags for KanjiBase, borrowed from kantanji.eu (development)
 ```
 
 ### API (manages your own decks)
@@ -945,6 +992,10 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
 | `KANTANJI_DATA_DIR` | `../data` | Seed JSON |
 | `KANTANJI_SEED_ON_STARTUP` | `true` | Import `data/` when the app starts |
 | `KANTANJI_BAMBOO_PER_POINT` | `10` | Reward rate |
+| `KANTANJI_COMBO_TIERS` | `[[3, 1.5], [6, 2], [10, 3]]` | Right answers in a row → multiplier (JSON); `[]` for none |
+| `KANTANJI_MISS_PENALTY` | `5` | Bamboo a wrong answer in practice costs; `0` for none |
+| `KANTANJI_MISS_PENALTY_STEP` | `5` | How much more each further wrong answer in a row costs |
+| `KANTANJI_MISS_PENALTY_MAX` | `15` | The most one wrong answer costs; equal to the penalty makes it flat |
 | `KANTANJI_GARDEN_SIZE` | `8` | Grid is `size × size` |
 | `KANTANJI_MAX_ANALYZE_LENGTH` | `5000` | Reader input limit |
 | `KANTANJI_LIBRARY_SYNC_ENABLED` | `true` | The background library sync (off only in the test suites, which sync themselves) |
@@ -998,8 +1049,9 @@ Deliberate for this stage of the project:
 - There is no progress history yet, only the score of the round you are playing.
 - Passwords use PBKDF2-HMAC-SHA256 at 200k rounds rather than argon2. It is isolated in
   `app/core/security.py` behind `hash_password`/`verify_password`.
-- The deck builder loads a whole deck and renders every kanji as a plain list. Fine for 80; a
-  `FlatList` would be wanted for several hundred.
+- The deck builder loads a whole deck. It renders one lesson at a time on a desktop and folded
+  lessons on a phone, but a deck without lessons is drawn whole; a `FlatList` would be wanted for
+  several hundred kanji in one piece.
 - **Grading, the furigana engine and the garden rules exist in Python *and* TypeScript**, because
   the device runs them offline. The server stays the judge — it re-grades every synced session and
   replays every garden change — and four checks compare the two sides (see Tests). The duplication
@@ -1089,14 +1141,17 @@ python -m pytest
 ```
 
 ```bash
-# The device side. check:grading and check:garden need nothing; the rest need the stack up.
+# The device side. check:grading, check:garden, check:builder, check:tags and check:payout need nothing; the rest need the stack up.
 cd frontend
-npm run check:offline      # all five below
+npm run check:offline      # all eight below
 npm run check:grading      # TS grading vs the shared fixtures
 npm run check:quiz         # generators + grading invariants, distractor fixtures, the outbox payload
 npm run check:analyzer     # offline furigana vs the server's own analyser
 npm run check:garden       # TS garden rules vs data/care-fixtures.json, and queue replay
 npm run check:sync         # sessions played by the TS engine, re-graded by the real server
+npm run check:builder      # the deck builder's lessons and what ticking them picks
+npm run check:tags         # tag groups and the filter vs data/tag-filter-fixtures.json, names, counts
+npm run check:payout       # the combo and the penalties vs data/practice-payout-fixtures.json
 npm run check:pwa          # headless Chrome: install, stop the server, practise, recover
 ```
 

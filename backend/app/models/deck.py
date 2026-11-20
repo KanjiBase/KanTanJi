@@ -11,6 +11,8 @@ import uuid
 
 from pydantic import BaseModel, Field
 
+from app.services.tag_groups import matches_tags
+
 
 class RubySegment(BaseModel):
     """One chunk of a word plus its optional furigana reading."""
@@ -64,6 +66,8 @@ class KanjiEntry(BaseModel):
     kunyomi: list[str] = []
     onyomi: list[str] = []
     meanings: dict[str, str] = {}
+    #: KanjiBase's tags on the kanji itself (``jlpt:N5``, ``wk:1``, free tags).
+    tags: list[str] = []
     #: Key of the lesson that teaches it, in a deck with lessons.
     lesson: str | None = None
     vocab: list[VocabItem] = []
@@ -149,17 +153,17 @@ class Deck(BaseModel):
         shared by the generators and by the re-grading of synced sessions —
         and mirrored by ``deckVocab`` in ``frontend/src/offline/generators.ts``.
         ``None`` means "all lessons", "every level" and "any tags"; with tags,
-        a word needs at least one of them.
+        a word needs one of the chosen tags from each group they are in
+        (``app.services.tag_groups``).
         """
         wanted = set(lesson_keys) if lesson_keys else None
-        tags = set(labels) if labels else None
         return [
             item
             for entry in self.entries
             for item in entry.vocab
             if (wanted is None or entry.lesson_of(item) in wanted)
             and (max_level is None or item.level <= max_level)
-            and (tags is None or not tags.isdisjoint(item.labels))
+            and matches_tags(item.labels, labels)
         ]
 
     @property

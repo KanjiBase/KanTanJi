@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import Banner from '../components/Banner';
 import Button from '../components/Button';
@@ -20,6 +20,7 @@ import { totalBytes } from '../offline/storage';
 import {
   THEMES,
   THEME_NAMES,
+  radius,
   spacing,
   useAppTheme,
   useTheme,
@@ -84,6 +85,8 @@ export default function SettingsScreen() {
   const sync = useSync();
 
   const [saved, setSaved] = useState<SavedDeck[]>([]);
+  //-- Storage and the downloaded decks: detail few need, so folded away.
+  const [storageOpen, setStorageOpen] = useState(false);
   const [storage, setStorage] = useState<StorageInfo>({
     bytes: 0,
     quota: null,
@@ -303,46 +306,68 @@ export default function SettingsScreen() {
             {t(POLICY_HINTS[sync.policy])}
           </Text>
 
-          <Text style={[styles.subheading, { color: palette.textMuted }]}>
-            {t('sync.storageTitle')}
-          </Text>
-          <Text style={[styles.muted, { color: palette.textMuted }]}>
-            {t('sync.storageUsed', {
-              size: formatSize(storage.bytes),
-              engine: t(ENGINE_KEYS[storage.engine]),
-            })}
-            {storage.quota
-              ? ` ${t('sync.storageQuota', { quota: formatSize(storage.quota) })}`
-              : ''}
-          </Text>
-          {storage.persisted === false ? (
-            <Text style={[styles.savedMeta, { color: palette.warning }]}>
-              {t('sync.notPersisted')}
-            </Text>
-          ) : null}
+          {/* What the device holds: one section, folded by default. The
+              summary line says enough to know whether to open it. */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: storageOpen }}
+            aria-expanded={storageOpen}
+            onPress={() => setStorageOpen((open) => !open)}
+            style={({ hovered }: any) => [
+              styles.foldHead,
+              { borderColor: palette.border, backgroundColor: hovered ? palette.surfaceAlt : 'transparent' },
+            ]}
+          >
+            <View style={styles.foldText}>
+              <Text style={[styles.foldTitle, { color: palette.text }]}>{t('sync.storageTitle')}</Text>
+              <Text style={[styles.savedMeta, { color: palette.textMuted }]}>
+                {t('sync.storageSummary', { size: formatSize(storage.bytes), count: saved.length })}
+              </Text>
+            </View>
+            <Text style={[styles.chevron, { color: palette.textMuted }]}>{storageOpen ? '▾' : '▸'}</Text>
+          </Pressable>
 
-          <Text style={[styles.subheading, { color: palette.textMuted }]}>
-            {t('offline.downloadedDecks')}
-          </Text>
-          {saved.length === 0 ? (
-            <Banner>{t('offline.noDownloadedDecks')}</Banner>
-          ) : (
-            saved.map((deck) => (
-              <View key={deck.id} style={styles.savedRow}>
-                <View style={styles.savedText}>
-                  <Text style={[styles.savedTitle, { color: palette.text }]}>{deck.title}</Text>
-                  <Text style={[styles.savedMeta, { color: palette.textMuted }]}>
-                    {t('offline.savedOn', {
-                      date: new Date(deck.savedAt).toLocaleDateString(
-                        language === 'cs' ? 'cs-CZ' : 'en-GB',
-                      ),
-                      size: formatSize(deck.bytes),
-                    })}
-                  </Text>
-                </View>
-              </View>
-            ))
-          )}
+          {storageOpen ? (
+            <View style={styles.foldBody}>
+              <Text style={[styles.muted, { color: palette.textMuted }]}>
+                {t('sync.storageUsed', {
+                  size: formatSize(storage.bytes),
+                  engine: t(ENGINE_KEYS[storage.engine]),
+                })}
+                {storage.quota
+                  ? ` ${t('sync.storageQuota', { quota: formatSize(storage.quota) })}`
+                  : ''}
+              </Text>
+              {storage.persisted === false ? (
+                <Text style={[styles.savedMeta, { color: palette.warning }]}>
+                  {t('sync.notPersisted')}
+                </Text>
+              ) : null}
+
+              <Text style={[styles.subheading, { color: palette.textMuted }]}>
+                {t('offline.downloadedDecks')}
+              </Text>
+              {saved.length === 0 ? (
+                <Banner>{t('offline.noDownloadedDecks')}</Banner>
+              ) : (
+                saved.map((deck) => (
+                  <View key={deck.id} style={styles.savedRow}>
+                    <View style={styles.savedText}>
+                      <Text style={[styles.savedTitle, { color: palette.text }]}>{deck.title}</Text>
+                      <Text style={[styles.savedMeta, { color: palette.textMuted }]}>
+                        {t('offline.savedOn', {
+                          date: new Date(deck.savedAt).toLocaleDateString(
+                            language === 'cs' ? 'cs-CZ' : 'en-GB',
+                          ),
+                          size: formatSize(deck.bytes),
+                        })}
+                      </Text>
+                    </View>
+                  </View>
+                ))
+              )}
+            </View>
+          ) : null}
 
           <Text style={[styles.subheading, { color: palette.textMuted }]}>
             {t('offline.pinTitle')}
@@ -548,6 +573,19 @@ const styles = StyleSheet.create({
   pageTitle: { fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
   section: { gap: spacing.lg },
   sectionTitle: { fontSize: 20, fontWeight: '700' },
+  foldHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
+  },
+  foldText: { flex: 1, gap: 2 },
+  foldTitle: { fontSize: 15, fontWeight: '700' },
+  chevron: { fontSize: 16, fontWeight: '700' },
+  foldBody: { gap: spacing.md },
   subheading: {
     fontSize: 12,
     fontWeight: '700',

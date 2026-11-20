@@ -94,7 +94,7 @@ export default function HomeScreen() {
           actionKey="home.openReader"
         /> */}
         <Feature
-          route="builder"
+          route="deckEditor"
           titleKey="home.builderTitle"
           bodyKey="home.builderBody"
           actionKey="home.openBuilder"

@@ -2,41 +2,76 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../api/client';
-import {
-  createCustomDeck,
-  deleteDeck,
-  fetchCustomDeck,
-  fetchDeck,
-  listDecks,
-  updateCustomDeck,
-} from '../api/decks';
+import { createCustomDeck, fetchCustomDeck, fetchDeck, listDecks, updateCustomDeck } from '../api/decks';
 import Banner from '../components/Banner';
-import Button from '../components/Button';
+import BuilderBar from '../components/BuilderBar';
 import Card from '../components/Card';
 import Checkbox from '../components/Checkbox';
 import ConfirmDialog from '../components/ConfirmDialog';
-import KanjiPicker from '../components/KanjiPicker';
+import KanjiTile from '../components/KanjiTile';
 import Screen from '../components/Screen';
 import TextField from '../components/TextField';
-import { sectionKey, useDeckSelection } from '../hooks/useDeckSelection';
+import WordChecklist from '../components/WordChecklist';
+import WordPickerDialog from '../components/WordPickerDialog';
+import { useDeckSelection } from '../hooks/useDeckSelection';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
+import { groupEntries, groupWordCount, lessonGroups, NO_LESSON, type LessonGroup } from '../lib/builderLessons';
 import { meaningOf } from '../lib/meaning';
-import { isKanaEntry } from '../offline/kana';
-import { useNavigation } from '../navigation/NavigationContext';
+import { tagName } from '../lib/tags';
+import { useNavigation, useUnsavedChanges } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
-import type { DeckDetail, DeckMeta, KanjiEntry, Lesson } from '../types';
+import type { DeckDetail, DeckMeta, KanjiEntry, SourcePick, VocabItem } from '../types';
 
 type Props = {
   /** Opens the builder on an existing custom deck for editing. */
   editDeckId?: string;
 };
 
+/** A source's lessons, as the page shows them (narrowed by the search). */
+type SourceView = {
+  deck: DeckDetail;
+  /** Every lesson group, unfiltered: what a lesson's checkbox acts on. */
+  groups: LessonGroup[];
+  /** The groups with something matching the search, cut down to the matches. */
+  shown: LessonGroup[];
+};
+
+const groupId = (deck: DeckDetail, group: LessonGroup) => `${deck.id}:${group.key}`;
+
+/**
+ * A deck as it would be saved: its name and what it takes from each source,
+ * in a fixed order. Equal signatures mean nothing to save.
+ */
+function signatureOf(picks: SourcePick[], title: string): string {
+  return JSON.stringify([
+    title.trim(),
+    picks
+      .filter((pick) => pick.kanji.length > 0 || pick.vocab_ids.length > 0)
+      .map((pick) => [pick.deck_id, [...pick.kanji].sort(), [...pick.vocab_ids].sort()])
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+  ]);
+}
+
+const UNTOUCHED = signatureOf([], '');
+
+/**
+ * Builds a custom deck from library courses and the learner's own decks.
+ *
+ * Each source is laid out lesson by lesson, every word in its own lesson: a
+ * section whose words sit in several lessons (an imported textbook's words
+ * without kanji) shows up in each, with just that lesson's words. A lesson
+ * holds its words without kanji as a checklist, then its kanji as a grid of
+ * tiles. On a desktop the lessons are a list on the left and the open one
+ * fills the right; on a phone they fold open one under another. What is
+ * picked, and Save, sit in a bar pinned below the page.
+ */
 export default function DeckBuilderScreen({ editDeckId }: Props) {
   const { palette } = useTheme();
   const { t, meaningLanguage } = useI18n();
-  const { isWide } = useResponsive();
-  const { navigate } = useNavigation();
+  const { isWide, breakpoint, width } = useResponsive();
+  const { confirmLeave } = useNavigation();
+  const twoColumns = breakpoint === 'expanded';
 
   const [sourceDecks, setSourceDecks] = useState<DeckMeta[]>([]);
   //-- The decks this one is built from, in order, and those loaded so far.
@@ -47,10 +82,12 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
 
   const [title, setTitle] = useState('');
   const [query, setQuery] = useState('');
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  //-- Course lessons opened by hand. They start folded: a course can have
-  //-- dozens of lessons, each with up to a hundred kanji.
+  //-- Phone: lessons opened by hand (they start folded: a course can have
+  //-- dozens, each with up to a hundred kanji). Desktop: the one shown.
   const [openLessons, setOpenLessons] = useState<Set<string>>(new Set());
+  const [activeLesson, setActiveLesson] = useState<string | null>(null);
+  //-- The kanji whose words are open in the word picker.
+  const [wordsOf, setWordsOf] = useState<KanjiEntry | null>(null);
 
   const [editingId, setEditingId] = useState<string | null>(editDeckId ?? null);
   const [loading, setLoading] = useState(true);
@@ -65,6 +102,12 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
   const entries: KanjiEntry[] = useMemo(() => sources.flatMap((deck) => deck.entries), [sources]);
   const selection = useDeckSelection(entries);
   const { reset } = selection;
+
+  //-- The deck as last saved (or as it starts): leaving with anything else
+  //-- loses work. Unknown while a saved deck is still loading.
+  const [baseline, setBaseline] = useState<string | null>(editDeckId ? null : UNTOUCHED);
+  const current = signatureOf(selection.picks(sourceIds), title);
+  useUnsavedChanges(baseline !== null && current !== baseline && !saving);
 
   // --- loading -------------------------------------------------------------
   const refreshDeckList = useCallback(async (signal?: AbortSignal) => {
@@ -98,6 +141,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
           if (picks.length > 0) starting = picks.map((pick) => pick.deck_id);
           setTitle(saved.deck.title);
           reset(picks);
+          setBaseline(signatureOf(picks, saved.deck.title));
         }
         setSourceIds(starting);
       } catch (err) {
@@ -154,65 +198,68 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
     setSourceIds((current) => current.filter((id) => id !== deck.id));
   };
 
-  // --- filtering -----------------------------------------------------------
-  const matches = useCallback(
-    (entry: KanjiEntry) => {
-      const needle = query.trim().toLowerCase();
-      if (!needle) return true;
-      return (
-        (!isKanaEntry(entry) && entry.kanji.includes(needle)) ||
-        entry.onyomi.some((r) => r.toLowerCase().includes(needle)) ||
-        entry.kunyomi.some((r) => r.toLowerCase().includes(needle)) ||
-        entry.vocab.some(
-          (item) =>
-            item.surface.includes(needle) ||
-            item.reading.includes(needle) ||
-            meaningOf(item, meaningLanguage).toLowerCase().includes(needle),
-        )
-      );
-    },
-    [query, meaningLanguage],
+  // --- lessons and search --------------------------------------------------
+  const needle = query.trim().toLowerCase();
+  const searching = needle.length > 0;
+  const wordMatches = useCallback(
+    (item: VocabItem) =>
+      item.surface.includes(needle) ||
+      item.reading.includes(needle) ||
+      meaningOf(item, meaningLanguage).toLowerCase().includes(needle),
+    [needle, meaningLanguage],
   );
-  const visibleCount = useMemo(() => entries.filter(matches).length, [entries, matches]);
-  // "kanji shown" counts kanji: the kana section is a row, not a kanji.
-  const kanjiTotal = useMemo(() => entries.filter((entry) => !isKanaEntry(entry)).length, [entries]);
-  const kanjiShown = useMemo(
-    () => entries.filter((entry) => !isKanaEntry(entry) && matches(entry)).length,
-    [entries, matches],
+  const kanjiMatches = useCallback(
+    (entry: KanjiEntry) =>
+      entry.kanji.includes(needle) ||
+      entry.onyomi.some((r) => r.toLowerCase().includes(needle)) ||
+      entry.kunyomi.some((r) => r.toLowerCase().includes(needle)) ||
+      // Its KanjiBase tags, as written (jlpt:N5) or as shown (JLPT N5).
+      (entry.tags ?? []).some(
+        (tag) => tag.toLowerCase().includes(needle) || tagName(tag, t).toLowerCase().includes(needle),
+      ) ||
+      entry.vocab.some(wordMatches),
+    [needle, wordMatches, t],
   );
 
-  // Per source, and within a course lesson by lesson. A lesson's checkbox acts
-  // on the whole lesson even while a search narrows what is shown under it.
-  const groups = useMemo(
+  // A lesson's checkbox acts on the whole lesson even while a search narrows
+  // what is shown under it; the shown groups are only for display.
+  const views: SourceView[] = useMemo(
     () =>
       sources.map((deck) => {
-        const visible = deck.entries.filter(matches);
-        const lessons = deck.lessons ?? [];
-        const keys = new Set(lessons.map((lesson) => lesson.key));
-        // Kanji in no lesson (and a personal deck's words without kanji,
-        // which are filed word by word) come last, under "Not in a lesson".
-        const loose = (entry: KanjiEntry) => !entry.lesson || !keys.has(entry.lesson);
-        const sections =
-          lessons.length === 0
-            ? [{ key: `${deck.id}:all`, lesson: null as Lesson | null, entries: visible, lessonEntries: deck.entries }]
-            : [
-                ...lessons.map((lesson) => ({
-                  key: `${deck.id}:${lesson.key}`,
-                  lesson: lesson as Lesson | null,
-                  entries: visible.filter((entry) => entry.lesson === lesson.key),
-                  lessonEntries: deck.entries.filter((entry) => entry.lesson === lesson.key),
-                })),
-                {
-                  key: `${deck.id}:*none`,
-                  lesson: { key: '*none', name: t('lessons.notInLesson'), kanji: [] } as Lesson | null,
-                  entries: visible.filter(loose),
-                  lessonEntries: deck.entries.filter(loose),
-                },
-              ].filter((section) => section.entries.length > 0);
-        return { deck, sections, visible: visible.length };
+        const groups = lessonGroups(deck);
+        if (!searching) return { deck, groups, shown: groups };
+        const shown = groups
+          .map((group) => {
+            const kanaWords = group.kana ? group.kana.vocab.filter(wordMatches) : [];
+            return {
+              ...group,
+              kana: group.kana && kanaWords.length > 0 ? { ...group.kana, vocab: kanaWords } : null,
+              kanji: group.kanji.filter(kanjiMatches),
+            };
+          })
+          .filter((group) => group.kana !== null || group.kanji.length > 0);
+        return { deck, groups, shown };
       }),
-    [sources, matches, t],
+    [sources, searching, wordMatches, kanjiMatches],
   );
+
+  // "{shown} of {total} kanji": the kana section is not a kanji.
+  const kanjiTotal = useMemo(
+    () => views.reduce((sum, view) => sum + new Set(view.groups.flatMap((g) => g.kanji.map((e) => e.kanji))).size, 0),
+    [views],
+  );
+  const kanjiShown = useMemo(
+    () => views.reduce((sum, view) => sum + new Set(view.shown.flatMap((g) => g.kanji.map((e) => e.kanji))).size, 0),
+    [views],
+  );
+  const nothingShown = sources.length > 0 && views.every((view) => view.shown.length === 0);
+
+  // Desktop: the lesson on the right. The first one until another is chosen.
+  const firstGroup = views.find((view) => view.groups.length > 0);
+  const active =
+    views.flatMap((view) => view.groups.map((group) => ({ view, group }))).find(
+      ({ view, group }) => groupId(view.deck, group) === activeLesson,
+    ) ?? (firstGroup ? { view: firstGroup, group: firstGroup.groups[0] } : null);
 
   const toggleLessonOpen = (key: string) =>
     setOpenLessons((current) => {
@@ -221,25 +268,23 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
       else next.add(key);
       return next;
     });
-  // A search opens every lesson with a match, so nothing found stays hidden.
-  const searching = query.trim().length > 0;
 
-  const toggleExpanded = (key: string) =>
-    setExpanded((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+  /** A lesson's name; a deck without lessons is one group with none. */
+  const groupName = (deck: DeckDetail, group: LessonGroup) =>
+    group.lesson?.name ??
+    ((deck.lessons ?? []).length > 0 && group.key === NO_LESSON ? t('lessons.notInLesson') : t('decks.wholeDeck'));
+  const hasLessons = (deck: DeckDetail) => (deck.lessons ?? []).length > 0;
 
   // --- actions -------------------------------------------------------------
-  const startNew = () => {
-    setEditingId(null);
-    setTitle('');
-    selection.clear();
-    setNotice(null);
-    setError(null);
-  };
+  const startNew = () =>
+    confirmLeave(() => {
+      setEditingId(null);
+      setTitle('');
+      selection.clear();
+      setBaseline(UNTOUCHED);
+      setNotice(null);
+      setError(null);
+    });
 
   const save = async () => {
     if (sourceIds.length === 0) return;
@@ -267,6 +312,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
         : await createCustomDeck(payload);
 
       setEditingId(saved.deck.id);
+      setBaseline(signatureOf(picks, payload.title));
       await refreshDeckList();
       setNotice(t('decks.savedAs', { title: saved.deck.title, count: saved.deck.vocab_count }));
     } catch (err) {
@@ -276,223 +322,306 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
     }
   };
 
-  //-- The deck waiting on a "are you sure"; deleting one is not undoable.
-  const [deleting, setDeleting] = useState<DeckMeta | null>(null);
-
-  const remove = async (deck: DeckMeta) => {
-    setError(null);
-    try {
-      await deleteDeck(deck.id);
-      if (editingId === deck.id) startNew();
-      await refreshDeckList();
-      setNotice(t('decks.deleted', { title: deck.title }));
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('common.unknownError'));
-    }
-  };
-
   if (loading && sources.length === 0) {
     return (
       <Screen centerContent>
         <View style={styles.centered}>
-          <ActivityIndicator size="large" color={palette.primary} />
-          <Text style={[styles.muted, { color: palette.textMuted }]}>{t('common.loading')}</Text>
+          {error ? (
+            <Banner tone="error">{error}</Banner>
+          ) : (
+            <>
+              <ActivityIndicator size="large" color={palette.primary} />
+              <Text style={[styles.muted, { color: palette.textMuted }]}>{t('common.loading')}</Text>
+            </>
+          )}
         </View>
       </Screen>
     );
   }
 
-  return (
-    <Screen>
-      <View style={styles.titleBlock}>
-        <Text style={[styles.pageTitle, { color: palette.text }]}>{t('decks.title')}</Text>
-        <Text style={[styles.muted, { color: palette.textMuted }]}>
-          {t('decks.subtitle')}
-        </Text>
-      </View>
-
-      {error ? <Banner tone="error">{error}</Banner> : null}
-      {notice ? <Banner tone="success">{notice}</Banner> : null}
-
-
-      <Card>
-        <View style={styles.builderHead}>
-          <Text style={[styles.sectionTitle, { color: palette.text }]}>
-            {editingId ? t('decks.editDeck') : t('decks.newDeck')}
-          </Text>
-
-          <TextField
-            label={t('decks.deckName')}
-            value={title}
-            onChangeText={setTitle}
-            placeholder={t('decks.deckNamePlaceholder')}
-            editable={!saving}
-          />
-
-          {sourceDecks.length > 1 ? (
-            <View style={styles.sourceRow}>
-              <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>{t('decks.builtFrom')}</Text>
-              <View style={styles.chips}>
-                {sourceDecks.map((deck) => {
-                  const active = sourceIds.includes(deck.id);
-                  return (
-                    <Pressable
-                      key={deck.id}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: active }}
-                      onPress={() => toggleSource(deck)}
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor: active ? palette.primarySoft : palette.surfaceAlt,
-                          borderColor: active ? palette.primary : palette.border,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.chipText,
-                          { color: active ? palette.primary : palette.textMuted },
-                        ]}
-                      >
-                        {active ? '✓ ' : ''}
-                        {deck.title}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <Text style={[styles.hint, { color: palette.textMuted }]}>{t('decks.sourcesHint')}</Text>
-            </View>
+  // --- pieces --------------------------------------------------------------
+  /** A lesson's checkbox, name and counts. `onPress` opens it (or folds it). */
+  const lessonHeader = (
+    view: SourceView,
+    group: LessonGroup,
+    options: { onPress?: () => void; open?: boolean; current?: boolean; nav?: boolean },
+  ) => {
+    const all = groupEntries(group);
+    const picked = all.reduce((sum, entry) => sum + selection.selectedCountFor(entry), 0);
+    const name = groupName(view.deck, group);
+    return (
+      <View
+        key={groupId(view.deck, group)}
+        style={[
+          styles.lessonHeader,
+          options.nav ? styles.navRow : { borderBottomColor: palette.border, borderBottomWidth: 1 },
+          options.current && { backgroundColor: palette.primarySoft },
+        ]}
+      >
+        {/* The checkbox takes the whole lesson; the rest opens it. */}
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityLabel={name}
+          accessibilityState={{ checked: selection.stateOf(all) === 'checked' }}
+          onPress={() => selection.toggle(all)}
+          hitSlop={6}
+        >
+          <Checkbox state={selection.stateOf(all)} size={options.nav ? 18 : 22} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={options.open === undefined ? { selected: options.current } : { expanded: options.open }}
+          onPress={options.onPress}
+          disabled={!options.onPress}
+          style={styles.lessonToggle}
+        >
+          <View style={styles.lessonText}>
+            <Text style={[options.nav ? styles.navTitle : styles.lessonTitle, { color: palette.text }]}>{name}</Text>
+            <Text style={[styles.lessonCounts, { color: palette.textMuted }]}>
+              {t('decks.lessonCounts', { kanji: group.kanji.length, words: groupWordCount(group) })}
+              {picked > 0 ? ` · ${t('decks.lessonPicked', { count: picked })}` : ''}
+            </Text>
+          </View>
+          {options.open !== undefined ? (
+            <Text style={[styles.chevron, { color: palette.textMuted }]}>{options.open ? '▲' : '▼'}</Text>
           ) : null}
+        </Pressable>
+      </View>
+    );
+  };
 
-          <View style={[styles.summary, { backgroundColor: palette.surfaceAlt }]}>
-            <View>
-              <Text style={[styles.summaryValue, { color: palette.text }]}>
-                {t('decks.wordsSelected', { count: selection.totalWords })}
-              </Text>
-              <Text style={[styles.summaryLabel, { color: palette.textMuted }]}>
-                {t('decks.acrossKanji', { count: selection.touchedKanji })}
-              </Text>
-            </View>
-            <View style={styles.summaryActions}>
-              <Button label={t('decks.selectAll')} variant="ghost" onPress={selection.selectAll} />
-              <Button label={t('decks.clear')} variant="ghost" onPress={selection.clear} />
-            </View>
+  /** A lesson's contents: its words without kanji, then its kanji. */
+  const lessonBody = (view: SourceView, group: LessonGroup) => (
+    <View style={styles.lessonBody}>
+      {group.kana ? (
+        <View style={[styles.kanaBlock, { borderColor: palette.border, backgroundColor: palette.surface }]}>
+          <View style={styles.kanaHead}>
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityLabel={t('decks.kanaGroup')}
+              accessibilityState={{ checked: selection.stateOf([group.kana]) === 'checked' }}
+              onPress={() => selection.toggle([group.kana!])}
+              hitSlop={6}
+            >
+              <Checkbox state={selection.stateOf([group.kana])} size={20} />
+            </Pressable>
+            <Text style={[styles.kanaTitle, { color: palette.text }]}>{t('decks.kanaGroup')}</Text>
+            <Text style={[styles.lessonCounts, { color: palette.textMuted }]}>
+              {t('decks.wordCount', {
+                count: selection.selectedCountFor(group.kana),
+                total: group.kana.vocab.length,
+              })}
+            </Text>
           </View>
-
-          <View style={styles.saveRow}>
-            <Button
-              label={editingId ? t('decks.saveChanges') : t('decks.create')}
-              onPress={save}
-              loading={saving}
-              disabled={selection.isEmpty}
-              fullWidth={!isWide}
-            />
-            {editingId ? (
-              <>
-                <Button
-                  label={t('decks.practiseIt')}
-                  variant="secondary"
-                  onPress={() => navigate('quiz', { deckId: editingId })}
-                  fullWidth={!isWide}
-                />
-                <Button
-                  label={t('decks.startNew')}
-                  variant="ghost"
-                  onPress={startNew}
-                  fullWidth={!isWide}
-                />
-              </>
-            ) : null}
-          </View>
+          <WordChecklist
+            words={group.kana.vocab}
+            isSelected={selection.isVocabSelected}
+            onToggle={(item) => selection.toggleVocab(group.kana!, item)}
+            columns={width >= 720 ? 2 : 1}
+          />
         </View>
-      </Card>
+      ) : null}
+      {group.kanji.length > 0 ? (
+        <View style={styles.grid}>
+          {group.kanji.map((entry) => (
+            <KanjiTile
+              key={`${groupId(view.deck, group)}:${entry.kanji}`}
+              entry={entry}
+              picked={selection.selectedCountFor(entry)}
+              onToggle={() => selection.toggle([entry])}
+              onOpenWords={() => setWordsOf(entry)}
+            />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
 
-      <View style={styles.section}>
-        <TextField
-          label={t('decks.search')}
-          value={query}
-          onChangeText={setQuery}
-          placeholder={t('decks.searchPlaceholder')}
-          autoCapitalize="none"
-        />
-        <Text style={[styles.muted, { color: palette.textMuted }]}>
-          {t('decks.shown', { shown: kanjiShown, total: kanjiTotal })}
-        </Text>
-
-        {sourceIds.length === 0 ? <Banner>{t('decks.pickSource')}</Banner> : null}
-
-        {/* One block per source. A course deck is shown lesson by lesson, each
-            with a checkbox for the whole lesson; any other deck is one list. */}
-        {groups.map(({ deck, sections, visible }) => (
-          <View key={deck.id} style={styles.deckList}>
-            {sources.length > 1 ? (
-              <Text style={[styles.sourceTitle, { color: palette.text }]}>{deck.title}</Text>
-            ) : null}
-            {sections.map((section) => {
-              const open = !section.lesson || searching || openLessons.has(section.key);
+  const sourcesAndSearch = (
+    <>
+      {sourceDecks.length > 1 ? (
+        <View style={styles.sourceRow}>
+          <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>{t('decks.builtFrom')}</Text>
+          <View style={styles.chips}>
+            {sourceDecks.map((deck) => {
+              const on = sourceIds.includes(deck.id);
               return (
-                <View key={section.key} style={styles.lessonSection}>
-                  {section.lesson ? (
-                    <View style={[styles.lessonHeader, { borderBottomColor: palette.border }]}>
-                      {/* The checkbox takes the whole lesson; the rest of the
-                          row folds it open or shut. */}
-                      <Pressable
-                        accessibilityRole="checkbox"
-                        accessibilityLabel={section.lesson.name}
-                        accessibilityState={{ checked: selection.lessonState(section.lessonEntries) === 'checked' }}
-                        onPress={() => selection.toggleLesson(section.lessonEntries)}
-                        hitSlop={6}
-                      >
-                        <Checkbox state={selection.lessonState(section.lessonEntries)} />
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityState={{ expanded: open }}
-                        accessibilityHint={open ? t('decks.collapseLesson') : t('decks.expandLesson')}
-                        disabled={searching}
-                        onPress={() => toggleLessonOpen(section.key)}
-                        style={styles.lessonToggle}
-                      >
-                        <Text style={[styles.lessonTitle, { color: palette.text }]}>{section.lesson.name}</Text>
-                        <Text style={[styles.muted, { color: palette.textMuted }]}>
-                          {t('decks.lessonKanji', { count: section.lessonEntries.length })}
-                        </Text>
-                        <Text style={[styles.chevron, { color: palette.textMuted }]}>{open ? '▲' : '▼'}</Text>
-                      </Pressable>
-                    </View>
-                  ) : null}
-                  {open
-                    ? section.entries.map((entry) => {
-                        const key = sectionKey(deck.id, entry.kanji);
-                        return (
-                          <KanjiPicker
-                            key={key}
-                            entry={entry}
-                            expanded={expanded.has(key)}
-                            onToggleExpanded={() => toggleExpanded(key)}
-                            selectedCount={selection.selectedCountFor(entry)}
-                            wholeSelected={selection.isKanjiSelected(entry)}
-                            isVocabSelected={selection.isVocabSelected}
-                            onToggleKanji={() => selection.toggleKanji(entry)}
-                            onToggleVocab={(item) => selection.toggleVocab(entry, item)}
-                          />
-                        );
-                      })
-                    : null}
-                </View>
+                <Pressable
+                  key={deck.id}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: on }}
+                  onPress={() => toggleSource(deck)}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: on ? palette.primarySoft : palette.surfaceAlt,
+                      borderColor: on ? palette.primary : palette.border,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.chipText, { color: on ? palette.primary : palette.textMuted }]}>
+                    {on ? '✓ ' : ''}
+                    {deck.title}
+                  </Text>
+                </Pressable>
               );
             })}
-            {searching && visible === 0 && sources.length > 1 ? (
-              <Text style={[styles.muted, { color: palette.textMuted }]}>{t('decks.noMatchHere')}</Text>
-            ) : null}
           </View>
-        ))}
-        {sources.length > 0 && visibleCount === 0 ? (
-          <Banner>{t('decks.noMatch', { query })}</Banner>
-        ) : null}
+          <Text style={[styles.hint, { color: palette.textMuted }]}>{t('decks.sourcesHint')}</Text>
+        </View>
+      ) : null}
+      <TextField
+        label={t('decks.search')}
+        value={query}
+        onChangeText={setQuery}
+        placeholder={t('decks.searchPlaceholder')}
+        autoCapitalize="none"
+      />
+      <Text style={[styles.muted, { color: palette.textMuted }]}>
+        {t('decks.shown', { shown: kanjiShown, total: kanjiTotal })}
+      </Text>
+    </>
+  );
+
+  const sourceTitle = (deck: DeckDetail) =>
+    sources.length > 1 ? (
+      <Text style={[styles.sourceTitle, { color: palette.text }]}>{deck.title}</Text>
+    ) : null;
+
+  /** Every lesson with a match, each opened: what a search shows. */
+  const searchResults = views.map((view) =>
+    view.shown.length > 0 ? (
+      <View key={view.deck.id} style={styles.deckList}>
+        {sourceTitle(view.deck)}
+        {view.shown.map((group) => {
+          const whole = view.groups.find((g) => g.key === group.key) ?? group;
+          return (
+            <View key={groupId(view.deck, group)} style={styles.lessonSection}>
+              {hasLessons(view.deck) ? lessonHeader(view, whole, {}) : null}
+              {lessonBody(view, group)}
+            </View>
+          );
+        })}
       </View>
+    ) : null,
+  );
+
+  return (
+    <Screen
+      wide={twoColumns}
+      footer={
+        sources.length > 0 ? (
+          <BuilderBar
+            wide={isWide}
+            title={title}
+            onTitleChange={setTitle}
+            words={selection.totalWords}
+            kanji={selection.touchedKanji}
+            onSelectAll={selection.selectAll}
+            onClear={selection.clear}
+            editing={editingId !== null}
+            saving={saving}
+            onSave={save}
+            onStartNew={startNew}
+            message={error ? { tone: 'error', text: error } : notice ? { tone: 'success', text: notice } : null}
+          />
+        ) : null
+      }
+    >
+      <View style={styles.titleBlock}>
+        <Text style={[styles.pageTitle, { color: palette.text }]}>
+          {editingId ? t('decks.editDeck') : t('decks.newDeck')}
+        </Text>
+        <Text style={[styles.muted, { color: palette.textMuted }]}>{t('decks.subtitle')}</Text>
+      </View>
+
+      {/* The name lives in the bar where there is room; on a phone, here. */}
+      {!isWide ? (
+        <TextField
+          label={t('decks.deckName')}
+          value={title}
+          onChangeText={setTitle}
+          placeholder={t('decks.deckNamePlaceholder')}
+          editable={!saving}
+        />
+      ) : null}
+
+      {sourceIds.length === 0 ? <Banner>{t('decks.pickSource')}</Banner> : null}
+
+      {twoColumns ? (
+        <View style={styles.columns}>
+          <View style={styles.side}>
+            <Card>
+              <View style={styles.sideCard}>{sourcesAndSearch}</View>
+            </Card>
+            {!searching
+              ? views.map((view) =>
+                  view.groups.length > 0 ? (
+                    <View key={view.deck.id} style={styles.nav}>
+                      {sourceTitle(view.deck)}
+                      {view.groups.map((group) =>
+                        lessonHeader(view, group, {
+                          nav: true,
+                          current: active?.group === group,
+                          onPress: () => setActiveLesson(groupId(view.deck, group)),
+                        }),
+                      )}
+                    </View>
+                  ) : null,
+                )
+              : null}
+          </View>
+          <View style={styles.main}>
+            {searching ? (
+              searchResults
+            ) : active ? (
+              <View style={styles.lessonSection}>
+                {sources.length > 1 ? (
+                  <Text style={[styles.muted, { color: palette.textMuted }]}>{active.view.deck.title}</Text>
+                ) : null}
+                {lessonHeader(active.view, active.group, {})}
+                {lessonBody(active.view, active.group)}
+              </View>
+            ) : null}
+            {nothingShown ? <Banner>{t('decks.noMatch', { query })}</Banner> : null}
+          </View>
+        </View>
+      ) : (
+        <View style={styles.section}>
+          <Card>
+            <View style={styles.sideCard}>{sourcesAndSearch}</View>
+          </Card>
+          {searching
+            ? searchResults
+            : views.map((view) => (
+                <View key={view.deck.id} style={styles.deckList}>
+                  {sourceTitle(view.deck)}
+                  {view.groups.map((group) => {
+                    if (!hasLessons(view.deck)) {
+                      return <View key={groupId(view.deck, group)}>{lessonBody(view, group)}</View>;
+                    }
+                    const key = groupId(view.deck, group);
+                    const open = openLessons.has(key);
+                    return (
+                      <View key={key} style={styles.lessonSection}>
+                        {lessonHeader(view, group, { open, onPress: () => toggleLessonOpen(key) })}
+                        {open ? lessonBody(view, group) : null}
+                      </View>
+                    );
+                  })}
+                </View>
+              ))}
+          {nothingShown ? <Banner>{t('decks.noMatch', { query })}</Banner> : null}
+        </View>
+      )}
+
+      <WordPickerDialog
+        entry={wordsOf}
+        isSelected={selection.isVocabSelected}
+        onToggleWord={(item) => wordsOf && selection.toggleVocab(wordsOf, item)}
+        onToggleAll={() => wordsOf && selection.toggle([wordsOf])}
+        onClose={() => setWordsOf(null)}
+      />
       <ConfirmDialog
         visible={removingSource !== null}
         title={t('decks.removeSourceTitle')}
@@ -504,19 +633,6 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
           const target = removingSource;
           setRemovingSource(null);
           if (target) removeSource(target);
-        }}
-      />
-      <ConfirmDialog
-        visible={deleting !== null}
-        title={t('decks.deleteTitle')}
-        message={t('decks.deleteConfirm', { title: deleting?.title ?? '' })}
-        confirmLabel={t('common.delete')}
-        destructive
-        onCancel={() => setDeleting(null)}
-        onConfirm={() => {
-          const target = deleting;
-          setDeleting(null);
-          if (target) void remove(target);
         }}
       />
     </Screen>
@@ -539,17 +655,22 @@ const styles = StyleSheet.create({
   section: {
     gap: spacing.md,
   },
-  sectionTitle: {
-    fontSize: 20,
-    fontWeight: '700',
+  columns: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.xl,
   },
-  lessonSection: { gap: spacing.sm },
+  side: { width: 320, gap: spacing.lg },
+  sideCard: { gap: spacing.md },
+  main: { flex: 1, minWidth: 0, gap: spacing.lg },
+  nav: { gap: 2 },
+  navRow: { borderRadius: radius.md, paddingHorizontal: spacing.sm },
+  lessonSection: { gap: spacing.md },
   lessonHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
     paddingVertical: spacing.sm,
-    borderBottomWidth: 1,
   },
   lessonToggle: {
     flex: 1,
@@ -557,44 +678,32 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
-  sourceTitle: { fontSize: 17, fontWeight: '800', marginTop: spacing.sm },
-  hint: { fontSize: 13, lineHeight: 19 },
-  lessonTitle: { fontSize: 16, fontWeight: '700', flexShrink: 1 },
-  chevron: { marginLeft: 'auto', fontSize: 11, paddingHorizontal: spacing.lg },
-  deckList: {
-    gap: spacing.md,
+  lessonText: { flex: 1, gap: 1 },
+  lessonTitle: { fontSize: 17, fontWeight: '700' },
+  navTitle: { fontSize: 15, fontWeight: '700' },
+  lessonCounts: { fontSize: 12 },
+  lessonBody: { gap: spacing.md },
+  kanaBlock: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing.sm,
+    gap: spacing.xs,
   },
-  savedDeck: {
-    paddingVertical: spacing.lg,
-  },
-  savedRow: {
+  kanaHead: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.md,
-  },
-  savedRowStacked: {
-    flexDirection: 'column',
-    alignItems: 'stretch',
-  },
-  savedText: {
-    gap: 2,
-    flexShrink: 1,
-  },
-  savedTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-  },
-  savedMeta: {
-    fontSize: 13,
-  },
-  savedActions: {
-    flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
   },
-  builderHead: {
-    gap: spacing.lg,
+  kanaTitle: { fontSize: 15, fontWeight: '700', flexGrow: 1 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  sourceTitle: { fontSize: 17, fontWeight: '800', marginTop: spacing.sm },
+  hint: { fontSize: 13, lineHeight: 19 },
+  chevron: { marginLeft: 'auto', fontSize: 11, paddingHorizontal: spacing.md },
+  deckList: {
+    gap: spacing.md,
   },
   fieldLabel: {
     fontSize: 13,
@@ -619,32 +728,6 @@ const styles = StyleSheet.create({
   chipText: {
     fontSize: 14,
     fontWeight: '600',
-  },
-  summary: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: spacing.md,
-    borderRadius: radius.md,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.lg,
-  },
-  summaryValue: {
-    fontSize: 20,
-    fontWeight: '700',
-  },
-  summaryLabel: {
-    fontSize: 13,
-  },
-  summaryActions: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-  },
-  saveRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.md,
   },
   muted: {
     fontSize: 14,

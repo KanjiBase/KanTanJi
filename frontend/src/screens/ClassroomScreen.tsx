@@ -4,31 +4,26 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { ApiError } from '../api/client';
 import { listDecks } from '../api/decks';
 import * as teaching from '../api/teaching';
-import AssignmentCard from '../components/AssignmentCard';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
 import ConfirmDialog from '../components/ConfirmDialog';
 import Screen from '../components/Screen';
-import { TaskGrid, gridItem } from '../components/TaskCard';
 import { useAuth } from '../context/AuthContext';
-import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
-import { canTeach, type Assignment, type ClassroomDetail, type DeckMeta } from '../types';
+import { canTeach, type ClassroomDetail, type DeckMeta } from '../types';
 
 type Props = { classroomId?: string };
 
 export default function ClassroomScreen({ classroomId }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
-  const { isWide } = useResponsive();
   const { navigate, goBack } = useNavigation();
   const { user } = useAuth();
 
   const [classroom, setClassroom] = useState<ClassroomDetail | null>(null);
-  const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [decks, setDecks] = useState<DeckMeta[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -42,13 +37,9 @@ export default function ClassroomScreen({ classroomId }: Props) {
       setLoading(true);
       try {
         const detail = await teaching.fetchClassroom(classroomId, signal);
-        const [homework, deckList] = await Promise.all([
-          teaching.listAssignments(classroomId, signal),
-          listDecks(signal),
-        ]);
+        const deckList = await listDecks(signal);
         if (signal?.aborted) return;
         setClassroom(detail);
-        setAssignments(homework);
         setDecks(deckList);
       } catch (err) {
         if (signal?.aborted || (err as Error)?.name === 'AbortError') return;
@@ -74,8 +65,8 @@ export default function ClassroomScreen({ classroomId }: Props) {
   /**
    * A destructive action waiting on a yes/no.
    *
-   * One piece of state and one dialog for all five deletes on this page, rather
-   * than five dialogs that drift apart — the only thing that differs between
+   * One piece of state and one dialog for every delete on this page, rather
+   * than one dialog each that drift apart — the only thing that differs between
    * them is the wording and the call.
    */
   const [pending, setPending] = useState<{
@@ -172,49 +163,6 @@ export default function ClassroomScreen({ classroomId }: Props) {
           </View>
         </Card>
       ) : null}
-
-      {/* -- homework ------------------------------------------------------ */}
-      {/* Written on a page of its own (it can be set for several classes);
-          this page lists what is set here and gets you there. */}
-      <View style={styles.section}>
-        <View style={styles.sectionHead}>
-          <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('homework.title')}</Text>
-          {isTeacher ? (
-            <Button
-              size="sm"
-              label={t('homework.new')}
-              onPress={() => navigate('homeworkEditor', { classroomId: classroom.id })}
-            />
-          ) : null}
-        </View>
-        {assignments.length === 0 ? (
-          <Banner>{t('homework.none')}</Banner>
-        ) : (
-          <TaskGrid wide={isWide}>
-            {assignments.map((item) => (
-              <AssignmentCard
-                key={item.id}
-                style={isWide ? gridItem : undefined}
-                assignment={item}
-                isTeacher={Boolean(isTeacher)}
-                onEdit={
-                  isTeacher ? () => navigate('homeworkEditor', { assignmentId: item.id }) : undefined
-                }
-                onDelete={
-                  isTeacher
-                    ? () =>
-                        setPending({
-                          title: t('homework.deleteTitle'),
-                          message: t('homework.deleteConfirm', { title: item.title }),
-                          action: () => teaching.deleteAssignment(item.id),
-                        })
-                    : undefined
-                }
-              />
-            ))}
-          </TaskGrid>
-        )}
-      </View>
 
       {/* -- shared decks -------------------------------------------------- */}
       <View style={styles.section}>
@@ -404,13 +352,6 @@ const styles = StyleSheet.create({
   muted: { fontSize: 15, lineHeight: 22 },
   meta: { fontSize: 13 },
   section: { gap: spacing.md },
-  sectionHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: spacing.md,
-  },
   sectionTitle: { fontSize: 20, fontWeight: '700' },
   form: { gap: spacing.lg },
   field: { gap: spacing.sm },

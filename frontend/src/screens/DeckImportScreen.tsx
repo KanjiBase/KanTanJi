@@ -22,7 +22,7 @@ import {
   lessonsToInput,
   type DeckDraft,
 } from '../lib/importDraft';
-import { useNavigation } from '../navigation/NavigationContext';
+import { useNavigation, useUnsavedChanges } from '../navigation/NavigationContext';
 import { spacing, useTheme } from '../theme';
 
 /** Where an import lands. Only an administrator ever sees the choice. */
@@ -95,6 +95,8 @@ export default function DeckImportScreen() {
   const [sheet, setSheet] = useState<SheetState>({ status: 'idle' });
   //-- The file as the learner is editing it, once the server has read it.
   const [drafts, setDrafts] = useState<DeckDraft | null>(null);
+  // Something read in or being reviewed, and not imported yet.
+  useUnsavedChanges(!done && !importing && (drafts !== null || raw.trim().length > 0));
 
   const format = formatOf(raw);
 

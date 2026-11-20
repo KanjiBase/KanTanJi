@@ -156,6 +156,60 @@ print(
     f"{len(DISTRACTORS['too_close'])} meaning pairs, {len(DISTRACTORS['picks'])} picks agree"
 )
 
+# ---------------------------------------------------------- tag filter ----
+# Choosing tags: any within a group, all groups at once. The same cases as the
+# device's `deckVocab` (`frontend/scripts/check-tags.mts`).
+from app.models.deck import Deck as DomainDeck  # noqa: E402
+from app.services.tag_groups import tag_group  # noqa: E402
+
+TAG_FIXTURES = json.loads((settings.data_dir / "tag-filter-fixtures.json").read_text(encoding="utf-8"))
+print("\n--- tag filter (shared fixtures) ---")
+for case in TAG_FIXTURES["groups"]:
+    assert tag_group(case["tag"]) == case["group"], (case, tag_group(case["tag"]))
+for number, case in enumerate(TAG_FIXTURES["cases"]):
+    word = VocabItem(
+        id=f"w{number}", deck_id="", kanji="", tango_raw="x", surface="x", reading="x",
+        segments=[], imi="x", labels=case["word"],
+    )
+    deck = DomainDeck(id="tags", db_id=uuid.uuid4(), title="tags", entries=[KanjiEntry(kanji="", kana=True, vocab=[word])])
+    got = len(deck.vocab_in(labels=case["chosen"] or None)) == 1
+    assert got == case["in"], (case, got)
+print(f"{len(TAG_FIXTURES['groups'])} groups and {len(TAG_FIXTURES['cases'])} choices agree")
+
+# What practice pays: the combo and the penalties. The same cases as the
+# device's `offline/payout.ts` (`frontend/scripts/check-payout.mts`).
+from app.services.practice_payout import PayoutRules, PayoutState, session_payout, step  # noqa: E402
+
+PAYOUT = json.loads((settings.data_dir / "practice-payout-fixtures.json").read_text(encoding="utf-8"))
+print("\n--- practice payout (shared fixtures) ---")
+base = PAYOUT["rules"]
+assert (
+    base["per_point"], [tuple(tier) for tier in base["combo_tiers"]], base["miss_penalty"],
+    base["miss_penalty_step"], base["miss_penalty_max"],
+) == (
+    settings.bamboo_per_point, [tuple(tier) for tier in settings.combo_tiers], settings.miss_penalty,
+    settings.miss_penalty_step, settings.miss_penalty_max,
+), "practice-payout-fixtures.json was written for different settings"
+for case in PAYOUT["cases"]:
+    raw = {**base, **case.get("rules", {})}
+    rules = PayoutRules(
+        per_point=raw["per_point"],
+        combo_tiers=tuple((at, multiplier) for at, multiplier in raw["combo_tiers"]),
+        miss_penalty=raw["miss_penalty"],
+        miss_penalty_step=raw["miss_penalty_step"],
+        miss_penalty_max=raw["miss_penalty_max"],
+    )
+    state = PayoutState()
+    steps = [step(state, credit, rules) for credit in case["credits"]]
+    assert [s.amount for s in steps] == case["amounts"], (case["name"], [s.amount for s in steps])
+    assert [s.combo for s in steps] == case["combos"], (case["name"], [s.combo for s in steps])
+    assert [s.combo_broken for s in steps] == case["broken"], (case["name"], [s.combo_broken for s in steps])
+    whole = session_payout(case["credits"], rules)
+    assert (whole.per_answer, whole.net, whole.best_combo, whole.lost_to_mistakes) == (
+        case["amounts"], case["net"], case["best_combo"], case["lost"],
+    ), (case["name"], whole)
+print(f"{len(PAYOUT['cases'])} payout cases agree")
+
 # ------------------------------------------------------- typed test answers --
 # A teacher's typed question can accept its kana form and further answers,
 # plain or regular expressions. Graded only on the server (tests are never
@@ -953,7 +1007,11 @@ with TestClient(app) as client:
     ).json()
     after = client.get("/api/v1/garden", headers=auth).json()["bamboo"]
     print(f"choice answer: score {answer['score']}, bamboo {before} -> {after}")
-    assert after - before == int(answer["score"] * 10)
+    # The first answer of a session: a point if right, the first penalty if
+    # wrong — which, with nothing earned yet, takes nothing from the wallet.
+    expected = settings.bamboo_per_point if answer["score"] >= 1 else -settings.miss_penalty
+    assert answer["bamboo_awarded"] == expected, answer
+    assert after == before + max(0, expected) and answer["bamboo_balance"] == after
 
     reading = client.post(
         "/api/v1/quiz/sessions",

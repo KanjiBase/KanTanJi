@@ -1,14 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../api/client';
 import { fetchDeck, listDecks } from '../api/decks';
 import TagPicker from '../components/TagPicker';
-import { deckTags, type TagCount } from '../lib/tags';
+import { countTags, deckTags, type TagCount } from '../lib/tags';
+import { deckVocab } from '../offline/generators';
 import * as teaching from '../api/teaching';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
+import ConfirmDialog from '../components/ConfirmDialog';
 import LessonPicker from '../components/LessonPicker';
 import OptionRow from '../components/OptionRow';
 import PageHeader from '../components/PageHeader';
@@ -18,12 +20,13 @@ import TextField from '../components/TextField';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { badWhen, inputWhen, parseWhen } from '../lib/when';
-import { useNavigation } from '../navigation/NavigationContext';
+import { useNavigation, useUnsavedChanges } from '../navigation/NavigationContext';
 import { spacing, useTheme } from '../theme';
 import {
   isTemplate,
   type AssignmentKind,
   type Classroom,
+  type DeckDetail,
   type DeckMeta,
   type Lesson,
   type TestForTeacher,
@@ -77,10 +80,27 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
   const [isCourse, setIsCourse] = useState(false);
   //-- The deck's word tags, and the ones the homework practises (none = any word).
   const [deckTagList, setDeckTagList] = useState<TagCount[]>([]);
+  //-- The chosen deck in full, to count its tags over the chosen lessons.
+  const [deckDetail, setDeckDetail] = useState<DeckDetail | null>(null);
   const [labels, setLabels] = useState<string[]>([]);
   const [testId, setTestId] = useState<string | null>(null);
   const [dueAt, setDueAt] = useState('');
   const [passMark, setPassMark] = useState('60');
+  //-- A deck of the teacher's own, not shared with some of the chosen
+  //-- classes: their students could not open it. Asked about before saving.
+  const [unshared, setUnshared] = useState<Classroom[] | null>(null);
+
+  // The form as it was opened: leaving with anything else loses work.
+  const snapshot = JSON.stringify([
+    title, instructions, classIds, kind, deckId, mode, questionCount,
+    lessonKeys, readableOnly, labels, testId, dueAt, passMark,
+  ]);
+  const [opened, setOpened] = useState<string | null>(null);
+  useEffect(() => {
+    if (!loading && opened === null) setOpened(snapshot);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading]);
+  useUnsavedChanges(opened !== null && snapshot !== opened && !busy);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -130,6 +150,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
   useEffect(() => {
     setLessons([]);
     setDeckTagList([]);
+    setDeckDetail(null);
     setIsCourse(false);
     if (!deckId) return;
     let cancelled = false;
@@ -139,6 +160,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
         setLessons(deck.lessons ?? []);
         setIsCourse(deck.kind === 'library');
         setDeckTagList(deckTags(deck));
+        setDeckDetail(deck);
       })
       .catch(() => undefined);
     return () => {
@@ -154,49 +176,111 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
     setDeckId(id);
   };
 
+  // Tags of the words the chosen lessons and level put in play.
+  const tagsInPlay = useMemo(
+    () =>
+      deckDetail
+        ? countTags(
+            deckVocab(deckDetail, {
+              lessonKeys,
+              maxLevel: isCourse && readableOnly ? 0 : null,
+            }),
+          )
+        : [],
+    [deckDetail, lessonKeys, isCourse, readableOnly],
+  );
+
   const save = async () => {
     setError(null);
-    if (!title.trim()) {
-      setError(t('homework.needTitle'));
-      return;
-    }
-    if (classIds.length === 0) {
-      setError(t('homework.needClass'));
-      return;
-    }
-    if (badWhen(dueAt)) {
-      setError(t('tests.badTime'));
-      return;
-    }
+    if (!validate()) return;
     setBusy(true);
     try {
-      const deck = kind === 'deck_practice';
-      const draft: teaching.AssignmentDraft = {
-        title: title.trim(),
-        instructions: instructions.trim(),
-        classroom_ids: classIds,
-        kind,
-        deck_id: deck ? deckId : null,
-        mode: deck ? mode : null,
-        question_count: deck ? Math.max(1, Math.min(50, Number(questionCount) || 10)) : null,
-        lesson_keys: deck && lessons.length > 0 && lessonKeys.length > 0 ? lessonKeys : null,
-        max_level: deck && isCourse && lessons.length > 0 && readableOnly ? 0 : null,
-        // Only tags the deck still has: one dropped since cannot narrow anything.
-        labels: deck && labels.some((tag) => deckTagList.some((item) => item.tag === tag))
-          ? labels.filter((tag) => deckTagList.some((item) => item.tag === tag))
-          : null,
-        test_id: deck ? null : testId,
-        due_at: parseWhen(dueAt),
-        min_pass_rate: Math.max(0, Math.min(100, Number(passMark) || 0)) / 100,
-      };
-      if (assignmentId) await teaching.updateAssignment(assignmentId, draft);
-      else await teaching.createAssignment(draft);
-      navigate('homework', { tab: 'homework' });
+      const missing = await classesWithoutDeck();
+      if (missing.length > 0) {
+        // Asked first; the answer saves (or not) from the dialog.
+        setUnshared(missing);
+        return;
+      }
+      await submit();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('common.unknownError'));
     } finally {
       setBusy(false);
     }
+  };
+
+  /**
+   * The chosen classes the deck is not shared with, when it is a deck of the
+   * teacher's own: a student only sees a personal deck shared with their
+   * class, so homework on it would be homework they cannot open. Library
+   * courses are open to everyone and need no sharing.
+   */
+  const classesWithoutDeck = async (): Promise<Classroom[]> => {
+    if (kind !== 'deck_practice' || !deckId) return [];
+    const deck = decks.find((item) => item.id === deckId);
+    if (!deck || !deck.is_owner || !deck.is_custom) return [];
+    const details = await Promise.all(classIds.map((id) => teaching.fetchClassroom(id)));
+    return details.filter((detail) => !detail.deck_ids.includes(deckId));
+  };
+
+  /** Share the deck with the classes that lack it, then save. */
+  const shareThenSave = async () => {
+    const missing = unshared ?? [];
+    setUnshared(null);
+    if (!deckId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await Promise.all(missing.map((classroom) => teaching.shareDeck(classroom.id, deckId)));
+      await submit();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('common.unknownError'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const validate = (): boolean => {
+    if (!title.trim()) {
+      setError(t('homework.needTitle'));
+      return false;
+    }
+    if (classIds.length === 0) {
+      setError(t('homework.needClass'));
+      return false;
+    }
+    if (badWhen(dueAt)) {
+      setError(t('tests.badTime'));
+      return false;
+    }
+    return true;
+  };
+
+  /** Create or update the homework; the caller handles busy and errors. */
+  const submit = async () => {
+    const deck = kind === 'deck_practice';
+    const draft: teaching.AssignmentDraft = {
+      title: title.trim(),
+      instructions: instructions.trim(),
+      classroom_ids: classIds,
+      kind,
+      deck_id: deck ? deckId : null,
+      mode: deck ? mode : null,
+      question_count: deck ? Math.max(1, Math.min(50, Number(questionCount) || 10)) : null,
+      lesson_keys: deck && lessons.length > 0 && lessonKeys.length > 0 ? lessonKeys : null,
+      max_level: deck && isCourse && lessons.length > 0 && readableOnly ? 0 : null,
+      // Only tags the deck still has: one dropped since cannot narrow anything.
+      labels: deck && labels.some((tag) => deckTagList.some((item) => item.tag === tag))
+        ? labels.filter((tag) => deckTagList.some((item) => item.tag === tag))
+        : null,
+      test_id: deck ? null : testId,
+      due_at: parseWhen(dueAt),
+      min_pass_rate: Math.max(0, Math.min(100, Number(passMark) || 0)) / 100,
+    };
+    if (assignmentId) await teaching.updateAssignment(assignmentId, draft);
+    else await teaching.createAssignment(draft);
+    // Saved: nothing is lost by leaving.
+    navigate('homework', { tab: 'homework' }, { force: true });
   };
 
   if (loading) {
@@ -331,7 +415,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
               {deckTagList.length > 0 ? (
                 <View style={styles.field}>
                   <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>{t('tags.chooseTags')}</Text>
-                  <TagPicker tags={deckTagList} selected={labels} onChange={setLabels} />
+                  <TagPicker tags={tagsInPlay} selected={labels} onChange={setLabels} />
                   <Text style={[styles.hint, { color: palette.textMuted }]}>
                     {labels.length ? t('tags.someHint') : t('tags.anyHint')}
                   </Text>
@@ -423,6 +507,22 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
           fullWidth={!isWide}
         />
       </View>
+
+      {/* The deck is the teacher's own and some of the classes cannot see it.
+          Sharing it is what makes the homework doable; cancelling goes back
+          to the form, with nothing saved. */}
+      <ConfirmDialog
+        visible={unshared !== null}
+        title={t('homework.unsharedTitle')}
+        message={t('homework.unsharedBody', {
+          deck: decks.find((item) => item.id === deckId)?.title ?? '',
+          classes: (unshared ?? []).map((item) => item.name).join(', '),
+        })}
+        confirmLabel={t('homework.shareAndSave')}
+        cancelLabel={t('homework.keepEditing')}
+        onCancel={() => setUnshared(null)}
+        onConfirm={() => void shareThenSave()}
+      />
     </Screen>
   );
 }

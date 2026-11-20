@@ -31,7 +31,7 @@ import {
   lessonsToInput,
   type DeckDraft,
 } from '../lib/importDraft';
-import { useNavigation } from '../navigation/NavigationContext';
+import { useNavigation, useUnsavedChanges } from '../navigation/NavigationContext';
 import { spacing, useTheme } from '../theme';
 import type { DeckMeta } from '../types';
 
@@ -254,7 +254,7 @@ function Editor({ deckId }: { deckId: string }) {
   const { palette } = useTheme();
   const { t } = useI18n();
   const { isWide } = useResponsive();
-  const { navigate } = useNavigation();
+  const { navigate, confirmLeave } = useNavigation();
   const [opened, setOpened] = useState<DeckEditorDocument | null>(null);
   const [value, setValue] = useState<DeckDraft>({ drafts: [], lessons: [], found: [] });
   const [saved, setSaved] = useState('');
@@ -293,6 +293,7 @@ function Editor({ deckId }: { deckId: string }) {
 
   const totals = useMemo(() => draftTotals(value.drafts), [value.drafts]);
   const dirty = opened !== null && fingerprint(value, title) !== saved;
+  useUnsavedChanges(dirty && !saving);
 
   const save = async () => {
     if (!opened) return;
@@ -376,10 +377,12 @@ function Editor({ deckId }: { deckId: string }) {
                   variant="secondary"
                   label={t('deckEditor.discard')}
                   disabled={!dirty || saving}
-                  onPress={() => {
-                    setNotice(null);
-                    void load();
-                  }}
+                  onPress={() =>
+                    confirmLeave(() => {
+                      setNotice(null);
+                      void load();
+                    })
+                  }
                 />
               </View>
               {!dirty ? (

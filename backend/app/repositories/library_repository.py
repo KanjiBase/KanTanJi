@@ -160,6 +160,7 @@ class LibraryRepository:
             row.kunyomi = list(entry.get("kunyomi", []))
             row.onyomi = list(entry.get("onyomi", []))
             row.meanings = dict(entry.get("meaning", {}))
+            row.tags = list(entry.get("tags", []))
         await self._session.flush()
         return rows
 
@@ -243,7 +244,9 @@ class LibraryRepository:
                     "segments": [segment.model_dump() for segment in segments],
                     "imi": _meaning(meanings, primary_language),
                     "meanings": meanings,
-                    "labels": list(word.get("labels", [])),
+                    # One list of tags in the app: KanjiBase's grammar labels,
+                    # then its source and free tags (genki:L03, jlpt:N5, …).
+                    "labels": list(dict.fromkeys([*word.get("labels", []), *word.get("tags", [])])),
                     "level": int(word.get("level", 0)),
                     "kb_entity_id": word["id"],
                 }

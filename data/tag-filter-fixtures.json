@@ -1,0 +1,30 @@
+{
+  "_doc": "Which words choosing tags lets into practice. Within a group (genki, jlpt, wk, type = KanjiBase's grammar labels, other) any chosen tag will do; across groups, all of them. Checked by backend/smoke_test.py against Deck.vocab_in and by frontend scripts/check-tags.mts against deckVocab.",
+  "groups": [
+    { "tag": "genki:L03", "group": "genki" },
+    { "tag": "jlpt:N5", "group": "jlpt" },
+    { "tag": "wk:12", "group": "wk" },
+    { "tag": "godan", "group": "type" },
+    { "tag": "meishi", "group": "type" },
+    { "tag": "numbers", "group": "other" },
+    { "tag": "genki", "group": "other" },
+    { "tag": "jlpt:", "group": "jlpt" },
+    { "tag": "lesson:3", "group": "other" }
+  ],
+  "cases": [
+    { "word": [], "chosen": [], "in": true, "why": "nothing chosen lets every word in" },
+    { "word": ["genki:L03"], "chosen": [], "in": true, "why": "nothing chosen" },
+    { "word": ["genki:L03"], "chosen": ["genki:L03"], "in": true, "why": "the one chosen tag" },
+    { "word": ["genki:L04"], "chosen": ["genki:L03", "genki:L04"], "in": true, "why": "any of one group's tags" },
+    { "word": ["genki:L05"], "chosen": ["genki:L03", "genki:L04"], "in": false, "why": "none of the group's tags" },
+    { "word": ["genki:L03", "godan"], "chosen": ["genki:L03", "godan"], "in": true, "why": "one from each group" },
+    { "word": ["genki:L03", "ichidan"], "chosen": ["genki:L03", "godan"], "in": false, "why": "lesson 3, but not godan" },
+    { "word": ["genki:L04", "godan"], "chosen": ["genki:L03", "godan"], "in": false, "why": "godan, but not lesson 3" },
+    { "word": ["godan", "tadoushi"], "chosen": ["godan", "ichidan"], "in": true, "why": "grammar labels are one group" },
+    { "word": ["jlpt:N5", "wk:3"], "chosen": ["jlpt:N5", "jlpt:N4", "wk:3"], "in": true, "why": "two groups, one tag each" },
+    { "word": ["jlpt:N5"], "chosen": ["jlpt:N5", "wk:3"], "in": false, "why": "no WaniKani level chosen for it" },
+    { "word": ["numbers"], "chosen": ["numbers", "colours"], "in": true, "why": "free tags are one group" },
+    { "word": ["numbers", "genki:L01"], "chosen": ["numbers", "genki:L03"], "in": false, "why": "free tag yes, lesson no" },
+    { "word": [], "chosen": ["godan"], "in": false, "why": "a word without tags is out once any is chosen" }
+  ]
+}

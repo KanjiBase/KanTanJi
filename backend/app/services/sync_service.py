@@ -53,6 +53,7 @@ from app.services.assessment_service import AssessmentError, AssessmentService
 from app.services.deck_catalog import DeckCatalog
 from app.services.garden_service import GardenError, GardenService
 from app.services.generators import FULL_CREDIT, credit_for
+from app.services.practice_payout import session_payout
 from app.services.generators.base import GeneratorContext, usable_vocab
 from app.services.generators.imi_to_reading import accepted_forms, written_word_pool
 from app.services.generators.imi_to_tango import meaning_to_word_pool
@@ -228,11 +229,11 @@ class SyncService:
         if op.assignment_id:
             assignment = await self._homework_for(user, op, deck, len(pool), completed_at)
 
-        # Paid per answer, exactly as live practice pays, so flooring cannot
-        # make the offline total differ from the online one.
-        awarded = 0
-        for credit in credits:
-            awarded += await self._garden.award_bamboo(user.id, credit)
+        # Paid answer by answer in the order given, as the device showed it:
+        # right answers in a row multiply, mistakes cost (`practice_payout`).
+        # Mistakes cost only what the session earned: a bad one pays 0.
+        awarded = session_payout(credits, self._garden.payout_rules()).net
+        await self._garden.apply_bamboo(user.id, awarded)
         await self._garden.record_practice(user.id, at=completed_at)
         # The streak counts the learner's own day: the device says how far
         # from UTC it was, and an older client that does not say gets UTC.

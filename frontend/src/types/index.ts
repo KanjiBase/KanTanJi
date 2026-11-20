@@ -70,6 +70,8 @@ export type KanjiEntry = {
   kunyomi: string[];
   onyomi: string[];
   meanings?: Record<string, string>;
+  /** KanjiBase's tags on the kanji itself (`jlpt:N5`, `wk:1`, free tags). */
+  tags?: string[];
   /** Key of the lesson that teaches it, in a deck with lessons. */
   lesson?: string | null;
   vocab: VocabItem[];
@@ -245,8 +247,15 @@ export type AnswerResult = {
   answer_word?: { surface: string; reading: string; segments: RubySegment[] } | null;
 
   progress: SessionProgress;
+  /** Practice: negative for a mistake, which costs bamboo. */
   bamboo_awarded: number;
   bamboo_balance: number | null;
+  /** Practice: right answers in a row after this one. */
+  combo?: number;
+  /** Practice: what this answer was paid at (1 for a mistake). */
+  multiplier?: number;
+  /** Practice: this answer ended a combo that had reached a tier. */
+  combo_broken?: boolean;
   /** Present on the final answer of a homework attempt: what was filed. */
   submission: SubmissionSummary | null;
 };
@@ -551,7 +560,16 @@ export type GardenRules = {
   streak_half_ratio: number;
   /** Shorter practices do not count towards the streak. */
   streak_min_questions: number;
+  /** Right answers in a row multiply what practice pays (`offline/payout.ts`)… */
+  combo_tiers: ComboTier[];
+  /** …and wrong ones cost bamboo, `miss_penalty_step` more each in a row, up to the max. */
+  miss_penalty: number;
+  miss_penalty_step: number;
+  miss_penalty_max: number;
 };
+
+/** From `at` right answers in a row, each pays `multiplier` × a point. */
+export type ComboTier = { at: number; multiplier: number };
 
 /** The practices on one local day that count towards the streak. */
 export type StreakDay = {
