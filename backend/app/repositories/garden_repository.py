@@ -184,10 +184,14 @@ class GardenRepository:
             garden.inventory.append(row)
         row.count = max(0, row.count + delta)
 
-    async def add_chest_drop(self, user_id: uuid.UUID, plant: Plant) -> None:
+    async def add_chest_drop(self, user_id: uuid.UUID, plant: Plant, *, chest: str = "streak") -> None:
         self._session.add(
-            models.ChestDrop(user_id=user_id, plant_id=plant.id, rarity=plant.rarity.value)
+            models.ChestDrop(user_id=user_id, plant_id=plant.id, rarity=plant.rarity.value, chest=chest)
         )
+        await self._session.flush()
+
+    async def add_card_drop(self, user_id: uuid.UUID, card_id: str, rarity: Rarity, *, chest: str) -> None:
+        self._session.add(models.ChestDrop(user_id=user_id, card_id=card_id, rarity=rarity.value, chest=chest))
         await self._session.flush()
 
     # -- streak days ------------------------------------------------------

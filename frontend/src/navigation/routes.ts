@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 
 import type { TranslationKey } from '../i18n';
 import type { UserRole } from '../types';
+import CardCollectionScreen from '../screens/CardCollectionScreen';
 import ClassesScreen from '../screens/ClassesScreen';
 import ClassroomScreen from '../screens/ClassroomScreen';
 import DeckBuilderScreen from '../screens/DeckBuilderScreen';
@@ -49,6 +50,8 @@ export type RouteParamList = {
   deckEditor: { deckId?: string } | undefined;
   import: undefined;
   garden: undefined;
+  /** The card collection: every kanji card, which you have, combining them. */
+  cards: undefined;
   classes: undefined;
   classroom: { classroomId?: string } | undefined;
   /**
@@ -100,6 +103,8 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
   classes: { component: ClassesScreen, requiresAuth: true, requiresOnline: true },
   homework: { component: HomeworkScreen, requiresAuth: true },
   garden: { component: GardenScreen, requiresAuth: true },
+  // Rolled and combined on the server.
+  cards: { component: CardCollectionScreen, requiresAuth: true, requiresOnline: true },
   // Worked out on the server from every graded answer.
   stats: { component: StatsScreen, requiresAuth: true, requiresOnline: true },
   classroom: { component: ClassroomScreen, requiresAuth: true, requiresOnline: true },
@@ -175,6 +180,7 @@ const MENU_GROUPS: MenuGroup[] = [
     titleKey: 'nav.groupMore',
     items: [
       { route: 'garden', labelKey: 'nav.garden' },
+      { route: 'cards', labelKey: 'nav.cards' },
       { route: 'settings', labelKey: 'nav.settings' },
     ],
   },

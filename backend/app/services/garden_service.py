@@ -5,8 +5,8 @@ the shop spends it. Keeping both on this service means the quiz side only has to
 know that "some reward sink" exists.
 
 The second reward is the **streak chest**: practise on enough days in a row and
-a chest is earned, which drops one item into the inventory, rarer items less
-often (:meth:`record_streak`, :meth:`open_chest`).
+a chest is earned (:meth:`record_streak`). Chests of every kind, the streak
+chest and the ones bought with bamboo, are opened by ``ChestService``.
 
 The scene has no grid. Items carry a position, a size and a paint order, all of
 which the owner sets, so the service's job is to keep those inside sane bounds
@@ -365,20 +365,13 @@ class GardenService:
             chests_awarded=awarded,
         )
 
-    async def open_chest(self, user_id: str) -> tuple[Plant, Garden]:
-        """Open one chest: an item, rolled by rarity, goes into the inventory."""
-        row = await self._require_row(user_id)
-        if row.chests <= 0:
-            raise GardenError(
-                f"No chest to open — practise {self._settings.streak_days} days in a row to earn one."
-            )
-        plant = pick_drop(await self._gardens.plants(), self.drop_rates(), self._rng)
-        if plant is None:
-            raise GardenError("There is nothing in the shop for a chest to drop.")
-        row.chests -= 1
-        self._gardens.add_owned(row, plant.id, 1)
-        await self._gardens.add_chest_drop(row.user_id, plant)
-        return plant, await self._view(row)
+    # -- for ChestService --------------------------------------------------
+    async def require_row(self, user_id: str) -> models.Garden:
+        """The user's garden row, made on first use."""
+        return await self._require_row(user_id)
+
+    async def view(self, row: models.Garden) -> Garden:
+        return await self._view(row)
 
     # -- helpers ---------------------------------------------------------
     def _find(self, row: models.Garden, item_id: int | uuid.UUID) -> models.GardenItem | None:

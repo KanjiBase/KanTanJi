@@ -50,7 +50,8 @@ type GardenValue = {
     options?: { scale?: number; fromInventory?: boolean },
   ) => Promise<void>;
   /** Open a chest, on the server. Null when it could not be opened (the error says why). */
-  openChest: () => Promise<gardenApi.OpenedChest | null>;
+  /** An earned (streak) chest without `chestId`; otherwise one of that kind, bought with bamboo. */
+  openChest: (chestId?: string) => Promise<gardenApi.OpenedChest | null>;
   move: (itemId: number, x: number, y: number) => Promise<void>;
   resize: (itemId: number, scale: number) => Promise<void>;
   restack: (itemId: number, direction: 'front' | 'back') => Promise<void>;
@@ -219,14 +220,14 @@ export function GardenProvider({ children }: { children: React.ReactNode }) {
     [change, t],
   );
 
-  const openChest = useCallback(async () => {
+  const openChest = useCallback(async (chestId?: string) => {
     setError(null);
     if (!isOnline) {
       setError(t('streak.chestNeedsConnection'));
       return null;
     }
     try {
-      const opened = await gardenApi.openChest();
+      const opened = await gardenApi.openChest(chestId);
       // The server's garden is the new base; anything still queued replays on top.
       setBase(opened.garden);
       return opened;

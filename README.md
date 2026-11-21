@@ -487,7 +487,8 @@ The second reward is for **coming back every day**:
   Prague counts for Prague's date, offline too.
 
 **Opening a chest:**
-- One item drops onto **Your items**, a shelf above the shop. Rarer items drop less often:
+- One item drops onto **Your items**, a shelf above the shop, and one **kanji card** into the card
+  collection (see *Chests and cards* below). Rarer items drop less often:
 
   | Rarity | Chance |
   | --- | --- |
@@ -504,6 +505,39 @@ The second reward is for **coming back every day**:
   refunding bamboo. Every item can still be bought in the shop as before.
 - **Opening needs a connection**, because the draw happens on the server. The streak itself counts
   queued practice straight away, and a chest arrives with the sync that completes the week.
+
+#### Chests and cards
+
+**Kinds of chest** are a list in `data/chests.json`. Each says what it drops (`items`, `cards`)
+and how it is had:
+
+| Chest | How | Drops |
+| --- | --- | --- |
+| Streak chest | earned by a 7-day streak (`"earned": true`) | 1 garden item + 1 card |
+| Garden chest | bought for 60 bamboo (`"cost"`) | 1 garden item |
+| Card chest | bought for 40 bamboo | 1 card |
+
+- A chest may set its own `drop_rates`; otherwise it uses `plants.json`'s.
+- **A new chest is a new entry** in the file. The garden page and the collection page list
+  whatever is there, so nothing else needs to change.
+- A bought chest is paid for and opened at once, on the server.
+
+**Cards.** Every kanji the KanjiBase courses teach is a card (`kanji:一`).
+- **Any copy can be of any rarity.** A card's rarity is rolled with the chest's odds, and the kanji
+  is any one of the pool, equally likely.
+- **Combining:** 3 copies of a card at one rarity make 1 copy at the next (common → rare → epic →
+  legendary). The 3 is `KANTANJI_CARD_COMBINE_COUNT`.
+- **Card collection** (in the menu) shows:
+  - every card, with the ones you have in the colour of your rarest copy and the rest as
+    outlines;
+  - search, a filter for collected, missing and combinable cards, and the card chest for sale;
+  - for each card, its readings and meaning, the copies per rarity, and a Combine button.
+- **A kanji that leaves every course** stops dropping, but copies already collected stay.
+
+**Adding a kind of card** (KanjiBase's words, say):
+1. Write a source next to `KanjiBaseCards` in `app/services/cards.py`, with `kind`, `pool()` and
+   `describe()`.
+2. Add it to `card_sources()`. Its cards are `<kind>:<key>`, so no table changes.
 
 #### The artwork
 
@@ -871,7 +905,11 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | PATCH | `/garden/items/{id}` | ✔ | Move, resize or restack — rearranging is free |
 | DELETE | `/garden/items/{id}` | ✔ | Remove one, refunding half the price |
 | DELETE | `/garden/items` | ✔ | Empty the scene, refunding everything |
-| POST | `/garden/chests/open` | ✔ | Open a streak chest: one item, rolled by rarity, onto the shelf |
+| GET | `/garden/chests` | ✔ | The kinds of chest (`data/chests.json`): what each drops and costs |
+| POST | `/garden/chests/open` | ✔ | Open an earned streak chest: an item onto the shelf and a card into the collection |
+| POST | `/garden/chests/{id}/open` | ✔ | Open a chest of one kind; any but the streak chest is bought for its cost in bamboo |
+| GET | `/cards` | ✔ | The card collection: every card to collect, with your copies per rarity |
+| POST | `/cards/combine` | ✔ | Combine `{card_id, rarity}`: 3 copies (`KANTANJI_CARD_COMBINE_COUNT`) into one of the next rarity |
 | PUT | `/garden/ground` | ✔ | Choose dirt / grass / moss / sand |
 | POST | `/analyze` | | Furigana for arbitrary text |
 | GET | `/classrooms` | ✔ | Classes you teach, or have joined |
@@ -997,6 +1035,7 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
 | `KANTANJI_MISS_PENALTY_STEP` | `5` | How much more each further wrong answer in a row costs |
 | `KANTANJI_MISS_PENALTY_MAX` | `15` | The most one wrong answer costs; equal to the penalty makes it flat |
 | `KANTANJI_GARDEN_SIZE` | `8` | Grid is `size × size` |
+| `KANTANJI_CARD_COMBINE_COUNT` | `3` | Copies of a card at one rarity that combine into one of the next |
 | `KANTANJI_MAX_ANALYZE_LENGTH` | `5000` | Reader input limit |
 | `KANTANJI_LIBRARY_SYNC_ENABLED` | `true` | The background library sync (off only in the test suites, which sync themselves) |
 | `KANTANJI_KANJIBASE_URL` | `http://localhost:8000/db/api/v1` | KanjiBase's API; the default is the same server |

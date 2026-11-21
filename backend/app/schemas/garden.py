@@ -78,9 +78,102 @@ class GroundRequest(BaseModel):
     ground: Ground
 
 
-class ChestResponse(BaseModel):
-    """An opened chest: what it dropped, and the garden with it on the shelf."""
+class CardPublic(BaseModel):
+    """A collectible card, and what the user owns of it."""
 
-    plant: Plant
+    #: ``<kind>:<key>``, e.g. ``kanji:一``.
+    id: str
+    kind: str
+    #: What the card shows large: the kanji.
+    face: str
+    meanings: dict[str, str] = {}
+    onyomi: list[str] = []
+    kunyomi: list[str] = []
+    #: The set it belongs to (the first course teaching the kanji).
+    set: str | None = None
+    #: Still dropping from chests.
+    in_pool: bool = True
+    #: Copies owned per rarity; only rarities with at least one.
+    owned: dict[Rarity, int] = {}
+
+    @classmethod
+    def of(cls, card, owned: dict | None = None) -> "CardPublic":
+        return cls(
+            id=card.id,
+            kind=card.kind,
+            face=card.face,
+            meanings=card.meanings,
+            onyomi=card.onyomi,
+            kunyomi=card.kunyomi,
+            set=card.set,
+            in_pool=card.in_pool,
+            owned=owned or {},
+        )
+
+
+class CardDropPublic(BaseModel):
+    card: CardPublic
     rarity: Rarity
+    #: The first copy of this card the user has.
+    new: bool
+
+
+class ChestResponse(BaseModel):
+    """An opened chest: what it dropped, and the garden with it on the shelf.
+
+    ``plant`` and ``rarity`` are the first garden item, kept for clients from
+    before chests could drop several things (and cards); null for a chest
+    that drops no item.
+    """
+
+    chest: str = "streak"
+    plant: Plant | None = None
+    rarity: Rarity | None = None
+    items: list[Plant] = []
+    cards: list[CardDropPublic] = []
     garden: GardenResponse
+
+
+class ChestTypePublic(BaseModel):
+    id: str
+    #: Name per language.
+    name: dict[str, str]
+    #: Opened from the chests a streak earns, rather than bought.
+    earned: bool
+    #: Bamboo; null for the earned chest.
+    cost: int | None
+    #: How many of each kind come out: ``items``, ``cards``.
+    drops: dict[str, int]
+    #: The odds per rarity it rolls with.
+    drop_rates: dict[Rarity, float]
+
+
+class ChestListResponse(BaseModel):
+    chests: list[ChestTypePublic]
+    #: Earned chests waiting to be opened.
+    earned: int
+    bamboo: int
+
+
+class CollectionResponse(BaseModel):
+    #: Every card there is to collect (the pool), then any owned card that has
+    #: left it.
+    cards: list[CardPublic]
+    #: Cards in the pool, and how many of them the user has.
+    total: int
+    collected: int
+    #: Copies of one rarity that combine into one of the next.
+    combine_count: int
+    #: Every rarity, from the most common.
+    rarities: list[Rarity] = list(Rarity)
+
+
+class CombineRequest(BaseModel):
+    card_id: str = Field(min_length=3, max_length=64)
+    rarity: Rarity
+
+
+class CombineResponse(BaseModel):
+    card: CardPublic
+    #: The rarity of the copy that was made.
+    made: Rarity

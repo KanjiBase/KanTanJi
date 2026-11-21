@@ -1,0 +1,23 @@
+{
+  "_comment": "Chest types. 'earned': true is the streak chest (opened from the chests a streak earns, never bought); any other chest is bought for 'cost' bamboo. 'drops' says how many of each kind come out: 'items' (garden items, by their rarity) and 'cards' (collectible cards, any rarity). 'drop_rates' is optional and defaults to the one in plants.json. Add a chest by adding an entry.",
+  "chests": [
+    {
+      "id": "streak",
+      "name": { "en": "Streak chest", "cs": "Truhla za sérii" },
+      "earned": true,
+      "drops": { "items": 1, "cards": 1 }
+    },
+    {
+      "id": "garden",
+      "name": { "en": "Garden chest", "cs": "Zahradní truhla" },
+      "cost": 60,
+      "drops": { "items": 1 }
+    },
+    {
+      "id": "cards",
+      "name": { "en": "Card chest", "cs": "Truhla s kartami" },
+      "cost": 40,
+      "drops": { "cards": 1 }
+    }
+  ]
+}

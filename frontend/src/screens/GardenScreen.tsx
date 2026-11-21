@@ -7,6 +7,7 @@ import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
 import ChestDialog, { ChestArt } from '../components/ChestDialog';
+import ChestShop from '../components/ChestShop';
 import ConfirmDialog from '../components/ConfirmDialog';
 import GardenCanvas from '../components/GardenCanvas';
 import OptionRow from '../components/OptionRow';
@@ -248,6 +249,17 @@ export default function GardenScreen() {
         </View>
       </Card>
 
+      {/* Chests bought with bamboo: one of garden items, one of cards. */}
+      <Card>
+        <View style={styles.gap}>
+          <View style={styles.titleBlock}>
+            <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('chests.title')}</Text>
+            <Text style={[styles.hintLeft, { color: palette.textMuted }]}>{t('chests.subtitle')}</Text>
+          </View>
+          <ChestShop onPlace={(plant) => arm(plant.id, true)} />
+        </View>
+      </Card>
+
       <Card>
         <View
           style={styles.gap}
@@ -451,8 +463,12 @@ export default function GardenScreen() {
 
       <ChestDialog
         visible={chestOpen}
-        chests={chests}
-        onOpen={openChest}
+        title={t('streak.chestTitle')}
+        subtitle={t('streak.chestSubtitle', { count: chests })}
+        remaining={chests}
+        openLabel={t('streak.openChest')}
+        againLabel={t('streak.openAnother', { count: chests })}
+        onOpen={() => openChest()}
         onClose={() => setChestOpen(false)}
         onPlace={(plant) => {
           setChestOpen(false);

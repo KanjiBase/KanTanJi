@@ -126,6 +126,11 @@ class Settings(BaseSettings):
     #: How many recent practised days the garden sends the device.
     streak_history_days: int = 21
 
+    # --- collectible cards ---------------------------------------------------
+    #: Copies of one card at one rarity that combine into one copy at the next
+    #: rarity. At least 2.
+    card_combine_count: int = 3
+
     # --- text analyser ---------------------------------------------------
     max_analyze_length: int = 5000
 
@@ -145,6 +150,11 @@ class Settings(BaseSettings):
     @property
     def plants_path(self) -> Path:
         return self.data_dir / "plants.json"
+
+    @property
+    def chests_path(self) -> Path:
+        """The kinds of chest: what each drops, and what it costs."""
+        return self.data_dir / "chests.json"
 
     @property
     def sync_database_url(self) -> str:

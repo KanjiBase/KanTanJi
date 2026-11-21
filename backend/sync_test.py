@@ -716,7 +716,9 @@ with TestClient(app) as client:
     assert opened["garden"]["chests"] == 0
     assert opened["garden"]["inventory"] == {won["id"]: 1}, opened["garden"]["inventory"]
     assert opened["garden"]["bamboo"] == before["bamboo"]
-    print(f"opened the chest: {won['name']} ({won['rarity']})")
+    assert [drop["card"]["kind"] for drop in opened["cards"]] == ["kanji"], opened["cards"]
+    print(f"opened the chest: {won['name']} ({won['rarity']}) and the card "
+          f"{opened['cards'][0]['card']['face']} ({opened['cards'][0]['rarity']})")
     empty = client.post("/api/v1/garden/chests/open", headers=streaker["auth"])
     assert empty.status_code == 400, empty.text
     print(f"no chest left: {empty.json()['detail']}")

@@ -774,7 +774,10 @@ class PracticeDay(Base):
 
 
 class ChestDrop(Base):
-    """One opened chest and what came out of it."""
+    """One thing that came out of an opened chest: a garden item or a card.
+
+    A chest that drops several things writes one row for each.
+    """
 
     __tablename__ = "chest_drops"
 
@@ -782,11 +785,41 @@ class ChestDrop(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    plant_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("plants.id", ondelete="RESTRICT"), nullable=False
+    #: The garden item dropped; null for a card.
+    plant_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("plants.id", ondelete="RESTRICT"), nullable=True
     )
+    #: The card dropped (``UserCard.card_id``); null for a garden item.
+    card_id: Mapped[str | None] = mapped_column(String(64))
     rarity: Mapped[str] = mapped_column(String(16), nullable=False)
+    #: Which kind of chest it came from (``data/chests.json``).
+    chest: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="streak", server_default="streak"
+    )
     opened_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class UserCard(Base):
+    """Copies of one collectible card at one rarity that a user owns.
+
+    A card (a kanji, for now) is not tied to a rarity: any copy of it can be
+    of any rarity, and combining ``card_combine_count`` copies of one rarity
+    makes one copy of the next. ``card_id`` names the card in its source
+    (``kanji:一``), so new kinds of card need no new table.
+    """
+
+    __tablename__ = "user_cards"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    card_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    rarity: Mapped[str] = mapped_column(String(16), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    #: When the first copy at this rarity arrived.
+    first_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
 
