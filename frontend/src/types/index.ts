@@ -566,6 +566,25 @@ export type GardenRules = {
   miss_penalty: number;
   miss_penalty_step: number;
   miss_penalty_max: number;
+  /**
+   * The chest each finished practice gives (`data/chests.json`, `for_practice`),
+   * so the results can say so before the practice has synced. Null or missing:
+   * none is given.
+   */
+  practice_chest?: PracticeChest | null;
+};
+
+/**
+ * The chest given for practice: one for every practice of at least
+ * `streak_min_questions` questions with at least `min_ratio` of the points.
+ */
+export type PracticeChest = {
+  id: string;
+  /** Name per language. */
+  name: Record<string, string>;
+  min_ratio: number;
+  /** How many of each kind it drops: `items`, `cards`. */
+  drops?: { items?: number; cards?: number };
 };
 
 /** From `at` right answers in a row, each pays `multiplier` × a point. */
@@ -589,6 +608,8 @@ export type GardenState = {
   inventory?: Record<string, number>;
   /** Chests earned and not opened yet. */
   chests?: number;
+  /** Chests of other kinds given and not opened yet, by chest id. */
+  owned_chests?: Record<string, number>;
   /** Recent days with streak practice, oldest first. */
   streak_days?: StreakDay[];
 };

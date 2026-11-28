@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
+import { fetchCollection } from '../api/cards';
 import { ApiError } from '../api/client';
 import * as gardenApi from '../api/garden';
 import { useI18n } from '../i18n';
@@ -34,8 +35,14 @@ type GardenValue = {
   pending: PendingSummary;
   /** The streak towards the next chest, queued practice included. */
   streak: StreakView;
-  /** Chests ready to open, and the items on the shelf (by plant id). */
+  /** Streak chests ready to open, and the items on the shelf (by plant id). */
   chests: number;
+  /**
+   * Chests of other kinds given and ready to open, by chest id: the server's
+   * count, which is what can be opened. Practice still in the queue adds
+   * `pending.chests` more once it syncs.
+   */
+  ownedChests: Record<string, number>;
   inventory: Record<string, number>;
   plantById: (plantId: string) => Plant | undefined;
   refresh: () => Promise<void>;
@@ -49,9 +56,12 @@ type GardenValue = {
     y: number,
     options?: { scale?: number; fromInventory?: boolean },
   ) => Promise<void>;
-  /** Open a chest, on the server. Null when it could not be opened (the error says why). */
-  /** An earned (streak) chest without `chestId`; otherwise one of that kind, bought with bamboo. */
-  openChest: (chestId?: string) => Promise<gardenApi.OpenedChest | null>;
+  /**
+   * Open a chest, on the server: an earned (streak) one without `chestId`;
+   * otherwise one of that kind, one you were given (`owned`) or one bought
+   * with bamboo. Null when it could not be opened (the error says why).
+   */
+  openChest: (chestId?: string, owned?: boolean) => Promise<gardenApi.OpenedChest | null>;
   move: (itemId: number, x: number, y: number) => Promise<void>;
   resize: (itemId: number, scale: number) => Promise<void>;
   restack: (itemId: number, direction: 'front' | 'back') => Promise<void>;
@@ -63,7 +73,8 @@ type GardenValue = {
   dismissError: () => void;
 };
 
-const NO_PENDING: PendingSummary = { earned: 0, practices: 0, gardenChanges: 0 };
+const NO_PENDING: PendingSummary = { earned: 0, practices: 0, gardenChanges: 0, chests: 0 };
+const NO_CHESTS: Record<string, number> = {};
 const NO_STREAK: StreakView = { run: 0, todayComplete: false, todayPerfect: 0, todayQualifying: 0, filled: 0 };
 /** The care clock is re-read this often, so a garden left open still wilts. */
 const TICK = 60_000;
@@ -220,16 +231,18 @@ export function GardenProvider({ children }: { children: React.ReactNode }) {
     [change, t],
   );
 
-  const openChest = useCallback(async (chestId?: string) => {
+  const openChest = useCallback(async (chestId?: string, owned = false) => {
     setError(null);
     if (!isOnline) {
       setError(t('streak.chestNeedsConnection'));
       return null;
     }
     try {
-      const opened = await gardenApi.openChest(chestId);
+      const opened = await gardenApi.openChest(chestId, owned);
       // The server's garden is the new base; anything still queued replays on top.
       setBase(opened.garden);
+      // New cards: bring the collection's offline copy up to date as well.
+      if (opened.cards?.length) void fetchCollection().catch(() => undefined);
       return opened;
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('common.unknownError'));
@@ -309,6 +322,7 @@ export function GardenProvider({ children }: { children: React.ReactNode }) {
       pending: view?.pending ?? NO_PENDING,
       streak,
       chests: base?.chests ?? 0,
+      ownedChests: base?.owned_chests ?? NO_CHESTS,
       inventory: garden?.inventory ?? {},
       plantById,
       refresh: load,

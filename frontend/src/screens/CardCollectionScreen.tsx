@@ -8,8 +8,10 @@ import {
 } from "react-native";
 
 import {
+  cachedCollection,
   combineCards,
   fetchCollection,
+  keepCollection,
   type Card as CollectibleCard,
   type CardCollection,
 } from "../api/cards";
@@ -25,6 +27,7 @@ import PageHeader from "../components/PageHeader";
 import Screen from "../components/Screen";
 import TextField from "../components/TextField";
 import { RARITY_COLORS, RARITY_KEYS } from "../components/rarity";
+import { useNetwork } from "../context/NetworkContext";
 import { useI18n } from "../i18n";
 import { radius, spacing, useTheme } from "../theme";
 import { RARITIES, type Rarity } from "../types";
@@ -59,13 +62,21 @@ function combinable(card: CollectibleCard, need: number): boolean {
 /**
  * The card collection: every kanji there is to collect, the ones you have in
  * the colour of the rarest copy, the rest as outlines. Cards come from chests;
- * here a card chest can be bought, and copies of one rarity combined into one
- * of the next.
+ * here the chests waiting (every finished practice gives one) are opened, a
+ * card chest can be bought, and copies of one rarity combined into one of the
+ * next.
+ *
+ * Offline it shows the copy kept on the device (every sync refreshes it), to
+ * look through and search; opening chests and combining wait for a
+ * connection, because the server does both.
  */
 export default function CardCollectionScreen() {
   const { palette } = useTheme();
   const { t, language } = useI18n();
+  const { isOnline } = useNetwork();
   const [collection, setCollection] = useState<CardCollection | null>(null);
+  /** When the copy shown offline was saved. */
+  const [savedAt, setSavedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [show, setShow] = useState<Show>("all");
@@ -74,22 +85,45 @@ export default function CardCollectionScreen() {
 
   const load = useCallback(
     (signal?: AbortSignal) =>
+      // Falls back to the device's copy when the server cannot be reached.
       fetchCollection(signal)
-        .then(setCollection)
+        .then((fresh) => {
+          setCollection(fresh);
+          setError(null);
+        })
         .catch((err) => {
           if (signal?.aborted) return;
           setError(
-            err instanceof ApiError ? err.message : t("common.unknownError"),
+            err instanceof ApiError && err.isNetworkError
+              ? t("cards.notSaved")
+              : err instanceof ApiError
+                ? err.message
+                : t("common.unknownError"),
           );
         }),
     [t],
   );
 
+  // Again on reconnecting, so the page does not stay on the offline copy.
   useEffect(() => {
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
-  }, [load]);
+  }, [load, isOnline]);
+
+  useEffect(() => {
+    if (isOnline || !collection) {
+      setSavedAt(null);
+      return;
+    }
+    let live = true;
+    void cachedCollection().then((copy) => {
+      if (live) setSavedAt(copy?.savedAt ?? null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [isOnline, collection]);
 
   const need = collection?.combine_count ?? 3;
   const meaningOf = useCallback(
@@ -148,20 +182,24 @@ export default function CardCollectionScreen() {
   }, [visible, t]);
 
   const opened = cards.find((card) => card.id === openId) ?? null;
-  /** A card as combining left it; its set is kept from the list (the pool's). */
-  const replace = (card: CollectibleCard) =>
-    setCollection((current) => {
-      if (!current) return current;
-      const next = current.cards.map((item) =>
-        item.id === card.id ? { ...card, set: item.set } : item,
-      );
-      return {
-        ...current,
-        cards: next,
-        collected: next.filter((item) => item.in_pool && copies(item) > 0)
-          .length,
-      };
-    });
+  /**
+   * A card as combining left it; its set is kept from the list (the pool's).
+   * The device's copy follows, so it is right offline before the next sync.
+   */
+  const replace = (card: CollectibleCard) => {
+    if (!collection) return;
+    const next = collection.cards.map((item) =>
+      item.id === card.id ? { ...card, set: item.set } : item,
+    );
+    const updated = {
+      ...collection,
+      cards: next,
+      collected: next.filter((item) => item.in_pool && copies(item) > 0)
+        .length,
+    };
+    setCollection(updated);
+    void keepCollection(updated);
+  };
 
   return (
     <Screen>
@@ -170,6 +208,18 @@ export default function CardCollectionScreen() {
         subtitle={t("cards.subtitle", { count: need })}
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
+      {!isOnline && collection ? (
+        <Banner>
+          {savedAt
+            ? t("cards.offline", {
+                date: new Date(savedAt).toLocaleString(
+                  language === "cs" ? "cs-CZ" : "en-GB",
+                  { dateStyle: "medium", timeStyle: "short" },
+                ),
+              })
+            : t("cards.offlineNoDate")}
+        </Banner>
+      ) : null}
       {collection === null && !error ? (
         <ActivityIndicator color={palette.primary} />
       ) : null}
@@ -374,6 +424,7 @@ export default function CardCollectionScreen() {
         card={opened}
         need={need}
         meaning={opened ? meaningOf(opened) : ""}
+        canCombine={isOnline}
         onChange={replace}
         onClose={() => setOpenId(null)}
       />
@@ -386,12 +437,15 @@ function CardDialog({
   card,
   need,
   meaning,
+  canCombine,
   onChange,
   onClose,
 }: {
   card: CollectibleCard | null;
   need: number;
   meaning: string;
+  /** Combining happens on the server: offline the buttons wait. */
+  canCombine: boolean;
   onChange: (card: CollectibleCard) => void;
   onClose: () => void;
 }) {
@@ -478,6 +532,11 @@ function CardDialog({
 
         {notice ? <Banner tone="success">{notice}</Banner> : null}
         {error ? <Banner tone="error">{error}</Banner> : null}
+        {!canCombine && combinable(card, need) ? (
+          <Text style={[styles.small, { color: palette.warning }]}>
+            {t("cards.combineNeedsConnection")}
+          </Text>
+        ) : null}
 
         <View style={styles.rows}>
           {RARITIES.map((rarity, index) => {
@@ -519,7 +578,7 @@ function CardDialog({
                   <Button
                     size="sm"
                     label={t("cards.combine", { count: need })}
-                    disabled={busy !== null}
+                    disabled={busy !== null || !canCombine}
                     loading={busy === rarity}
                     onPress={() => void combine(rarity)}
                   />

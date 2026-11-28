@@ -694,6 +694,9 @@ class Garden(Base):
     inventory: Mapped[list["GardenInventory"]] = relationship(
         back_populates="garden", cascade="all, delete-orphan"
     )
+    owned_chests: Mapped[list["OwnedChest"]] = relationship(
+        back_populates="garden", cascade="all, delete-orphan"
+    )
 
 
 class GardenItem(Base):
@@ -751,6 +754,26 @@ class GardenInventory(Base):
     count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     garden: Mapped[Garden] = relationship(back_populates="inventory")
+
+
+class OwnedChest(Base):
+    """Chests someone has been given and not opened yet, per kind
+    (``data/chests.json``): the one given for practice, so far.
+
+    The streak chest is counted on the garden row instead (``Garden.chests``),
+    next to the total ever earned that keeps a streak from paying twice.
+    ``chest_id`` is not a foreign key: the kinds of chest live in a file.
+    """
+
+    __tablename__ = "owned_chests"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("gardens.user_id", ondelete="CASCADE"), primary_key=True
+    )
+    chest_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    garden: Mapped[Garden] = relationship(back_populates="owned_chests")
 
 
 class PracticeDay(Base):

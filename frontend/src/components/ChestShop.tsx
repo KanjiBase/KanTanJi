@@ -12,7 +12,7 @@ import Button from './Button';
 import ChestDialog, { ChestArt } from './ChestDialog';
 
 type Props = {
-  /** Which of the chests for sale to show: all of them by default. */
+  /** Which of the chests to show: all of them by default. */
   show?: (chest: ChestType) => boolean;
   /** Put a garden item just won into the scene. */
   onPlace?: (plant: Plant) => void;
@@ -20,30 +20,41 @@ type Props = {
   onOpened?: (opened: OpenedChest) => void;
 };
 
+/** A chest being opened: one you were given, or one being bought. */
+type Opening = { chest: ChestType; owned: boolean };
+
 /**
- * Chests for sale, each bought with bamboo and opened at once. Which chests
- * there are, what they drop and what they cost all come from the server
+ * Chests other than the streak's: the ones you were given and have not opened
+ * (the chest every finished practice gives), and the ones for sale, bought
+ * with bamboo and opened at once. Which chests there are, what they drop, what
+ * they cost and which one practice gives all come from the server
  * (`data/chests.json`), so a new chest needs no change here.
+ *
+ * The list is kept on the device, so offline it still shows what is waiting;
+ * opening and buying need a connection, because the server rolls the drops.
  */
 export default function ChestShop({ show = () => true, onPlace, onOpened }: Props) {
   const { palette } = useTheme();
   const { t, language } = useI18n();
-  const { bamboo, openChest } = useGarden();
+  const { bamboo, ownedChests, pending, openChest } = useGarden();
   const { isOnline } = useNetwork();
   const [chests, setChests] = useState<ChestType[] | null>(null);
-  const [opening, setOpening] = useState<ChestType | null>(null);
+  const [opening, setOpening] = useState<Opening | null>(null);
 
   useEffect(() => {
-    if (!isOnline) return;
     const controller = new AbortController();
+    // Offline this answers with the copy the last sync kept.
     listChests(controller.signal)
       .then((list) => setChests(list.chests))
       .catch(() => undefined);
     return () => controller.abort();
   }, [isOnline]);
 
-  const forSale = (chests ?? []).filter((chest) => !chest.earned && chest.cost !== null && show(chest));
-  if (forSale.length === 0) return null;
+  const givenForPractice = (chest: ChestType) => chest.practice_min_ratio != null;
+  const listed = (chests ?? []).filter(
+    (chest) => !chest.earned && (chest.cost !== null || givenForPractice(chest)) && show(chest),
+  );
+  if (listed.length === 0) return null;
   const affordable = (chest: ChestType) => (chest.cost ? Math.floor(bamboo / chest.cost) : 99);
   const contents = (chest: ChestType) =>
     [
@@ -52,25 +63,58 @@ export default function ChestShop({ show = () => true, onPlace, onOpened }: Prop
     ]
       .filter(Boolean)
       .join(' · ');
+  const waiting = opening ? (ownedChests[opening.chest.id] ?? 0) : 0;
 
   return (
     <View style={styles.list}>
-      {forSale.map((chest) => {
-        const cost = chest.cost ?? 0;
+      {listed.map((chest) => {
+        const owned = ownedChests[chest.id] ?? 0;
+        // Practice still in the queue: given once it syncs, not openable yet.
+        const coming = givenForPractice(chest) ? pending.chests : 0;
         return (
           <View key={chest.id} style={[styles.chest, { borderColor: palette.border, backgroundColor: palette.surfaceAlt }]}>
             <ChestArt size={44} />
             <View style={styles.text}>
               <Text style={[styles.name, { color: palette.text }]}>{chestName(chest, language)}</Text>
               <Text style={[styles.muted, { color: palette.textMuted }]}>{contents(chest)}</Text>
+              {givenForPractice(chest) ? (
+                <Text style={[styles.muted, { color: palette.textMuted }]}>
+                  {t('chests.forPractice', { percent: Math.round((chest.practice_min_ratio ?? 0) * 100) })}
+                </Text>
+              ) : null}
+              {owned > 0 || coming > 0 ? (
+                <Text style={[styles.waiting, { color: palette.success }]}>
+                  {[
+                    owned > 0 ? t('chests.owned', { count: owned }) : '',
+                    coming > 0 ? t('chests.coming', { count: coming }) : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Text>
+              ) : null}
             </View>
-            <BambooBadge amount={cost} />
-            <Button
-              size="sm"
-              label={t('chests.buy')}
-              disabled={!isOnline || bamboo < cost}
-              onPress={() => setOpening(chest)}
-            />
+            <View style={styles.actions}>
+              {owned > 0 ? (
+                <Button
+                  size="sm"
+                  label={t('chests.open', { count: owned })}
+                  disabled={!isOnline}
+                  onPress={() => setOpening({ chest, owned: true })}
+                />
+              ) : null}
+              {chest.cost !== null ? (
+                <View style={styles.buy}>
+                  <BambooBadge amount={chest.cost} />
+                  <Button
+                    size="sm"
+                    variant={owned > 0 ? 'secondary' : 'primary'}
+                    label={t('chests.buy')}
+                    disabled={!isOnline || bamboo < chest.cost}
+                    onPress={() => setOpening({ chest, owned: false })}
+                  />
+                </View>
+              ) : null}
+            </View>
           </View>
         );
       })}
@@ -80,14 +124,25 @@ export default function ChestShop({ show = () => true, onPlace, onOpened }: Prop
 
       <ChestDialog
         visible={opening !== null}
-        title={opening ? chestName(opening, language) : ''}
-        subtitle={opening ? t('chests.buySubtitle', { cost: opening.cost ?? 0, contents: contents(opening) }) : undefined}
-        remaining={opening ? affordable(opening) : 0}
-        openLabel={t('chests.buyAndOpen', { cost: opening?.cost ?? 0 })}
-        againLabel={t('chests.buyAnother', { cost: opening?.cost ?? 0 })}
+        title={opening ? chestName(opening.chest, language) : ''}
+        subtitle={
+          !opening
+            ? undefined
+            : opening.owned
+              ? t('chests.openSubtitle', { count: waiting, contents: contents(opening.chest) })
+              : t('chests.buySubtitle', { cost: opening.chest.cost ?? 0, contents: contents(opening.chest) })
+        }
+        // How many more can be opened: the ones waiting, or what the bamboo buys.
+        remaining={!opening ? 0 : opening.owned ? waiting : affordable(opening.chest)}
+        openLabel={opening?.owned ? t('streak.openChest') : t('chests.buyAndOpen', { cost: opening?.chest.cost ?? 0 })}
+        againLabel={
+          opening?.owned
+            ? t('streak.openAnother', { count: waiting })
+            : t('chests.buyAnother', { cost: opening?.chest.cost ?? 0 })
+        }
         onOpen={async () => {
           if (!opening) return null;
-          const opened = await openChest(opening.id);
+          const opened = await openChest(opening.chest.id, opening.owned);
           if (opened) onOpened?.(opened);
           return opened;
         }}
@@ -119,4 +174,7 @@ const styles = StyleSheet.create({
   text: { flex: 1, minWidth: 140, gap: 2 },
   name: { fontSize: 16, fontWeight: '700' },
   muted: { fontSize: 13, lineHeight: 19 },
+  waiting: { fontSize: 13, lineHeight: 19, fontWeight: '700' },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  buy: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
 });

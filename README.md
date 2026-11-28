@@ -372,7 +372,8 @@ student needs and syncs it.
 | Practice, every exercise — and **it counts**: bamboo and garden care are paid when it syncs | Deck builder, JSON import |
 | Deck homework — filed with the teacher on sync, **dated when you finished it** | Classes, the teacher's Tests tab and the editors |
 | The garden — buy, place, move, change the ground; it wilts and recovers on the device | Signing in for the first time |
-| The Reader, from the downloaded decks | |
+| The Reader, from the downloaded decks | Opening and buying chests, combining cards (the server rolls the draw) |
+| The card collection, as of the last sync — browse, search, filter | |
 
 **How it fits together**
 
@@ -381,8 +382,8 @@ student needs and syncs it.
   lantern placed — in order, each with an id generated on the device.
 - **Sync = push, then pull.** The outbox goes to `POST /api/v1/sync` in batches; the server keeps a
   receipt per id, so resending is harmless, and it **re-grades** practice from the raw answers rather
-  than trusting a score. Then every deck is re-checked with `If-None-Match` — an unchanged deck
-  costs an empty `304`.
+  than trusting a score. Then every deck, and the card collection, is re-checked with
+  `If-None-Match` — an unchanged one costs an empty `304`.
 - **When it syncs.** Settings → *Sync automatically*: **On Wi-Fi** (default), **On any connection**,
   or **Only when I ask**. On mobile data with the default, changes wait and the header shows
   *☁ N to sync* — tap it to sync now. Automatic syncs happen on reconnecting, on returning to the
@@ -513,14 +514,32 @@ and how it is had:
 
 | Chest | How | Drops |
 | --- | --- | --- |
-| Streak chest | earned by a 7-day streak (`"earned": true`) | 1 garden item + 1 card |
-| Garden chest | bought for 60 bamboo (`"cost"`) | 1 garden item |
-| Card chest | bought for 40 bamboo | 1 card |
+| Streak chest | earned by a 7-day streak (`"earned": true`) | 3 garden items + 10 cards |
+| Garden chest | bought for 50 bamboo (`"cost"`) | 1 garden item |
+| Card chest | **given for every finished practice** with at least 50% right (`"for_practice"`), or bought for 50 bamboo | 5 cards |
 
 - A chest may set its own `drop_rates`; otherwise it uses `plants.json`'s.
 - **A new chest is a new entry** in the file. The garden page and the collection page list
   whatever is there, so nothing else needs to change.
 - A bought chest is paid for and opened at once, on the server.
+
+**The practice chest.** `"for_practice": {"min_ratio": 0.5}` gives one of that chest for every
+finished practice that counts:
+- **What counts:** at least `KANTANJI_STREAK_MIN_QUESTIONS` questions (5), the same minimum as the
+  streak, and at least `min_ratio` of the points. `true` instead of an object means any score.
+  Homework attempts are practice and count; teacher tests do not.
+- **Why a minimum score:** without one, tapping through five questions at random would give a chest
+  worth 50 bamboo in seconds, which would make bamboo pointless for buying cards.
+- **Given when the practice syncs**, by the server, which grades it again. Each one is a row in
+  `owned_chests` (per user and kind of chest) and waits there until it is opened. A replayed sync
+  answers from its receipt, so a practice is never paid twice.
+- **The device says so straight away:** the results show "This practice earned you a chest", or what
+  it would have taken to earn one. Offline it says the chest comes once the practice syncs, and the
+  collection shows it as *coming*. The rule is ported (`earnsPracticeChest`) and checked against
+  `data/streak-fixtures.json` on both sides.
+- **Opening it** happens on the garden page or in the collection: **Open (n)** next to the chest.
+  Like every chest, that needs a connection.
+- At most one chest is given for practice. It needs no `cost`; without one it cannot be bought.
 
 **Cards.** Every kanji the KanjiBase courses teach is a card (`kanji:一`).
 - **Any copy can be of any rarity.** A card's rarity is rolled with the chest's odds, and the kanji
@@ -530,8 +549,12 @@ and how it is had:
 - **Card collection** (in the menu) shows:
   - every card, with the ones you have in the colour of your rarest copy and the rest as
     outlines;
-  - search, a filter for collected, missing and combinable cards, and the card chest for sale;
+  - search, a filter for collected, missing and combinable cards, and the card chests waiting to
+    be opened and for sale;
   - for each card, its readings and meaning, the copies per rarity, and a Combine button.
+- **Offline**, the collection shows the copy kept on the device, with when it was saved; search and
+  the filters work. Every sync re-checks it by `ETag`, so it is current without opening the page
+  first. Combining and opening chests wait for a connection.
 - **A kanji that leaves every course** stops dropping, but copies already collected stay.
 
 **Adding a kind of card** (KanjiBase's words, say):
@@ -905,10 +928,10 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | PATCH | `/garden/items/{id}` | ✔ | Move, resize or restack — rearranging is free |
 | DELETE | `/garden/items/{id}` | ✔ | Remove one, refunding half the price |
 | DELETE | `/garden/items` | ✔ | Empty the scene, refunding everything |
-| GET | `/garden/chests` | ✔ | The kinds of chest (`data/chests.json`): what each drops and costs |
-| POST | `/garden/chests/open` | ✔ | Open an earned streak chest: an item onto the shelf and a card into the collection |
-| POST | `/garden/chests/{id}/open` | ✔ | Open a chest of one kind; any but the streak chest is bought for its cost in bamboo |
-| GET | `/cards` | ✔ | The card collection: every card to collect, with your copies per rarity |
+| GET | `/garden/chests` | ✔ | The kinds of chest (`data/chests.json`): what each drops and costs, which one practice gives, and how many of each are waiting (`owned`) |
+| POST | `/garden/chests/open` | ✔ | Open an earned streak chest: items onto the shelf and cards into the collection |
+| POST | `/garden/chests/{id}/open` | ✔ | Open a chest of one kind: `?owned=true` opens one you were given (for practice), otherwise it is bought for its cost in bamboo |
+| GET | `/cards` | ✔ | The card collection: every card to collect, with your copies per rarity. Sends an `ETag`; answers `If-None-Match` with `304` |
 | POST | `/cards/combine` | ✔ | Combine `{card_id, rarity}`: 3 copies (`KANTANJI_CARD_COMBINE_COUNT`) into one of the next rarity |
 | PUT | `/garden/ground` | ✔ | Choose dirt / grass / moss / sand |
 | POST | `/analyze` | | Furigana for arbitrary text |

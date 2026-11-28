@@ -32,6 +32,8 @@ class GardenResponse(BaseModel):
     inventory: dict[str, int] = {}
     #: Chests earned and not opened yet.
     chests: int = 0
+    #: Chests of other kinds given and not opened yet, by chest id.
+    owned_chests: dict[str, int] = {}
     #: Recent days with streak practice, oldest first.
     streak_days: list[StreakDay] = []
 
@@ -44,6 +46,7 @@ class GardenResponse(BaseModel):
             care=garden.care,
             inventory=garden.inventory,
             chests=garden.chests,
+            owned_chests=garden.owned_chests,
             streak_days=garden.streak_days,
         )
 
@@ -140,18 +143,23 @@ class ChestTypePublic(BaseModel):
     name: dict[str, str]
     #: Opened from the chests a streak earns, rather than bought.
     earned: bool
-    #: Bamboo; null for the earned chest.
+    #: Bamboo; null for a chest that cannot be bought.
     cost: int | None
     #: How many of each kind come out: ``items``, ``cards``.
     drops: dict[str, int]
     #: The odds per rarity it rolls with.
     drop_rates: dict[Rarity, float]
+    #: Given for every finished practice with at least this share of the
+    #: points; null for a chest that is not given for practice.
+    practice_min_ratio: float | None = None
 
 
 class ChestListResponse(BaseModel):
     chests: list[ChestTypePublic]
     #: Earned chests waiting to be opened.
     earned: int
+    #: Chests of other kinds given and not opened yet, by chest id.
+    owned: dict[str, int] = {}
     bamboo: int
 
 

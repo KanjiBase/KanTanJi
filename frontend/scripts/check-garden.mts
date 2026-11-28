@@ -18,6 +18,7 @@ import {
   classifyPractice,
   dayComplete,
   DEFAULT_RULES,
+  earnsPracticeChest,
   localDay,
   nextStreak,
   queuedPractices,
@@ -215,6 +216,7 @@ type StreakFixtures = {
   practices: { score: number; max_score: number; counts: boolean; perfect: boolean; qualifying: boolean }[];
   days: { perfect: number; qualifying: number; complete: boolean }[];
   views: { name: string; today: string; days: StreakDay[]; queued: QueuedPractice[]; expect: { run: number; today_complete: boolean; today_perfect: number; today_qualifying: number; filled: number } }[];
+  practice_chests: { score: number; max_score: number; min_ratio: number; earns: boolean }[];
 };
 const streak = JSON.parse(
   readFileSync(new URL('../../data/streak-fixtures.json', import.meta.url), 'utf-8'),
@@ -242,6 +244,38 @@ for (const c of streak.views) {
     `${c.name}: run ${view.run}, today ${view.todayComplete ? 'done' : `${view.todayQualifying} qualifying`}, ${view.filled} filled`,
   );
 }
+
+console.log('\n--- the practice chest, against the shared fixtures ---');
+const giving = (minRatio: number) => ({
+  ...streakRules,
+  practice_chest: { id: 'cards', name: { en: 'Card chest' }, min_ratio: minRatio },
+});
+for (const c of streak.practice_chests) {
+  const earns = earnsPracticeChest(c.score, c.max_score, giving(c.min_ratio));
+  check(earns === c.earns, `${c.score}/${c.max_score} with ${c.min_ratio * 100}% needed: ${earns ? 'a chest' : 'none'}`);
+}
+check(!earnsPracticeChest(10, 10, streakRules), 'no chest given for practice (an older server): none, however good');
+
+// The queue's chests: counted for the page, given by the server once synced.
+const chestBase: GardenState = {
+  bamboo: 0,
+  ground: 'grass',
+  items: [],
+  grounds: ['grass'],
+  care: careFor(now, rules.recovery_sessions, now, rules),
+  owned_chests: { cards: 1 },
+};
+const chestQueue = [
+  op('practice.finished', { completed_at: new Date(now).toISOString(), local_bamboo: 30, local_score: 4, local_max_score: 5 }),
+  op('practice.finished', { completed_at: new Date(now).toISOString(), local_bamboo: 0, local_score: 1, local_max_score: 5 }),
+  op('practice.finished', { completed_at: new Date(now).toISOString(), local_bamboo: 40, local_score: 4, local_max_score: 4 }),
+  op('practice.finished', { completed_at: new Date(now).toISOString(), local_bamboo: 10 }), // an older entry, no score
+  op('practice.finished', { completed_at: new Date(now).toISOString(), local_bamboo: 50, local_score: 10, local_max_score: 10 }),
+];
+const withChests = replay(chestBase, chestQueue, [], giving(0.5), now);
+check(withChests.pending.chests === 2, `of five queued practices, 4/5 and 10/10 will be given a chest (${withChests.pending.chests})`);
+check(withChests.garden.owned_chests?.cards === 1, 'the chests that can be opened are still only the server\'s');
+check(replay(chestBase, chestQueue, [], streakRules, now).pending.chests === 0, 'none when no chest is given for practice');
 
 // The queue's practices land on the device's local day, as the server will count them.
 const lateNight = Date.UTC(2026, 9, 31, 23, 30);

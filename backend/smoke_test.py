@@ -647,7 +647,12 @@ from app.services.garden_catalogue import (  # noqa: E402
     load_catalogue,
     parse_drop_rates,
 )
-from app.services.garden_service import chests_from_days, classify_practice, pick_drop  # noqa: E402
+from app.services.garden_service import (  # noqa: E402
+    chests_from_days,
+    classify_practice,
+    earns_practice_chest,
+    pick_drop,
+)
 
 # The catalogue: every item has a rarity, and the drop rates sit next to the prices.
 catalogue = load_catalogue(settings.plants_path)
@@ -715,9 +720,14 @@ for case in streak["days"]:
 for case in streak["chests"]:
     days = [datetime.fromisoformat(day).date() for day in case["days"]]
     assert chests_from_days(days, rules["streak_days"]) == case["chests"], case
+for case in streak["practice_chests"]:
+    earns = earns_practice_chest(
+        case["score"], case["max_score"], min_questions=rules["streak_min_questions"], min_ratio=case["min_ratio"]
+    )
+    assert earns == case["earns"], case
 print(
     f"  shared streak fixtures: {len(streak['practices'])} practices, {len(streak['days'])} days, "
-    f"{len(streak['chests'])} chest cases agree"
+    f"{len(streak['chests'])} chest cases, {len(streak['practice_chests'])} practice chest cases agree"
 )
 # Adding a day never takes a chest away, whatever order the days arrive in.
 pool = [datetime(2026, 10, 1).date() + timedelta(days=i) for i in range(40) if i % 9 != 4]

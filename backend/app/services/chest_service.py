@@ -1,7 +1,9 @@
 """Opening chests of any kind (``data/chests.json``).
 
-The streak chest is taken from the chests a streak earned; any other chest is
-bought with bamboo and opened at once. What comes out follows the chest's
+The streak chest is taken from the chests a streak earned. Any other chest is
+either taken from the ones the user was given and has not opened (``owned``:
+the chest every finished practice gives), or bought with bamboo and opened at
+once. What comes out follows the chest's
 ``drops``: garden items rolled as they always were (a rarity by its odds, then
 an item of that rarity) into the inventory, and cards, whose rarity is rolled
 by the same odds (any card can come at any rarity) and whose card is any one
@@ -64,8 +66,12 @@ class ChestService:
     def rates(self, chest: ChestType) -> dict[Rarity, float]:
         return chest.drop_rates or self._garden.drop_rates()
 
-    async def open(self, user_id: str, chest_id: str | None = None) -> OpenedChest:
-        """Open one chest: the earned one when ``chest_id`` is ``None``."""
+    async def open(self, user_id: str, chest_id: str | None = None, *, owned: bool = False) -> OpenedChest:
+        """Open one chest: the earned one when ``chest_id`` is ``None``.
+
+        ``owned`` opens one the user was given rather than buying one. The
+        streak chest is always one earned, so it ignores ``owned``.
+        """
         chest = self.earned_type() if chest_id is None else next(
             (item for item in self.types() if item.id == chest_id), None
         )
@@ -74,12 +80,19 @@ class ChestService:
         row = await self._garden.require_row(user_id)
 
         # Everything that can refuse is checked before anything is paid.
+        name = chest.name.get("en") or chest.id
         if chest.earned and row.chests <= 0:
             raise GardenError(
                 f"No chest to open — practise {self._settings.streak_days} days in a row to earn one."
             )
-        if not chest.earned and row.bamboo < (chest.cost or 0):
-            raise GardenError(f"This chest costs {chest.cost} bamboo, and you have {row.bamboo}.")
+        take_owned = owned and not chest.earned
+        if take_owned and self._gardens.owned_chests(row, chest.id) <= 0:
+            raise GardenError(f"You have no {name.lower()} to open.")
+        if not chest.earned and not take_owned:
+            if chest.cost is None:
+                raise GardenError(f"The {name.lower()} cannot be bought: finishing a practice gives one.")
+            if row.bamboo < chest.cost:
+                raise GardenError(f"This chest costs {chest.cost} bamboo, and you have {row.bamboo}.")
         rates = self.rates(chest)
         items: list[Plant] = []
         if chest.drops.get("items"):
@@ -95,6 +108,8 @@ class ChestService:
 
         if chest.earned:
             row.chests -= 1
+        elif take_owned:
+            self._gardens.add_owned_chest(row, chest.id, -1)
         else:
             row.bamboo -= chest.cost or 0
 

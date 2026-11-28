@@ -104,7 +104,8 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
   homework: { component: HomeworkScreen, requiresAuth: true },
   garden: { component: GardenScreen, requiresAuth: true },
   // Rolled and combined on the server.
-  cards: { component: CardCollectionScreen, requiresAuth: true, requiresOnline: true },
+  // Offline it shows the copy the last sync kept; combining and chests wait for a connection.
+  cards: { component: CardCollectionScreen, requiresAuth: true },
   // Worked out on the server from every graded answer.
   stats: { component: StatsScreen, requiresAuth: true, requiresOnline: true },
   classroom: { component: ClassroomScreen, requiresAuth: true, requiresOnline: true },

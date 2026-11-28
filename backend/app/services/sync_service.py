@@ -241,6 +241,8 @@ class SyncService:
         streak = await self._garden.record_streak(
             user.id, day=(completed_at + offset).date(), score=score, max_score=max_score
         )
+        # The chest every practice that counts gives, waiting to be opened.
+        chest = await self._garden.award_practice_chest(user.id, score=score, max_score=max_score)
 
         submission = None
         if assignment is not None:
@@ -270,6 +272,7 @@ class SyncService:
             max_score=max_score,
             submission=submission,
             streak=streak,
+            chest_awarded=chest,
         )
 
     async def _homework_for(

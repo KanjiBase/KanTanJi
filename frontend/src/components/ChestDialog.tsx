@@ -1,11 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import type { OpenedChest } from '../api/garden';
 import { useI18n } from '../i18n';
 import { radius, spacing, useTheme } from '../theme';
-import type { Plant, Rarity } from '../types';
+import { RARITIES, type Plant, type Rarity } from '../types';
 import PlantArt from './art';
 import Button from './Button';
 import Dialog from './Dialog';
@@ -31,9 +31,28 @@ type Props = {
 };
 
 /** One thing out of the chest, as the reveal shows it. */
-type Drop =
-  | { kind: 'item'; key: string; rarity: Rarity; plant: Plant }
-  | { kind: 'card'; key: string; rarity: Rarity; face: string; meaning: string; isNew: boolean };
+type ItemDrop = { kind: 'item'; key: string; rarity: Rarity; plant: Plant };
+type CardDropView = { kind: 'card'; key: string; rarity: Rarity; face: string; meaning: string; isNew: boolean };
+type Drop = ItemDrop | CardDropView;
+
+/** Everything that came out, garden items first, in the order the server sent. */
+function dropsOf(opened: OpenedChest, language: string): Drop[] {
+  // A server from before chests dropped several things sends only `plant`.
+  const items = opened.items?.length ? opened.items : opened.plant ? [opened.plant] : [];
+  return [
+    ...items.map((plant, index): Drop => ({ kind: 'item', key: `i${index}`, rarity: plant.rarity ?? 'common', plant })),
+    ...(opened.cards ?? []).map(
+      (drop, index): Drop => ({
+        kind: 'card',
+        key: `c${index}`,
+        rarity: drop.rarity,
+        face: drop.card.face,
+        meaning: drop.card.meanings[language] ?? Object.values(drop.card.meanings)[0] ?? '',
+        isNew: drop.new,
+      }),
+    ),
+  ];
+}
 
 const STAGE = 168;
 
@@ -41,6 +60,12 @@ const STAGE = 168;
  * Opening a chest: the chest shakes while the server rolls, then what came out
  * appears, each with a glow in its rarity's colour — a garden item, a
  * collectible card, or both.
+ *
+ * With more than one drop they are first revealed one at a time, the rarest
+ * last: each pops up on its own, and a tap (or *Next*) brings the next. After
+ * the last, or at once with *Get all*, everything is shown together. The drops
+ * are already the learner's when the server answers; the reveal only paces
+ * how they are shown.
  *
  * The glow lives here and only here. On the shelf and in the scene an item is
  * drawn exactly like a bought one, so a garden never turns into a loot table.
@@ -61,16 +86,46 @@ export default function ChestDialog({
 
   const [opened, setOpened] = useState<OpenedChest | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The drop being revealed on its own (an index into `order`); null once all are shown. */
+  const [step, setStep] = useState<number | null>(null);
   const shake = useRef(new Animated.Value(0)).current;
   const reveal = useRef(new Animated.Value(0)).current;
+  /** One drop popping up during the one-by-one reveal. */
+  const pop = useRef(new Animated.Value(0)).current;
 
   // Every visit starts at a closed chest.
   useEffect(() => {
     if (visible) {
       setOpened(null);
+      setStep(null);
       reveal.setValue(0);
     }
   }, [visible, reveal]);
+
+  // Each drop of the one-by-one reveal pops up when it comes on show. The view
+  // it animates stays mounted for the whole reveal: a view swapped out (by a
+  // `key`) detaches `pop`, and an Animated value left with no views stops its
+  // animation, so every drop after the first stayed at 0, invisible. A layout
+  // effect, so the new drop is hidden before it is first painted.
+  useLayoutEffect(() => {
+    if (step === null) return undefined;
+    pop.setValue(0);
+    const spring = Animated.spring(pop, { toValue: 1, friction: 6, tension: 70, useNativeDriver: true });
+    spring.start();
+    return () => spring.stop();
+  }, [step, pop]);
+
+  /** Everything at once: the screen the reveal ends on. */
+  const showAll = () => {
+    setStep(null);
+    reveal.setValue(0);
+    Animated.spring(reveal, {
+      toValue: 1,
+      friction: 5,
+      tension: 60,
+      useNativeDriver: true,
+    }).start();
+  };
 
   const open = async () => {
     if (busy) return;
@@ -91,32 +146,28 @@ export default function ChestDialog({
     setBusy(false);
     if (!result) return;
     setOpened(result);
-    Animated.spring(reveal, {
-      toValue: 1,
-      friction: 5,
-      tension: 60,
-      useNativeDriver: true,
-    }).start();
+    // One drop needs no reveal of its own: it is the whole screen anyway.
+    if (dropsOf(result, language).length > 1) {
+      setStep(0);
+    } else {
+      showAll();
+    }
   };
 
-  // A server from before chests dropped several things sends only `plant`.
-  const items = opened ? (opened.items?.length ? opened.items : opened.plant ? [opened.plant] : []) : [];
-  const drops: Drop[] = opened
-    ? [
-        ...items.map((plant, index): Drop => ({ kind: 'item', key: `i${index}`, rarity: plant.rarity ?? 'common', plant })),
-        ...(opened.cards ?? []).map(
-          (drop, index): Drop => ({
-            kind: 'card',
-            key: `c${index}`,
-            rarity: drop.rarity,
-            face: drop.card.face,
-            meaning: drop.card.meanings[language] ?? Object.values(drop.card.meanings)[0] ?? '',
-            isNew: drop.new,
-          }),
-        ),
-      ]
-    : [];
-  const firstItem = items[0] ?? null;
+  const drops = opened ? dropsOf(opened, language) : [];
+  // Revealed from the most common up, so the rarest comes last. The sort is
+  // stable: within a rarity, the order the server sent.
+  const order = [...drops].sort((a, b) => RARITIES.indexOf(a.rarity) - RARITIES.indexOf(b.rarity));
+  const current = step !== null ? (order[step] ?? null) : null;
+  const firstItem = drops.find((drop): drop is ItemDrop => drop.kind === 'item')?.plant ?? null;
+  const next = () => {
+    if (step === null) return;
+    if (step + 1 < order.length) {
+      setStep(step + 1);
+    } else {
+      showAll();
+    }
+  };
 
   return (
     <Dialog
@@ -125,7 +176,12 @@ export default function ChestDialog({
       subtitle={opened ? undefined : subtitle}
       onClose={onClose}
       footer={
-        opened ? (
+        opened && current ? (
+          <>
+            <Button label={t('chests.getAll')} variant="secondary" onPress={showAll} />
+            <Button label={t('chests.revealNext')} onPress={next} />
+          </>
+        ) : opened ? (
           <>
             <Button label={t('streak.later')} variant="secondary" onPress={onClose} />
             {remaining > 0 ? (
@@ -150,7 +206,31 @@ export default function ChestDialog({
         )
       }
     >
-      {opened ? (
+      {opened && current && step !== null ? (
+        // One drop at a time: tap it, or Next, for the one after.
+        <View style={styles.single}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('chests.revealNext')}
+            onPress={next}
+          >
+            <Animated.View
+              style={{
+                opacity: pop,
+                transform: [
+                  { translateY: pop.interpolate({ inputRange: [0, 1], outputRange: [48, 0] }) },
+                  { scale: pop.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) },
+                ],
+              }}
+            >
+              <DropView drop={current} />
+            </Animated.View>
+          </Pressable>
+          <Text style={[styles.counter, { color: palette.textMuted }]}>
+            {t('chests.revealCount', { count: step + 1, total: order.length })}
+          </Text>
+        </View>
+      ) : opened ? (
         <Animated.View
           style={[
             styles.drops,
@@ -287,6 +367,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.lg,
   },
+  single: { alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm },
+  counter: { fontSize: 13, fontWeight: '700', letterSpacing: 0.4, fontVariant: ['tabular-nums'] },
   drop: { alignItems: 'center', width: STAGE, gap: spacing.xs },
   reveal: {
     width: STAGE,

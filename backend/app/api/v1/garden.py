@@ -131,17 +131,19 @@ async def list_chests(
                 cost=chest.cost,
                 drops=chest.drops,
                 drop_rates=chests.rates(chest),
+                practice_min_ratio=chest.for_practice.min_ratio if chest.for_practice else None,
             )
             for chest in chests.types()
         ],
         earned=state.chests,
+        owned=state.owned_chests,
         bamboo=state.bamboo,
     )
 
 
-async def _open(chests, session, user_id: str, chest_id: str | None) -> ChestResponse:
+async def _open(chests, session, user_id: str, chest_id: str | None, owned: bool = False) -> ChestResponse:
     try:
-        opened = await chests.open(user_id, chest_id)
+        opened = await chests.open(user_id, chest_id, owned=owned)
     except GardenError as exc:
         raise _bad_request(exc) from exc
     await session.commit()
@@ -169,11 +171,16 @@ async def open_chest(user: CurrentUserDep, chests: ChestServiceDep, session: Ses
 
 @router.post("/chests/{chest_id}/open", response_model=ChestResponse)
 async def open_chest_of(
-    chest_id: str, user: CurrentUserDep, chests: ChestServiceDep, session: SessionDep
+    chest_id: str,
+    user: CurrentUserDep,
+    chests: ChestServiceDep,
+    session: SessionDep,
+    owned: bool = False,
 ) -> ChestResponse:
-    """Open a chest of one kind: the earned one takes a streak chest, any other
-    is bought for its cost in bamboo and opened at once."""
-    return await _open(chests, session, user.id, chest_id)
+    """Open a chest of one kind. The earned one takes a streak chest; any other
+    is, with ``?owned=true``, one the user was given (for practice), and
+    otherwise bought for its cost in bamboo and opened at once."""
+    return await _open(chests, session, user.id, chest_id, owned)
 
 
 @router.put("/ground", response_model=GardenResponse)

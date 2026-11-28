@@ -12,6 +12,7 @@ import ProgressBar from '../components/ProgressBar';
 import ReadingInput from '../components/ReadingInput';
 import Ruby from '../components/Ruby';
 import Screen from '../components/Screen';
+import { chestName } from '../api/garden';
 import { useAuth } from '../context/AuthContext';
 import { useGarden } from '../context/GardenContext';
 import { useNetwork } from '../context/NetworkContext';
@@ -20,6 +21,7 @@ import { useQuizSession } from '../hooks/useQuizSession';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
+import { earnsPracticeChest } from '../offline/garden';
 import { multiplierFor, payoutRules } from '../offline/payout';
 import { radius, spacing, useTheme } from '../theme';
 
@@ -59,7 +61,7 @@ export default function QuizScreen({
   labels,
 }: Props) {
   const { palette } = useTheme();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { navigate } = useNavigation();
   const { isWide, isCompact, optionColumns } = useResponsive();
   const { isAuthenticated } = useAuth();
@@ -167,6 +169,11 @@ export default function QuizScreen({
     const max = quiz.maxScore || quiz.total;
     const percentage = Math.round((quiz.score / max) * 100);
     const submission = quiz.submission;
+    const synced = pendingCount === 0 && syncStatus !== 'syncing';
+    //-- The chest every practice that counts gives; the server gives it when
+    //-- this practice syncs, by the same rule.
+    const practiceChest = isAuthenticated && quiz.isQueued && !quiz.isTest ? gardenRules.practice_chest : null;
+    const earnedChest = practiceChest ? earnsPracticeChest(quiz.score, max, gardenRules) : false;
     return (
       <Screen centerContent>
         <Card>
@@ -247,11 +254,25 @@ export default function QuizScreen({
               </Banner>
             ) : null}
 
+            {practiceChest ? (
+              <Banner tone={earnedChest ? 'success' : 'info'}>
+                {earnedChest
+                  ? synced
+                    ? t('quiz.chestEarned', { name: chestName(practiceChest, language) })
+                    : t('quiz.chestEarnedQueued', { name: chestName(practiceChest, language) })
+                  : t('quiz.chestHint', {
+                      name: chestName(practiceChest, language),
+                      count: gardenRules.streak_min_questions,
+                      percent: Math.round(practiceChest.min_ratio * 100),
+                    })}
+              </Banner>
+            ) : null}
+
             {/* Where the result is now. It counts once the server has it, and
                 saying so is what makes offline practice trustworthy. */}
             {quiz.isQueued ? (
-              <Banner tone={pendingCount === 0 && syncStatus !== 'syncing' ? 'success' : 'info'}>
-                {pendingCount === 0 && syncStatus !== 'syncing'
+              <Banner tone={synced ? 'success' : 'info'}>
+                {synced
                   ? isHomework
                     ? t('sync.homeworkSynced')
                     : t('sync.resultSynced')
@@ -273,6 +294,14 @@ export default function QuizScreen({
               ) : (
                 <Button label={t('quiz.practiseAgain')} onPress={quiz.restart} />
               )}
+              {/* Where the chest it earned is opened: with the cards, if it drops any. */}
+              {practiceChest && earnedChest ? (
+                <Button
+                  label={t('quiz.openChest')}
+                  variant="secondary"
+                  onPress={() => navigate(practiceChest.drops?.cards ? 'cards' : 'garden')}
+                />
+              ) : null}
               {isAuthenticated ? (
                 <Button
                   label={t('quiz.goToGarden')}

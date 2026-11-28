@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { chestName } from '../api/garden';
 import PlantArt from '../components/art';
 import BambooBadge, { BambooIcon } from '../components/Bamboo';
 import Banner from '../components/Banner';
@@ -47,7 +48,7 @@ const SCALE_STEP = 0.2;
 
 export default function GardenScreen() {
   const { palette } = useTheme();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { width, isWide } = useResponsive();
   const { navigate } = useNavigation();
   const {
@@ -249,12 +250,17 @@ export default function GardenScreen() {
         </View>
       </Card>
 
-      {/* Chests bought with bamboo: one of garden items, one of cards. */}
+      {/* Chests other than the streak's: the one practice gives, waiting to be
+          opened, and the ones bought with bamboo. */}
       <Card>
         <View style={styles.gap}>
           <View style={styles.titleBlock}>
             <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('chests.title')}</Text>
-            <Text style={[styles.hintLeft, { color: palette.textMuted }]}>{t('chests.subtitle')}</Text>
+            <Text style={[styles.hintLeft, { color: palette.textMuted }]}>
+              {rules.practice_chest
+                ? t('chests.subtitlePractice', { name: chestName(rules.practice_chest, language) })
+                : t('chests.subtitle')}
+            </Text>
           </View>
           <ChestShop onPlace={(plant) => arm(plant.id, true)} />
         </View>

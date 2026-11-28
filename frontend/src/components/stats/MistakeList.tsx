@@ -121,15 +121,19 @@ export default function MistakeList({ mistakes, confusions, forClass = false, mi
 }
 
 /**
- * A kind's name with a "?" that shows what it means: tapped (it stays until
- * tapped again), or hovered with a mouse.
+ * A kind's name with a "?" that shows what it means when clicked or tapped,
+ * until clicked again.
+ *
+ * Not on hover: the hint opens below and pushes the row's layout, so the
+ * button moved out from under a mouse at its edge, the hint closed, the button
+ * moved back, and it flickered open and shut. Hovering now only tints the
+ * button's border, which moves nothing.
  */
 function KindName({ name, hint }: { name: string; hint: string | null }) {
   const { palette } = useTheme();
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const shown = Boolean(hint) && (open || hovered);
+  const shown = Boolean(hint) && open;
 
   return (
     <View style={styles.nameBlock}>
@@ -142,13 +146,11 @@ function KindName({ name, hint }: { name: string; hint: string | null }) {
             accessibilityState={{ expanded: open }}
             accessibilityHint={hint}
             onPress={() => setOpen(!open)}
-            onHoverIn={() => setHovered(true)}
-            onHoverOut={() => setHovered(false)}
             hitSlop={8}
-            style={[
+            style={({ hovered }: any) => [
               styles.hintButton,
               {
-                borderColor: shown ? palette.primary : palette.border,
+                borderColor: shown || hovered ? palette.primary : palette.border,
                 backgroundColor: shown ? palette.primarySoft : palette.surface,
               },
             ]}
