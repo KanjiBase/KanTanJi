@@ -272,6 +272,7 @@ class DeckRepository:
             imi=item.imi,
             meanings=dict(item.meanings or {}),
             labels=list(item.labels or []),
+            kb_entity_id=item.kb_entity_id,
             lesson=item.lesson.key if item.lesson is not None else None,
             level=item.level or 0,
         )

@@ -49,6 +49,8 @@ export type VocabItem = {
   /** Meaning per language, from KanjiBase. Missing for decks from JSON files. */
   meanings?: Record<string, string>;
   labels?: string[];
+  /** The KanjiBase word this one is, for a link to it there. Missing for a word not from KanjiBase. */
+  kb_entity_id?: string | null;
   /** The word's own lesson key, where it is not its kanji's: a personal deck's words without kanji. */
   lesson?: string | null;
   /**
@@ -245,6 +247,12 @@ export type AnswerResult = {
   diff: DiffCell[];
   /** Meaning prompts: the word asked for, revealed once answered. */
   answer_word?: { surface: string; reading: string; segments: RubySegment[] } | null;
+  /**
+   * The KanjiBase word asked about, revealed once answered, for a link to it
+   * there. Set by practice on the device; missing for a word not from
+   * KanjiBase and for a teacher's test.
+   */
+  kb_entity_id?: string | null;
 
   progress: SessionProgress;
   /** Practice: negative for a mistake, which costs bamboo. */

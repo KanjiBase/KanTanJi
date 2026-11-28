@@ -8,6 +8,7 @@ import Button from '../components/Button';
 import Card from '../components/Card';
 import ConfirmDialog from '../components/ConfirmDialog';
 import KanaDiff from '../components/KanaDiff';
+import KanjiBaseLink from '../components/KanjiBaseLink';
 import ProgressBar from '../components/ProgressBar';
 import ReadingInput from '../components/ReadingInput';
 import Ruby from '../components/Ruby';
@@ -21,6 +22,7 @@ import { useQuizSession } from '../hooks/useQuizSession';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
+import { kanjibaseWordUrl } from '../lib/kanjibase';
 import { earnsPracticeChest } from '../offline/garden';
 import { multiplierFor, payoutRules } from '../offline/payout';
 import { radius, spacing, useTheme } from '../theme';
@@ -620,13 +622,32 @@ export default function QuizScreen({
             </Banner>
           )}
 
-          {result.bamboo_awarded !== 0 ? (
-            <View style={styles.rewardInline}>
-              <BambooBadge amount={result.bamboo_awarded} signed />
-              {result.bamboo_awarded > 0 && (result.multiplier ?? 1) > 1 ? (
-                <Text style={[styles.multiplier, { color: palette.warning }]}>
-                  {`×${formatMultiplier(result.multiplier ?? 1)}`}
-                </Text>
+          {result.bamboo_awarded !== 0 || result.kb_entity_id ? (
+            <View style={styles.afterAnswer}>
+              {result.bamboo_awarded !== 0 ? (
+                <View style={styles.rewardInline}>
+                  <BambooBadge amount={result.bamboo_awarded} signed />
+                  {result.bamboo_awarded > 0 && (result.multiplier ?? 1) > 1 ? (
+                    <Text style={[styles.multiplier, { color: palette.warning }]}>
+                      {`×${formatMultiplier(result.multiplier ?? 1)}`}
+                    </Text>
+                  ) : null}
+                </View>
+              ) : null}
+              {/* A word from KanjiBase: its record there, to look at or correct. */}
+              {result.kb_entity_id ? (
+                <View style={styles.afterAnswerSide}>
+                  <KanjiBaseLink
+                    url={kanjibaseWordUrl(result.kb_entity_id)}
+                    label={t('kanjibase.open', {
+                      name:
+                        question.prompt.surface ||
+                        result.answer_word?.surface ||
+                        question.options.find((option) => option.id === result.correct_option_id)?.text ||
+                        '',
+                    })}
+                  />
+                </View>
               ) : null}
             </View>
           ) : null}
@@ -779,6 +800,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     gap: spacing.sm,
+  },
+  //-- The bamboo in the middle, the KanjiBase pencil at the right edge.
+  afterAnswer: {
+    minHeight: 30,
+    justifyContent: 'center',
+    zIndex: 1,
+  },
+  afterAnswerSide: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
   },
   multiplier: { fontSize: 15, fontWeight: '800' },
   comboPill: {

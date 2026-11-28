@@ -59,7 +59,8 @@ held together by `data/distractor-fixtures.json`.
 
 After each answer the right one is shown, the last question included: the results only open on
 *See results*. On a computer, **Space** does the same as the Next button (except while typing in
-the answer box).
+the answer box). A word from KanjiBase then also gets a small **pencil** beside the bamboo, which
+opens its record in KanjiBase in a new tab, to look at it or correct it.
 
 Typed answers are aligned against the correct reading, so the exact characters you got wrong are
 highlighted — and so are the ones you left out. You can type romaji (`ichinensei`) and it is
@@ -198,6 +199,12 @@ becomes one library deck, with its **lessons as sections**:
   `SHOW_READABLE_CHOICE` in `screens/DeckLibraryScreen.tsx` brings it back.
 - Homework can be set for chosen lessons and that same level; the server checks a student's attempt
   practised exactly those.
+- **Links back to KanjiBase:** a pencil opens a record in KanjiBase in a new tab, with no sign-in
+  needed to look at it. In practice it appears once a word from KanjiBase is answered and opens the
+  word's row on its kanji's page (`/db/entity/<id>`). In the deck builder it sits in the top-right
+  corner of a kanji's word picker and opens the kanji's page (`/db/kanji/<kanji>`), for a course's
+  kanji or one with words from KanjiBase. Words and kanji of your own get none. Every word carries
+  the id of its KanjiBase word (`kb_entity_id` in a deck's JSON) for this.
 - In the deck builder, a whole lesson can be ticked in one go. Every word sits in its own lesson:
   an imported deck's words without kanji show up lesson by lesson, not in one pile.
 - Every word carries **Czech and English** meanings. Settings → *Meanings shown in* picks the
@@ -563,8 +570,8 @@ finished practice that counts:
   - for each card, its readings and meaning, the copies per rarity, and a Combine button.
 - **Each rarity can have its own font** for the card's kanji, set in
   `frontend/src/config/cardFonts.ts`: put the font file in `frontend/assets/fonts/` and point the
-  rarity at it. Now: common ShokakiSarariGyotai (a semi-cursive brush font), rare NyanBlockFont
-  Light, epic Rampart One, legendary ZakkuriGothic BLK. A rarity with no font, a card not collected yet, and a card whose font has not loaded yet use the
+  rarity at it. Now: common ShokakiSarariGyotai (a semi-cursive brush font), rare Naganoshi, epic
+  mofuji04, legendary Rampart One. A rarity with no font, a card not collected yet, and a card whose font has not loaded yet use the
   app's usual font. Each font loads the first time a card of its rarity is drawn (or a chest is
   about to be opened), not at start-up.
 - **Offline**, the collection shows the copy kept on the device, with when it was saved; search and

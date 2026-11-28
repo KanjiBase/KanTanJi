@@ -1043,6 +1043,7 @@ export const en = {
   'nav.originalMaterials': 'Original Materials',
   'nav.kanjibase': 'KanjiBase',
   'nav.opensNewTab': 'Opens in a new tab',
+  'kanjibase.open': 'Open {name} in KanjiBase',
   'nav.cards': 'Card collection',
   'home.cardsTitle': 'Collect the kanji',
   'home.cardsBody': 'Every kanji is a card. Finishing a practice gives you a chest of them, in any rarity, and three of a kind combine into a rarer one.',

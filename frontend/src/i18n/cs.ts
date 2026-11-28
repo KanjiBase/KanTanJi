@@ -1043,6 +1043,7 @@ export const cs: Dictionary = {
   'nav.originalMaterials': 'Původní materiály',
   'nav.kanjibase': 'KanjiBase',
   'nav.opensNewTab': 'Otevře se v nové kartě',
+  'kanjibase.open': 'Otevřít {name} v KanjiBase',
   'nav.cards': 'Sbírka karet',
   'home.cardsTitle': 'Sbírejte kandži',
   'home.cardsBody': 'Každé kandži je karta. Za dokončené cvičení dostanete truhlu karet v jakékoli vzácnosti a tři stejné se spojí v jednu vzácnější.',
