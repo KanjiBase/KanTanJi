@@ -44,7 +44,10 @@ function uuid(): string {
 const MODES = ['tango_to_imi', 'tango_to_reading', 'imi_to_tango', 'imi_to_reading'];
 const isTyped = (mode: string) => mode === 'tango_to_reading' || mode === 'imi_to_reading';
 
-/** Turns hiragana into katakana — the server must accept either. */
+/**
+ * Turns hiragana into katakana: the other script is a mistake (wrong kana),
+ * and the device and the server must grade it alike.
+ */
 function katakana(text: string): string {
   return [...text].map((ch) => (ch >= 'ぁ' && ch <= 'ゖ' ? String.fromCharCode(ch.charCodeAt(0) + 0x60) : ch)).join('');
 }

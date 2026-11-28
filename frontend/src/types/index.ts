@@ -624,6 +624,7 @@ export type MistakeKind =
   | 'small_tsu'
   | 'long_vowel'
   | 'small_kana'
+  | 'wrong_kana'
   | 'blank'
   | 'wrong'
   | 'shared_kanji'

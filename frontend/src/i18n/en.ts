@@ -185,7 +185,8 @@ export const en = {
   'quiz.youTyped': 'You typed',
   'quiz.correctAnswer': 'Correct',
   'quiz.checkAnswer': 'Check answer',
-  'quiz.typeHint': 'Type romaji (ichinensei) or kana. For ん before a vowel use an apostrophe: kin’en.',
+  'quiz.typeHint':
+    'Type romaji (ichinensei) or kana; capitals give katakana (TEREBI → テレビ). For ん before a vowel use an apostrophe: kin’en.',
   'quiz.typeIncomplete': 'Keep typing — “{value}” is not a full syllable yet.',
   'quiz.typePlaceholder': 'type the reading…',
   'quiz.handedIn': 'Handed in: {score} / {max} — {status}',
@@ -479,7 +480,7 @@ export const en = {
   'tests.expected': 'Model answer',
   'tests.expectedPlaceholder': 'がくせい',
   'tests.expectedHint':
-    'Plain answers are graded like the reading exercise: one character off still scores half. A regex must match the whole answer; case is ignored and katakana counts as hiragana. Students only ever see the model answer, after handing in.',
+    'Plain answers are graded like the reading exercise: one character off still scores half. A regex must match the whole answer; case is ignored, but katakana and hiragana are told apart. Students only ever see the model answer, after handing in.',
   'tests.inputKana':
     'Students type in kana: romaji turns into kana as they type, and an IME can enter kanji.',
   'tests.inputText':
@@ -506,7 +507,7 @@ export const en = {
   'tests.regexLiteral': 'A backslash makes the next symbol an ordinary character: \\? is a real question mark.',
   'tests.regexTipsTitle': 'Good to know',
   'tests.regexTipWhole':
-    'The whole answer must match, not just a part of it. Capital letters do not matter, katakana counts as hiragana, and full-width symbols (（｜）) work like ordinary ones.',
+    'The whole answer must match, not just a part of it. Capital letters do not matter, and full-width symbols (（｜）) work like ordinary ones. Katakana and hiragana are told apart: to accept both, list both (がくせい|ガクセイ).',
   'tests.regexTipAnything':
     'Avoid .* — it lets almost anything through. A pattern that would accept an empty answer is refused.',
   'tests.regexTipNoHalf': 'A pattern gives full points or none; the half point for one character off is only for plain answers.',
@@ -925,6 +926,8 @@ export const en = {
   'stats.mistake.long_vowelHint': 'A lengthening vowel left out or added (とけ for とけい).',
   'stats.mistake.small_kana': 'Small ゃゅょ',
   'stats.mistake.small_kanaHint': 'Small kana written full-size, or the other way round (きやく for きゃく).',
+  'stats.mistake.wrong_kana': 'Wrong kana',
+  'stats.mistake.wrong_kanaHint': 'The right sound in the other script: hiragana for katakana or the other way round (てれび for テレビ).',
   'stats.mistake.blank': 'No answer',
   'stats.mistake.blankHint': 'Nothing typed.',
   'stats.mistake.wrong': 'Other mistakes',

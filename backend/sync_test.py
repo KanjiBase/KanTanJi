@@ -144,13 +144,15 @@ with TestClient(app) as client:
         and len(item["reading"]) >= 3
     ][:5]
     exact, typo, wrong_word, empty, katakana = readable
-    to_katakana = "".join(chr(ord(ch) + 0x60) if "ぁ" <= ch <= "ゖ" else ch for ch in katakana["reading"])
+    # The last kana in katakana: the other script is a mistake, one kana off.
+    last = katakana["reading"][-1]
+    one_in_katakana = katakana["reading"][:-1] + (chr(ord(last) + 0x60) if "ぁ" <= last <= "ゖ" else last)
     answers = [
         {"vocab_id": exact["id"], "text": exact["reading"]},
         {"vocab_id": typo["id"], "text": typo["reading"][:-1]},  # one kana short
         {"vocab_id": wrong_word["id"], "text": "ぬ" * 6},
         {"vocab_id": empty["id"], "text": ""},
-        {"vocab_id": katakana["id"], "text": to_katakana},  # katakana is normalised
+        {"vocab_id": katakana["id"], "text": one_in_katakana},
     ]
     before = balance(student)
     result = sync(
@@ -167,10 +169,10 @@ with TestClient(app) as client:
     )["results"][0]
     print(f"graded {result['score']}/{result['max_score']}, paid {result['bamboo_awarded']}")
     assert result["status"] == "applied", result
-    assert result["score"] == 2.5, result
-    # Right, one short (half a point), two mistakes in a row, right:
-    # 10 + 5 - 5 - 10 + 10.
-    assert result["bamboo_awarded"] == 10, result
+    assert result["score"] == 2.0, result
+    # Right, one short (half a point), two mistakes in a row, one kana in the
+    # other script (half): 10 + 5 - 5 - 10 + 5.
+    assert result["bamboo_awarded"] == 5, result
     assert balance(student) == before + result["bamboo_awarded"]
 
     # ----------------------------------------------- practice: meaning -> word --
@@ -313,8 +315,8 @@ with TestClient(app) as client:
     assert result["status"] == "applied", result
     assert (result["score"], result["max_score"]) == (2.5, 5.0), result
 
-    # Words with no kanji, in a deck of one's own: a synonym is right, and
-    # katakana may be typed in hiragana.
+    # Words with no kanji, in a deck of one's own: a synonym is right, and a
+    # katakana word must be typed in katakana.
     kana_deck = client.post(
         "/api/v1/decks/import",
         json={
@@ -356,8 +358,8 @@ with TestClient(app) as client:
             )
         ],
     )["results"][0]
-    assert result["status"] == "applied" and result["score"] == 2.5, result
-    print("kana words: a synonym and katakana typed in hiragana are right; one kana short is half")
+    assert result["status"] == "applied" and (result["score"], result["max_score"]) == (1.5, 3.0), result
+    print("kana words: a synonym is right; a katakana word in hiragana is wrong; one kana short is half")
     for mode, answer in [
         ("imi_to_tango", {"chosen_word": "ちょっと"}),
         ("tango_to_imi", {"chosen_meaning": "trochu, chvilku"}),

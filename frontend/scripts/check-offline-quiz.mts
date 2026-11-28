@@ -509,7 +509,12 @@ async function main(): Promise<void> {
   const chotto = kanaWritten.questions.find((q) => q.prompt.meaning === 'trochu, chvilku')!;
   const terebi = kanaWritten.questions.find((q) => q.prompt.meaning === 'televize')!;
   check(gradeOffline(kanaWritten.id, chotto.id, { text: 'すこし' }).score === 1, 'a synonym is right (すこし for ちょっと)');
-  check(gradeOffline(kanaWritten.id, terebi.id, { text: 'てれび' }).score === 1, 'テレビ typed in hiragana is right');
+  // The other script is a mistake: テレビ must be typed in katakana.
+  const wrongScript = gradeOffline(kanaWritten.id, terebi.id, { text: 'てれび' });
+  check(wrongScript.score === 0 && wrongScript.expected_text === 'テレビ', 'テレビ typed in hiragana is wrong');
+  const again = buildOfflineSession(withKana, 'imi_to_reading', 600, 4);
+  const terebiAgain = again.questions.find((q) => q.prompt.meaning === 'televize')!;
+  check(gradeOffline(again.id, terebiAgain.id, { text: 'テレビ' }).score === 1, 'テレビ typed in katakana is right');
 
   // ------------------------------------------------------------ safety ----
   console.log('\n--- safety ---');

@@ -12,6 +12,7 @@ const NAMES: Record<string, [TranslationKey, TranslationKey]> = {
   small_tsu: ['stats.mistake.small_tsu', 'stats.mistake.small_tsuHint'],
   long_vowel: ['stats.mistake.long_vowel', 'stats.mistake.long_vowelHint'],
   small_kana: ['stats.mistake.small_kana', 'stats.mistake.small_kanaHint'],
+  wrong_kana: ['stats.mistake.wrong_kana', 'stats.mistake.wrong_kanaHint'],
   blank: ['stats.mistake.blank', 'stats.mistake.blankHint'],
   wrong: ['stats.mistake.wrong', 'stats.mistake.wrongHint'],
   shared_kanji: ['stats.mistake.shared_kanji', 'stats.mistake.shared_kanjiHint'],

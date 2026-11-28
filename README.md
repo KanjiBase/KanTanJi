@@ -39,6 +39,13 @@ of two that can disagree. `quiz`, `classroom` and `login` are simply absent from
 | **Meaning → word** (*Pick the word*) | “student prvního ročníku, prvák” | pick 1 of 4 words, without furigana until you answer (or switch it on) | 1 point |
 | **Meaning → word, written** (*Write the word*) | “trochu” | type ちょっと — or the kanji spelling, or a word meaning the same | 1 point, or **½ if one character off** |
 
+**Typed answers tell the two scripts apart.** Hiragana typed for katakana, or the other way round,
+is a mistake (*wrong kana* in the statistics): てれび for テレビ scores nothing, and one kana in the
+other script is one character off. The answer box turns romaji into hiragana, and romaji typed in
+capitals into katakana (`TEREBI` → テレビ), so no Japanese keyboard is needed. A word with an
+optional part, **(お)水**, is right both with it and without it (おみず or みず). After *Write the
+word*, the word asked for is always shown with its furigana.
+
 **Words written without kanji** (ちょっと, テレビ) are asked in every exercise except *Word → reading*,
 where the answer would be on screen. Their wrong options are written the same way: kana among kana,
 katakana among katakana, so the script does not give the answer away. With no furigana to show, such
@@ -119,7 +126,7 @@ A typed question can accept **more than one answer**:
 - any number of further answers, each plain text or a **regular expression**.
 
 Plain answers keep the half point for one character off. A regular expression must match the whole
-answer, case ignored, and runs with a timeout (the `regex` package), so a careless pattern cannot
+answer, case ignored but katakana and hiragana told apart, and runs with a timeout (the `regex` package), so a careless pattern cannot
 stall the server. The editor shows what a sample answer would score, graded by the server's own
 code. An answer in Latin letters gets a plain text box instead of the romaji → kana one.
 
@@ -142,6 +149,7 @@ question of a test. From those answers the app works out how someone is doing.
   - a missing っ;
   - a missing or extra long vowel;
   - small ゃゅょ written full-size;
+  - the right kana in the other script (てれび for テレビ);
   - in the choice exercises, a word mixed up with one sharing a kanji (学生 ↔ 先生) or read the
     same way (橋 ↔ 箸).
 - **A mistake counts only against the kanji it fell on**: 一年生 read いちねんしょう is a miss for 生,
@@ -1022,7 +1030,7 @@ kantanji/
 │       │   └── art/                  # the garden drawings + the field texture
 │       ├── context/                  # Auth, Network, Sync, Garden contexts
 │       ├── hooks/                    # useResponsive, useQuizSession, useDeckSelection
-│       ├── lib/                      # romaji → hiragana, the web file picker
+│       ├── lib/                      # romaji → kana, the web file picker
 │       ├── navigation/               # tiny dependency-free router + the menu
 │       ├── i18n/                     # en.ts (source of truth), cs.ts, provider
 │       ├── offline/                  # local store (SQLite / IndexedDB), outbox, sync engine,

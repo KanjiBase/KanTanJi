@@ -185,7 +185,7 @@ export const cs: Dictionary = {
   'quiz.correctAnswer': 'Správně',
   'quiz.checkAnswer': 'Zkontrolovat',
   'quiz.typeHint':
-    'Pište romadži (ichinensei) nebo kanu. Pro ん před samohláskou použijte apostrof: kin’en.',
+    'Pište romadži (ichinensei) nebo kanu; velká písmena dají katakanu (TEREBI → テレビ). Pro ん před samohláskou použijte apostrof: kin’en.',
   'quiz.typeIncomplete': 'Pište dál — „{value}“ zatím není celá slabika.',
   'quiz.typePlaceholder': 'napište čtení…',
   'quiz.handedIn': 'Odevzdáno: {score} / {max} — {status}',
@@ -479,7 +479,7 @@ export const cs: Dictionary = {
   'tests.expected': 'Vzorová odpověď',
   'tests.expectedPlaceholder': 'がくせい',
   'tests.expectedHint':
-    'Běžné odpovědi se hodnotí jako cvičení na čtení: o jeden znak vedle získá polovinu. Regulární výraz musí odpovídat celé odpovědi; velikost písmen se nerozlišuje a katakana se počítá jako hiragana. Studenti uvidí jen vzorovou odpověď, až po odevzdání.',
+    'Běžné odpovědi se hodnotí jako cvičení na čtení: o jeden znak vedle získá polovinu. Regulární výraz musí odpovídat celé odpovědi; velikost písmen se nerozlišuje, katakana a hiragana se ale rozlišují. Studenti uvidí jen vzorovou odpověď, až po odevzdání.',
   'tests.inputKana':
     'Studenti píší v kaně: romadži se při psaní mění na kanu a kanji lze zadat přes IME.',
   'tests.inputText':
@@ -506,7 +506,7 @@ export const cs: Dictionary = {
   'tests.regexLiteral': 'Zpětné lomítko udělá z dalšího symbolu obyčejný znak: \\? je skutečný otazník.',
   'tests.regexTipsTitle': 'Dobré vědět',
   'tests.regexTipWhole':
-    'Vzoru musí odpovídat celá odpověď, ne jen její část. Na velikosti písmen nezáleží, katakana se počítá jako hiragana a znaky plné šířky (（｜）) fungují jako obyčejné.',
+    'Vzoru musí odpovídat celá odpověď, ne jen její část. Na velikosti písmen nezáleží a znaky plné šířky (（｜）) fungují jako obyčejné. Katakana a hiragana se rozlišují: aby platily obě, uveďte obě (がくせい|ガクセイ).',
   'tests.regexTipAnything':
     'Vyhněte se .* — propustí skoro cokoli. Vzor, který by přijal i prázdnou odpověď, se neuloží.',
   'tests.regexTipNoHalf': 'Vzor dává plné body, nebo žádné; půl bodu za jeden špatný znak platí jen pro obyčejné odpovědi.',
@@ -926,6 +926,8 @@ export const cs: Dictionary = {
   'stats.mistake.long_vowelHint': 'Vynechaná nebo přidaná prodlužující samohláska (とけ místo とけい).',
   'stats.mistake.small_kana': 'Malé ゃゅょ',
   'stats.mistake.small_kanaHint': 'Malá kana napsaná velká, nebo naopak (きやく místo きゃく).',
+  'stats.mistake.wrong_kana': 'Špatná kana',
+  'stats.mistake.wrong_kanaHint': 'Správný zvuk v druhém písmu: hiragana místo katakany nebo naopak (てれび místo テレビ).',
   'stats.mistake.blank': 'Bez odpovědi',
   'stats.mistake.blankHint': 'Nic nenapsáno.',
   'stats.mistake.wrong': 'Jiné chyby',

@@ -26,7 +26,7 @@ const MONO = Platform.select({ web: 'ui-monospace, Menlo, Consolas, monospace', 
  * A folded cheat sheet for the "Regex" tick on a typed question's extra
  * answers. Teachers are rarely programmers, so it explains the handful of
  * symbols worth knowing with examples in Japanese, and says how the server
- * matches: the whole answer, case ignored, katakana as hiragana.
+ * matches: the whole answer, case ignored, katakana and hiragana told apart.
  */
 export default function RegexGuide() {
   const { palette } = useTheme();

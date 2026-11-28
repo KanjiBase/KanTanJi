@@ -39,7 +39,7 @@ from app.repositories.classroom_repository import generate_join_code
 from app.repositories.deck_repository import DeckRepository
 from app.services.deck_catalog import DeckCatalog
 from app.services.generators.base import credit_for
-from app.services.kana import contains_kanji, diff_readings, is_typable_reading, normalise_reading
+from app.services.kana import contains_kanji, diff_readings, is_typable_reading, normalise_reading, optional_forms
 from app.services.mistakes import classify_choice, classify_typed, kanji_of, reading_forms
 
 CLASS_NAME = "Statistics demo"
@@ -162,7 +162,11 @@ async def seed_stats(session: AsyncSession, settings: Settings) -> dict:
                 if pair and mode in ("tango_to_imi", "imi_to_tango") and rng.random() < 0.7:
                     items = [*pair, *[w for w in items if w.surface not in (pair[0].surface, pair[1].surface)][:8]]
                 for item in items:
-                    if mode in ("tango_to_reading", "imi_to_reading") and not is_typable_reading(item.reading):
+                    # The answers here are made from the reading itself, so a
+                    # word with an optional part, (お)みず, is left out.
+                    if mode in ("tango_to_reading", "imi_to_reading") and (
+                        not is_typable_reading(item.reading) or optional_forms(item.reading) != [item.reading]
+                    ):
                         continue
                     if mode == "tango_to_reading" and not contains_kanji(item.surface):
                         continue

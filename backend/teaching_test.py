@@ -666,7 +666,8 @@ with TestClient(app) as client:
 
     for kana_typed, english_typed, expected in [
         ("学生", "Freshman", (1.0, "学生", 1.0)),
-        ("ガクセイ", "first year student", (1.0, "がくせい", 1.0)),
+        # The other kana is a mistake, in a test as in practice.
+        ("ガクセイ", "first year student", (0.0, "学生", 1.0)),
         ("生徒", "First-Year", (1.0, "生徒", 1.0)),
         ("学せい", "second-year student", (1.0, "学生", 0.0)),
         ("がくせー", "first-year studnt", (0.5, "がくせい", 0.5)),
@@ -731,7 +732,9 @@ with TestClient(app) as client:
     assert shown["sample"] == {
         "credit": 1.0, "matched_by": "accepted", "matched_index": 1, "compared_with": "生徒"
     }, shown["sample"]
-    assert preview(**draft, sample="ガクセイ")["sample"]["matched_by"] == "kana"
+    assert preview(**draft, sample="がくせい")["sample"]["matched_by"] == "kana"
+    # The preview grades as the paper will: the other kana is a mistake.
+    assert preview(**draft, sample="ガクセイ")["sample"]["credit"] == 0.0
     near = preview(**draft, sample="がくせー")["sample"]
     assert near["credit"] == 0.5 and near["compared_with"] == "がくせい", near
     assert preview(**draft, sample="ねこ")["sample"]["credit"] == 0.0

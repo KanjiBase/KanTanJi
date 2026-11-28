@@ -567,11 +567,14 @@ export default function QuizScreen({
                 </View>
                 <KanaDiff diff={result.diff} expectedText={result.expected_text ?? ''} />
                 {result.answer_word ? (
-                  // Meaning → word, written: the word that was asked for —
-                  // with its kanji and furigana, when it has more to show than
-                  // the kana answer above.
+                  // Meaning → word, written: the word that was asked for, with
+                  // its kanji and furigana. Always when it has kanji — also
+                  // when the answer was the kanji spelling, so the line above
+                  // shows just 水 — and otherwise when it differs from that
+                  // line (a synonym was compared with).
                   <View style={styles.answerWord}>
-                    {result.answer_word.surface !== result.expected_text ? (
+                    {result.answer_word.segments.some((segment) => segment.ruby) ||
+                    result.answer_word.surface !== result.expected_text ? (
                       <Ruby segments={result.answer_word.segments} size={28} reserveEmpty={false} />
                     ) : null}
                     <Text style={[styles.mutedLeft, { color: palette.textMuted }]}>
