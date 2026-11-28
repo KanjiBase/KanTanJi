@@ -9,6 +9,7 @@ import { RARITIES, type Plant, type Rarity } from '../types';
 import PlantArt from './art';
 import Button from './Button';
 import Dialog from './Dialog';
+import { preloadCardFonts } from './cardFont';
 import KanjiCard from './KanjiCard';
 import { RARITY_COLORS, RARITY_KEYS } from './rarity';
 
@@ -93,12 +94,14 @@ export default function ChestDialog({
   /** One drop popping up during the one-by-one reveal. */
   const pop = useRef(new Animated.Value(0)).current;
 
-  // Every visit starts at a closed chest.
+  // Every visit starts at a closed chest. The card fonts start loading while
+  // it is still closed, so a card does not change font as it is revealed.
   useEffect(() => {
     if (visible) {
       setOpened(null);
       setStep(null);
       reveal.setValue(0);
+      preloadCardFonts();
     }
   }, [visible, reveal]);
 

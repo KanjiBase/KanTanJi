@@ -51,6 +51,14 @@ const SOURCES: { value: Source; labelKey: TranslationKey }[] = [
   { value: 'kanjibase', labelKey: 'practice.sourceKanjiBase' },
 ];
 
+/**
+ * Whether a course's practice offers *Only words I can read* (words whose
+ * every kanji the chosen lessons have already taught). Hidden for now, so
+ * practice always takes every word; `true` brings the choice back. A
+ * teacher's homework still offers it.
+ */
+const SHOW_READABLE_CHOICE = false;
+
 function sourceOf(deck: DeckMeta): Exclude<Source, 'all'> {
   if (deck.kind === 'library') return 'kanjibase';
   return deck.is_owner ? 'yours' : 'shared';
@@ -440,7 +448,7 @@ export default function DeckLibraryScreen() {
           {/* Names only: a lesson can hold a hundred kanji, which come up
               in a tooltip on hover (or a long press). */}
           <LessonPicker lessons={lessons} selected={chosenLessons} onChange={setChosenLessons} />
-          {isCourse ? (
+          {isCourse && SHOW_READABLE_CHOICE ? (
             <>
               <OptionRow<'all' | 'readable'>
                 selected={words}

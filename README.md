@@ -192,9 +192,10 @@ server at `/db/` (see [kanjibase/README.md](kanjibase/README.md)). Each publishe
 becomes one library deck, with its **lessons as sections**:
 
 - On the deck page you choose lessons (or all of them; a lesson's chip shows only its name, and its
-  kanji come up on hover or a long press) and, optionally, **"Only words I can read"**,
-  meaning only words whose every kanji the course has already taught by that point. That is
-  KanjiBase's importance level 0.
+  kanji come up on hover or a long press). Practice takes every word of them. The choice
+  **"Only words I can read"** (only words whose every kanji the course has already taught by that
+  point, KanjiBase's importance level 0) is hidden on the practice page for now:
+  `SHOW_READABLE_CHOICE` in `screens/DeckLibraryScreen.tsx` brings it back.
 - Homework can be set for chosen lessons and that same level; the server checks a student's attempt
   practised exactly those.
 - In the deck builder, a whole lesson can be ticked in one go. Every word sits in its own lesson:
@@ -282,8 +283,8 @@ A word may carry **tags**, all optional. They come in groups:
   nine are always a tap away there, under *KanjiBase tags* on each word.
 
 **Where they are used:**
-- **Practice:** the Practise page offers the tags of the words the chosen lessons (and "only
-  words I can read") put in play, grouped, with how many words carry each, and a search once there
+- **Practice:** the Practise page offers the tags of the words the chosen lessons put in play,
+  grouped, with how many words carry each, and a search once there
   are many. **Within a group any chosen tag will do; across groups, all of them:** *Genki lesson 3*
   + *godan* asks the godan verbs of lesson 3.
 - **Homework:** the homework editor offers the same filter, and the server checks an attempt
@@ -560,6 +561,12 @@ finished practice that counts:
   - search, a filter for collected, missing and combinable cards, and the card chests waiting to
     be opened and for sale;
   - for each card, its readings and meaning, the copies per rarity, and a Combine button.
+- **Each rarity can have its own font** for the card's kanji, set in
+  `frontend/src/config/cardFonts.ts`: put the font file in `frontend/assets/fonts/` and point the
+  rarity at it. Now: common ShokakiSarariGyotai (a semi-cursive brush font), rare NyanBlockFont
+  Light, epic Rampart One, legendary ZakkuriGothic BLK. A rarity with no font, a card not collected yet, and a card whose font has not loaded yet use the
+  app's usual font. Each font loads the first time a card of its rarity is drawn (or a chest is
+  about to be opened), not at start-up.
 - **Offline**, the collection shows the copy kept on the device, with when it was saved; search and
   the filters work. Every sync re-checks it by `ETag`, so it is current without opening the page
   first. Combining and opening chests wait for a connection.
