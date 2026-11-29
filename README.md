@@ -500,6 +500,17 @@ maple turning, a grove of grown bamboo, a waterfall pouring into its own pool, a
 kadomatsu, a torii gate. There are also eight **animals** that idle on a loop: a sparrow hopping, a
 dragonfly hovering, a koi drifting, and a cat, a shiba, a deer and a panda swaying.
 
+**Items can also be PNG pictures.** Put `<item id>.png` in `frontend/assets/garden/` (and
+optionally `<item id>.unhappy.png` for a neglected garden), then run `npm run garden:images`. A
+picture is drawn inside the same SVG as a drawing, so it behaves like one everywhere:
+- it fades and leans when the garden is neglected, and has a soft shadow;
+- it is moved, resized and stacked the same way, and an animal can idle;
+- it is touched by its visible pixels, which the script measures.
+
+Margins round the picture do not matter: it stands on its lowest visible pixel, centred and as big as
+fits. Options per item (`foot`, `size`, `shadow`, `motion`) are in `src/config/gardenImages.ts`. A
+picture with the id of a drawn item replaces the drawing.
+
 #### The garden notices whether you practise
 
 This is what the garden is for. Go **two days without finishing a practice session** and it starts to
@@ -1119,7 +1130,9 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
 - **New plant or animal** — add an entry to `data/plants.json` and reseed, then draw it in
   `frontend/src/components/art/` and register it in `art/index.tsx`. Add the drawing's bounds to
   `art/bounds.ts` too (measured with `getBBox()` in a browser), or it is touched by its whole
-  square. The drawing is optional: an item with none falls back to the emoji the API already sends.
+  square. Or give it a PNG picture instead of a drawing: `frontend/assets/garden/<id>.png`, then
+  `npm run garden:images` (see `frontend/assets/garden/README.md`). The art is optional: an item with
+  none falls back to the emoji the API already sends.
 - **New exercise type** — add a class in `backend/app/services/generators/` implementing the
   `QuestionGenerator` protocol (`answer_type` `"choice"` or `"text"`) and register it in
   `registry.py`. It appears in `/quiz/modes`, on the home page and in the reward flow automatically.
@@ -1250,13 +1263,14 @@ python -m pytest
 ```
 
 ```bash
-# The device side. check:grading, check:garden, check:builder, check:tags and check:payout need nothing; the rest need the stack up.
+# The device side. check:grading, check:garden, check:garden-images, check:builder, check:tags and check:payout need nothing; the rest need the stack up.
 cd frontend
 npm run check:offline      # all eight below
 npm run check:grading      # TS grading vs the shared fixtures
 npm run check:quiz         # generators + grading invariants, distractor fixtures, the outbox payload
 npm run check:analyzer     # offline furigana vs the server's own analyser
 npm run check:garden       # TS garden rules vs data/care-fixtures.json, and queue replay
+npm run check:garden-images # the PNG garden pictures are registered (npm run garden:images)
 npm run check:sync         # sessions played by the TS engine, re-graded by the real server
 npm run check:builder      # the deck builder's lessons and what ticking them picks
 npm run check:tags         # tag groups and the filter vs data/tag-filter-fixtures.json, names, counts

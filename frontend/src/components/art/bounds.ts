@@ -1,3 +1,5 @@
+import { pictureBounds } from './pictures';
+
 /** Left, top, right, bottom of a drawing, in its `0 0 100 100` viewBox. */
 export type Bounds = readonly [number, number, number, number];
 
@@ -53,6 +55,9 @@ const STROKE_MARGIN = 2;
 export const HIT_PADDING = 5;
 
 export function artBounds(plantId: string, hasArtwork: boolean): Bounds {
+  // A PNG picture is measured by `npm run garden:images`, and replaces any drawing.
+  const picture = pictureBounds(plantId);
+  if (picture) return picture;
   if (!hasArtwork) return EMOJI;
   return BOUNDS[plantId] ?? WHOLE;
 }
