@@ -24,7 +24,7 @@ from app.services.generators.base import (
     usable_vocab,
 )
 from app.services.generators.similarity import meanings_too_close
-from app.services.kana import contains_kanji, is_typable_word
+from app.services.kana import contains_kanji, is_typable_word, optional_forms
 
 if TYPE_CHECKING:  # answer_matching imports the generators package
     from app.services.answer_matching import AcceptedAnswer
@@ -44,23 +44,26 @@ def accepted_forms(
 ) -> list[AcceptedAnswer]:
     """Every answer that is right besides the prompt's reading.
 
-    Its kanji spelling, then each word of the pool meaning (nearly) the same,
-    by reading and by spelling. In pool order, so the device lists them the
-    same way (``acceptedForms`` in ``frontend/src/offline/generators.ts``).
+    Its reading without an optional part (``みず`` for ``(お)みず``), its kanji
+    spelling, then each word of the pool meaning (nearly) the same, by reading
+    and by spelling — each both ways when it has an optional part. In pool
+    order, so the device lists them the same way (``acceptedForms`` in
+    ``frontend/src/offline/generators.ts``).
     """
     from app.services.answer_matching import AcceptedAnswer
 
-    forms: list[str] = []
+    model, *shorter = optional_forms(prompt.reading)
+    forms: list[str] = [*shorter]
     if contains_kanji(prompt.surface):
-        forms.append(prompt.surface)
+        forms.extend(optional_forms(prompt.surface))
     asked = meaning(prompt)
     for item in pool:
         if item.id == prompt.id or not meanings_too_close(meaning(item), asked):
             continue
-        forms.append(item.reading)
+        forms.extend(optional_forms(item.reading))
         if contains_kanji(item.surface):
-            forms.append(item.surface)
-    unique = [form for form in dict.fromkeys(forms) if form != prompt.reading]
+            forms.extend(optional_forms(item.surface))
+    unique = [form for form in dict.fromkeys(forms) if form != model]
     return [AcceptedAnswer(text=form) for form in unique]
 
 
@@ -88,7 +91,8 @@ class ImiToReadingGenerator:
                 # The word is the answer, so only its meaning is shown.
                 prompt_kind="meaning",
                 prompt_meaning=meaning(prompt),
-                expected_text=prompt.reading,
+                # (お)みず: the full form; みず is among the accepted ones.
+                expected_text=optional_forms(prompt.reading)[0],
                 accepted_answers=accepted_forms(prompt, pool, meaning),
             )
             for prompt in prompts

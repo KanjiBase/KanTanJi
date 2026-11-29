@@ -1,0 +1,24 @@
+{
+  "_comment": "Chest types. 'earned': true is the streak chest (opened from the chests a streak earns, never bought); 'cost' is the bamboo a chest is bought for. 'for_practice' gives one chest for every finished practice that counts (at least the streak's minimum of questions, and at least 'min_ratio' of the points); it waits unopened until it is opened, and a chest given for practice needs no 'cost'. At most one chest is earned, and at most one given for practice. 'drops' says how many of each kind come out: 'items' (garden items, by their rarity) and 'cards' (collectible cards, any rarity). 'drop_rates' is optional and defaults to the one in plants.json. Add a chest by adding an entry.",
+  "chests": [
+    {
+      "id": "streak",
+      "name": { "en": "Streak chest", "cs": "Truhla za sérii" },
+      "earned": true,
+      "drops": { "items": 3, "cards": 10 }
+    },
+    {
+      "id": "garden",
+      "name": { "en": "Garden chest", "cs": "Zahradní truhla" },
+      "cost": 50,
+      "drops": { "items": 1 }
+    },
+    {
+      "id": "cards",
+      "name": { "en": "Card chest", "cs": "Truhla s kartami" },
+      "cost": 50,
+      "drops": { "cards": 5 },
+      "for_practice": { "min_ratio": 0.5 }
+    }
+  ]
+}

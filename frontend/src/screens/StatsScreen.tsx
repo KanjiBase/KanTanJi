@@ -33,7 +33,7 @@ import { useI18n, type TranslationKey } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
 import { pending } from '../offline/outbox';
 import { radius, spacing, useTheme } from '../theme';
-import type { DeckMeta, StatsReport, TestStats } from '../types';
+import type { DeckMeta, KanjiStatus, StatsReport, TestStats } from '../types';
 
 type Props = {
   /** A class, for its teacher. With `studentId`: one student of it. */
@@ -93,6 +93,8 @@ function Report({ classroomId, studentId }: { classroomId?: string; studentId?: 
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>('overview');
   const [selected, setSelected] = useState<string | null>(null);
+  /** The Kanji tab's groups folded away; kept here, so they stay folded across tabs and filters. */
+  const [folded, setFolded] = useState<ReadonlySet<KanjiStatus>>(() => new Set());
   const [allWords, setAllWords] = useState(false);
   const [waiting, setWaiting] = useState(0);
 
@@ -156,9 +158,19 @@ function Report({ classroomId, studentId }: { classroomId?: string; studentId?: 
   }, [isClass, report, t]);
   const shownTab = tabs.some((item) => item.value === tab) ? tab : 'overview';
 
+  const toggleGroup = (status: KanjiStatus) =>
+    setFolded((current) => {
+      const next = new Set(current);
+      if (!next.delete(status)) next.add(status);
+      return next;
+    });
+
   const openKanji = (kanji: string) => {
     setSelected(kanji);
     setTab('kanji');
+    // Its tile is highlighted in the grid: a folded group would hide it.
+    const status = report?.kanji.find((item) => item.kanji === kanji)?.status;
+    if (status && folded.has(status)) toggleGroup(status);
   };
 
   const title = isMine
@@ -267,6 +279,8 @@ function Report({ classroomId, studentId }: { classroomId?: string; studentId?: 
                         selected={selected}
                         onSelect={setSelected}
                         forClass={isClass}
+                        collapsed={folded}
+                        onToggle={toggleGroup}
                       />
                     ) : (
                       <Text style={[styles.hint, { color: palette.textMuted }]}>{t('stats.nothingYet')}</Text>

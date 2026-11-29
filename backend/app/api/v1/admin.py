@@ -18,14 +18,15 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 
 @router.get("/library")
 async def library_status(_: AdminDep, settings: SettingsDep, session: SessionDep) -> dict[str, Any]:
-    """Which library decks exist, the KanjiBase release each was synced from,
-    and what the last sync in this process did."""
+    """Which library decks exist, the KanjiBase revision (and release, if it
+    is one) each was synced from, and what the last sync in this process did."""
     decks = await session.scalars(
         select(models.Deck).where(models.Deck.kind == models.DeckKind.library).order_by(models.Deck.title)
     )
     return {
         "kanjibase_url": settings.kanjibase_url,
         "sync_enabled": settings.library_sync_enabled,
+        "follow": settings.kanjibase_follow,
         "decks": [
             {
                 "id": deck.slug or str(deck.id),

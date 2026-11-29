@@ -19,11 +19,24 @@ from fastapi.testclient import TestClient
 
 from app.core.config import get_settings
 from app.main import app
+from app.services import chest_catalogue
 
 #: The sample course's library deck, synced from KanjiBase (see testlib.py).
 DECK = library_deck()
 settings = get_settings()
 PER_POINT = settings.bamboo_per_point
+# A fixed catalogue of chests, so tuning data/chests.json cannot break this
+# suite (cards_test.py checks the real file): the streak chest drops one item
+# and one card, and a card chest is given for each practice from half the points.
+chest_catalogue._cache[settings.chests_path] = chest_catalogue.parse_chests(
+    {
+        "chests": [
+            {"id": "streak", "name": {"en": "Streak chest"}, "earned": True, "drops": {"items": 1, "cards": 1}},
+            {"id": "cards", "name": {"en": "Card chest"}, "cost": 40, "drops": {"cards": 2},
+             "for_practice": {"min_ratio": 0.5}},
+        ]
+    }
+)
 
 
 def suffix() -> str:
@@ -131,13 +144,15 @@ with TestClient(app) as client:
         and len(item["reading"]) >= 3
     ][:5]
     exact, typo, wrong_word, empty, katakana = readable
-    to_katakana = "".join(chr(ord(ch) + 0x60) if "ぁ" <= ch <= "ゖ" else ch for ch in katakana["reading"])
+    # The last kana in katakana: the other script is a mistake, one kana off.
+    last = katakana["reading"][-1]
+    one_in_katakana = katakana["reading"][:-1] + (chr(ord(last) + 0x60) if "ぁ" <= last <= "ゖ" else last)
     answers = [
         {"vocab_id": exact["id"], "text": exact["reading"]},
         {"vocab_id": typo["id"], "text": typo["reading"][:-1]},  # one kana short
         {"vocab_id": wrong_word["id"], "text": "ぬ" * 6},
         {"vocab_id": empty["id"], "text": ""},
-        {"vocab_id": katakana["id"], "text": to_katakana},  # katakana is normalised
+        {"vocab_id": katakana["id"], "text": one_in_katakana},
     ]
     before = balance(student)
     result = sync(
@@ -154,10 +169,10 @@ with TestClient(app) as client:
     )["results"][0]
     print(f"graded {result['score']}/{result['max_score']}, paid {result['bamboo_awarded']}")
     assert result["status"] == "applied", result
-    assert result["score"] == 2.5, result
-    # Right, one short (half a point), two mistakes in a row, right:
-    # 10 + 5 - 5 - 10 + 10.
-    assert result["bamboo_awarded"] == 10, result
+    assert result["score"] == 2.0, result
+    # Right, one short (half a point), two mistakes in a row, one kana in the
+    # other script (half): 10 + 5 - 5 - 10 + 5.
+    assert result["bamboo_awarded"] == 5, result
     assert balance(student) == before + result["bamboo_awarded"]
 
     # ----------------------------------------------- practice: meaning -> word --
@@ -300,8 +315,8 @@ with TestClient(app) as client:
     assert result["status"] == "applied", result
     assert (result["score"], result["max_score"]) == (2.5, 5.0), result
 
-    # Words with no kanji, in a deck of one's own: a synonym is right, and
-    # katakana may be typed in hiragana.
+    # Words with no kanji, in a deck of one's own: a synonym is right, and a
+    # katakana word must be typed in katakana.
     kana_deck = client.post(
         "/api/v1/decks/import",
         json={
@@ -343,8 +358,8 @@ with TestClient(app) as client:
             )
         ],
     )["results"][0]
-    assert result["status"] == "applied" and result["score"] == 2.5, result
-    print("kana words: a synonym and katakana typed in hiragana are right; one kana short is half")
+    assert result["status"] == "applied" and (result["score"], result["max_score"]) == (1.5, 3.0), result
+    print("kana words: a synonym is right; a katakana word in hiragana is wrong; one kana short is half")
     for mode, answer in [
         ("imi_to_tango", {"chosen_word": "ちょっと"}),
         ("tango_to_imi", {"chosen_meaning": "trochu, chvilku"}),
@@ -702,6 +717,33 @@ with TestClient(app) as client:
     assert local["streak"]["day"] != yesterday.date().isoformat()
     print(f"20:00 UTC at UTC+10 counts for {local['streak']['day']}, the learner's own day")
 
+    # ------------------------------------------------------ practice chests --
+    print("\n--- practice chests ---")
+    giver = register()
+    shop_rules = client.get("/api/v1/garden/shop", headers=giver["auth"]).json()["rules"]
+    assert shop_rules["practice_chest"] == {"id": "cards", "name": {"en": "Card chest"}, "min_ratio": 0.5, "drops": {"cards": 2}}, shop_rules
+    half = practice_on(base, right=3)
+    given = sync(giver, [half])["results"][0]
+    assert given["status"] == "applied" and given["chest_awarded"] == "cards", given
+    assert garden_of(giver)["owned_chests"] == {"cards": 1}
+    print("a practice with 3 of 5 right gives a card chest, waiting to be opened")
+    replay = sync(giver, [half])["results"][0]
+    assert replay["replayed"] and replay["chest_awarded"] == "cards", replay
+    assert garden_of(giver)["owned_chests"] == {"cards": 1}, "a replay gives nothing twice"
+    poor = sync(giver, [practice_on(base, right=2)])["results"][0]
+    assert poor["status"] == "applied" and poor["chest_awarded"] is None, "40% gives no chest"
+    too_short = sync(giver, [practice_on(base, right=4, total=4)])["results"][0]
+    assert too_short["status"] == "applied" and too_short["chest_awarded"] is None, "4 questions give no chest"
+    late = sync(giver, [practice_on(base - timedelta(days=5), right=5), practice_on(base, right=5)])["results"]
+    assert [result["chest_awarded"] for result in late] == ["cards", "cards"], late
+    assert garden_of(giver)["owned_chests"] == {"cards": 3}
+    print("40% or 4 questions give none; two synced together, one of them days late, give two")
+    opened = client.post("/api/v1/garden/chests/cards/open?owned=true", headers=giver["auth"])
+    assert opened.status_code == 200, opened.text
+    assert len(opened.json()["cards"]) == 2 and opened.json()["garden"]["owned_chests"] == {"cards": 2}
+    assert opened.json()["garden"]["bamboo"] == garden_of(giver)["bamboo"]
+    print("opening one takes it from the ones given, not from the bamboo")
+
     rules = client.get("/api/v1/garden/shop", headers=streaker["auth"]).json()["rules"]
     assert rules["streak_days"] == settings.streak_days
     assert abs(sum(rules["drop_rates"].values()) - 1) < 1e-9, rules["drop_rates"]
@@ -716,7 +758,9 @@ with TestClient(app) as client:
     assert opened["garden"]["chests"] == 0
     assert opened["garden"]["inventory"] == {won["id"]: 1}, opened["garden"]["inventory"]
     assert opened["garden"]["bamboo"] == before["bamboo"]
-    print(f"opened the chest: {won['name']} ({won['rarity']})")
+    assert [drop["card"]["kind"] for drop in opened["cards"]] == ["kanji"], opened["cards"]
+    print(f"opened the chest: {won['name']} ({won['rarity']}) and the card "
+          f"{opened['cards'][0]['card']['face']} ({opened['cards'][0]['rarity']})")
     empty = client.post("/api/v1/garden/chests/open", headers=streaker["auth"])
     assert empty.status_code == 400, empty.text
     print(f"no chest left: {empty.json()['detail']}")

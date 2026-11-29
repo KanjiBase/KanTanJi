@@ -2,7 +2,7 @@ import { wordLesson } from '../lib/lessons';
 import { matchesTags } from '../lib/tags';
 import { meaningOf } from '../lib/meaning';
 import type { DeckDetail, QuizOption, QuizQuestion, RubySegment, VocabItem } from '../types';
-import { containsKanji, isTypableReading, isTypableWord } from './kana';
+import { containsKanji, isTypableReading, isTypableWord, optionalForms } from './kana';
 import { meaningsTooClose, pickDistractors, type LessonOf } from './similarity';
 
 /**
@@ -22,7 +22,11 @@ export type AnswerKey = {
   answerType: 'choice' | 'text';
   correctOptionId: string | null;
   expectedText: string | null;
-  /** Typed answers that are right besides `expectedText` (meaning → word, written). */
+  /**
+   * Typed answers that are right besides `expectedText`: a word's form without
+   * its optional part (みず for (お)みず), and for meaning → word, written,
+   * its kanji and synonyms.
+   */
   acceptedForms?: string[];
   /** Meaning prompts: the word asked for, to show once it is answered. */
   word?: { surface: string; reading: string; segments: RubySegment[] };
@@ -227,24 +231,27 @@ export function writtenWordPool(deck: DeckDetail, pool: PoolOptions = {}): Vocab
 }
 
 /**
- * Every answer that is right besides the prompt's reading: its kanji spelling,
- * then each word of the pool meaning (nearly) the same, by reading and by
- * spelling. Mirrors `accepted_forms` in `imi_to_reading.py`, in the same order.
+ * Every answer that is right besides the prompt's reading: that reading
+ * without an optional part (`みず` for `(お)みず`), its kanji spelling, then
+ * each word of the pool meaning (nearly) the same, by reading and by spelling
+ * — each both ways when it has an optional part. Mirrors `accepted_forms` in
+ * `imi_to_reading.py`, in the same order.
  */
 export function acceptedForms(
   prompt: VocabItem,
   pool: VocabItem[],
   meaning: (item: VocabItem) => string,
 ): string[] {
-  const forms: string[] = [];
-  if (containsKanji(prompt.surface)) forms.push(prompt.surface);
+  const [model, ...shorter] = optionalForms(prompt.reading);
+  const forms: string[] = [...shorter];
+  if (containsKanji(prompt.surface)) forms.push(...optionalForms(prompt.surface));
   const asked = meaning(prompt);
   for (const item of pool) {
     if (item.id === prompt.id || !meaningsTooClose(meaning(item), asked)) continue;
-    forms.push(item.reading);
-    if (containsKanji(item.surface)) forms.push(item.surface);
+    forms.push(...optionalForms(item.reading));
+    if (containsKanji(item.surface)) forms.push(...optionalForms(item.surface));
   }
-  return [...new Set(forms)].filter((form) => form !== prompt.reading);
+  return [...new Set(forms)].filter((form) => form !== model);
 }
 
 /**
@@ -269,7 +276,8 @@ export function imiToReading(
       vocabId: prompt.id,
       answerType: 'text',
       correctOptionId: null,
-      expectedText: prompt.reading,
+      // (お)みず: the full form; みず is among the accepted ones.
+      expectedText: optionalForms(prompt.reading)[0],
       acceptedForms: acceptedForms(prompt, pool, meaning),
       word: { surface: prompt.surface, reading: prompt.reading, segments: prompt.segments },
       points: 1,
@@ -292,7 +300,8 @@ export function tangoToReading(
   options: PoolOptions = {},
 ): GeneratedOffline {
   // Only words that have kanji to decode and whose reading is pure kana — some
-  // entries mix in katakana loanwords or punctuation, which would be unfair.
+  // entries mix in katakana loanwords or punctuation, which would be unfair. A
+  // reading with an optional part, (お)みず, is right with it and without.
   const pool = deckVocab(deck, options).filter(
     (item) => containsKanji(item.surface) && isTypableReading(item.reading),
   );
@@ -301,12 +310,14 @@ export function tangoToReading(
 
   const questions = sample(pool, questionCount).map((prompt, index) => {
     const id = newId();
+    const [model, ...shorter] = optionalForms(prompt.reading);
     keys.set(id, {
       questionId: id,
       vocabId: prompt.id,
       answerType: 'text',
       correctOptionId: null,
-      expectedText: prompt.reading,
+      expectedText: model,
+      acceptedForms: shorter,
       points: 1,
     });
 

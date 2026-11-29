@@ -70,7 +70,11 @@ class GardenRepository:
         stmt = (
             select(models.Garden)
             .where(models.Garden.user_id == parsed)
-            .options(selectinload(models.Garden.items), selectinload(models.Garden.inventory))
+            .options(
+                selectinload(models.Garden.items),
+                selectinload(models.Garden.inventory),
+                selectinload(models.Garden.owned_chests),
+            )
         )
         return await self._session.scalar(stmt)
 
@@ -83,6 +87,7 @@ class GardenRepository:
             bamboo=bamboo,
             items=[],
             inventory=[],
+            owned_chests=[],
             # A new garden starts healthy with the idle clock running: the care
             # streak begins at the recovery target, so nobody opens the garden
             # for the first time and finds it already needing to be rescued.
@@ -109,6 +114,11 @@ class GardenRepository:
                 if row.count > 0
             },
             chests=garden.chests,
+            owned_chests={
+                row.chest_id: row.count
+                for row in sorted(garden.owned_chests, key=lambda r: r.chest_id)
+                if row.count > 0
+            },
             streak_days=streak_days or [],
             items=[
                 GardenItem(
@@ -184,10 +194,26 @@ class GardenRepository:
             garden.inventory.append(row)
         row.count = max(0, row.count + delta)
 
-    async def add_chest_drop(self, user_id: uuid.UUID, plant: Plant) -> None:
+    def owned_chests(self, garden: models.Garden, chest_id: str) -> int:
+        row = next((r for r in garden.owned_chests if r.chest_id == chest_id), None)
+        return row.count if row else 0
+
+    def add_owned_chest(self, garden: models.Garden, chest_id: str, delta: int) -> None:
+        """Change how many unopened chests of one kind someone has. Never below zero."""
+        row = next((r for r in garden.owned_chests if r.chest_id == chest_id), None)
+        if row is None:
+            row = models.OwnedChest(user_id=garden.user_id, chest_id=chest_id, count=0)
+            garden.owned_chests.append(row)
+        row.count = max(0, row.count + delta)
+
+    async def add_chest_drop(self, user_id: uuid.UUID, plant: Plant, *, chest: str = "streak") -> None:
         self._session.add(
-            models.ChestDrop(user_id=user_id, plant_id=plant.id, rarity=plant.rarity.value)
+            models.ChestDrop(user_id=user_id, plant_id=plant.id, rarity=plant.rarity.value, chest=chest)
         )
+        await self._session.flush()
+
+    async def add_card_drop(self, user_id: uuid.UUID, card_id: str, rarity: Rarity, *, chest: str) -> None:
+        self._session.add(models.ChestDrop(user_id=user_id, card_id=card_id, rarity=rarity.value, chest=chest))
         await self._session.flush()
 
     # -- streak days ------------------------------------------------------

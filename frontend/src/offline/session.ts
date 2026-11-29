@@ -53,6 +53,8 @@ type LocalState = {
   paid: Map<string, number>;
   startedAt: string;
   keys: Map<string, AnswerKey>;
+  /** The KanjiBase word behind each question, where it has one: shown as a link once answered. */
+  kanjibase: Map<string, string>;
   /** Option text by option id, per question — a choice is sent as its text. */
   optionText: Map<string, Map<string, string>>;
   /** Question ids in the order they were asked. */
@@ -112,6 +114,15 @@ export function buildOfflineSession(
 
   const sessionId = `offline-${Date.now().toString(36)}`;
   const maxScore = generated.questions.reduce((total, q) => total + q.points, 0);
+  const kanjibaseOf = new Map<string, string>();
+  for (const entry of deck.entries) {
+    for (const item of entry.vocab) if (item.kb_entity_id) kanjibaseOf.set(item.id, item.kb_entity_id);
+  }
+  const kanjibase = new Map<string, string>();
+  for (const [questionId, key] of generated.keys) {
+    const entityId = kanjibaseOf.get(key.vocabId);
+    if (entityId) kanjibase.set(questionId, entityId);
+  }
 
   current = {
     sessionId,
@@ -125,6 +136,7 @@ export function buildOfflineSession(
       paid: new Map(),
       startedAt: new Date().toISOString(),
       keys: generated.keys,
+      kanjibase,
       optionText: new Map(
         generated.questions.map((q) => [q.id, new Map(q.options.map((o) => [o.id, o.text]))]),
       ),
@@ -246,6 +258,7 @@ export function gradeOffline(
     expected_text: expectedText,
     diff,
     answer_word: key.word ?? null,
+    kb_entity_id: state.kanjibase.get(questionId) ?? null,
     progress: progressOf(state),
     // A preview of what the server will pay (or take) when this syncs.
     bamboo_awarded: paid.amount,

@@ -39,6 +39,13 @@ of two that can disagree. `quiz`, `classroom` and `login` are simply absent from
 | **Meaning → word** (*Pick the word*) | “student prvního ročníku, prvák” | pick 1 of 4 words, without furigana until you answer (or switch it on) | 1 point |
 | **Meaning → word, written** (*Write the word*) | “trochu” | type ちょっと — or the kanji spelling, or a word meaning the same | 1 point, or **½ if one character off** |
 
+**Typed answers tell the two scripts apart.** Hiragana typed for katakana, or the other way round,
+is a mistake (*wrong kana* in the statistics): てれび for テレビ scores nothing, and one kana in the
+other script is one character off. The answer box turns romaji into hiragana, and romaji typed in
+capitals into katakana (`TEREBI` → テレビ), so no Japanese keyboard is needed. A word with an
+optional part, **(お)水**, is right both with it and without it (おみず or みず). After *Write the
+word*, the word asked for is always shown with its furigana.
+
 **Words written without kanji** (ちょっと, テレビ) are asked in every exercise except *Word → reading*,
 where the answer would be on screen. Their wrong options are written the same way: kana among kana,
 katakana among katakana, so the script does not give the answer away. With no furigana to show, such
@@ -46,13 +53,15 @@ a word gets no furigana toggle.
 
 The wrong options are **look-alikes**, not random words: words sharing a kanji come first (火曜日
 among 月曜日, 水曜日, 日曜日), then words of the same kind (a verb among verbs). A wrong option never
-means the same as the answer, so there is always exactly one right one. The rule lives in
-`backend/app/services/generators/similarity.py` and its port `frontend/src/offline/similarity.ts`,
-held together by `data/distractor-fixtures.json`.
+means the same as the answer, so there is always exactly one right one. Sharing one sense counts
+as meaning the same ("účel, cíl" / "cíl, záměr"), and notes such as [uči] / [soto] do not tell
+meanings apart. The rule lives in `backend/app/services/generators/similarity.py` and its port
+`frontend/src/offline/similarity.ts`, held together by `data/distractor-fixtures.json`.
 
 After each answer the right one is shown, the last question included: the results only open on
 *See results*. On a computer, **Space** does the same as the Next button (except while typing in
-the answer box).
+the answer box). A word from KanjiBase then also gets a small **pencil** beside the bamboo, which
+opens its record in KanjiBase in a new tab, to look at it or correct it.
 
 Typed answers are aligned against the correct reading, so the exact characters you got wrong are
 highlighted — and so are the ones you left out. You can type romaji (`ichinensei`) and it is
@@ -119,7 +128,7 @@ A typed question can accept **more than one answer**:
 - any number of further answers, each plain text or a **regular expression**.
 
 Plain answers keep the half point for one character off. A regular expression must match the whole
-answer, case ignored, and runs with a timeout (the `regex` package), so a careless pattern cannot
+answer, case ignored but katakana and hiragana told apart, and runs with a timeout (the `regex` package), so a careless pattern cannot
 stall the server. The editor shows what a sample answer would score, graded by the server's own
 code. An answer in Latin letters gets a plain text box instead of the romaji → kana one.
 
@@ -142,6 +151,7 @@ question of a test. From those answers the app works out how someone is doing.
   - a missing っ;
   - a missing or extra long vowel;
   - small ゃゅょ written full-size;
+  - the right kana in the other script (てれび for テレビ);
   - in the choice exercises, a word mixed up with one sharing a kanji (学生 ↔ 先生) or read the
     same way (橋 ↔ 箸).
 - **A mistake counts only against the kanji it fell on**: 一年生 read いちねんしょう is a miss for 生,
@@ -184,20 +194,33 @@ server at `/db/` (see [kanjibase/README.md](kanjibase/README.md)). Each publishe
 becomes one library deck, with its **lessons as sections**:
 
 - On the deck page you choose lessons (or all of them; a lesson's chip shows only its name, and its
-  kanji come up on hover or a long press) and, optionally, **"Only words I can read"**,
-  meaning only words whose every kanji the course has already taught by that point. That is
-  KanjiBase's importance level 0.
+  kanji come up on hover or a long press). Practice takes every word of them. The choice
+  **"Only words I can read"** (only words whose every kanji the course has already taught by that
+  point, KanjiBase's importance level 0) is hidden on the practice page for now:
+  `SHOW_READABLE_CHOICE` in `screens/DeckLibraryScreen.tsx` brings it back.
 - Homework can be set for chosen lessons and that same level; the server checks a student's attempt
   practised exactly those.
+- **Links back to KanjiBase:** a pencil opens a record in KanjiBase in a new tab, with no sign-in
+  needed to look at it. In practice it appears once a word from KanjiBase is answered and opens the
+  word's row on its kanji's page (`/db/entity/<id>`). In the deck builder it sits in the top-right
+  corner of a kanji's word picker and opens the kanji's page (`/db/kanji/<kanji>`), for a course's
+  kanji or one with words from KanjiBase. Words and kanji of your own get none. Every word carries
+  the id of its KanjiBase word (`kb_entity_id` in a deck's JSON) for this.
 - In the deck builder, a whole lesson can be ticked in one go. Every word sits in its own lesson:
   an imported deck's words without kanji show up lesson by lesson, not in one pile.
 - Every word carries **Czech and English** meanings. Settings → *Meanings shown in* picks the
   language: by default the app's own, but English UI with Czech meanings (or the reverse) works too.
   Practice is graded in the language it was shown in.
 
-**Only releases reach students.** The app polls KanjiBase's catalogue (every 15 minutes by default)
-and applies a course only when a new release has been tagged there. Content edits therefore arrive
-in deliberate, reviewed batches.
+**Every merge reaches students.** The app polls KanjiBase (every 15 minutes by default) and applies
+a course whenever something new has been merged there, so a reviewed edit reaches students within
+about a quarter of an hour, with no release needed. KanjiBase's app endpoints serve only its latest
+release, so the app builds the course itself from KanjiBase's latest data (`GET /export`) with
+KanjiBase's own code, unchanged: the result is the document KanjiBase's `app.json` would serve for
+that revision (`backend/app/services/kanjibase_latest.py`, checked by `library_sync_test.py`). The
+3 MB export is downloaded only when something new was merged. `KANTANJI_KANJIBASE_FOLLOW=release`
+brings back the old way, where only tagged releases reach students, in deliberate batches.
+KanjiBase's downloads (PDF, Anki) follow its releases either way.
 
 **Nothing built on the library breaks when it changes.** A KanjiBase word maps to the same row id on
 every sync (derived from its KanjiBase id), so an edit updates it **in place**. Learners' custom
@@ -210,7 +233,8 @@ python -m app.cli sync-library [--force]     # sync now instead of waiting for t
 python dev_seed_kanjibase.py --password …    # development: load the sample course into KanjiBase
 ```
 
-`GET /api/v1/admin/library` shows each library deck's release and what the last sync did, and
+`GET /api/v1/admin/library` shows what the library follows, the KanjiBase revision (and release, if it
+is one) each library deck was synced from and what the last sync did, and
 `POST /api/v1/admin/library/sync` syncs on demand (admins only).
 
 There is **no other source**: the old `data/decks/*.json` deck is gone, and the library decks it
@@ -267,15 +291,15 @@ A word may carry **tags**, all optional. They come in groups:
 | Other | anything else: KanjiBase's free tags, a deck's own (*food*) | as written |
 
 - **From KanjiBase:** a word's grammar labels and its tags (lists and free ones) arrive with the
-  library as one list, at every release. Names follow the rule in the table, so a tag added or
+  library as one list, at every sync. Names follow the rule in the table, so a tag added or
   renamed in KanjiBase shows up with no change here. KanjiBase also tags **kanji** (their JLPT
   and WaniKani level): the deck builder shows them on each kanji and finds kanji by them.
 - **Your own decks** can have any tag besides, from a file or typed in the editors. KanjiBase's
   nine are always a tap away there, under *KanjiBase tags* on each word.
 
 **Where they are used:**
-- **Practice:** the Practise page offers the tags of the words the chosen lessons (and "only
-  words I can read") put in play, grouped, with how many words carry each, and a search once there
+- **Practice:** the Practise page offers the tags of the words the chosen lessons put in play,
+  grouped, with how many words carry each, and a search once there
   are many. **Within a group any chosen tag will do; across groups, all of them:** *Genki lesson 3*
   + *godan* asks the godan verbs of lesson 3.
 - **Homework:** the homework editor offers the same filter, and the server checks an attempt
@@ -339,11 +363,11 @@ in it — and the words without kanji — **editable in place**:
   search, 20 kanji per page.
 
 **Matching against KanjiBase.** The preview also compares every kanji with the library, which is
-KanjiBase's released, reviewed data, and shows KanjiBase's readings, meaning and words **next to
+KanjiBase's reviewed data as last synced, and shows KanjiBase's readings, meaning and words **next to
 the file's** for each one it has — also where they are the same. For readings and meaning, a
 *Mine / KanjiBase* switch:
 - **KanjiBase**: nothing is copied; the deck keeps none of its own for that kanji and shows
-  KanjiBase's, following later releases. The default where the file's are the same or missing;
+  KanjiBase's, following its later changes. The default where the file's are the same or missing;
 - **Mine**: the fields, as edited, are the deck's own. The default where the file's differ.
   *Copy into mine* fills the fields with KanjiBase's, to edit from there.
 
@@ -357,7 +381,7 @@ that deck; the shared kanji rows are KanjiBase's, written only by the library sy
 overwrite them, changing the library's readings for every user.)
 
 The shared library is no longer reachable this way: it comes only from KanjiBase, where content is
-reviewed and released. `as_library` is refused with 403 for everyone, administrators included,
+reviewed. `as_library` is refused with 403 for everyone, administrators included,
 rather than leaving a second, unreviewed way into the library.
 
 ### Offline-first
@@ -372,7 +396,8 @@ student needs and syncs it.
 | Practice, every exercise — and **it counts**: bamboo and garden care are paid when it syncs | Deck builder, JSON import |
 | Deck homework — filed with the teacher on sync, **dated when you finished it** | Classes, the teacher's Tests tab and the editors |
 | The garden — buy, place, move, change the ground; it wilts and recovers on the device | Signing in for the first time |
-| The Reader, from the downloaded decks | |
+| The Reader, from the downloaded decks | Opening and buying chests, combining cards (the server rolls the draw) |
+| The card collection, as of the last sync — browse, search, filter | |
 
 **How it fits together**
 
@@ -381,8 +406,8 @@ student needs and syncs it.
   lantern placed — in order, each with an id generated on the device.
 - **Sync = push, then pull.** The outbox goes to `POST /api/v1/sync` in batches; the server keeps a
   receipt per id, so resending is harmless, and it **re-grades** practice from the raw answers rather
-  than trusting a score. Then every deck is re-checked with `If-None-Match` — an unchanged deck
-  costs an empty `304`.
+  than trusting a score. Then every deck, and the card collection, is re-checked with
+  `If-None-Match` — an unchanged one costs an empty `304`.
 - **When it syncs.** Settings → *Sync automatically*: **On Wi-Fi** (default), **On any connection**,
   or **Only when I ask**. On mobile data with the default, changes wait and the header shows
   *☁ N to sync* — tap it to sync now. Automatic syncs happen on reconnecting, on returning to the
@@ -454,13 +479,38 @@ decorations and animals. Removing something refunds half its price.
 it, and move it in front of or behind its neighbours. Positions are stored as fractions of the scene
 rather than pixels, so a layout you built on a phone looks the same on a desktop window. Because
 pieces stack, they are designed to compose — the lotus and the koi draw no water of their own, so you
-place them on top of a pond.
+place them on top of a pond. While something is ready to place, a tap goes through the items to the
+ground, so a koi tapped onto a pond lands on it.
+
+- **Each item is touched by its drawing, not its square.** An item's touch area is the drawing's
+  own bounds plus 5 px all round (`art/bounds.ts`), so a sparrow standing in front of a pine no
+  longer hides it. An animal's idle hop or swim carries its touch area along.
+- **A dragged item stays under the finger** and stays where it is let go, even while the last move
+  is still syncing.
+- **Full screen on a phone.** The scene's corner button opens the garden on the whole screen, in
+  landscape. On a phone held upright the view is drawn turned, to read with the phone on its side,
+  rotation lock or not. If the phone turns the page itself, the turning stops; a button turns it back
+  upright. Everything editable on the page works there too: a rail of buttons resizes, restacks and
+  removes the selected item, and *Add* opens a strip of the shelf and the shop.
+- The chests sit under the garden, so what comes out of one is placed in view.
 
 Four **grounds** to build on: dirt, grass, moss and sand (sand comes raked, karesansui-style).
 
-Eighteen shop items, each with its own **illustration** rather than an emoji: a pruned pine, a maple
-turning, a stone lantern, a kadomatsu, a torii gate — and six **animals** that idle on a loop, a
-sparrow hopping, a dragonfly hovering, a koi drifting, a cat and a deer swaying.
+Twenty-two shop items, each with its own **illustration** rather than an emoji: a pruned pine, a
+maple turning, a grove of grown bamboo, a waterfall pouring into its own pool, a stone lantern, a
+kadomatsu, a torii gate. There are also eight **animals** that idle on a loop: a sparrow hopping, a
+dragonfly hovering, a koi drifting, and a cat, a shiba, a deer and a panda swaying.
+
+**Items can also be PNG pictures.** Put `<item id>.png` in `frontend/assets/garden/` (and
+optionally `<item id>.unhappy.png` for a neglected garden), then run `npm run garden:images`. A
+picture is drawn inside the same SVG as a drawing, so it behaves like one everywhere:
+- it fades and leans when the garden is neglected, and has a soft shadow;
+- it is moved, resized and stacked the same way, and an animal can idle;
+- it is touched by its visible pixels, which the script measures.
+
+Margins round the picture do not matter: it stands on its lowest visible pixel, centred and as big as
+fits. Options per item (`foot`, `size`, `shadow`, `motion`) are in `src/config/gardenImages.ts`. A
+picture with the id of a drawn item replaces the drawing.
 
 #### The garden notices whether you practise
 
@@ -487,7 +537,8 @@ The second reward is for **coming back every day**:
   Prague counts for Prague's date, offline too.
 
 **Opening a chest:**
-- One item drops onto **Your items**, a shelf above the shop. Rarer items drop less often:
+- One item drops onto **Your items**, a shelf above the shop, and one **kanji card** into the card
+  collection (see *Chests and cards* below). Rarer items drop less often:
 
   | Rarity | Chance |
   | --- | --- |
@@ -504,6 +555,67 @@ The second reward is for **coming back every day**:
   refunding bamboo. Every item can still be bought in the shop as before.
 - **Opening needs a connection**, because the draw happens on the server. The streak itself counts
   queued practice straight away, and a chest arrives with the sync that completes the week.
+
+#### Chests and cards
+
+**Kinds of chest** are a list in `data/chests.json`. Each says what it drops (`items`, `cards`)
+and how it is had:
+
+| Chest | How | Drops |
+| --- | --- | --- |
+| Streak chest | earned by a 7-day streak (`"earned": true`) | 3 garden items + 10 cards |
+| Garden chest | bought for 50 bamboo (`"cost"`) | 1 garden item |
+| Card chest | **given for every finished practice** with at least 50% right (`"for_practice"`), or bought for 50 bamboo | 5 cards |
+
+- A chest may set its own `drop_rates`; otherwise it uses `plants.json`'s.
+- **A new chest is a new entry** in the file. The garden page and the collection page list
+  whatever is there, so nothing else needs to change.
+- A bought chest is paid for and opened at once, on the server.
+
+**The practice chest.** `"for_practice": {"min_ratio": 0.5}` gives one of that chest for every
+finished practice that counts:
+- **What counts:** at least `KANTANJI_STREAK_MIN_QUESTIONS` questions (5), the same minimum as the
+  streak, and at least `min_ratio` of the points. `true` instead of an object means any score.
+  Homework attempts are practice and count; teacher tests do not.
+- **Why a minimum score:** without one, tapping through five questions at random would give a chest
+  worth 50 bamboo in seconds, which would make bamboo pointless for buying cards.
+- **Given when the practice syncs**, by the server, which grades it again. Each one is a row in
+  `owned_chests` (per user and kind of chest) and waits there until it is opened. A replayed sync
+  answers from its receipt, so a practice is never paid twice.
+- **The device says so straight away:** the results show "This practice earned you a chest", or what
+  it would have taken to earn one. Offline it says the chest comes once the practice syncs, and the
+  collection shows it as *coming*. The rule is ported (`earnsPracticeChest`) and checked against
+  `data/streak-fixtures.json` on both sides.
+- **Opening it** happens on the garden page or in the collection: **Open (n)** next to the chest.
+  Like every chest, that needs a connection.
+- At most one chest is given for practice. It needs no `cost`; without one it cannot be bought.
+
+**Cards.** Every kanji the KanjiBase courses teach is a card (`kanji:一`).
+- **Any copy can be of any rarity.** A card's rarity is rolled with the chest's odds, and the kanji
+  is any one of the pool, equally likely.
+- **Combining:** 3 copies of a card at one rarity make 1 copy at the next (common → rare → epic →
+  legendary). The 3 is `KANTANJI_CARD_COMBINE_COUNT`.
+- **Card collection** (in the menu) shows:
+  - every card, with the ones you have in the colour of your rarest copy and the rest as
+    outlines;
+  - search, a filter for collected, missing and combinable cards, and the card chests waiting to
+    be opened and for sale;
+  - for each card, its readings and meaning, the copies per rarity, and a Combine button.
+- **Each rarity can have its own font** for the card's kanji, set in
+  `frontend/src/config/cardFonts.ts`: put the font file in `frontend/assets/fonts/` and point the
+  rarity at it. Now: common ShokakiSarariGyotai (a semi-cursive brush font), rare Naganoshi, epic
+  mofuji04, legendary Rampart One. A rarity with no font, a card not collected yet, and a card whose font has not loaded yet use the
+  app's usual font. Each font loads the first time a card of its rarity is drawn (or a chest is
+  about to be opened), not at start-up.
+- **Offline**, the collection shows the copy kept on the device, with when it was saved; search and
+  the filters work. Every sync re-checks it by `ETag`, so it is current without opening the page
+  first. Combining and opening chests wait for a connection.
+- **A kanji that leaves every course** stops dropping, but copies already collected stay.
+
+**Adding a kind of card** (KanjiBase's words, say):
+1. Write a source next to `KanjiBaseCards` in `app/services/cards.py`, with `kind`, `pool()` and
+   `describe()`.
+2. Add it to `card_sources()`. Its cards are `<kind>:<key>`, so no table changes.
 
 #### The artwork
 
@@ -534,7 +646,7 @@ docker compose --profile app up --build
 (Set `COMPOSE_PROFILES=app` in your shell to drop the flag.) Then open **http://localhost:3000**. The backend waits for Postgres, runs both parts' migrations,
 seeds the garden catalogue and the demo accounts, and starts serving.
 
-**The library starts empty**: it comes from KanjiBase releases. On a fresh development stack, give
+**The library starts empty**: it comes from KanjiBase. On a fresh development stack, give
 KanjiBase an admin on first start and load the sample course:
 
 ```bash
@@ -740,7 +852,7 @@ A deck is one of three kinds:
 
 | Kind | Owns rows | Visible to | Created by |
 | ---- | --------- | ---------- | ---------- |
-| `library` | yes | everyone | the KanjiBase sync, one deck per released course |
+| `library` | yes | everyone | the KanjiBase sync, one deck per published course |
 | `personal` | yes | its owner | `POST /decks/import` |
 | `custom` | no — references one or more library / personal decks | its owner | the deck builder |
 
@@ -775,7 +887,7 @@ is lossless — exporting and re-importing reproduces the same rows.
 
 ```bash
 cd backend
-python -m app.cli sync-library [--force]  # update the library from KanjiBase's latest release
+python -m app.cli sync-library [--force]  # update the library from KanjiBase now
 python -m app.cli seed                    # the garden catalogue and the demo accounts
 python -m app.cli export <deck> -o out.json
 python -m app.cli decks [--json]          # list what is in the database
@@ -871,7 +983,11 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | PATCH | `/garden/items/{id}` | ✔ | Move, resize or restack — rearranging is free |
 | DELETE | `/garden/items/{id}` | ✔ | Remove one, refunding half the price |
 | DELETE | `/garden/items` | ✔ | Empty the scene, refunding everything |
-| POST | `/garden/chests/open` | ✔ | Open a streak chest: one item, rolled by rarity, onto the shelf |
+| GET | `/garden/chests` | ✔ | The kinds of chest (`data/chests.json`): what each drops and costs, which one practice gives, and how many of each are waiting (`owned`) |
+| POST | `/garden/chests/open` | ✔ | Open an earned streak chest: items onto the shelf and cards into the collection |
+| POST | `/garden/chests/{id}/open` | ✔ | Open a chest of one kind: `?owned=true` opens one you were given (for practice), otherwise it is bought for its cost in bamboo |
+| GET | `/cards` | ✔ | The card collection: every card to collect, with your copies per rarity. Sends an `ETag`; answers `If-None-Match` with `304` |
+| POST | `/cards/combine` | ✔ | Combine `{card_id, rarity}`: 3 copies (`KANTANJI_CARD_COMBINE_COUNT`) into one of the next rarity |
 | PUT | `/garden/ground` | ✔ | Choose dirt / grass / moss / sand |
 | POST | `/analyze` | | Furigana for arbitrary text |
 | GET | `/classrooms` | ✔ | Classes you teach, or have joined |
@@ -961,7 +1077,7 @@ kantanji/
 │       │   └── art/                  # the garden drawings + the field texture
 │       ├── context/                  # Auth, Network, Sync, Garden contexts
 │       ├── hooks/                    # useResponsive, useQuizSession, useDeckSelection
-│       ├── lib/                      # romaji → hiragana, the web file picker
+│       ├── lib/                      # romaji → kana, the web file picker
 │       ├── navigation/               # tiny dependency-free router + the menu
 │       ├── i18n/                     # en.ts (source of truth), cs.ts, provider
 │       ├── offline/                  # local store (SQLite / IndexedDB), outbox, sync engine,
@@ -997,21 +1113,27 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
 | `KANTANJI_MISS_PENALTY_STEP` | `5` | How much more each further wrong answer in a row costs |
 | `KANTANJI_MISS_PENALTY_MAX` | `15` | The most one wrong answer costs; equal to the penalty makes it flat |
 | `KANTANJI_GARDEN_SIZE` | `8` | Grid is `size × size` |
+| `KANTANJI_CARD_COMBINE_COUNT` | `3` | Copies of a card at one rarity that combine into one of the next |
 | `KANTANJI_MAX_ANALYZE_LENGTH` | `5000` | Reader input limit |
 | `KANTANJI_LIBRARY_SYNC_ENABLED` | `true` | The background library sync (off only in the test suites, which sync themselves) |
 | `KANTANJI_KANJIBASE_URL` | `http://localhost:8000/db/api/v1` | KanjiBase's API; the default is the same server |
-| `KANTANJI_KANJIBASE_POLL_SECONDS` | `900` | How often to look for a new release |
-| `KANTANJI_KANJIBASE_REQUIRE_RELEASE` | `true` | Only sync tagged releases (`false`: latest data while nothing is released) |
+| `KANTANJI_KANJIBASE_FOLLOW` | `latest` | What the library follows: `latest`, every merged change, or `release`, only tagged releases |
+| `KANTANJI_KANJIBASE_POLL_SECONDS` | `900` | How often to look for new merges (or a new release) |
+| `KANTANJI_KANJIBASE_REQUIRE_RELEASE` | `true` | With `FOLLOW=release`: only sync tagged releases (`false`: latest data while nothing is released) |
 | `KANTANJI_LIBRARY_PRIMARY_LANGUAGE` | `cs` | Which meaning fills the single `imi` field older clients read |
 
 ---
 
 ## Extending the app
 
-- **New deck** — create and release the course in KanjiBase; the next sync brings it in.
+- **New deck** — create the course in KanjiBase and merge it; the next sync brings it in (with
+  `KANTANJI_KANJIBASE_FOLLOW=release`, release it too).
 - **New plant or animal** — add an entry to `data/plants.json` and reseed, then draw it in
-  `frontend/src/components/art/` and register it in `art/index.tsx`. The drawing is optional: an
-  item with none falls back to the emoji the API already sends.
+  `frontend/src/components/art/` and register it in `art/index.tsx`. Add the drawing's bounds to
+  `art/bounds.ts` too (measured with `getBBox()` in a browser), or it is touched by its whole
+  square. Or give it a PNG picture instead of a drawing: `frontend/assets/garden/<id>.png`, then
+  `npm run garden:images` (see `frontend/assets/garden/README.md`). The art is optional: an item with
+  none falls back to the emoji the API already sends.
 - **New exercise type** — add a class in `backend/app/services/generators/` implementing the
   `QuestionGenerator` protocol (`answer_type` `"choice"` or `"text"`) and register it in
   `registry.py`. It appears in `/quiz/modes`, on the home page and in the reward flow automatically.
@@ -1134,20 +1256,22 @@ python live_teaching_check.py http://localhost:3000
 python sync_test.py
 # Statistics: classifying mistakes, recording every graded answer, who sees what.
 python stats_test.py
-# The library from KanjiBase: stable ids across releases, lessons, both languages, archiving.
+# The library from KanjiBase: stable ids across changes, following releases or the latest merge,
+# lessons, both languages, archiving.
 python library_sync_test.py
 # KanjiBase itself (and the combined server), on SQLite by default.
 python -m pytest
 ```
 
 ```bash
-# The device side. check:grading, check:garden, check:builder, check:tags and check:payout need nothing; the rest need the stack up.
+# The device side. check:grading, check:garden, check:garden-images, check:builder, check:tags and check:payout need nothing; the rest need the stack up.
 cd frontend
 npm run check:offline      # all eight below
 npm run check:grading      # TS grading vs the shared fixtures
 npm run check:quiz         # generators + grading invariants, distractor fixtures, the outbox payload
 npm run check:analyzer     # offline furigana vs the server's own analyser
 npm run check:garden       # TS garden rules vs data/care-fixtures.json, and queue replay
+npm run check:garden-images # the PNG garden pictures are registered (npm run garden:images)
 npm run check:sync         # sessions played by the TS engine, re-graded by the real server
 npm run check:builder      # the deck builder's lessons and what ticking them picks
 npm run check:tags         # tag groups and the filter vs data/tag-filter-fixtures.json, names, counts

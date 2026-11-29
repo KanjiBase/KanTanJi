@@ -75,6 +75,25 @@ assert classify_typed("がっこう", "がっこう", 1, word="学校").mistakes
 # Compared with a synonym, the reading cannot be split: the whole word is blamed.
 assert classify_typed("すこ", "すこし", 0.5, word="少し").blamed == ["少"]
 
+# The other kana: a mistake of its own, even for the whole word — every sound
+# in it is right, so it is not "wrong". The other kinds look through the script.
+for typed, expected, word, kinds in [
+    ("てれび", "テレビ", "テレビ", ["wrong_kana"]),
+    ("ガッコウ", "がっこう", "学校", ["wrong_kana"]),
+    ("がっこウ", "がっこう", "学校", ["wrong_kana"]),
+    ("テレヒ", "テレビ", "テレビ", ["dakuten"]),
+    ("てれひ", "テレビ", "テレビ", ["wrong_kana", "dakuten"]),
+    ("コーヒ", "コーヒー", "コーヒー", ["long_vowel"]),
+]:
+    result = classify_typed(typed, expected, 0, word=word)
+    assert result.mistakes == kinds, (typed, expected, result)
+    print(f"{word} typed {typed!r}: {kinds}")
+result = classify_typed("ガッコウ", "がっこう", 0, word="学校", segments=GAKKOU, readings=READINGS)
+assert (result.mistakes, result.blamed) == (["wrong_kana"], ["学", "校"]), result
+assert classify_choice(0, word="テレビ", reading="テレビ", picked_word="てれび", picked_reading="てれび").mistakes == [
+    "same_reading"
+], "sounding alike does not depend on the script"
+
 choice = classify_choice(0, word="学生", reading="がくせい", picked_word="先生", picked_reading="せんせい")
 assert (choice.mistakes, choice.blamed, choice.confused_with) == (["shared_kanji"], ["学", "生"], "先生")
 choice = classify_choice(0, word="橋", reading="はし", picked_word="箸", picked_reading="はし")

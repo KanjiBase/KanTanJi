@@ -149,3 +149,6 @@ class OperationResult(BaseModel):
     submission: SubmissionSummary | None = None
     #: A practice that counted towards the streak: what it did to its day.
     streak: StreakOutcome | None = None
+    #: The id of the chest this practice gave (``data/chests.json``,
+    #: ``for_practice``), or null when it gave none.
+    chest_awarded: str | None = None

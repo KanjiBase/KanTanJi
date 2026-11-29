@@ -16,9 +16,14 @@ kind                    the cell                                  example
 ``small_tsu``           っ left out, added, or another kana for it がくこう / がっこう
 ``small_kana``          ゃゅょぁぃぅぇぉ written large, or reverse  きやく / きゃく
 ``long_vowel``          a vowel (or ー) left out or added          とけ / とけい
+``wrong_kana``          the right kana in the other script        てれび / テレビ
 ``other_reading``       a kanji given another of its readings     なまと / せいと
 ``wrong``               anything else
 ======================  ========================================  ==============
+
+The other kinds look through the script: テ typed for で is still a missing
+dakuten. A word written wholly in the other kana stays ``wrong_kana`` rather
+than becoming ``wrong``, since every sound in it is right.
 
 **Which kanji.** A word's ruby segments (``一<いち>年<ねん>生<せい>``) say which
 part of the reading belongs to which kanji, so a wrong cell blames only the
@@ -52,9 +57,13 @@ TYPED_KINDS = (
     "small_tsu",
     "long_vowel",
     "small_kana",
+    "wrong_kana",
     "blank",
     "wrong",
 )
+#: Kinds that are a whole part of the answer done wrong on purpose, kept even
+#: in an answer that is mostly wrong (see ``_collapse``).
+_DELIBERATE = ("other_reading", "wrong_kana")
 CHOICE_KINDS = ("shared_kanji", "same_reading", "other_choice")
 MISTAKE_KINDS = TYPED_KINDS + CHOICE_KINDS
 
@@ -207,7 +216,8 @@ def classify_typed(
         )
         expected_part = normalise_reading(segment.ruby or segment.text)
         if typed and typed != expected_part and readings is not None and len(chars) == 1:
-            if typed in reading_forms(readings.get(chars[0], [])):
+            # The readings are in hiragana; one typed in katakana is still one.
+            if to_hiragana(typed) in reading_forms(readings.get(chars[0], [])):
                 kinds = [
                     "other_reading" if owner == index and kind else kind
                     for kind, owner in zip(kinds, cell_owner)
@@ -230,13 +240,14 @@ def _collapse(kinds: list[str | None], expected: str) -> list[str | None]:
 
     Reading single cells only makes sense for a near miss: in やま for がっこう
     the っ is not a "small っ" mistake, the whole answer is another word.
-    Another reading of a kanji is kept, since that is a whole part read wrong
-    on purpose.
+    Another reading of a kanji, and kana in the other script, are kept: the
+    first is a whole part read wrong on purpose, the second gets every sound
+    right (てれび for テレビ is not another word).
     """
-    slips = sum(1 for kind in kinds if kind and kind != "other_reading")
+    slips = sum(1 for kind in kinds if kind and kind not in _DELIBERATE)
     if slips * 2 <= len(expected):
         return kinds
-    return ["wrong" if kind and kind != "other_reading" else kind for kind in kinds]
+    return ["wrong" if kind and kind not in _DELIBERATE else kind for kind in kinds]
 
 
 def _cell_kinds(cells: list[DiffCell]) -> list[str | None]:
@@ -261,6 +272,11 @@ def _cell_kinds(cells: list[DiffCell]) -> list[str | None]:
 
 
 def _substitution(expected: str, actual: str) -> str:
+    # The sound first, whatever the script: テ for で is a missing dakuten.
+    expected, actual = to_hiragana(expected), to_hiragana(actual)
+    if expected == actual:
+        # The same kana, written in the other script.
+        return "wrong_kana"
     if "っ" in (expected, actual):
         # っ for つ, or for the く of 学 in 学校 (がっこう): the doubled consonant.
         return "small_tsu"
@@ -272,7 +288,8 @@ def _substitution(expected: str, actual: str) -> str:
 
 
 def _one_sided(char: str, before: str | None) -> str:
-    """A character left out of, or added to, the answer."""
+    """A character left out of, or added to, the answer (in either script)."""
+    char, before = to_hiragana(char), to_hiragana(before) if before else before
     if char == "っ":
         return "small_tsu"
     if char in _SMALL:
@@ -333,11 +350,16 @@ def classify_choice(
         return Classified(["other_choice"], blamed)
     if set(kanji_of(word)) & set(kanji_of(picked_word)):
         kind = "shared_kanji"
-    elif reading and picked_reading and normalise_reading(reading) == normalise_reading(picked_reading):
+    elif reading and picked_reading and _sound(reading) == _sound(picked_reading):
         kind = "same_reading"
     else:
         kind = "other_choice"
     return Classified([kind], blamed, picked_word)
+
+
+def _sound(reading: str) -> str:
+    """A reading as it sounds: the script does not matter for sounding alike."""
+    return to_hiragana(normalise_reading(reading))
 
 
 def _unique(items: Iterable[str]) -> list[str]:

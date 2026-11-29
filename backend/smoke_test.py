@@ -49,9 +49,12 @@ from app.services.kana import (
     contains_kanji,
     diff_readings,
     is_kanji,
+    is_typable_reading,
     is_typable_word,
     normalise_reading,
+    optional_forms,
 )
+from app.services.sync_service import _eligible, _grade as sync_grade
 from app.services.quiz_service import QuizService
 # Only to check the CSV reader against KanjiBase's reading of the same sheets.
 from kanjibase.importers.sheet_rows import parse_sheets
@@ -86,9 +89,10 @@ for raw in CASES:
 # The same cases are checked against the TypeScript port by
 # `frontend/scripts/check-grading.mts`. Practice runs offline, so these rules
 # exist in two languages; sharing the fixtures is what stops them drifting.
-FIXTURES = json.loads(
+GRADING = json.loads(
     (settings.data_dir / "grading-fixtures.json").read_text(encoding="utf-8")
-)["cases"]
+)
+FIXTURES = GRADING["cases"]
 
 print(f"\n--- reading comparison ({len(FIXTURES)} shared fixtures) ---")
 for case in FIXTURES:
@@ -101,6 +105,21 @@ for case in FIXTURES:
     print(f"{typed:<14} vs {expected:<10} distance={distance:<2} credit={credit:<4} {marks}")
     assert distance == case["distance"], (typed, expected, distance, case["distance"])
     assert credit == case["credit"], (typed, expected, credit, case["credit"])
+
+# A word with an optional part, (お)みず: both forms, and both right. Shared
+# with check-grading.mts like the cases above.
+print(
+    f"\n--- optional parts ({len(GRADING['optional'])} words, "
+    f"{len(GRADING['optional_grading'])} answers, shared fixtures) ---"
+)
+for case in GRADING["optional"]:
+    forms, typable = optional_forms(case["text"]), is_typable_reading(case["text"])
+    print(f"{case['text']:<12} → {' / '.join(forms):<24} typable={typable}")
+    assert forms == case["forms"] and typable == case["typable"], (case, forms, typable)
+for case in GRADING["optional_grading"]:
+    grade = answer_matching.grade_reading(case["typed"], case["reading"])
+    print(f"{case['typed']:<8} for {case['reading']:<10} credit={grade.credit} shown={grade.compared_with}")
+    assert (grade.credit, grade.compared_with) == (case["credit"], case["compared"]), (case, grade)
 
 # ---------------------------------------------------------- distractors ----
 # The rule that picks look-alike wrong options, checked against the same cases
@@ -222,7 +241,10 @@ ACCEPTED = [
 ]
 for typed, credit, matched_by, shown in [
     ("学生", FULL_CREDIT, "model", "学生"),
-    ("ガクセイ", FULL_CREDIT, "kana", "がくせい"),
+    ("がくせい", FULL_CREDIT, "kana", "がくせい"),
+    # The other script is a mistake, in a test as in practice.
+    ("ガクセイ", 0.0, "model", "学生"),
+    ("がくせイ", PARTIAL_CREDIT, "kana", "がくせい"),
     (" 生徒 ", FULL_CREDIT, "accepted", "生徒"),
     ("がく生", FULL_CREDIT, "pattern", "学生"),  # full-width brackets work as brackets
     ("First-year  student", FULL_CREDIT, "pattern", "学生"),  # case and spacing folded
@@ -442,14 +464,17 @@ async def _check_grading() -> None:
         for question in written:
             item = question.prompt
             assert question.prompt_kind == "meaning" and question.prompt_meaning
-            key = dict(model=item.reading, accepted=question.accepted_answers)
+            key = dict(model=question.expected_text or "", accepted=question.accepted_answers)
 
             def credit(typed: str) -> float:
                 return answer_matching.grade_typed(typed, key["model"], accepted=key["accepted"]).credit
 
-            assert credit(item.reading) == FULL_CREDIT, item.surface
+            # A word with an optional part, (お)みず, is right both ways.
+            for form in optional_forms(item.reading):
+                assert credit(form) == FULL_CREDIT, (item.surface, form)
             if contains_kanji(item.surface):
-                assert credit(item.surface) == FULL_CREDIT, item.surface
+                for form in optional_forms(item.surface):
+                    assert credit(form) == FULL_CREDIT, (item.surface, form)
         print(f"imi_to_reading: {len(written)} questions; reading and kanji both accepted")
 
         # Words with no kanji: the deck's kana section, never counted as a
@@ -527,8 +552,47 @@ async def _check_grading() -> None:
         assert credit_for_question(chotto, "すこし") == FULL_CREDIT, "a synonym is right"
         assert credit_for_question(chotto, "ちょと") == PARTIAL_CREDIT
         assert credit_for_question(chotto, "とても") == 0.0
-        assert credit_for_question(terebi, "てれび") == FULL_CREDIT, "typed in hiragana"
-        print("kana words written: exact, a synonym, one off (½), katakana typed in hiragana")
+        assert credit_for_question(terebi, "テレビ") == FULL_CREDIT, "typed in katakana"
+        assert credit_for_question(terebi, "てれび") == 0.0, "hiragana for a katakana word is a mistake"
+        assert credit_for_question(terebi, "テレび") == PARTIAL_CREDIT, "one kana in the other script"
+        print("kana words written: exact, a synonym, one off (½); katakana must be typed as katakana")
+
+        # A word with an optional part: (お)水, said おみず or みず. Both written
+        # exercises ask it (they used to leave it out), and it is right both
+        # ways, on the server and when a device's practice is graded on sync.
+        omizu = VocabItem(
+            id="opt-omizu",
+            deck_id=deck.id,
+            kanji="水",
+            tango_raw="(お)水＜みず＞",
+            surface="(お)水",
+            reading="(お)みず",
+            segments=[RubySegment(text="(お)"), RubySegment(text="水", ruby="みず")],
+            imi="voda",
+        )
+        only_water = deck.model_copy(update={"entries": [KanjiEntry(kanji="水", vocab=[omizu])]})
+        one = GeneratorContext(question_count=1, choice_count=4, rng=random.Random(1))
+        asked = [
+            *TangoToReadingGenerator().generate(only_water, one),
+            *ImiToReadingGenerator().generate(only_water, one),
+        ]
+        assert len(asked) == 2, asked
+        expected_credit = {"おみず": FULL_CREDIT, "みず": FULL_CREDIT, "おみ": PARTIAL_CREDIT, "すし": 0.0}
+        for question in asked:
+            assert question.expected_text == "おみず", question.expected_text
+            for typed, want in expected_credit.items():
+                assert credit_for_question(question, typed) == want, (question.expected_text, typed)
+        written_question = asked[1]
+        assert credit_for_question(written_question, "お水") == FULL_CREDIT
+        assert credit_for_question(written_question, "水") == FULL_CREDIT
+        for mode in ("tango_to_reading", "imi_to_reading"):
+            assert omizu.id in _eligible(only_water, mode), mode
+            for typed, want in expected_credit.items():
+                got, _ = sync_grade(omizu, mode, None, typed, pool=[omizu])
+                assert got == want, (mode, typed, got)
+            assert sync_grade(omizu, mode, None, "", pool=[omizu]) == (0.0, "おみず"), mode
+        assert sync_grade(omizu, "tango_to_reading", None, "みず")[1] == "みず", "the form typed is shown"
+        print("(お)水: asked in both written exercises; おみず and みず both right, here and on sync")
 
 
 asyncio.run(check_grading())
@@ -647,7 +711,12 @@ from app.services.garden_catalogue import (  # noqa: E402
     load_catalogue,
     parse_drop_rates,
 )
-from app.services.garden_service import chests_from_days, classify_practice, pick_drop  # noqa: E402
+from app.services.garden_service import (  # noqa: E402
+    chests_from_days,
+    classify_practice,
+    earns_practice_chest,
+    pick_drop,
+)
 
 # The catalogue: every item has a rarity, and the drop rates sit next to the prices.
 catalogue = load_catalogue(settings.plants_path)
@@ -715,9 +784,14 @@ for case in streak["days"]:
 for case in streak["chests"]:
     days = [datetime.fromisoformat(day).date() for day in case["days"]]
     assert chests_from_days(days, rules["streak_days"]) == case["chests"], case
+for case in streak["practice_chests"]:
+    earns = earns_practice_chest(
+        case["score"], case["max_score"], min_questions=rules["streak_min_questions"], min_ratio=case["min_ratio"]
+    )
+    assert earns == case["earns"], case
 print(
     f"  shared streak fixtures: {len(streak['practices'])} practices, {len(streak['days'])} days, "
-    f"{len(streak['chests'])} chest cases agree"
+    f"{len(streak['chests'])} chest cases, {len(streak['practice_chests'])} practice chest cases agree"
 )
 # Adding a day never takes a chest away, whatever order the days arrive in.
 pool = [datetime(2026, 10, 1).date() + timedelta(days=i) for i in range(40) if i % 9 != 4]

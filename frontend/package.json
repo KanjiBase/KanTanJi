@@ -8,6 +8,7 @@
     "@react-native-community/netinfo": "12.0.1",
     "expo": "~57.0.30",
     "expo-build-properties": "~57.0.22",
+    "expo-font": "~57.0.4",
     "expo-sqlite": "~57.0.4",
     "expo-status-bar": "~57.0.1",
     "expo-system-ui": "~57.0.4",
@@ -38,7 +39,9 @@
     "check:tags": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-tags.mts",
     "check:payout": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-payout.mts",
     "check:pwa": "node scripts/check-pwa.cjs",
-    "check:offline": "npm run check:grading && npm run check:quiz && npm run check:analyzer && npm run check:garden && npm run check:sync && npm run check:builder && npm run check:tags && npm run check:payout",
+    "garden:images": "node scripts/garden-images.mjs",
+    "check:garden-images": "node scripts/garden-images.mjs --check",
+    "check:offline": "npm run check:grading && npm run check:quiz && npm run check:analyzer && npm run check:garden && npm run check:garden-images && npm run check:sync && npm run check:builder && npm run check:tags && npm run check:payout",
     "art:preview": "node scripts/render-art.cjs",
     "pwa:icons": "node scripts/make-pwa-icons.cjs"
   },

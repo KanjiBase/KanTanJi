@@ -2,16 +2,20 @@ import React from 'react';
 import { StyleSheet, Text } from 'react-native';
 
 import { useI18n } from '../i18n';
+import { kanjibaseKanjiUrl } from '../lib/kanjibase';
 import { sortTags, tagName } from '../lib/tags';
 import { useTheme } from '../theme';
 import type { KanjiEntry, VocabItem } from '../types';
 import Button from './Button';
 import Dialog from './Dialog';
+import KanjiBaseLink from './KanjiBaseLink';
 import WordChecklist from './WordChecklist';
 
 type Props = {
   /** The kanji whose words are open; null when closed. */
   entry: KanjiEntry | null;
+  /** The kanji is KanjiBase's: a pencil in the corner opens its record there. */
+  fromKanjiBase?: boolean;
   isSelected: (item: VocabItem) => boolean;
   onToggleWord: (item: VocabItem) => void;
   /** Take all of its words, or drop them all. */
@@ -20,7 +24,14 @@ type Props = {
 };
 
 /** A kanji's words in the deck builder, to pick one by one. */
-export default function WordPickerDialog({ entry, isSelected, onToggleWord, onToggleAll, onClose }: Props) {
+export default function WordPickerDialog({
+  entry,
+  fromKanjiBase = false,
+  isSelected,
+  onToggleWord,
+  onToggleAll,
+  onClose,
+}: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
   const words = entry?.vocab ?? [];
@@ -34,6 +45,11 @@ export default function WordPickerDialog({ entry, isSelected, onToggleWord, onTo
       title={entry?.kanji ?? ''}
       subtitle={readings || undefined}
       onClose={onClose}
+      headerAction={
+        entry && entry.kanji && fromKanjiBase ? (
+          <KanjiBaseLink url={kanjibaseKanjiUrl(entry.kanji)} label={t('kanjibase.open', { name: entry.kanji })} />
+        ) : undefined
+      }
       footer={
         <>
           <Button

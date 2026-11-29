@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { DEFAULT_RULES } from '../src/offline/garden.ts';
-import { containsKanji, entryLabel, isKanaEntry } from '../src/offline/kana.ts';
+import { containsKanji, entryLabel, isKanaEntry, optionalForms } from '../src/offline/kana.ts';
 import { payoutRules } from '../src/offline/payout.ts';
 import { buildOfflineSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
 import {
@@ -246,9 +246,11 @@ async function main(): Promise<void> {
     'every prompt actually contains kanji',
   );
 
-  // Grading the exact reading, one character off, and nonsense.
+  // Grading the exact reading, one character off, and nonsense. A reading
+  // with an optional part, (お)みず, is typed as its full form, おみず.
+  const fullReading = (vocabId: string) => optionalForms(vocabById.get(vocabId)?.reading ?? '')[0] ?? '';
   const first = typed.questions[0];
-  const truth = vocabById.get(first.prompt.vocab_id)?.reading ?? '';
+  const truth = fullReading(first.prompt.vocab_id);
   const exact = gradeOffline(typed.id, first.id, { text: truth });
   check(exact.score === 1 && exact.is_correct, `exact reading scores 1 (${first.prompt.surface} = ${truth})`);
   check(exact.expected_text === truth, 'expected_text is revealed after answering');
@@ -256,7 +258,7 @@ async function main(): Promise<void> {
   check(exact.submission === null, 'nothing is filed on the device — that happens on sync');
 
   const second = typed.questions[1];
-  const truth2 = vocabById.get(second.prompt.vocab_id)?.reading ?? '';
+  const truth2 = fullReading(second.prompt.vocab_id);
   const nearMiss = truth2.slice(0, -1) + (truth2.endsWith('あ') ? 'い' : 'あ');
   const half = gradeOffline(typed.id, second.id, { text: nearMiss });
   check(half.score === 0.5, `one character off scores 0.5 (${nearMiss} vs ${truth2})`);
@@ -279,7 +281,7 @@ async function main(): Promise<void> {
   // (`data/practice-payout-fixtures.json` has the rules in full).
   const rules = payoutRules(DEFAULT_RULES);
   const paid = buildOfflineSession(deck, 'tango_to_reading', 5, 4, { payout: rules });
-  const readingOf = (q: (typeof paid.questions)[number]) => vocabById.get(q.prompt.vocab_id)?.reading ?? '';
+  const readingOf = (q: (typeof paid.questions)[number]) => fullReading(q.prompt.vocab_id);
   const [p1, p2, p3, p4, p5] = paid.questions;
   const r1 = gradeOffline(paid.id, p1.id, { text: readingOf(p1) });
   const r2 = gradeOffline(paid.id, p2.id, { text: readingOf(p2) });
@@ -408,9 +410,20 @@ async function main(): Promise<void> {
   const byVocab = new Map(deck.entries.flatMap((entry) => entry.vocab).map((item) => [item.id, item]));
   const writtenCredits = written.questions.map((question, index) => {
     const item = byVocab.get(question.prompt.vocab_id)!;
-    const answer = [item.reading, item.surface, item.reading.slice(0, -1) + 'ぬ'][index % 3];
+    // As a learner would write it: (お)水 is お水 or 水, never with its brackets.
+    const reading = optionalForms(item.reading)[0];
+    // One kana off: the last one changed (いぬ must not stay いぬ).
+    const nearMiss = reading.slice(0, -1) + (reading.endsWith('ぬ') ? 'ね' : 'ぬ');
+    const answer = [reading, optionalForms(item.surface)[0], nearMiss][index % 3];
     const result = gradeOffline(written.id, question.id, { text: answer });
-    return { index, credit: result.score, word: result.answer_word?.surface === item.surface, item };
+    return {
+      index,
+      credit: result.score,
+      word: result.answer_word?.surface === item.surface,
+      // A course's word is KanjiBase's: once answered, the result names it.
+      kanjibase: Boolean(item.kb_entity_id) && result.kb_entity_id === item.kb_entity_id,
+      item,
+    };
   });
   check(
     writtenCredits.every(({ index, credit, item }) =>
@@ -419,6 +432,10 @@ async function main(): Promise<void> {
     `the reading and the kanji are right, one kana off is half (${writtenCredits.map((c) => c.credit).join(' ')})`,
   );
   check(writtenCredits.every((c) => c.word), 'the answer reveals the word that was asked for');
+  check(
+    writtenCredits.every((c) => c.kanjibase),
+    'and names its KanjiBase word, for the link to it',
+  );
   const writtenOp = finishedOperation(written.id) as Record<string, any> | null;
   check(
     writtenOp?.mode === 'imi_to_reading' &&
@@ -509,7 +526,12 @@ async function main(): Promise<void> {
   const chotto = kanaWritten.questions.find((q) => q.prompt.meaning === 'trochu, chvilku')!;
   const terebi = kanaWritten.questions.find((q) => q.prompt.meaning === 'televize')!;
   check(gradeOffline(kanaWritten.id, chotto.id, { text: 'すこし' }).score === 1, 'a synonym is right (すこし for ちょっと)');
-  check(gradeOffline(kanaWritten.id, terebi.id, { text: 'てれび' }).score === 1, 'テレビ typed in hiragana is right');
+  // The other script is a mistake: テレビ must be typed in katakana.
+  const wrongScript = gradeOffline(kanaWritten.id, terebi.id, { text: 'てれび' });
+  check(wrongScript.score === 0 && wrongScript.expected_text === 'テレビ', 'テレビ typed in hiragana is wrong');
+  const again = buildOfflineSession(withKana, 'imi_to_reading', 600, 4);
+  const terebiAgain = again.questions.find((q) => q.prompt.meaning === 'televize')!;
+  check(gradeOffline(again.id, terebiAgain.id, { text: 'テレビ' }).score === 1, 'テレビ typed in katakana is right');
 
   // ------------------------------------------------------------ safety ----
   console.log('\n--- safety ---');
