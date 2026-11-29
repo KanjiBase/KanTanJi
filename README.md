@@ -211,9 +211,15 @@ becomes one library deck, with its **lessons as sections**:
   language: by default the app's own, but English UI with Czech meanings (or the reverse) works too.
   Practice is graded in the language it was shown in.
 
-**Only releases reach students.** The app polls KanjiBase's catalogue (every 15 minutes by default)
-and applies a course only when a new release has been tagged there. Content edits therefore arrive
-in deliberate, reviewed batches.
+**Every merge reaches students.** The app polls KanjiBase (every 15 minutes by default) and applies
+a course whenever something new has been merged there, so a reviewed edit reaches students within
+about a quarter of an hour, with no release needed. KanjiBase's app endpoints serve only its latest
+release, so the app builds the course itself from KanjiBase's latest data (`GET /export`) with
+KanjiBase's own code, unchanged: the result is the document KanjiBase's `app.json` would serve for
+that revision (`backend/app/services/kanjibase_latest.py`, checked by `library_sync_test.py`). The
+3 MB export is downloaded only when something new was merged. `KANTANJI_KANJIBASE_FOLLOW=release`
+brings back the old way, where only tagged releases reach students, in deliberate batches.
+KanjiBase's downloads (PDF, Anki) follow its releases either way.
 
 **Nothing built on the library breaks when it changes.** A KanjiBase word maps to the same row id on
 every sync (derived from its KanjiBase id), so an edit updates it **in place**. Learners' custom
@@ -226,7 +232,8 @@ python -m app.cli sync-library [--force]     # sync now instead of waiting for t
 python dev_seed_kanjibase.py --password …    # development: load the sample course into KanjiBase
 ```
 
-`GET /api/v1/admin/library` shows each library deck's release and what the last sync did, and
+`GET /api/v1/admin/library` shows what the library follows, the KanjiBase revision (and release, if it
+is one) each library deck was synced from and what the last sync did, and
 `POST /api/v1/admin/library/sync` syncs on demand (admins only).
 
 There is **no other source**: the old `data/decks/*.json` deck is gone, and the library decks it
@@ -283,7 +290,7 @@ A word may carry **tags**, all optional. They come in groups:
 | Other | anything else: KanjiBase's free tags, a deck's own (*food*) | as written |
 
 - **From KanjiBase:** a word's grammar labels and its tags (lists and free ones) arrive with the
-  library as one list, at every release. Names follow the rule in the table, so a tag added or
+  library as one list, at every sync. Names follow the rule in the table, so a tag added or
   renamed in KanjiBase shows up with no change here. KanjiBase also tags **kanji** (their JLPT
   and WaniKani level): the deck builder shows them on each kanji and finds kanji by them.
 - **Your own decks** can have any tag besides, from a file or typed in the editors. KanjiBase's
@@ -355,11 +362,11 @@ in it — and the words without kanji — **editable in place**:
   search, 20 kanji per page.
 
 **Matching against KanjiBase.** The preview also compares every kanji with the library, which is
-KanjiBase's released, reviewed data, and shows KanjiBase's readings, meaning and words **next to
+KanjiBase's reviewed data as last synced, and shows KanjiBase's readings, meaning and words **next to
 the file's** for each one it has — also where they are the same. For readings and meaning, a
 *Mine / KanjiBase* switch:
 - **KanjiBase**: nothing is copied; the deck keeps none of its own for that kanji and shows
-  KanjiBase's, following later releases. The default where the file's are the same or missing;
+  KanjiBase's, following its later changes. The default where the file's are the same or missing;
 - **Mine**: the fields, as edited, are the deck's own. The default where the file's differ.
   *Copy into mine* fills the fields with KanjiBase's, to edit from there.
 
@@ -373,7 +380,7 @@ that deck; the shared kanji rows are KanjiBase's, written only by the library sy
 overwrite them, changing the library's readings for every user.)
 
 The shared library is no longer reachable this way: it comes only from KanjiBase, where content is
-reviewed and released. `as_library` is refused with 403 for everyone, administrators included,
+reviewed. `as_library` is refused with 403 for everyone, administrators included,
 rather than leaving a second, unreviewed way into the library.
 
 ### Offline-first
@@ -613,7 +620,7 @@ docker compose --profile app up --build
 (Set `COMPOSE_PROFILES=app` in your shell to drop the flag.) Then open **http://localhost:3000**. The backend waits for Postgres, runs both parts' migrations,
 seeds the garden catalogue and the demo accounts, and starts serving.
 
-**The library starts empty**: it comes from KanjiBase releases. On a fresh development stack, give
+**The library starts empty**: it comes from KanjiBase. On a fresh development stack, give
 KanjiBase an admin on first start and load the sample course:
 
 ```bash
@@ -819,7 +826,7 @@ A deck is one of three kinds:
 
 | Kind | Owns rows | Visible to | Created by |
 | ---- | --------- | ---------- | ---------- |
-| `library` | yes | everyone | the KanjiBase sync, one deck per released course |
+| `library` | yes | everyone | the KanjiBase sync, one deck per published course |
 | `personal` | yes | its owner | `POST /decks/import` |
 | `custom` | no — references one or more library / personal decks | its owner | the deck builder |
 
@@ -854,7 +861,7 @@ is lossless — exporting and re-importing reproduces the same rows.
 
 ```bash
 cd backend
-python -m app.cli sync-library [--force]  # update the library from KanjiBase's latest release
+python -m app.cli sync-library [--force]  # update the library from KanjiBase now
 python -m app.cli seed                    # the garden catalogue and the demo accounts
 python -m app.cli export <deck> -o out.json
 python -m app.cli decks [--json]          # list what is in the database
@@ -1084,15 +1091,17 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
 | `KANTANJI_MAX_ANALYZE_LENGTH` | `5000` | Reader input limit |
 | `KANTANJI_LIBRARY_SYNC_ENABLED` | `true` | The background library sync (off only in the test suites, which sync themselves) |
 | `KANTANJI_KANJIBASE_URL` | `http://localhost:8000/db/api/v1` | KanjiBase's API; the default is the same server |
-| `KANTANJI_KANJIBASE_POLL_SECONDS` | `900` | How often to look for a new release |
-| `KANTANJI_KANJIBASE_REQUIRE_RELEASE` | `true` | Only sync tagged releases (`false`: latest data while nothing is released) |
+| `KANTANJI_KANJIBASE_FOLLOW` | `latest` | What the library follows: `latest`, every merged change, or `release`, only tagged releases |
+| `KANTANJI_KANJIBASE_POLL_SECONDS` | `900` | How often to look for new merges (or a new release) |
+| `KANTANJI_KANJIBASE_REQUIRE_RELEASE` | `true` | With `FOLLOW=release`: only sync tagged releases (`false`: latest data while nothing is released) |
 | `KANTANJI_LIBRARY_PRIMARY_LANGUAGE` | `cs` | Which meaning fills the single `imi` field older clients read |
 
 ---
 
 ## Extending the app
 
-- **New deck** — create and release the course in KanjiBase; the next sync brings it in.
+- **New deck** — create the course in KanjiBase and merge it; the next sync brings it in (with
+  `KANTANJI_KANJIBASE_FOLLOW=release`, release it too).
 - **New plant or animal** — add an entry to `data/plants.json` and reseed, then draw it in
   `frontend/src/components/art/` and register it in `art/index.tsx`. The drawing is optional: an
   item with none falls back to the emoji the API already sends.
@@ -1218,7 +1227,8 @@ python live_teaching_check.py http://localhost:3000
 python sync_test.py
 # Statistics: classifying mistakes, recording every graded answer, who sees what.
 python stats_test.py
-# The library from KanjiBase: stable ids across releases, lessons, both languages, archiving.
+# The library from KanjiBase: stable ids across changes, following releases or the latest merge,
+# lessons, both languages, archiving.
 python library_sync_test.py
 # KanjiBase itself (and the combined server), on SQLite by default.
 python -m pytest

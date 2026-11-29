@@ -12,6 +12,11 @@ word's importance level:
    have) and apply it in one transaction (``LibraryRepository.apply_course``).
 3. Archive library decks whose course left the catalogue.
 
+That is ``kanjibase_follow = "release"``. The default, ``"latest"``, takes every
+merged change without waiting for a release: the same steps, but with the
+course documents built from KanjiBase's latest data
+(:mod:`app.services.kanjibase_latest`).
+
 It talks to KanjiBase over HTTP even when both run in the same process. That
 keeps the two parts coupled only by a documented API — KanjiBase can move to
 its own server by changing one URL — at the price of having to wait until the
@@ -44,7 +49,10 @@ class LibrarySyncError(Exception):
 
 
 class KanjiBaseClient:
-    """The two KanjiBase endpoints the library needs."""
+    """The two KanjiBase endpoints the library needs, at the latest release."""
+
+    #: Whether it serves the latest merge rather than the latest release.
+    follows_latest = False
 
     def __init__(self, base_url: str, client: httpx.AsyncClient | None = None) -> None:
         self._base = base_url.rstrip("/")
@@ -61,10 +69,12 @@ class KanjiBaseClient:
             await self._client.aclose()
             self._client = None
 
-    async def _get(self, path: str, headers: dict[str, str] | None = None) -> httpx.Response:
+    async def _get(
+        self, path: str, headers: dict[str, str] | None = None, params: dict[str, Any] | None = None
+    ) -> httpx.Response:
         assert self._client is not None, "use KanjiBaseClient as an async context manager"
         try:
-            response = await self._client.get(f"{self._base}{path}", headers=headers or {})
+            response = await self._client.get(f"{self._base}{path}", headers=headers or {}, params=params)
         except httpx.HTTPError as exc:
             raise LibrarySyncError(f"KanjiBase is unreachable at {self._base}: {exc}") from exc
         if response.status_code not in (200, 304):
@@ -99,10 +109,20 @@ class SyncSummary:
 LAST_SUMMARY: SyncSummary | None = None
 
 
+def client_for(settings: Settings) -> KanjiBaseClient:
+    """The client ``kanjibase_follow`` asks for."""
+    if settings.kanjibase_follow == "latest":
+        # Imported here: only this mode needs KanjiBase's own code.
+        from app.services.kanjibase_latest import LatestKanjiBaseClient
+
+        return LatestKanjiBaseClient(settings.kanjibase_url)
+    return KanjiBaseClient(settings.kanjibase_url)
+
+
 class LibrarySync:
     def __init__(self, settings: Settings, client: KanjiBaseClient | None = None) -> None:
         self._settings = settings
-        self._client = client or KanjiBaseClient(settings.kanjibase_url)
+        self._client = client or client_for(settings)
 
     async def run(self, *, force: bool = False) -> SyncSummary:
         """One sync. ``force`` re-applies every course even if its release is unchanged."""
@@ -124,7 +144,7 @@ class LibrarySync:
         if summary.revision_id is None:
             summary.skipped = "KanjiBase has no content yet."
             return
-        if summary.release is None and self._settings.kanjibase_require_release:
+        if summary.release is None and self._settings.kanjibase_require_release and not client.follows_latest:
             summary.skipped = "KanjiBase has not tagged a release yet."
             return
 
@@ -160,7 +180,8 @@ class LibrarySync:
             summary.archived = await library.archive_missing(set(published))
 
         logger.info(
-            "Library synced from KanjiBase release %s: %d course(s) updated, %d unchanged, %d archived",
+            "Library synced from KanjiBase revision %s (release %s): %d course(s) updated, %d unchanged, %d archived",
+            summary.revision_id,
             summary.release,
             len(summary.courses),
             len(summary.unchanged),
