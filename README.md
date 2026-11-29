@@ -53,9 +53,10 @@ a word gets no furigana toggle.
 
 The wrong options are **look-alikes**, not random words: words sharing a kanji come first (火曜日
 among 月曜日, 水曜日, 日曜日), then words of the same kind (a verb among verbs). A wrong option never
-means the same as the answer, so there is always exactly one right one. The rule lives in
-`backend/app/services/generators/similarity.py` and its port `frontend/src/offline/similarity.ts`,
-held together by `data/distractor-fixtures.json`.
+means the same as the answer, so there is always exactly one right one. Sharing one sense counts
+as meaning the same ("účel, cíl" / "cíl, záměr"), and notes such as [uči] / [soto] do not tell
+meanings apart. The rule lives in `backend/app/services/generators/similarity.py` and its port
+`frontend/src/offline/similarity.ts`, held together by `data/distractor-fixtures.json`.
 
 After each answer the right one is shown, the last question included: the results only open on
 *See results*. On a computer, **Space** does the same as the Next button (except while typing in
