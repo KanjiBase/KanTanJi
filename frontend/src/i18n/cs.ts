@@ -392,6 +392,14 @@ export const cs: Dictionary = {
   'garden.needMoreBody':
     'Každý bod získaný při procvičování vynese 10 bambusů — a čtení, které se liší jen o jeden znak, vynese polovinu.',
   'garden.practiseNow': 'Procvičovat',
+  'garden.fullscreen': 'Zobrazit zahradu na celou obrazovku',
+  'garden.fullscreenClose': 'Zavřít celou obrazovku',
+  'garden.turnView': 'Otočit zobrazení',
+  'garden.addItem': 'Přidat něco',
+  'garden.cancelPlacing': 'Zrušit umísťování',
+  'garden.trayItem': '{name}, {cost} bambusu',
+  'garden.fullscreenSelected': 'Vybráno: {name} — přetáhněte, nebo použijte tlačítka.',
+  'garden.emptySceneFullscreen': 'Prázdný kus země.\nVyberte něco tlačítkem pro přidání a klepnutím sem to umístěte.',
 
   'classes.title': 'Třídy',
   'classes.teacherSubtitle': 'Veďte třídu, sdílejte balíčky a zadávejte úkoly.',

@@ -478,13 +478,27 @@ decorations and animals. Removing something refunds half its price.
 it, and move it in front of or behind its neighbours. Positions are stored as fractions of the scene
 rather than pixels, so a layout you built on a phone looks the same on a desktop window. Because
 pieces stack, they are designed to compose — the lotus and the koi draw no water of their own, so you
-place them on top of a pond.
+place them on top of a pond. While something is ready to place, a tap goes through the items to the
+ground, so a koi tapped onto a pond lands on it.
+
+- **Each item is touched by its drawing, not its square.** An item's touch area is the drawing's
+  own bounds plus 5 px all round (`art/bounds.ts`), so a sparrow standing in front of a pine no
+  longer hides it. An animal's idle hop or swim carries its touch area along.
+- **A dragged item stays under the finger** and stays where it is let go, even while the last move
+  is still syncing.
+- **Full screen on a phone.** The scene's corner button opens the garden on the whole screen, in
+  landscape. On a phone held upright the view is drawn turned, to read with the phone on its side,
+  rotation lock or not. If the phone turns the page itself, the turning stops; a button turns it back
+  upright. Everything editable on the page works there too: a rail of buttons resizes, restacks and
+  removes the selected item, and *Add* opens a strip of the shelf and the shop.
+- The chests sit under the garden, so what comes out of one is placed in view.
 
 Four **grounds** to build on: dirt, grass, moss and sand (sand comes raked, karesansui-style).
 
-Eighteen shop items, each with its own **illustration** rather than an emoji: a pruned pine, a maple
-turning, a stone lantern, a kadomatsu, a torii gate — and six **animals** that idle on a loop, a
-sparrow hopping, a dragonfly hovering, a koi drifting, a cat and a deer swaying.
+Twenty-two shop items, each with its own **illustration** rather than an emoji: a pruned pine, a
+maple turning, a grove of grown bamboo, a waterfall pouring into its own pool, a stone lantern, a
+kadomatsu, a torii gate. There are also eight **animals** that idle on a loop: a sparrow hopping, a
+dragonfly hovering, a koi drifting, and a cat, a shiba, a deer and a panda swaying.
 
 #### The garden notices whether you practise
 
@@ -1103,8 +1117,9 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
 - **New deck** — create the course in KanjiBase and merge it; the next sync brings it in (with
   `KANTANJI_KANJIBASE_FOLLOW=release`, release it too).
 - **New plant or animal** — add an entry to `data/plants.json` and reseed, then draw it in
-  `frontend/src/components/art/` and register it in `art/index.tsx`. The drawing is optional: an
-  item with none falls back to the emoji the API already sends.
+  `frontend/src/components/art/` and register it in `art/index.tsx`. Add the drawing's bounds to
+  `art/bounds.ts` too (measured with `getBBox()` in a browser), or it is touched by its whole
+  square. The drawing is optional: an item with none falls back to the emoji the API already sends.
 - **New exercise type** — add a class in `backend/app/services/generators/` implementing the
   `QuestionGenerator` protocol (`answer_type` `"choice"` or `"text"`) and register it in
   `registry.py`. It appears in `/quiz/modes`, on the home page and in the reward flow automatically.

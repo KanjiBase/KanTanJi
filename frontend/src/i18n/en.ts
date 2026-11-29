@@ -393,6 +393,14 @@ export const en = {
   'garden.needMoreBody':
     'Every point you score in a practice exercise pays 10 bamboo — and a reading that is only one character off still earns you half of that.',
   'garden.practiseNow': 'Practise now',
+  'garden.fullscreen': 'Show the garden full screen',
+  'garden.fullscreenClose': 'Close full screen',
+  'garden.turnView': 'Turn the view',
+  'garden.addItem': 'Add something',
+  'garden.cancelPlacing': 'Cancel placing',
+  'garden.trayItem': '{name}, {cost} bamboo',
+  'garden.fullscreenSelected': '{name} selected — drag it, or use the buttons.',
+  'garden.emptySceneFullscreen': 'An empty patch of ground.\nPick something with the add button, then tap here to place it.',
 
   'classes.title': 'Classes',
   'classes.teacherSubtitle': 'Run a class, share decks and set homework.',

@@ -2,11 +2,11 @@ import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, Text } from 'react-native';
 import Svg, { Defs, FeColorMatrix, Filter, G } from 'react-native-svg';
 
-import { Cat, Deer, Dragonfly, Frog, Koi, MOTION, Sparrow } from './animals';
+import { Cat, Deer, Dog, Dragonfly, Frog, Koi, MOTION, Panda, Sparrow } from './animals';
 import { Kadomatsu, Lantern, Stone, Torii } from './decor';
-import { BambooShoot, Iris, Maple, MossPatch, Pine, Sakura } from './plants';
+import { Bamboo, BambooShoot, Iris, Maple, MossPatch, Pine, Sakura } from './plants';
 import { drainMatrix, droopAngle } from './shared';
-import { Lotus, Pond } from './water';
+import { Lotus, Pond, Waterfall } from './water';
 
 /**
  * Garden artwork, keyed by the plant id in `data/plants.json`.
@@ -22,6 +22,7 @@ type Drawing = (props: { unhappy?: boolean }) => React.ReactElement;
 const ARTWORK: Record<string, Drawing> = {
   // plants
   bamboo_shoot: BambooShoot,
+  bamboo: Bamboo,
   moss: MossPatch,
   iris: Iris,
   pine: Pine,
@@ -30,6 +31,7 @@ const ARTWORK: Record<string, Drawing> = {
   // water
   pond: Pond,
   lotus: Lotus,
+  waterfall: Waterfall,
   // decor
   stone: Stone,
   lantern: Lantern,
@@ -41,7 +43,9 @@ const ARTWORK: Record<string, Drawing> = {
   dragonfly: Dragonfly,
   koi: Koi,
   cat: Cat,
+  dog: Dog,
   deer: Deer,
+  panda: Panda,
 };
 
 export function hasArtwork(plantId: string): boolean {
@@ -50,6 +54,11 @@ export function hasArtwork(plantId: string): boolean {
 
 export function isAnimal(plantId: string): boolean {
   return plantId in MOTION;
+}
+
+/** How an animal idles, or `null` for anything that keeps still. */
+export function motionOf(plantId: string) {
+  return MOTION[plantId] ?? null;
 }
 
 /** Below this the garden is visibly suffering, and animals look it. */
@@ -135,8 +144,12 @@ export default function PlantArt({
  *
  * A neglected animal moves slowly and barely at all, which is most of what
  * makes it read as miserable.
+ *
+ * The garden scene applies it to an item's whole touch box rather than to the
+ * drawing inside it (`GardenCanvas`), so the place to touch hops and swims
+ * along with the animal instead of having to stretch over its whole range.
  */
-function useAmbientMotion(kind: 'hop' | 'sway' | 'hover' | 'swim' | null, health: number) {
+export function useAmbientMotion(kind: 'hop' | 'sway' | 'hover' | 'swim' | null, health: number) {
   const progress = useRef(new Animated.Value(0)).current;
   // A per-instance offset, so six sparrows are not a chorus line.
   const phase = useRef(Math.random()).current;
