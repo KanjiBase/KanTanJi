@@ -1,7 +1,7 @@
 # Roadmap / Wishlist
 
 Living list of ideas. Edit freely: move a line between sections to change priority,
-tick the box when done, adjust tags inline.
+tick the box when working on the feature or done, adjust tags inline.
 
 ## How to read / edit
 
