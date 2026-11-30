@@ -1,0 +1,48 @@
+# Roadmap / Wishlist
+
+Living list of ideas. Edit freely: move a line between sections to change priority,
+tick the box when done, adjust tags inline.
+
+## How to read / edit
+
+Each item is one line:
+
+```
+- [ ] Title — short note `effort:S|M|L` `area:...` `status:...`
+```
+
+- **Priority** = the section the item sits in (P1 → P3, then Someday).
+- **Checkbox**: `[ ]` open, `[x]` done (move to *Done* when convenient).
+- **effort**: `S` ≈ hours, `M` ≈ days, `L` ≈ week+.
+- **area**: `frontend`, `backend`, `infra`, `content`, `mobile`, `design`.
+- **status** (optional): `idea` → `planned` → `wip` → `review` → `done`, or `blocked`.
+
+---
+
+## P1 — Now (high importance)
+
+- [ ] **Bot protection** — rate limiting, captcha / honeypot on sign-up and forms `effort:M` `area:backend` `status:idea`
+- [ ] **Hot feedback** — quick in-app feedback (button/widget, stored on server) with both feedback and direct-edit link options `effort:S` `area:frontend,backend` `status:idea`
+- [ ] **Improve home page** — first page cluttered after login, clearer dashboard with customizable content, CTA `effort:M` `area:frontend,design` `status:idea`
+- [ ] Bring into the app kana trainings with visual hints (but check the author rights first!) `effort:M` `area:frontend,backend` `status:idea`
+
+## P2 — Next (medium importance)
+
+- [ ] **New exercises** — add more exercise types that make sense `effort:M` `area:frontend,content` `status:idea`
+  - We could replicate for exaple Anki features with selected things that users like - scheduling, cusotmizeability.
+- [ ] **Android/iOS integration** — add words via system text selection (select → share / "Add to Kantanji") `effort:L` `area:mobile,backend` `status:idea`
+  - Also see Anki features above.
+- [ ] **Non-AI design?** — consider hand-made redesign, drop the "AI look" `effort:M` `area:design` `status:idea`
+
+## P3 — Later (nice to have)
+
+- [ ] **MCP** — MCP server over app data (kanji, vocabulary, progress) for AI assistants `effort:M` `area:backend` `status:idea`
+- [ ] **New game** — another game mode for practice `effort:L` `area:frontend` `status:idea`
+
+## Someday / Maybe
+
+<!-- Park unclear ideas here. -->
+
+## Done
+
+<!-- Move finished items here, optionally with date: - [x] Title (2026-12-01) -->
