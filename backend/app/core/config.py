@@ -7,6 +7,7 @@ Docker image is pointed at its Postgres service.
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, PostgresDsn, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -45,21 +46,25 @@ class Settings(BaseSettings):
     seed_on_startup: bool = True
 
     # --- the library ------------------------------------------------------
-    #: The shared library is synced from KanjiBase's releases, and only from
-    #: there (``app.services.library_sync``). Off only for the test suites,
-    #: which run a sync of their own against an in-process KanjiBase.
+    #: The shared library is synced from KanjiBase, and only from there
+    #: (``app.services.library_sync``). Off only for the test suites, which run
+    #: a sync of their own against an in-process KanjiBase.
     library_sync_enabled: bool = True
+    #: What the library follows: ``latest``, every merged change (built from
+    #: KanjiBase's latest data, ``app.services.kanjibase_latest``), or
+    #: ``release``, only what KanjiBase has tagged as a release.
+    kanjibase_follow: Literal["latest", "release"] = "latest"
     #: KanjiBase's API. The default is the same server process, where the
     #: combined ``server.py`` mounts it at ``/db``.
     kanjibase_url: str = "http://localhost:8000/db/api/v1"
-    #: How often to look for a new KanjiBase release, in seconds.
+    #: How often to look for a new KanjiBase merge (or release), in seconds.
     kanjibase_poll_seconds: int = 900
     #: Wait this long after start-up before the first sync, so the server is
     #: already answering when it calls KanjiBase in the same process.
     kanjibase_start_delay_seconds: float = 10.0
-    #: Only take content from a tagged release. Off, unreleased data is synced
-    #: while nothing has been released yet (handy for a fresh development
-    #: setup, wrong for production).
+    #: With ``kanjibase_follow = "release"`` only: only take content from a
+    #: tagged release. Off, unreleased data is synced while nothing has been
+    #: released yet (handy for a fresh development setup).
     kanjibase_require_release: bool = True
     #: Which language's meaning fills the single ``imi`` column that older
     #: clients, the export and the Reader read. KanjiBase's primary language.
@@ -126,6 +131,11 @@ class Settings(BaseSettings):
     #: How many recent practised days the garden sends the device.
     streak_history_days: int = 21
 
+    # --- collectible cards ---------------------------------------------------
+    #: Copies of one card at one rarity that combine into one copy at the next
+    #: rarity. At least 2.
+    card_combine_count: int = 3
+
     # --- text analyser ---------------------------------------------------
     max_analyze_length: int = 5000
 
@@ -145,6 +155,11 @@ class Settings(BaseSettings):
     @property
     def plants_path(self) -> Path:
         return self.data_dir / "plants.json"
+
+    @property
+    def chests_path(self) -> Path:
+        """The kinds of chest: what each drops, and what it costs."""
+        return self.data_dir / "chests.json"
 
     @property
     def sync_database_url(self) -> str:

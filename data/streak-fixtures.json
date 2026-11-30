@@ -1,5 +1,5 @@
 {
-  "_comment": "Streak chests, checked on both sides: smoke_test.py (server) and npm run check:garden (device). Days are local dates.",
+  "_comment": "Streak chests, and which practices earn the practice chest (practice_chests: the streak's minimum of questions, then min_ratio of the points), checked on both sides: smoke_test.py (server) and npm run check:garden (device). Days are local dates.",
   "rules": {
     "streak_days": 7,
     "streak_perfect": 1,
@@ -115,5 +115,17 @@
       "queued": [],
       "expect": { "run": 7, "today_complete": false, "today_perfect": 0, "today_qualifying": 0, "filled": 0 }
     }
+  ],
+  "practice_chests": [
+    { "score": 10, "max_score": 10, "min_ratio": 0.5, "earns": true },
+    { "score": 5, "max_score": 10, "min_ratio": 0.5, "earns": true },
+    { "score": 4.5, "max_score": 10, "min_ratio": 0.5, "earns": false },
+    { "score": 3, "max_score": 5, "min_ratio": 0.5, "earns": true },
+    { "score": 4, "max_score": 4, "min_ratio": 0.5, "earns": false },
+    { "score": 0, "max_score": 0, "min_ratio": 0.5, "earns": false },
+    { "score": 0, "max_score": 5, "min_ratio": 0, "earns": true },
+    { "score": 0, "max_score": 4, "min_ratio": 0, "earns": false },
+    { "score": 9.5, "max_score": 10, "min_ratio": 1, "earns": false },
+    { "score": 10, "max_score": 10, "min_ratio": 1, "earns": true }
   ]
 }

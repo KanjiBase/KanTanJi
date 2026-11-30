@@ -30,8 +30,10 @@ import type { OutboxOp } from './store/types';
  *
  * A third port is the **streak** (`classifyPractice`, `streakView`): which
  * days count towards the next chest, including practice still in the queue.
- * It is checked against `data/streak-fixtures.json`. Chests themselves are only
- * ever earned and opened on the server.
+ * It is checked against `data/streak-fixtures.json`, as is the **practice
+ * chest** (`earnsPracticeChest`): which finished practices give one. Chests
+ * themselves are only ever earned, given and opened on the server; the device
+ * only counts the ones its queued practice will be given.
  */
 
 /** Used until the server has told us its rules — the server's own defaults. */
@@ -57,6 +59,8 @@ export const DEFAULT_RULES: GardenRules = {
   miss_penalty: 5,
   miss_penalty_step: 5,
   miss_penalty_max: 15,
+  // Unknown until the server says: chests.json is not copied to the device.
+  practice_chest: null,
 };
 
 const HOUR = 3_600_000;
@@ -133,6 +137,8 @@ export type PendingSummary = {
   earned: number;
   practices: number;
   gardenChanges: number;
+  /** Practice chests that practice will be given once it syncs. */
+  chests: number;
 };
 
 /**
@@ -280,10 +286,17 @@ export function replay(
   };
   let last = base.care.last_practised_at ? Date.parse(base.care.last_practised_at) : null;
   let streak = streakOf(base.care, rules);
-  const pending: PendingSummary = { earned: 0, practices: 0, gardenChanges: 0 };
+  const pending: PendingSummary = { earned: 0, practices: 0, gardenChanges: 0, chests: 0 };
 
   for (const op of queue) {
     if (op.kind === 'practice.finished') {
+      if (
+        op.local_score != null &&
+        op.local_max_score != null &&
+        earnsPracticeChest(Number(op.local_score), Number(op.local_max_score), rules)
+      ) {
+        pending.chests += 1;
+      }
       // Negative after a bad session; the balance stops at zero, as on the
       // server, so a purchase queued after it is refused the same way there.
       const earned = Number(op.local_bamboo ?? 0);
@@ -344,6 +357,17 @@ export function classifyPractice(
 ): [boolean, boolean] | null {
   if (maxScore <= 0 || maxScore < rules.streak_min_questions) return null;
   return [score >= maxScore - 1e-9, score / maxScore >= rules.streak_half_ratio - 1e-9];
+}
+
+/**
+ * Whether one finished practice earns the practice chest: long enough to count
+ * towards the streak, and at least the chest's `min_ratio` of the points.
+ * Mirrors `earns_practice_chest`; false when no chest is given for practice.
+ */
+export function earnsPracticeChest(score: number, maxScore: number, rules: GardenRules): boolean {
+  const chest = rules.practice_chest;
+  if (!chest || maxScore <= 0 || maxScore < rules.streak_min_questions) return false;
+  return score / maxScore >= chest.min_ratio - 1e-9;
 }
 
 /** Whether a day's practices are enough for it to count. Mirrors `day_complete`. */

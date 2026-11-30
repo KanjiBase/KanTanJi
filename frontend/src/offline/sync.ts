@@ -1,6 +1,7 @@
+import { fetchCollection } from '../api/cards';
 import { ApiError, apiRequest } from '../api/client';
 import { fetchDeck, listDecks } from '../api/decks';
-import { fetchGarden, fetchShop } from '../api/garden';
+import { fetchGarden, fetchShop, listChests } from '../api/garden';
 import { listAssignments, listAvailableTests } from '../api/teaching';
 import type { GardenState } from '../types';
 import { GARDEN_KEY, pruneDecks } from './cache';
@@ -20,7 +21,8 @@ import * as storage from './storage';
  *
  * **Pull** refreshes the snapshots: the deck list, every deck in it (each with
  * `If-None-Match`, so unchanged decks cost an empty 304), the garden and shop,
- * and the homework and test lists. Decks that left the list are deleted.
+ * the kinds of chest and the card collection (also with `If-None-Match`), and
+ * the homework and test lists. Decks that left the list are deleted.
  *
  * Push always runs before pull, so the garden that comes back already includes
  * what was just handed in.
@@ -40,6 +42,8 @@ export type SyncReport = {
   bambooAwarded: number;
   /** Chests the synced practice earned, by completing a streak. */
   chestsAwarded: number;
+  /** Chests the synced practice was given (the practice chest), by chest id. */
+  chestsGiven: Record<string, number>;
 };
 
 /** Signed out or the session expired: the queue is kept for the next sign-in. */
@@ -53,6 +57,8 @@ type OperationResult = {
   reason: string | null;
   bamboo_awarded: number;
   streak?: { chests_awarded: number } | null;
+  /** The chest this practice was given; missing from an older server. */
+  chest_awarded?: string | null;
 };
 
 type SyncResponse = { results: OperationResult[]; garden: GardenState; server_time: string };
@@ -85,6 +91,10 @@ async function push(report: SyncReport): Promise<void> {
       } else {
         report.bambooAwarded += result.bamboo_awarded ?? 0;
         report.chestsAwarded += result.streak?.chests_awarded ?? 0;
+        // A replay gives nothing new: the chest came with the first answer.
+        if (result.chest_awarded && !result.replayed) {
+          report.chestsGiven[result.chest_awarded] = (report.chestsGiven[result.chest_awarded] ?? 0) + 1;
+        }
       }
     }
     // An entry so malformed the server could not read its id comes back with
@@ -120,6 +130,10 @@ async function pull(signedIn: boolean, isStudent: boolean): Promise<void> {
   await Promise.all([
     fetchGarden(),
     fetchShop(),
+    listChests(),
+    // Re-checked by ETag every time, so the collection can be looked through
+    // offline without having been opened first.
+    fetchCollection(),
     listAssignments(),
     isStudent ? listAvailableTests() : Promise.resolve([]),
   ]);
@@ -147,6 +161,7 @@ export function runSync(options: {
       pulled: false,
       bambooAwarded: 0,
       chestsAwarded: 0,
+      chestsGiven: {},
     };
     try {
       if (options.signedIn) await push(report);

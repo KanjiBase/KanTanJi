@@ -25,7 +25,7 @@ from typing import Literal
 import regex
 
 from app.services.generators.base import FULL_CREDIT, credit_for
-from app.services.kana import DiffCell, diff_readings, normalise_reading, to_hiragana
+from app.services.kana import DiffCell, diff_readings, normalise_reading, optional_forms
 
 logger = logging.getLogger(__name__)
 
@@ -74,9 +74,10 @@ def pattern_form(text: str) -> str:
     Gentler than :func:`normalise_reading`, which deletes spaces and hyphens:
     a pattern such as ``first[- ]year`` needs to see them. NFKC turns the
     full-width characters a Japanese keyboard types (``（``, ``｜``) into
-    ASCII, and katakana counts as hiragana, as it does everywhere else.
+    ASCII. Katakana stays katakana, as it does everywhere else: the other kana
+    is a mistake.
     """
-    folded = to_hiragana(unicodedata.normalize("NFKC", text))
+    folded = unicodedata.normalize("NFKC", text)
     return " ".join(folded.split())
 
 
@@ -181,3 +182,19 @@ def grade_typed(
             return TypedGrade(FULL_CREDIT, answer, model, "pattern", position, own)
 
     return TypedGrade(credit_for(distance), answer, text, source, index, cells)
+
+
+def reading_answers(reading: str) -> tuple[str, list[AcceptedAnswer]]:
+    """The model answer for a word's reading, and what else is right.
+
+    A reading with an optional part, ``(お)みず``, is right both ways: the
+    full form is the model (``おみず``), the one without is accepted (``みず``).
+    """
+    model, *rest = optional_forms(reading)
+    return model, [AcceptedAnswer(text=form) for form in rest]
+
+
+def grade_reading(typed: str, reading: str) -> TypedGrade:
+    """The word → reading exercise's grading of one typed answer."""
+    model, accepted = reading_answers(reading)
+    return grade_typed(typed, model, accepted=accepted)

@@ -20,7 +20,15 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { creditFor, diffReadings, normaliseReading } from '../src/offline/kana.ts';
+import {
+  creditFor,
+  diffReadings,
+  gradeAgainstForms,
+  isTypableReading,
+  normaliseReading,
+  optionalForms,
+} from '../src/offline/kana.ts';
+import { romajiToKana } from '../src/lib/romaji.ts';
 
 type Fixture = {
   typed: string;
@@ -32,7 +40,11 @@ type Fixture = {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixturePath = join(here, '..', '..', 'data', 'grading-fixtures.json');
-const { cases } = JSON.parse(readFileSync(fixturePath, 'utf8')) as { cases: Fixture[] };
+const { cases, optional, optional_grading: optionalGrading } = JSON.parse(readFileSync(fixturePath, 'utf8')) as {
+  cases: Fixture[];
+  optional: { text: string; forms: string[]; typable: boolean; why: string }[];
+  optional_grading: { typed: string; reading: string; credit: number; compared: string; why: string }[];
+};
 
 let failures = 0;
 
@@ -69,6 +81,55 @@ for (const fixture of cases) {
         `!= ${normalised}/${fixture.expected}`,
     );
   }
+}
+
+// A word with an optional part, (お)みず: both forms, and both right. The
+// device grades a reading exactly as `[expectedText, ...acceptedForms]`, which
+// the generators build from `optionalForms` — the same list as here.
+console.log(`\n--- optional parts: ${optional.length} words, ${optionalGrading.length} answers ---`);
+for (const fixture of optional) {
+  const forms = optionalForms(fixture.text);
+  const typable = isTypableReading(fixture.text);
+  const ok = JSON.stringify(forms) === JSON.stringify(fixture.forms) && typable === fixture.typable;
+  if (!ok) failures += 1;
+  console.log(`${ok ? '  ok  ' : '  FAIL'} ${fixture.text.padEnd(12)} → ${forms.join(' / ')}  typable=${typable}   (${fixture.why})`);
+}
+for (const fixture of optionalGrading) {
+  const graded = gradeAgainstForms(fixture.typed, optionalForms(fixture.reading));
+  const ok = graded.credit === fixture.credit && graded.comparedWith === fixture.compared;
+  if (!ok) failures += 1;
+  console.log(
+    `${ok ? '  ok  ' : '  FAIL'} ${fixture.typed.padEnd(8)} for ${fixture.reading.padEnd(10)} ` +
+      `credit=${graded.credit} shown=${graded.comparedWith}   (${fixture.why})`,
+  );
+}
+
+// The answer box: grading tells katakana from hiragana, so a learner without a
+// Japanese keyboard writes katakana in capitals. Device-only, so no shared file.
+const ROMAJI: [string, boolean, string][] = [
+  ['terebi', true, 'てれび'],
+  ['TEREBI', true, 'テレビ'],
+  ['KO-HI-', true, 'コーヒー'],
+  ['GAKKOU', true, 'ガッコウ'],
+  ['SHINBUN', true, 'シンブン'],
+  ["KIN'EN", true, 'キンエン'],
+  ['KONNICHIWA', true, 'コンニチワ'],
+  ['terebiKAMERA', true, 'てれびカメラ'],
+  ['Te', true, 'て'], // only a syllable all in capitals
+  ['T', false, 'T'], // still waiting: kept as typed, case and all
+  ['テT', false, 'テT'],
+  ['テTE', false, 'テテ'],
+  ['N', false, 'N'],
+  ['N', true, 'ン'],
+  ['n', true, 'ん'],
+  ['がっこう', true, 'がっこう'], // kana typed directly passes through
+];
+console.log(`\n--- answer box: ${ROMAJI.length} romaji cases ---`);
+for (const [typed, final, want] of ROMAJI) {
+  const got = romajiToKana(typed, { final });
+  const ok = got === want;
+  if (!ok) failures += 1;
+  console.log(`${ok ? '  ok  ' : '  FAIL'} ${typed.padEnd(14)} ${final ? 'final ' : 'typing'} → ${got}${ok ? '' : `  (want ${want})`}`);
 }
 
 if (failures > 0) {

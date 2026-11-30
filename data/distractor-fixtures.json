@@ -4393,6 +4393,61 @@
    "a": "vlak",
    "b": "vlak (dálkový)",
    "close": true
+  },
+  {
+   "a": "starší bratr [uči]",
+   "b": "starší bratr [soto]",
+   "close": true
+  },
+  {
+   "a": "holka, dívka (formálně)",
+   "b": "holka, dívka (hovorově)",
+   "close": true
+  },
+  {
+   "a": "brzy, brzký; rychlý",
+   "b": "brzy, brzo",
+   "close": true
+  },
+  {
+   "a": "účel, cíl",
+   "b": "cíl, záměr",
+   "close": true
+  },
+  {
+   "a": "to see, to look",
+   "b": "to look (at)",
+   "close": true
+  },
+  {
+   "a": "pole (na pěstování rýže aj.)",
+   "b": "pole (na pěstování obilí, zeleniny, ovoce aj.)",
+   "close": true
+  },
+  {
+   "a": "ocenění, (udělená/udělovaná) cena (angl. prize)",
+   "b": "cena, ocenění (angl. award)",
+   "close": true
+  },
+  {
+   "a": "západní východ (ze stanice, nádraží)",
+   "b": "jižní východ (ze stanice, nádraží)",
+   "close": false
+  },
+  {
+   "a": "vzít s sebou (někoho)",
+   "b": "přivést s sebou (někoho)",
+   "close": false
+  },
+  {
+   "a": "starší sestra [soto]",
+   "b": "starší bratr [soto]",
+   "close": false
+  },
+  {
+   "a": "[numerativ]",
+   "b": "[sufix]",
+   "close": false
   }
  ],
  "picks": [

@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
+from app.api.conditional import conditional
 from app.api.deps import CurrentUserDep, DeckCatalogDep, OptionalUserDep, SessionDep, SettingsDep
 from app.schemas.deck import (
     CreateCustomDeckRequest,
@@ -403,20 +403,8 @@ async def get_deck(
     deck = await catalog.resolve(deck_id, user.id if user else None)
     if deck is None:
         raise _not_found(deck_id)
-    body = DeckDetailResponse.from_deck(deck)
-    etag = 'W/"' + hashlib.sha1(body.model_dump_json().encode("utf-8")).hexdigest()[:24] + '"'
     # Per user (ownership flags are in the body), and always revalidated.
-    headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
-    if etag in _etags(request.headers.get("if-none-match")):
-        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
-    response.headers.update(headers)
-    return body
-
-
-def _etags(header: str | None) -> set[str]:
-    if not header:
-        return set()
-    return {part.strip() for part in header.split(",") if part.strip()}
+    return conditional(DeckDetailResponse.from_deck(deck), request, response)
 
 
 @router.get("/{deck_id}/usage", response_model=DeckUsageResponse)

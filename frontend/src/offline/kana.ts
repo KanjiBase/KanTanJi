@@ -18,6 +18,9 @@ const KANA_OFFSET = 0x60; // katakana code point minus hiragana code point
 
 /** Hiragana plus the long-vowel mark, which appears in loanword readings. */
 const TYPABLE = /^[ぁ-ゖー]+$/;
+/** An optional part in brackets, ASCII or full-width: the (お) of (お)みず. */
+const OPTIONAL = /[(（]([^()（）]*)[)）]/;
+const OPTIONAL_ALL = new RegExp(OPTIONAL.source, 'g');
 const KANJI = /[㐀-䶿一-鿿豈-﫿]/;
 
 /** Characters dropped before comparing: separators and both kinds of space. */
@@ -35,14 +38,34 @@ export function toHiragana(text: string): string {
   return out;
 }
 
-/** Folds a typed answer into the form used for comparison. */
+/**
+ * Folds a typed answer into the form used for comparison: width, case, spaces
+ * and separators — not the script. Katakana stays katakana, so writing a word
+ * in the other kana is a mistake.
+ */
 export function normaliseReading(text: string): string {
   const folded = text.normalize('NFKC').trim().toLowerCase();
-  return toHiragana(folded).replace(IGNORED, '');
+  return folded.replace(IGNORED, '');
 }
 
+/**
+ * A word with an optional part in brackets, the two ways it is said:
+ * `(お)みず` is `['おみず', 'みず']`, with the part first, then without.
+ * `(お)水` likewise gives `['お水', '水']`. Anything else is itself alone.
+ */
+export function optionalForms(text: string): string[] {
+  if (!OPTIONAL.test(text)) return [text];
+  const forms = [text.replace(OPTIONAL_ALL, '$1'), text.replace(OPTIONAL_ALL, '')];
+  return [...new Set(forms)].filter((form) => form.length > 0);
+}
+
+/**
+ * True when a reading consists purely of kana a learner can type. A reading
+ * with an optional part, `(お)みず`, counts when both its forms do: either is
+ * then a right answer (see `optionalForms`).
+ */
 export function isTypableReading(reading: string): boolean {
-  return reading.length > 0 && TYPABLE.test(reading);
+  return reading.length > 0 && optionalForms(reading).every((form) => TYPABLE.test(form));
 }
 
 export function containsKanji(text: string): boolean {
@@ -127,7 +150,10 @@ export function creditFor(distance: number): number {
   return 0;
 }
 
-/** True when a learner can type the reading: hiragana, or katakana (テレビ). */
+/**
+ * True when a learner can type the reading: hiragana, or katakana (テレビ),
+ * which the answer box writes for romaji typed in capitals (TEREBI).
+ */
 export function isTypableWord(reading: string): boolean {
   return isTypableReading(toHiragana(reading));
 }

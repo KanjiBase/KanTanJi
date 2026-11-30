@@ -13,7 +13,8 @@ every practice session on the device. ``data/distractor-fixtures.json`` holds
 cases both sides check, so the two cannot drift apart.
 
 A distractor must never be a second right answer, so there is also a guard:
-meanings that say (nearly) the same thing are never offered together.
+meanings that say (nearly) the same thing, or share one of their senses, are
+never offered together.
 """
 
 from __future__ import annotations
@@ -58,9 +59,13 @@ _VERB_LABELS = frozenset({"ichidan", "godan", "tadoushi", "jidoushi"})
 #: Words that carry no meaning of their own in a gloss ("to go out" / "to go in").
 _STOPWORDS = frozenset({"to", "a", "an", "the", "of", "se", "si"})
 _TOKEN_RE = re.compile(r"[^\W_]+")
-#: Glosses sharing more than this share of their words count as the same
-#: meaning. Exactly half is still two meanings: "student prvního ročníku" /
-#: "student druhého ročníku".
+#: A note in a gloss, not its meaning: "(formálně)", "[uči]", "(ze stanice, nádraží)".
+_NOTE_RE = re.compile(r"\([^()]*\)|\[[^\[\]]*\]")
+#: Where a gloss lists its senses: "brzy, brzký; rychlý".
+_SENSE_SPLIT_RE = re.compile(r"[,;]")
+#: Glosses sharing more than this share of their words (notes left out) count
+#: as the same meaning. Exactly half is still two meanings: "student prvního
+#: ročníku" / "student druhého ročníku".
 CLOSE_MEANING_OVERLAP = 0.5
 
 
@@ -146,21 +151,55 @@ def _tokens(meaning: str) -> set[str]:
     return meaningful or set(words)
 
 
+def _without_notes(meaning: str) -> str:
+    """The gloss without its notes in () and [], nested ones too.
+
+    "starší bratr [uči]" → "starší bratr". A gloss that is nothing but notes
+    is kept as it is.
+    """
+    text, previous = meaning, None
+    while text != previous:
+        previous, text = text, _NOTE_RE.sub(" ", text)
+    text = " ".join(text.replace("～", " ").replace("~", " ").split())
+    return text or meaning
+
+
+def _senses(meaning: str) -> set[str]:
+    """The senses a gloss lists, notes left out: "brzy, brzký; rychlý" → three.
+
+    The notes go first, so a comma inside one, "(ze stanice, nádraží)", splits
+    no sense.
+    """
+    return {
+        normalise_meaning(sense)
+        for sense in _SENSE_SPLIT_RE.split(_without_notes(meaning))
+        if sense.strip()
+    }
+
+
 def meanings_too_close(a: str, b: str) -> bool:
     """Whether two meanings say (nearly) the same thing.
 
     Then a question offering both would have two right answers: the same word
-    listed under two kanji ("silný déšť" / "liják, silný déšť"), or one gloss
-    a sense of the other ("první" / "jedna, první").
+    listed under two kanji ("silný déšť" / "liják, silný déšť"), one gloss a
+    sense of the other ("první" / "jedna, první"), or two near-synonyms that
+    share a sense ("účel, cíl" / "cíl, záměr").
+
+    Notes do not tell meanings apart: "starší bratr [uči]" and "starší bratr
+    [soto]" are one meaning. Nor do they make meanings alike: "západní východ
+    (ze stanice, nádraží)" and "jižní východ (ze stanice, nádraží)" are two.
     """
     if normalise_meaning(a) == normalise_meaning(b):
+        return True
+    if _senses(a) & _senses(b):
         return True
     ta, tb = _tokens(a), _tokens(b)
     if not ta or not tb:
         return False
     if ta <= tb or tb <= ta:
         return True
-    return len(ta & tb) / len(ta | tb) > CLOSE_MEANING_OVERLAP
+    ca, cb = _tokens(_without_notes(a)), _tokens(_without_notes(b))
+    return len(ca & cb) / len(ca | cb) > CLOSE_MEANING_OVERLAP
 
 
 T = TypeVar("T", bound=VocabItem)

@@ -8,10 +8,12 @@ import Button from '../components/Button';
 import Card from '../components/Card';
 import ConfirmDialog from '../components/ConfirmDialog';
 import KanaDiff from '../components/KanaDiff';
+import KanjiBaseLink from '../components/KanjiBaseLink';
 import ProgressBar from '../components/ProgressBar';
 import ReadingInput from '../components/ReadingInput';
 import Ruby from '../components/Ruby';
 import Screen from '../components/Screen';
+import { chestName } from '../api/garden';
 import { useAuth } from '../context/AuthContext';
 import { useGarden } from '../context/GardenContext';
 import { useNetwork } from '../context/NetworkContext';
@@ -20,6 +22,8 @@ import { useQuizSession } from '../hooks/useQuizSession';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
+import { kanjibaseWordUrl } from '../lib/kanjibase';
+import { earnsPracticeChest } from '../offline/garden';
 import { multiplierFor, payoutRules } from '../offline/payout';
 import { radius, spacing, useTheme } from '../theme';
 
@@ -59,7 +63,7 @@ export default function QuizScreen({
   labels,
 }: Props) {
   const { palette } = useTheme();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { navigate } = useNavigation();
   const { isWide, isCompact, optionColumns } = useResponsive();
   const { isAuthenticated } = useAuth();
@@ -167,6 +171,11 @@ export default function QuizScreen({
     const max = quiz.maxScore || quiz.total;
     const percentage = Math.round((quiz.score / max) * 100);
     const submission = quiz.submission;
+    const synced = pendingCount === 0 && syncStatus !== 'syncing';
+    //-- The chest every practice that counts gives; the server gives it when
+    //-- this practice syncs, by the same rule.
+    const practiceChest = isAuthenticated && quiz.isQueued && !quiz.isTest ? gardenRules.practice_chest : null;
+    const earnedChest = practiceChest ? earnsPracticeChest(quiz.score, max, gardenRules) : false;
     return (
       <Screen centerContent>
         <Card>
@@ -247,11 +256,25 @@ export default function QuizScreen({
               </Banner>
             ) : null}
 
+            {practiceChest ? (
+              <Banner tone={earnedChest ? 'success' : 'info'}>
+                {earnedChest
+                  ? synced
+                    ? t('quiz.chestEarned', { name: chestName(practiceChest, language) })
+                    : t('quiz.chestEarnedQueued', { name: chestName(practiceChest, language) })
+                  : t('quiz.chestHint', {
+                      name: chestName(practiceChest, language),
+                      count: gardenRules.streak_min_questions,
+                      percent: Math.round(practiceChest.min_ratio * 100),
+                    })}
+              </Banner>
+            ) : null}
+
             {/* Where the result is now. It counts once the server has it, and
                 saying so is what makes offline practice trustworthy. */}
             {quiz.isQueued ? (
-              <Banner tone={pendingCount === 0 && syncStatus !== 'syncing' ? 'success' : 'info'}>
-                {pendingCount === 0 && syncStatus !== 'syncing'
+              <Banner tone={synced ? 'success' : 'info'}>
+                {synced
                   ? isHomework
                     ? t('sync.homeworkSynced')
                     : t('sync.resultSynced')
@@ -273,6 +296,14 @@ export default function QuizScreen({
               ) : (
                 <Button label={t('quiz.practiseAgain')} onPress={quiz.restart} />
               )}
+              {/* Where the chest it earned is opened: with the cards, if it drops any. */}
+              {practiceChest && earnedChest ? (
+                <Button
+                  label={t('quiz.openChest')}
+                  variant="secondary"
+                  onPress={() => navigate(practiceChest.drops?.cards ? 'cards' : 'garden')}
+                />
+              ) : null}
               {isAuthenticated ? (
                 <Button
                   label={t('quiz.goToGarden')}
@@ -538,11 +569,14 @@ export default function QuizScreen({
                 </View>
                 <KanaDiff diff={result.diff} expectedText={result.expected_text ?? ''} />
                 {result.answer_word ? (
-                  // Meaning → word, written: the word that was asked for —
-                  // with its kanji and furigana, when it has more to show than
-                  // the kana answer above.
+                  // Meaning → word, written: the word that was asked for, with
+                  // its kanji and furigana. Always when it has kanji — also
+                  // when the answer was the kanji spelling, so the line above
+                  // shows just 水 — and otherwise when it differs from that
+                  // line (a synonym was compared with).
                   <View style={styles.answerWord}>
-                    {result.answer_word.surface !== result.expected_text ? (
+                    {result.answer_word.segments.some((segment) => segment.ruby) ||
+                    result.answer_word.surface !== result.expected_text ? (
                       <Ruby segments={result.answer_word.segments} size={28} reserveEmpty={false} />
                     ) : null}
                     <Text style={[styles.mutedLeft, { color: palette.textMuted }]}>
@@ -588,13 +622,32 @@ export default function QuizScreen({
             </Banner>
           )}
 
-          {result.bamboo_awarded !== 0 ? (
-            <View style={styles.rewardInline}>
-              <BambooBadge amount={result.bamboo_awarded} signed />
-              {result.bamboo_awarded > 0 && (result.multiplier ?? 1) > 1 ? (
-                <Text style={[styles.multiplier, { color: palette.warning }]}>
-                  {`×${formatMultiplier(result.multiplier ?? 1)}`}
-                </Text>
+          {result.bamboo_awarded !== 0 || result.kb_entity_id ? (
+            <View style={styles.afterAnswer}>
+              {result.bamboo_awarded !== 0 ? (
+                <View style={styles.rewardInline}>
+                  <BambooBadge amount={result.bamboo_awarded} signed />
+                  {result.bamboo_awarded > 0 && (result.multiplier ?? 1) > 1 ? (
+                    <Text style={[styles.multiplier, { color: palette.warning }]}>
+                      {`×${formatMultiplier(result.multiplier ?? 1)}`}
+                    </Text>
+                  ) : null}
+                </View>
+              ) : null}
+              {/* A word from KanjiBase: its record there, to look at or correct. */}
+              {result.kb_entity_id ? (
+                <View style={styles.afterAnswerSide}>
+                  <KanjiBaseLink
+                    url={kanjibaseWordUrl(result.kb_entity_id)}
+                    label={t('kanjibase.open', {
+                      name:
+                        question.prompt.surface ||
+                        result.answer_word?.surface ||
+                        question.options.find((option) => option.id === result.correct_option_id)?.text ||
+                        '',
+                    })}
+                  />
+                </View>
               ) : null}
             </View>
           ) : null}
@@ -747,6 +800,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     gap: spacing.sm,
+  },
+  //-- The bamboo in the middle, the KanjiBase pencil at the right edge.
+  afterAnswer: {
+    minHeight: 30,
+    justifyContent: 'center',
+    zIndex: 1,
+  },
+  afterAnswerSide: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
   },
   multiplier: { fontSize: 15, fontWeight: '800' },
   comboPill: {

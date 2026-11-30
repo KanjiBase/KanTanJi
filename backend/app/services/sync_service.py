@@ -48,16 +48,16 @@ from app.models.sync import (
 )
 from app.models.user import User
 from app.repositories.sync_repository import SyncRepository
-from app.services.answer_matching import grade_typed
+from app.services.answer_matching import grade_reading, grade_typed, reading_answers
 from app.services.assessment_service import AssessmentError, AssessmentService
 from app.services.deck_catalog import DeckCatalog
 from app.services.garden_service import GardenError, GardenService
-from app.services.generators import FULL_CREDIT, credit_for
+from app.services.generators import FULL_CREDIT
 from app.services.practice_payout import session_payout
 from app.services.generators.base import GeneratorContext, usable_vocab
 from app.services.generators.imi_to_reading import accepted_forms, written_word_pool
 from app.services.generators.imi_to_tango import meaning_to_word_pool
-from app.services.kana import contains_kanji, diff_readings, is_typable_reading, normalise_reading
+from app.services.kana import contains_kanji, is_typable_reading, normalise_reading
 from app.services.stats_recorder import GradedAnswer, StatsRecorder
 
 logger = logging.getLogger(__name__)
@@ -241,6 +241,8 @@ class SyncService:
         streak = await self._garden.record_streak(
             user.id, day=(completed_at + offset).date(), score=score, max_score=max_score
         )
+        # The chest every practice that counts gives, waiting to be opened.
+        chest = await self._garden.award_practice_chest(user.id, score=score, max_score=max_score)
 
         submission = None
         if assignment is not None:
@@ -270,6 +272,7 @@ class SyncService:
             max_score=max_score,
             submission=submission,
             streak=streak,
+            chest_awarded=chest,
         )
 
     async def _homework_for(
@@ -357,14 +360,17 @@ def _grade(
     """The credit for one answer, and the form a typed answer was compared
     with (``None`` for a choice) — which the statistics need to tell what kind
     of mistake it was."""
+    # A reading with an optional part, (お)みず, is right with it and without;
+    # the full form is the model.
+    model, _ = reading_answers(item.reading)
     if mode == "imi_to_reading":
         # The word written in kana: its reading, its kanji, or a word meaning
         # the same — the forms the generator accepted (``accepted_forms``).
         if not normalise_reading(typed or ""):
-            return 0.0, item.reading
+            return 0.0, model
         grade = grade_typed(
             typed or "",
-            item.reading,
+            model,
             accepted=accepted_forms(item, pool or [item], lambda word: word.meaning_in(language)),
         )
         return grade.credit, grade.compared_with
@@ -380,11 +386,10 @@ def _grade(
         expected = item.meaning_in(language)
         return (FULL_CREDIT if chosen and _meaning(chosen) == _meaning(expected) else 0.0), None
 
-    answer = normalise_reading(typed or "")
-    if not answer:
-        return 0.0, item.reading
-    distance, _ = diff_readings(answer, item.reading)
-    return credit_for(distance), item.reading
+    if not normalise_reading(typed or ""):
+        return 0.0, model
+    grade = grade_reading(typed or "", item.reading)
+    return grade.credit, grade.compared_with
 
 
 def _meaning(value: str) -> str:

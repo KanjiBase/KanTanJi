@@ -86,8 +86,10 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
   //-- dozens, each with up to a hundred kanji). Desktop: the one shown.
   const [openLessons, setOpenLessons] = useState<Set<string>>(new Set());
   const [activeLesson, setActiveLesson] = useState<string | null>(null);
-  //-- The kanji whose words are open in the word picker.
+  //-- The kanji whose words are open in the word picker, and whether it is
+  //-- KanjiBase's: from a course, or with words taken from KanjiBase.
   const [wordsOf, setWordsOf] = useState<KanjiEntry | null>(null);
+  const [wordsFromKanjiBase, setWordsFromKanjiBase] = useState(false);
 
   const [editingId, setEditingId] = useState<string | null>(editDeckId ?? null);
   const [loading, setLoading] = useState(true);
@@ -429,7 +431,12 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
               entry={entry}
               picked={selection.selectedCountFor(entry)}
               onToggle={() => selection.toggle([entry])}
-              onOpenWords={() => setWordsOf(entry)}
+              onOpenWords={() => {
+                setWordsOf(entry);
+                setWordsFromKanjiBase(
+                  view.deck.kind === 'library' || entry.vocab.some((item) => Boolean(item.kb_entity_id)),
+                );
+              }}
             />
           ))}
         </View>
@@ -617,6 +624,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
 
       <WordPickerDialog
         entry={wordsOf}
+        fromKanjiBase={wordsFromKanjiBase}
         isSelected={selection.isVocabSelected}
         onToggleWord={(item) => wordsOf && selection.toggleVocab(wordsOf, item)}
         onToggleAll={() => wordsOf && selection.toggle([wordsOf])}

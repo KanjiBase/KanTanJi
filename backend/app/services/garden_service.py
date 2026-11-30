@@ -5,8 +5,10 @@ the shop spends it. Keeping both on this service means the quiz side only has to
 know that "some reward sink" exists.
 
 The second reward is the **streak chest**: practise on enough days in a row and
-a chest is earned, which drops one item into the inventory, rarer items less
-often (:meth:`record_streak`, :meth:`open_chest`).
+a chest is earned (:meth:`record_streak`). The third is the **practice chest**:
+every finished practice that counts gives one (:meth:`award_practice_chest`),
+which waits unopened. Chests of every kind, earned, given and bought with
+bamboo, are opened by ``ChestService``.
 
 The scene has no grid. Items carry a position, a size and a paint order, all of
 which the owner sets, so the service's job is to keep those inside sane bounds
@@ -32,11 +34,13 @@ from app.models.garden import (
     GardenRules,
     Ground,
     Plant,
+    PracticeChest,
     Rarity,
     StreakDay,
     StreakOutcome,
 )
 from app.repositories.garden_repository import GardenRepository
+from app.services.chest_catalogue import ChestType, cached_chests, practice_chest
 from app.services.garden_catalogue import cached_drop_rates
 from app.services.practice_payout import PayoutRules
 
@@ -288,6 +292,7 @@ class GardenService:
             miss_penalty=self._settings.miss_penalty,
             miss_penalty_step=self._settings.miss_penalty_step,
             miss_penalty_max=self._settings.miss_penalty_max,
+            practice_chest=self._practice_chest_rule(),
         )
 
     def payout_rules(self) -> PayoutRules:
@@ -365,20 +370,48 @@ class GardenService:
             chests_awarded=awarded,
         )
 
-    async def open_chest(self, user_id: str) -> tuple[Plant, Garden]:
-        """Open one chest: an item, rolled by rarity, goes into the inventory."""
+    # -- the practice chest ------------------------------------------------
+    def practice_chest(self) -> ChestType | None:
+        """The chest every finished practice gives (``data/chests.json``), if any."""
+        return practice_chest(cached_chests(self._settings.chests_path))
+
+    def _practice_chest_rule(self) -> PracticeChest | None:
+        chest = self.practice_chest()
+        if chest is None or chest.for_practice is None:
+            return None
+        return PracticeChest(
+            id=chest.id, name=chest.name, min_ratio=chest.for_practice.min_ratio, drops=chest.drops
+        )
+
+    async def award_practice_chest(self, user_id: str, *, score: float, max_score: float) -> str | None:
+        """Give the practice chest for one finished practice, if it earns one.
+
+        Returns the chest's id, or ``None`` when nothing was given. Called once
+        per practice operation: a replayed one is answered from its receipt and
+        never gets here, so a practice cannot be paid twice.
+        """
+        chest = self.practice_chest()
+        if chest is None or chest.for_practice is None:
+            return None
+        if not earns_practice_chest(
+            score,
+            max_score,
+            min_questions=self._settings.streak_min_questions,
+            min_ratio=chest.for_practice.min_ratio,
+        ):
+            return None
         row = await self._require_row(user_id)
-        if row.chests <= 0:
-            raise GardenError(
-                f"No chest to open — practise {self._settings.streak_days} days in a row to earn one."
-            )
-        plant = pick_drop(await self._gardens.plants(), self.drop_rates(), self._rng)
-        if plant is None:
-            raise GardenError("There is nothing in the shop for a chest to drop.")
-        row.chests -= 1
-        self._gardens.add_owned(row, plant.id, 1)
-        await self._gardens.add_chest_drop(row.user_id, plant)
-        return plant, await self._view(row)
+        self._gardens.add_owned_chest(row, chest.id, 1)
+        await self._gardens.flush()
+        return chest.id
+
+    # -- for ChestService --------------------------------------------------
+    async def require_row(self, user_id: str) -> models.Garden:
+        """The user's garden row, made on first use."""
+        return await self._require_row(user_id)
+
+    async def view(self, row: models.Garden) -> Garden:
+        return await self._view(row)
 
     # -- helpers ---------------------------------------------------------
     def _find(self, row: models.Garden, item_id: int | uuid.UUID) -> models.GardenItem | None:
@@ -444,6 +477,16 @@ def classify_practice(
     if max_score <= 0 or max_score < min_questions:
         return None
     return score >= max_score - 1e-9, score / max_score >= half_ratio - 1e-9
+
+
+def earns_practice_chest(score: float, max_score: float, *, min_questions: int, min_ratio: float) -> bool:
+    """Whether one finished practice earns the practice chest: long enough to
+    count towards the streak, and at least ``min_ratio`` of the points. Mirrored
+    on the device in ``offline/garden.ts`` and checked against
+    ``data/streak-fixtures.json``."""
+    if max_score <= 0 or max_score < min_questions:
+        return False
+    return score / max_score >= min_ratio - 1e-9
 
 
 def chests_from_days(days: Iterable[date], length: int) -> int:

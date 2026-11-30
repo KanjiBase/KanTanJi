@@ -17,6 +17,10 @@ What it proves, in order:
 * **a word keeps its row id when KanjiBase edits it**, so a learner's custom
   deck still contains it — the whole reason the sync is an upsert;
 * a word KanjiBase deletes leaves the custom deck, and only that word;
+* following the latest merge instead (``kanjibase_follow = "latest"``), the
+  course built from KanjiBase's latest data equals the ``app.json`` KanjiBase
+  serves; a merge reaches the app without a release, in place; and a sync with
+  nothing new merged downloads nothing big;
 * a course taken off the catalogue is archived: gone from the list, still
   resolvable for the custom decks built from it;
 * the old way into the library, an admin JSON import, is refused.
@@ -25,6 +29,7 @@ What it proves, in order:
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import sys
 import tempfile
@@ -52,6 +57,7 @@ from app.db import models  # noqa: E402
 from app.db.session import dispose_engine, session_scope  # noqa: E402
 from app.main import create_app as create_mobile_app  # noqa: E402
 from app.repositories.library_repository import word_row_id  # noqa: E402
+from app.services.kanjibase_latest import LatestKanjiBaseClient  # noqa: E402
 from app.services.library_sync import KanjiBaseClient, LibrarySync  # noqa: E402
 from common import db as common_db  # noqa: E402
 from kanjibase.core.config import get_settings as get_kb_settings  # noqa: E402
@@ -108,12 +114,29 @@ async def main() -> None:
 
     kb_app = create_kb_app(kb_settings)
     mobile_app = create_mobile_app()
-    kb = httpx.AsyncClient(transport=httpx.ASGITransport(app=kb_app), base_url="http://kb/api/v1")
+    kb_transport = httpx.ASGITransport(app=kb_app)
+    kb = httpx.AsyncClient(transport=kb_transport, base_url="http://kb/api/v1")
     api = httpx.AsyncClient(transport=httpx.ASGITransport(app=mobile_app), base_url="http://app/api/v1")
-    settings = get_settings().model_copy(update={"kanjibase_require_release": True})
+    settings = get_settings().model_copy(update={"kanjibase_follow": "release", "kanjibase_require_release": True})
 
     def sync():
         return LibrarySync(settings, KanjiBaseClient("http://kb/api/v1", client=kb)).run()
+
+    # Following the latest merge, over a client that counts the big downloads.
+    exports: list[str] = []
+
+    async def count_exports(request: httpx.Request) -> None:
+        if request.url.path.endswith("/export"):
+            exports.append(str(request.url))
+
+    latest_kb = httpx.AsyncClient(transport=kb_transport, base_url="http://kb/api/v1", event_hooks={"request": [count_exports]})
+    latest_settings = settings.model_copy(update={"kanjibase_follow": "latest"})
+
+    def latest_client() -> LatestKanjiBaseClient:
+        return LatestKanjiBaseClient("http://kb/api/v1", client=latest_kb)
+
+    def sync_latest():
+        return LibrarySync(latest_settings, latest_client()).run()
 
     course_id = None
     try:
@@ -373,6 +396,57 @@ async def main() -> None:
         assert "ちょっと" not in {item["surface"] for entry in deck["entries"] for item in entry["vocab"]}
         ok("an anchored kana word arrives under its anchor, in its lesson; an unanchored one does not")
 
+        # ------------------------------------ following the latest merge --
+        print("\n--- following the latest merge, without a release ---")
+        # Nothing merged since t2b: built from the latest data, the course is
+        # exactly what KanjiBase's app.json serves.
+        async with latest_client() as client:
+            built_catalog = await client.catalog()
+            built = await client.course(course_id, revision_id=None)
+        served_catalog = (await kb.get("/catalog")).json()
+        served = (await kb.get(f"/catalog/collections/{course_id}/app.json")).json()
+        assert json.loads(json.dumps(built)) == served, "the course built from /export differs from app.json"
+        assert (built_catalog["release"], built_catalog["revision_id"]) == ("t2b", served_catalog["revision_id"]), built_catalog
+        assert [c["id"] for c in built_catalog["collections"]] == [c["id"] for c in served_catalog["collections"]]
+        ok("built from KanjiBase's latest data, the course equals its app.json")
+
+        deck = (await api.get(f"/decks/{slug}")).json()
+        san_row = next(item for entry in deck["entries"] for item in entry["vocab"] if item["tango_raw"] == "三<さん>")
+        san_kb = next(item for item in await entities(kb, "vocab") if item["data"]["tango"] == "三<さん>")
+        await propose_and_merge(
+            kb,
+            reviewer,
+            [{"op": "update", "entity_type": "vocab", "entity_id": san_kb["id"],
+              "data": {**san_kb["data"], "meaning": {"cs": "trojka", "en": "a three"}}}],
+        )
+        head = (await kb.get("/revisions", params={"limit": 1})).json()[0]["id"]
+
+        summary = await sync()
+        assert summary.courses == [] and summary.unchanged, summary
+        ok("following releases, a merge without a release changes nothing")
+
+        exports.clear()
+        summary = await sync_latest()
+        assert summary.error is None and summary.skipped is None, summary
+        assert summary.release is None and summary.revision_id == head, summary
+        result = summary.courses[0]
+        assert (result["words_added"], result["words_updated"], result["words_removed"]) == (0, 1, 0), result
+        assert len(exports) == 1, exports
+        deck = (await api.get(f"/decks/{slug}")).json()
+        san = next(item for entry in deck["entries"] for item in entry["vocab"] if item["tango_raw"] == "三<さん>")
+        assert san["id"] == san_row["id"], "the edited word keeps its row id"
+        assert san["meanings"] == {"cs": "trojka", "en": "a three"} and san["imi"] == "trojka", san
+        assert deck["release"] is None, "the deck is on a merge, not a release"
+        async with session_scope() as session:
+            library_deck = await session.scalar(select(models.Deck).where(models.Deck.kb_collection_id == course_id))
+            assert library_deck.kb_revision_id == head, library_deck.kb_revision_id
+        ok("following the latest merge, the edit arrived without a release, in place (one export downloaded)")
+
+        exports.clear()
+        again = await sync_latest()
+        assert again.courses == [] and again.unchanged and not exports, (again, exports)
+        ok("nothing new merged: the course is unchanged and no export is downloaded")
+
         # ------------------------------------- the course is withdrawn --
         print("\n--- the course is taken off the catalogue ---")
         course = (await entities(kb, "collection"))[0]
@@ -381,6 +455,11 @@ async def main() -> None:
             reviewer,
             [{"op": "update", "entity_type": "collection", "entity_id": course["id"], "data": {**course["data"], "published": False}}],
         )
+        # Following the latest merge, the course is off the catalogue at once.
+        async with latest_client() as client:
+            assert course["id"] not in [c["id"] for c in (await client.catalog())["collections"]]
+        assert course["id"] in [c["id"] for c in (await kb.get("/catalog")).json()["collections"]], "until t3"
+        ok("following the latest merge, an unpublished course leaves the catalogue without a release")
         assert (await kb.post("/releases", json={"tag": "t3"}, headers=admin)).status_code == 201
         summary = await sync()
         assert summary.archived, summary
@@ -406,6 +485,7 @@ async def main() -> None:
             async with session_scope() as session:
                 await session.execute(delete(models.Deck).where(models.Deck.kb_collection_id == course_id))
         await kb.aclose()
+        await latest_kb.aclose()
         await api.aclose()
         await common_db.dispose_all()
         await dispose_engine()

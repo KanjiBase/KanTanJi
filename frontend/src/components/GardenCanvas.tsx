@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   PanResponder,
@@ -12,8 +12,10 @@ import {
 
 import { radius, spacing, useTheme } from '../theme';
 import type { GardenItem, Ground, Plant } from '../types';
-import PlantArt from './art';
+import PlantArt, { hasArtwork, motionOf, useAmbientMotion } from './art';
+import { hitBox } from './art/bounds';
 import GroundSurface from './art/ground';
+import { droopAngle } from './art/shared';
 
 /** Pixel size of a scale-1 item, as a fraction of the scene's height. */
 const BASE_FRACTION = 0.3;
@@ -21,6 +23,13 @@ const BASE_FRACTION = 0.3;
 const FOOT = 0.86;
 /** Movement under this many pixels is a tap, not a drag. */
 const TAP_SLOP = 4;
+
+/**
+ * What a dragged item needs on the web: the browser must not take the touch
+ * for scrolling the page (it would cancel the drag halfway, and the item would
+ * jump back), nor select text while the pointer moves.
+ */
+const DRAGGABLE_WEB = Platform.OS === 'web' ? ({ touchAction: 'none', userSelect: 'none', cursor: 'grab' } as object) : null;
 
 type Props = {
   items: GardenItem[];
@@ -32,12 +41,26 @@ type Props = {
   height: number;
   selectedId: number | null;
   onSelect: (itemId: number | null) => void;
-  onMove: (itemId: number, x: number, y: number) => void;
+  /** Settles once the move is queued (or refused). */
+  onMove: (itemId: number, x: number, y: number) => void | Promise<void>;
   /** Set while the shop has something ready to drop. */
   placing: Plant | null;
   onPlaceAt: (x: number, y: number) => void;
   emptyHint: string;
+  /**
+   * The scene is drawn turned a quarter clockwise: the full-screen garden in
+   * landscape on a phone held upright. Touches are turned back to match.
+   */
+  rotated?: boolean;
 };
+
+/** A movement on screen as a movement in the scene, which may be drawn turned. */
+export function sceneDelta(dx: number, dy: number, rotated: boolean) {
+  // Turned clockwise, the scene's x runs down the screen and its y runs left.
+  return rotated ? { x: dy, y: -dx } : { x: dx, y: dy };
+}
+
+const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 
 /**
  * The garden scene: free placement, no grid.
@@ -65,22 +88,38 @@ export default function GardenCanvas({
   placing,
   onPlaceAt,
   emptyHint,
+  rotated = false,
 }: Props) {
   const { palette } = useTheme();
   const base = height * BASE_FRACTION;
 
   /**
-   * Where an item has just been dragged to, before the server has confirmed it.
-   * Without this the item would snap back to its old position for the length of
-   * one round trip every single time it is moved.
+   * Where an item has just been dragged to, until the move is queued and the
+   * garden draws it there itself. Without this the item would snap back to its
+   * old position for a moment every time it is moved.
+   *
+   * Each entry is dropped when *its* move settles, not whenever the items
+   * change: the garden redraws on its own (a sync, the care clock), and
+   * dropping every entry then put an item back where it had been, a moment
+   * before the move it was waiting for arrived.
    */
   const [pending, setPending] = useState<Record<number, { x: number; y: number }>>({});
-  useEffect(() => setPending({}), [items]);
 
   const handleMove = useCallback(
-    (itemId: number, x: number, y: number) => {
+    async (itemId: number, x: number, y: number) => {
       setPending((current) => ({ ...current, [itemId]: { x, y } }));
-      onMove(itemId, x, y);
+      try {
+        await onMove(itemId, x, y);
+      } finally {
+        setPending((current) => {
+          const mine = current[itemId];
+          // A later drag of the same item is still on its way: leave it.
+          if (!mine || mine.x !== x || mine.y !== y) return current;
+          const rest = { ...current };
+          delete rest[itemId];
+          return rest;
+        });
+      }
     },
     [onMove],
   );
@@ -102,6 +141,10 @@ export default function GardenCanvas({
    * scene and work back from `pageX`, which is a plain property and always
    * there. `measureInWindow` is viewport-relative while `pageX` is
    * document-relative, hence the scroll term.
+   *
+   * A turned scene on the web always takes the second way: the box measured
+   * there is the turned one on screen, so the tap is turned back about its
+   * centre, which turning does not move.
    */
   const tapBackground = (event: GestureResponderEvent) => {
     if (!placing) {
@@ -110,18 +153,23 @@ export default function GardenCanvas({
     }
 
     const { locationX, locationY, pageX, pageY } = event.nativeEvent;
+    const onWeb = Platform.OS === 'web' && typeof window !== 'undefined';
     // `locationX` is either correct or absent — never wrong — so prefer it.
-    if (Number.isFinite(locationX) && Number.isFinite(locationY)) {
+    if (!(rotated && onWeb) && Number.isFinite(locationX) && Number.isFinite(locationY)) {
       commitPlacement(locationX / width, locationY / height);
       return;
     }
 
     if (Number.isFinite(pageX) && Number.isFinite(pageY) && sceneRef.current) {
-      sceneRef.current.measureInWindow((originX, originY) => {
-        const onWeb = Platform.OS === 'web' && typeof window !== 'undefined';
-        const scrollX = onWeb ? window.scrollX : 0;
-        const scrollY = onWeb ? window.scrollY : 0;
-        commitPlacement((pageX - scrollX - originX) / width, (pageY - scrollY - originY) / height);
+      sceneRef.current.measureInWindow((originX, originY, boxWidth, boxHeight) => {
+        const x = pageX - (onWeb ? window.scrollX : 0);
+        const y = pageY - (onWeb ? window.scrollY : 0);
+        if (!rotated) {
+          commitPlacement((x - originX) / width, (y - originY) / height);
+          return;
+        }
+        const turned = sceneDelta(x - (originX + boxWidth / 2), y - (originY + boxHeight / 2), true);
+        commitPlacement((width / 2 + turned.x) / width, (height / 2 + turned.y) / height);
       });
       return;
     }
@@ -138,8 +186,7 @@ export default function GardenCanvas({
    * exactly how this bug presented.
    */
   const commitPlacement = (x: number, y: number) => {
-    const clamp = (value: number) =>
-      Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0.5;
+    const clamp = (value: number) => (Number.isFinite(value) ? clamp01(value) : 0.5);
     onPlaceAt(clamp(x), clamp(y));
   };
 
@@ -178,6 +225,8 @@ export default function GardenCanvas({
             health={health}
             selected={item.id === selectedId}
             accent={palette.primary}
+            rotated={rotated}
+            placing={placing !== null}
             onSelect={onSelect}
             onMove={handleMove}
           />
@@ -204,6 +253,9 @@ type ItemProps = {
   health: number;
   selected: boolean;
   accent: string;
+  rotated: boolean;
+  /** Something is about to be placed: taps go through to the ground. */
+  placing: boolean;
   onSelect: (itemId: number | null) => void;
   onMove: (itemId: number, x: number, y: number) => void;
 };
@@ -219,56 +271,100 @@ const SceneItem = React.memo(function SceneItem({
   health,
   selected,
   accent,
+  rotated,
+  placing,
   onSelect,
   onMove,
 }: ItemProps) {
   const offset = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
   const size = base * item.scale;
+  // Alternating lean, so a wilting garden sags in both directions rather than
+  // looking like it is in a gale.
+  const lean = item.id % 2 === 0 ? 1 : -1;
+  const box = hitBox(item.plant_id, size, {
+    degrees: droopAngle(health, lean),
+    hasArtwork: hasArtwork(item.plant_id),
+  });
+  // An animal's idle loop moves its whole touch box, not just the drawing, so
+  // the box can stay tight round it: a hopping sparrow is touched where it is.
+  const drift = useAmbientMotion(motionOf(item.plant_id), health);
+
+  /**
+   * What the gesture handlers read. They are made once, below, and must stay
+   * the same object for the whole drag: a responder made again mid-drag counts
+   * the drag from zero, so the item jumps back under a finger that is
+   * elsewhere and lands short of it. That happened on every first drag (the
+   * touch selects the item, which redraws the screen and handed the item new
+   * callbacks) and whenever the garden refreshed during one.
+   */
+  const latest = useRef({ x, y, sceneWidth, sceneHeight, rotated, onSelect, onMove, id: item.id });
+  latest.current = { x, y, sceneWidth, sceneHeight, rotated, onSelect, onMove, id: item.id };
+  const dragging = useRef(false);
 
   const responder = useMemo(
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => true,
-        // Only claim the gesture once it is clearly a drag, so a plain tap
-        // still reads as "select this".
-        onMoveShouldSetPanResponder: (_event, gesture) =>
-          Math.abs(gesture.dx) > TAP_SLOP || Math.abs(gesture.dy) > TAP_SLOP,
-        onPanResponderGrant: () => onSelect(item.id),
-        onPanResponderMove: Animated.event([null, { dx: offset.x, dy: offset.y }], {
-          // Mapping from gestureState rules out the native driver.
-          useNativeDriver: false,
-        }),
+        onMoveShouldSetPanResponder: () => true,
+        // Keep the item under the finger: a scrolling parent must not take
+        // the gesture over halfway.
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderGrant: () => {
+          dragging.current = true;
+          latest.current.onSelect(latest.current.id);
+        },
+        onPanResponderMove: (_event, gesture) => {
+          offset.setValue(sceneDelta(gesture.dx, gesture.dy, latest.current.rotated));
+        },
         onPanResponderRelease: (_event, gesture) => {
-          offset.setValue({ x: 0, y: 0 });
-          if (Math.abs(gesture.dx) < TAP_SLOP && Math.abs(gesture.dy) < TAP_SLOP) return;
-          const nextX = x + gesture.dx / sceneWidth;
-          const nextY = y + gesture.dy / sceneHeight;
+          dragging.current = false;
+          const now = latest.current;
+          const moved = sceneDelta(gesture.dx, gesture.dy, now.rotated);
+          const nextX = clamp01(now.x + moved.x / now.sceneWidth);
+          const nextY = clamp01(now.y + moved.y / now.sceneHeight);
+          const isTap = Math.abs(moved.x) < TAP_SLOP && Math.abs(moved.y) < TAP_SLOP;
           // A zero-sized scene would make these infinite, and `JSON.stringify`
           // turns that into `null` without a word. Better to drop the move.
-          if (!Number.isFinite(nextX) || !Number.isFinite(nextY)) return;
-          onMove(
-            item.id,
-            Math.max(0, Math.min(1, nextX)),
-            Math.max(0, Math.min(1, nextY)),
-          );
+          if (isTap || !Number.isFinite(nextX) || !Number.isFinite(nextY) || (nextX === now.x && nextY === now.y)) {
+            offset.setValue({ x: 0, y: 0 });
+            return;
+          }
+          // The offset stays until the item is drawn at its new place (the
+          // layout effect below): dropping it now would show the old place for
+          // a frame first.
+          now.onMove(now.id, nextX, nextY);
         },
-        onPanResponderTerminate: () => offset.setValue({ x: 0, y: 0 }),
+        onPanResponderTerminate: () => {
+          dragging.current = false;
+          offset.setValue({ x: 0, y: 0 });
+        },
       }),
-    [item.id, x, y, sceneWidth, sceneHeight, offset, onSelect, onMove],
+    [offset],
   );
+
+  // Drawn at a new place: the drag that brought it there is over.
+  useLayoutEffect(() => {
+    if (!dragging.current) offset.setValue({ x: 0, y: 0 });
+  }, [x, y, offset]);
 
   if (!plant) return null;
 
+  // Two views, because the drag and the idle loop are driven differently: the
+  // drag from JavaScript, the loop by the native driver, and native refuses
+  // both on one view. The outer one follows the finger; the inner one hops or
+  // sways, and is what is touched.
   return (
     <Animated.View
-      {...responder.panHandlers}
+      pointerEvents="box-none"
       style={[
         styles.item,
         {
-          width: size,
-          height: size,
-          left: x * sceneWidth - size / 2,
-          top: y * sceneHeight - size * FOOT,
+          // Only the drawing's own bounds (and a few pixels round them) can
+          // be touched, not its whole square: see `art/bounds.ts`.
+          left: x * sceneWidth - size / 2 + box.left,
+          top: y * sceneHeight - size * FOOT + box.top,
+          width: box.width,
+          height: box.height,
           // Paint order comes from the server, so what you send to the back
           // stays at the back after a reload.
           zIndex: item.z + 1000,
@@ -276,19 +372,23 @@ const SceneItem = React.memo(function SceneItem({
         },
       ]}
     >
-      {selected ? (
-        <View style={[styles.selection, { borderColor: accent }]} pointerEvents="none" />
-      ) : null}
-      <PlantArt
-        plantId={item.plant_id}
-        size={size}
-        health={health}
-        // Alternating lean, so a wilting garden sags in both directions rather
-        // than looking like it is in a gale.
-        lean={item.id % 2 === 0 ? 1 : -1}
-        animate
-        fallbackEmoji={plant.emoji}
-      />
+      <Animated.View
+        {...responder.panHandlers}
+        pointerEvents={placing ? 'none' : 'auto'}
+        accessibilityLabel={plant.name}
+        testID={`garden-item-${item.id}`}
+        style={[styles.fill, DRAGGABLE_WEB, drift]}
+      >
+        <View
+          pointerEvents="none"
+          style={[styles.art, { left: -box.left, top: -box.top, width: size, height: size }]}
+        >
+          <PlantArt plantId={item.plant_id} size={size} health={health} lean={lean} fallbackEmoji={plant.emoji} />
+        </View>
+        {selected ? (
+          <View style={[styles.fill, styles.selection, { borderColor: accent }]} pointerEvents="none" />
+        ) : null}
+      </Animated.View>
     </Animated.View>
   );
 });
@@ -299,18 +399,28 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     overflow: 'hidden',
     alignSelf: 'center',
+    // Its own stacking context: items stack among themselves, and nothing
+    // drawn over the scene (a button in its corner) has to outbid them.
+    zIndex: 0,
   },
   item: {
+    position: 'absolute',
+    overflow: 'visible',
+  },
+  fill: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    overflow: 'visible',
+  },
+  art: {
     position: 'absolute',
     alignItems: 'center',
     justifyContent: 'center',
   },
   selection: {
-    position: 'absolute',
-    top: -4,
-    left: -4,
-    right: -4,
-    bottom: -4,
     borderWidth: 2,
     borderStyle: 'dashed',
     borderRadius: radius.sm,

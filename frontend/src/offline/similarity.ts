@@ -13,7 +13,8 @@ import { diffReadings, isKanji, toHiragana } from './kana';
  * way, so the script does not give the answer away.
  *
  * A distractor must never be a second right answer, so meanings that say
- * (nearly) the same thing are never offered together.
+ * (nearly) the same thing, or share one of their senses, are never offered
+ * together.
  */
 
 export type WordType = 'verb' | 'i_adjective' | 'na_adjective' | 'noun';
@@ -42,10 +43,14 @@ const VERB_LABELS = new Set(['ichidan', 'godan', 'tadoushi', 'jidoushi']);
 
 /** Words that carry no meaning of their own in a gloss ("to go out" / "to go in"). */
 const STOPWORDS = new Set(['to', 'a', 'an', 'the', 'of', 'se', 'si']);
+/** A note in a gloss, not its meaning: "(formálně)", "[uči]", "(ze stanice, nádraží)". */
+const NOTE = /\([^()]*\)|\[[^[\]]*\]/g;
+/** Where a gloss lists its senses: "brzy, brzký; rychlý". */
+const SENSE_SPLIT = /[,;]/;
 /**
- * Glosses sharing more than this share of their words count as the same
- * meaning. Exactly half is still two meanings ("student prvního ročníku" /
- * "student druhého ročníku").
+ * Glosses sharing more than this share of their words (notes left out) count
+ * as the same meaning. Exactly half is still two meanings ("student prvního
+ * ročníku" / "student druhého ročníku").
  */
 const CLOSE_MEANING_OVERLAP = 0.5;
 
@@ -129,18 +134,62 @@ function tokens(meaning: string): Set<string> {
 }
 
 /**
+ * The gloss without its notes in () and [], nested ones too: "starší bratr
+ * [uči]" → "starší bratr". A gloss that is nothing but notes is kept as it is.
+ */
+function withoutNotes(meaning: string): string {
+  let text = meaning;
+  let previous: string | null = null;
+  while (text !== previous) {
+    previous = text;
+    text = text.replace(NOTE, ' ');
+  }
+  text = text.replace(/[～~]/g, ' ').split(/\s+/).filter(Boolean).join(' ');
+  return text || meaning;
+}
+
+/**
+ * The senses a gloss lists, notes left out: "brzy, brzký; rychlý" → three. The
+ * notes go first, so a comma inside one, "(ze stanice, nádraží)", splits no sense.
+ */
+function senses(meaning: string): Set<string> {
+  return new Set(
+    withoutNotes(meaning)
+      .split(SENSE_SPLIT)
+      .filter((sense) => sense.trim())
+      .map(normaliseMeaning),
+  );
+}
+
+function overlap(a: Set<string>, b: Set<string>): number {
+  let common = 0;
+  for (const word of a) if (b.has(word)) common += 1;
+  return common;
+}
+
+/**
  * Whether two meanings say (nearly) the same thing — then a question offering
- * both would have two right answers ("silný déšť" / "liják, silný déšť").
+ * both would have two right answers: the same word under two kanji ("silný
+ * déšť" / "liják, silný déšť"), or two near-synonyms sharing a sense ("účel,
+ * cíl" / "cíl, záměr").
+ *
+ * Notes neither tell meanings apart ("starší bratr [uči]" / "starší bratr
+ * [soto]" are one) nor make them alike ("západní východ (ze stanice,
+ * nádraží)" / "jižní východ (ze stanice, nádraží)" are two).
  */
 export function meaningsTooClose(a: string, b: string): boolean {
   if (normaliseMeaning(a) === normaliseMeaning(b)) return true;
+  const sa = senses(a);
+  for (const sense of senses(b)) if (sa.has(sense)) return true;
   const ta = tokens(a);
   const tb = tokens(b);
   if (ta.size === 0 || tb.size === 0) return false;
-  let common = 0;
-  for (const word of ta) if (tb.has(word)) common += 1;
+  const common = overlap(ta, tb);
   if (common === ta.size || common === tb.size) return true;
-  return common / (ta.size + tb.size - common) > CLOSE_MEANING_OVERLAP;
+  const ca = tokens(withoutNotes(a));
+  const cb = tokens(withoutNotes(b));
+  const shared = overlap(ca, cb);
+  return shared / (ca.size + cb.size - shared) > CLOSE_MEANING_OVERLAP;
 }
 
 /**

@@ -49,6 +49,8 @@ export type VocabItem = {
   /** Meaning per language, from KanjiBase. Missing for decks from JSON files. */
   meanings?: Record<string, string>;
   labels?: string[];
+  /** The KanjiBase word this one is, for a link to it there. Missing for a word not from KanjiBase. */
+  kb_entity_id?: string | null;
   /** The word's own lesson key, where it is not its kanji's: a personal deck's words without kanji. */
   lesson?: string | null;
   /**
@@ -245,6 +247,12 @@ export type AnswerResult = {
   diff: DiffCell[];
   /** Meaning prompts: the word asked for, revealed once answered. */
   answer_word?: { surface: string; reading: string; segments: RubySegment[] } | null;
+  /**
+   * The KanjiBase word asked about, revealed once answered, for a link to it
+   * there. Set by practice on the device; missing for a word not from
+   * KanjiBase and for a teacher's test.
+   */
+  kb_entity_id?: string | null;
 
   progress: SessionProgress;
   /** Practice: negative for a mistake, which costs bamboo. */
@@ -566,6 +574,25 @@ export type GardenRules = {
   miss_penalty: number;
   miss_penalty_step: number;
   miss_penalty_max: number;
+  /**
+   * The chest each finished practice gives (`data/chests.json`, `for_practice`),
+   * so the results can say so before the practice has synced. Null or missing:
+   * none is given.
+   */
+  practice_chest?: PracticeChest | null;
+};
+
+/**
+ * The chest given for practice: one for every practice of at least
+ * `streak_min_questions` questions with at least `min_ratio` of the points.
+ */
+export type PracticeChest = {
+  id: string;
+  /** Name per language. */
+  name: Record<string, string>;
+  min_ratio: number;
+  /** How many of each kind it drops: `items`, `cards`. */
+  drops?: { items?: number; cards?: number };
 };
 
 /** From `at` right answers in a row, each pays `multiplier` × a point. */
@@ -589,6 +616,8 @@ export type GardenState = {
   inventory?: Record<string, number>;
   /** Chests earned and not opened yet. */
   chests?: number;
+  /** Chests of other kinds given and not opened yet, by chest id. */
+  owned_chests?: Record<string, number>;
   /** Recent days with streak practice, oldest first. */
   streak_days?: StreakDay[];
 };
@@ -603,6 +632,7 @@ export type MistakeKind =
   | 'small_tsu'
   | 'long_vowel'
   | 'small_kana'
+  | 'wrong_kana'
   | 'blank'
   | 'wrong'
   | 'shared_kanji'

@@ -2,11 +2,12 @@ import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, Text } from 'react-native';
 import Svg, { Defs, FeColorMatrix, Filter, G } from 'react-native-svg';
 
-import { Cat, Deer, Dragonfly, Frog, Koi, MOTION, Sparrow } from './animals';
+import { Cat, Deer, Dog, Dragonfly, Frog, Koi, MOTION, Panda, Sparrow } from './animals';
 import { Kadomatsu, Lantern, Stone, Torii } from './decor';
-import { BambooShoot, Iris, Maple, MossPatch, Pine, Sakura } from './plants';
+import { hasPicture, PictureArt, pictureMotion } from './pictures';
+import { Bamboo, BambooShoot, Iris, Maple, MossPatch, Pine, Sakura } from './plants';
 import { drainMatrix, droopAngle } from './shared';
-import { Lotus, Pond } from './water';
+import { Lotus, Pond, Waterfall } from './water';
 
 /**
  * Garden artwork, keyed by the plant id in `data/plants.json`.
@@ -16,12 +17,16 @@ import { Lotus, Pond } from './water';
  * client decides how to draw it. Adding a plant is then a data change plus one
  * entry here, and a plant with no drawing yet still works — it falls back to the
  * emoji the API already sends.
+ *
+ * An item can also be a PNG picture instead (`pictures.tsx`,
+ * `config/gardenImages.ts`). A picture with the id of a drawing replaces it.
  */
 type Drawing = (props: { unhappy?: boolean }) => React.ReactElement;
 
 const ARTWORK: Record<string, Drawing> = {
   // plants
   bamboo_shoot: BambooShoot,
+  bamboo: Bamboo,
   moss: MossPatch,
   iris: Iris,
   pine: Pine,
@@ -30,6 +35,7 @@ const ARTWORK: Record<string, Drawing> = {
   // water
   pond: Pond,
   lotus: Lotus,
+  waterfall: Waterfall,
   // decor
   stone: Stone,
   lantern: Lantern,
@@ -41,15 +47,23 @@ const ARTWORK: Record<string, Drawing> = {
   dragonfly: Dragonfly,
   koi: Koi,
   cat: Cat,
+  dog: Dog,
   deer: Deer,
+  panda: Panda,
 };
 
 export function hasArtwork(plantId: string): boolean {
-  return plantId in ARTWORK;
+  return hasPicture(plantId) || plantId in ARTWORK;
 }
 
 export function isAnimal(plantId: string): boolean {
-  return plantId in MOTION;
+  return motionOf(plantId) !== null;
+}
+
+/** How an animal idles, or `null` for anything that keeps still. */
+export function motionOf(plantId: string) {
+  if (hasPicture(plantId)) return pictureMotion(plantId);
+  return MOTION[plantId] ?? null;
 }
 
 /** Below this the garden is visibly suffering, and animals look it. */
@@ -83,13 +97,14 @@ export default function PlantArt({
   animate = false,
   fallbackEmoji,
 }: Props) {
-  const Drawing = ARTWORK[plantId];
-  const motion = MOTION[plantId];
+  const picture = hasPicture(plantId);
+  const Drawing = picture ? undefined : ARTWORK[plantId];
+  const motion = motionOf(plantId);
 
   // Hooks run unconditionally; the value is simply unused for still items.
-  const drift = useAmbientMotion(animate && motion !== undefined ? motion : null, health);
+  const drift = useAmbientMotion(animate ? motion : null, health);
 
-  if (!Drawing) {
+  if (!picture && !Drawing) {
     if (!fallbackEmoji) return null;
     return <Text style={{ fontSize: Math.round(size * 0.62) }}>{fallbackEmoji}</Text>;
   }
@@ -117,7 +132,11 @@ export default function PlantArt({
         // the ground instead of sliding sideways.
         transform={angle ? `rotate(${angle.toFixed(2)}, 50, 86)` : undefined}
       >
-        <Drawing unhappy={health < UNHAPPY_BELOW} />
+        {Drawing ? (
+          <Drawing unhappy={health < UNHAPPY_BELOW} />
+        ) : (
+          <PictureArt plantId={plantId} unhappy={health < UNHAPPY_BELOW} />
+        )}
       </G>
     </Svg>
   );
@@ -135,8 +154,12 @@ export default function PlantArt({
  *
  * A neglected animal moves slowly and barely at all, which is most of what
  * makes it read as miserable.
+ *
+ * The garden scene applies it to an item's whole touch box rather than to the
+ * drawing inside it (`GardenCanvas`), so the place to touch hops and swims
+ * along with the animal instead of having to stretch over its whole range.
  */
-function useAmbientMotion(kind: 'hop' | 'sway' | 'hover' | 'swim' | null, health: number) {
+export function useAmbientMotion(kind: 'hop' | 'sway' | 'hover' | 'swim' | null, health: number) {
   const progress = useRef(new Animated.Value(0)).current;
   // A per-instance offset, so six sparrows are not a chorus line.
   const phase = useRef(Math.random()).current;

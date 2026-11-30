@@ -1,7 +1,7 @@
 import React from 'react';
 import { Circle, Ellipse, G, Path } from 'react-native-svg';
 
-import { ART, GROUND, GroundShadow } from './shared';
+import { ART, BambooLeaf, Culm, GROUND, GroundShadow } from './shared';
 
 /**
  * The animals.
@@ -23,6 +23,8 @@ export const MOTION: Record<string, 'hop' | 'sway' | 'hover' | 'swim'> = {
   koi: 'swim',
   cat: 'sway',
   deer: 'sway',
+  dog: 'sway',
+  panda: 'sway',
 };
 
 type Mood = { unhappy?: boolean };
@@ -72,34 +74,74 @@ function Eyes({
   );
 }
 
-/** 雀 — a sparrow, round and brown and always about to leave. */
+/** One eye, for an animal seen side on: a dot with a glint, or a tired arc. */
+function Eye({ cx, cy, r = 2.2, unhappy = false }: { cx: number; cy: number; r?: number; unhappy?: boolean }) {
+  if (unhappy) {
+    return (
+      <Path
+        d={`M${cx - r} ${cy - r * 0.3} Q${cx} ${cy + r} ${cx + r} ${cy - r * 0.3}`}
+        stroke={ART.inkFur}
+        strokeWidth={r * 0.75}
+        strokeLinecap="round"
+        fill="none"
+      />
+    );
+  }
+  return (
+    <>
+      <Circle cx={cx} cy={cy} r={r} fill={ART.inkFur} />
+      <Circle cx={cx - r * 0.35} cy={cy - r * 0.35} r={r * 0.35} fill={ART.white} />
+    </>
+  );
+}
+
+/**
+ * 雀 — a tree sparrow, side on and puffed up round against the cold: the
+ * fukura-suzume of New Year cards.
+ *
+ * What makes it a tree sparrow rather than any small brown bird: the chestnut
+ * cap, the white cheek with its black spot, and the black bib under the beak.
+ * The tail points up and back, away from the head; the first drawing had both
+ * at the same end, and it read as a duck.
+ */
 export function Sparrow({ unhappy }: Mood) {
   return (
     <>
-      <GroundShadow rx={14} ry={3.5} />
-      {/* Legs. */}
-      <Path d={`M46 ${GROUND} L46 74`} stroke={ART.strawDark} strokeWidth={2} strokeLinecap="round" />
-      <Path d={`M54 ${GROUND} L54 74`} stroke={ART.strawDark} strokeWidth={2} strokeLinecap="round" />
+      <GroundShadow rx={18} ry={3.5} />
 
-      {/* Tail, then body over it. */}
-      <Path d="M38 60 L16 52 L20 66 L38 68 Z" fill={ART.trunk} />
-      <Ellipse cx={54} cy={62} rx={20} ry={16} fill={ART.trunkLight} />
-      <Path d="M54 46 Q72 50 74 62 Q74 74 60 77 Q70 64 60 50 Q58 47 54 46 Z" fill={ART.trunk} />
-      {/* Pale breast only — a pale cheek patch as well made it read as a duck. */}
-      <Ellipse cx={50} cy={68} rx={11} ry={8} fill={ART.bambooCut} />
-      {/* Wing. */}
-      <Path d="M50 58 Q64 56 68 66 Q60 72 50 66 Z" fill={ART.trunkDark} />
+      {/* Thin legs, toes forward. */}
+      <Path d={`M45 74 L44 ${GROUND - 0.5} M44 ${GROUND - 0.5} L39 ${GROUND + 0.5} M44 ${GROUND - 0.5} L47.5 ${GROUND + 0.3}`} stroke={ART.strawDark} strokeWidth={1.8} strokeLinecap="round" fill="none" />
+      <Path d={`M56 74 L56 ${GROUND - 0.5} M56 ${GROUND - 0.5} L51 ${GROUND + 0.5} M56 ${GROUND - 0.5} L59.5 ${GROUND + 0.3}`} stroke={ART.strawDark} strokeWidth={1.8} strokeLinecap="round" fill="none" />
 
-      {/* A small head set on the body, rather than one continuous egg. */}
-      <Circle cx={37} cy={46} r={13} fill={ART.trunkLight} />
-      <Path d="M37 33 Q47 36 48 46 Q44 38 37 33 Z" fill={ART.trunk} />
-      {/* The dark cap and cheek spot of a tree sparrow. */}
-      <Path d="M28 40 Q37 31 46 40 Q37 36 28 40 Z" fill={ART.trunkDark} />
-      <Circle cx={32} cy={52} r={2.6} fill={ART.trunkDark} />
+      {/* Tail, raised. */}
+      <Path d="M66 60 L86 43 Q91 42 90 47 L72 68 Z" fill={ART.trunkDark} />
+      <Path d="M68 61 L86 45.5 L87.5 47.5 L71 64.5 Z" fill={ART.trunk} />
 
-      <Eyes left={32} right={43} y={45} r={2.2} unhappy={unhappy} />
-      {/* A short conical beak, not a flat bill. */}
-      <Path d="M25 46 L15 50 L25 52 Z" fill={ART.strawDark} />
+      {/* The round body: buff underneath, a paler chest, a shaded belly. */}
+      <Ellipse cx={52} cy={61} rx={25} ry={18} fill={ART.buff} />
+      <Path d="M30 66 Q38 79 54 79 Q70 79 76 66 Q66 75 52 75 Q38 75 30 66 Z" fill={ART.buffDark} />
+      <Ellipse cx={40} cy={62} rx={9} ry={7} fill={ART.white} opacity={0.55} />
+
+      {/* Brown back and folded wing, streaked, with the two white wing bars. */}
+      <Path d="M42 46 Q58 39 71 48 Q79 56 75 66 Q64 70 55 64 Q47 57 42 46 Z" fill={ART.trunkLight} />
+      <Path d="M50 54 Q62 48 74 56 Q76 64 72 68 Q60 70 53 63 Q49 59 50 54 Z" fill={ART.trunk} />
+      <Path d="M55 56 Q60 53 66 55" stroke={ART.trunkDark} strokeWidth={1.6} strokeLinecap="round" fill="none" />
+      <Path d="M57 61 Q63 58 70 60" stroke={ART.trunkDark} strokeWidth={1.6} strokeLinecap="round" fill="none" />
+      <Path d="M53 58.5 Q61 54.5 71 57.5" stroke={ART.white} strokeWidth={1.1} strokeLinecap="round" fill="none" opacity={0.9} />
+      <Path d="M55 64 Q63 61 72 63.5" stroke={ART.white} strokeWidth={1} strokeLinecap="round" fill="none" opacity={0.8} />
+      <Path d="M48 47 L52 51 M56 44.5 L59 49 M63 45.5 L65 50" stroke={ART.trunkDark} strokeWidth={1.4} strokeLinecap="round" />
+
+      {/* The head, set into the body with no neck to speak of. */}
+      <Circle cx={34} cy={45} r={14} fill={ART.white} />
+      <Path d="M20.5 44 Q20 30 34 30.5 Q47 31 48 44 Q46 39.5 38 39.5 Q28 39.5 20.5 44 Z" fill={ART.chestnut} />
+      <Path d="M27 34 Q34 31 41 33 Q35 33.5 30 36 Z" fill={ART.chestnutLight} />
+      {/* Black cheek spot and bib. */}
+      <Ellipse cx={38} cy={49} rx={3.6} ry={3} fill={ART.inkFur} />
+      <Path d="M21 49 Q24 56 30 56.5 Q27 52 26 47.5 Z" fill={ART.inkFur} />
+
+      <Eye cx={27.5} cy={43} r={2.3} unhappy={unhappy} />
+      {/* A short, stout seed-eater's beak. */}
+      <Path d="M22 43 L13 46.5 L22.5 49 Z" fill={ART.beak} />
     </>
   );
 }
@@ -224,6 +266,118 @@ export function Cat({ unhappy }: Mood) {
       <Path d="M38 55 L27 56" stroke={ART.bambooCut} strokeWidth={1.2} strokeLinecap="round" />
       <Path d="M62 52 L74 50" stroke={ART.bambooCut} strokeWidth={1.2} strokeLinecap="round" />
       <Path d="M62 55 L73 56" stroke={ART.bambooCut} strokeWidth={1.2} strokeLinecap="round" />
+    </>
+  );
+}
+
+/**
+ * 犬 — a dog: a shiba, sitting very straight and very pleased with itself.
+ *
+ * The shiba's markings do the work: red coat, cream cheeks, muzzle and chest
+ * (urajiro), the cream dots over the eyes, and the tail curled over the back.
+ */
+export function Dog({ unhappy }: Mood) {
+  return (
+    <>
+      <GroundShadow rx={24} ry={4} />
+
+      {/* Tail curled up over the back, cream on the inside of the curl. */}
+      <Path d="M62 54 Q72 56 79 50 Q86 42 80 35 Q73 30 67 36 Q64 41 69 44 Q73 41 75 44 Q75 49 68 50 Q63 50 60 48 Z" fill={ART.shiba} />
+      <Path d="M70 42 Q72 38.5 76 39.5 Q79 42 77 46 Q75 42 70 42 Z" fill={ART.bambooCut} />
+
+      {/* Sitting body: the haunch behind, the chest in front. */}
+      <Path d={`M38 ${GROUND} Q33 66 42 52 Q50 44 62 48 Q76 54 76 70 Q77 ${GROUND} 68 ${GROUND} Z`} fill={ART.shiba} />
+      <Path d={`M58 ${GROUND} Q56 70 64 62 Q72 58 75 68 Q77 ${GROUND} 70 ${GROUND} Z`} fill={ART.shibaDark} opacity={0.45} />
+      <Path d={`M38 ${GROUND} Q35 66 43 54 Q52 58 51 ${GROUND} Z`} fill={ART.bambooCut} />
+
+      {/* Front legs and paws, and the back paw peeping out. */}
+      <Path d={`M39 ${GROUND} L40 66 L45 66 L45 ${GROUND} Z`} fill={ART.shibaLight} />
+      <Path d={`M47 ${GROUND} L47 66 L52 66 L52.5 ${GROUND} Z`} fill={ART.shiba} />
+      <Ellipse cx={42} cy={GROUND - 1} rx={4.2} ry={2.4} fill={ART.white} />
+      <Ellipse cx={50} cy={GROUND - 1} rx={4.2} ry={2.4} fill={ART.white} />
+      <Ellipse cx={67} cy={GROUND - 1.2} rx={7} ry={2.8} fill={ART.bambooCut} />
+
+      {/* Red collar with a little bell. */}
+      <Path d="M33 48 Q44 54 55 47 L56 51.5 Q44 58.5 32.5 52 Z" fill={ART.vermilion} />
+      <Circle cx={44} cy={55.5} r={2.6} fill={ART.glowWarm} />
+      <Path d="M42.5 56 L45.5 56" stroke={ART.strawDark} strokeWidth={0.8} strokeLinecap="round" />
+
+      {/* Ears, pricked, then the head over their bases. */}
+      <Path d="M29 31 L30 13 L42 24 Z" fill={ART.shiba} />
+      <Path d="M31.5 28 L32 18 L38.5 24.5 Z" fill={ART.shibaDark} />
+      <Path d="M46 24 L56 11 L59 29 Z" fill={ART.shiba} />
+      <Path d="M49 24.5 L55.5 16 L57 27 Z" fill={ART.shibaDark} />
+      <Ellipse cx={43} cy={35} rx={16} ry={13.5} fill={ART.shiba} />
+      <Path d="M44 22 Q54 24 58 34 Q56 28 48 25 Z" fill={ART.shibaLight} opacity={0.8} />
+
+      {/* Cream cheeks and muzzle, pointing left; the nose on the end of it. */}
+      <Ellipse cx={42} cy={42} rx={11} ry={6} fill={ART.bambooCut} />
+      <Ellipse cx={30} cy={39} rx={9.5} ry={6.2} fill={ART.bambooCut} />
+      <Ellipse cx={21.5} cy={37} rx={2.8} ry={2.2} fill={ART.inkFur} />
+      {unhappy ? (
+        <Path d="M23 43 Q28 42 32 44" stroke={ART.inkFur} strokeWidth={1.3} strokeLinecap="round" fill="none" />
+      ) : (
+        <>
+          <Path d="M22.5 41 Q26 45 30.5 42" stroke={ART.inkFur} strokeWidth={1.3} strokeLinecap="round" fill="none" />
+          <Path d="M25.5 43.6 Q27 47.5 29 43.4 Z" fill={ART.sakuraDeep} />
+        </>
+      )}
+
+      {/* The cream dots over the eyes every shiba has. */}
+      <Ellipse cx={33} cy={27.5} rx={2.4} ry={1.5} fill={ART.bambooCut} />
+      <Ellipse cx={45.5} cy={27.5} rx={2.4} ry={1.5} fill={ART.bambooCut} />
+      <Eyes left={33} right={45.5} y={32} r={2.3} unhappy={unhappy} colour={ART.inkFur} />
+    </>
+  );
+}
+
+/**
+ * パンダ — a panda, which came for the bamboo and stayed. Sitting, and
+ * holding a stalk of it.
+ */
+export function Panda({ unhappy }: Mood) {
+  return (
+    <>
+      <GroundShadow rx={28} ry={4.5} />
+
+      {/* The stalk first: the paw goes over it. */}
+      <Culm x0={70} x1={76} top={14} base={GROUND - 2} width={4.2} nodes={[0.22, 0.48, 0.74]} />
+      <BambooLeaf x={76} y={16} angle={-60} length={13} width={2.6} fill={ART.leaf} />
+      <BambooLeaf x={76} y={16} angle={-20} length={14} width={2.8} fill={ART.leafDark} />
+      <BambooLeaf x={75.5} y={17} angle={20} length={12} width={2.4} fill={ART.leafLight} />
+      <BambooLeaf x={73.5} y={34} angle={-15} length={11} width={2.2} fill={ART.leaf} />
+
+      {/* Body, with the black band over the shoulders. */}
+      <Ellipse cx={46} cy={64} rx={26} ry={22} fill={ART.white} />
+      <Path d="M24 72 Q30 84 46 85 Q62 84 70 72 Q60 80 46 80 Q32 80 24 72 Z" fill={ART.fluff} />
+      <Path d="M22 58 Q24 46 34 44 L58 44 Q68 46 70 56 Q64 50 58 51 L34 51 Q26 52 22 58 Z" fill={ART.inkFur} />
+
+      {/* Back legs: black, with pale pads on the soles. */}
+      <Ellipse cx={28} cy={79} rx={11} ry={7.5} fill={ART.inkFur} />
+      <Ellipse cx={64} cy={80} rx={11} ry={7} fill={ART.inkFur} />
+      <Ellipse cx={26} cy={79} rx={4.5} ry={3.6} fill={ART.inkFurLight} />
+      <Ellipse cx={66} cy={80} rx={4.5} ry={3.4} fill={ART.inkFurLight} />
+
+      {/* Arms: one resting on the belly, one up round the bamboo. */}
+      <Path d="M24 54 Q20 64 30 70 Q38 72 42 66 Q34 64 32 56 Z" fill={ART.inkFur} />
+      <Path d="M60 50 Q70 46 76 48 Q80 52 76 56 Q70 56 64 58 Z" fill={ART.inkFur} />
+      <Ellipse cx={74} cy={52} rx={5} ry={4.5} fill={ART.inkFurLight} />
+
+      {/* Head: ears first, then the face, then the eye patches. */}
+      <Circle cx={31} cy={21} r={7} fill={ART.inkFur} />
+      <Circle cx={61} cy={21} r={7} fill={ART.inkFur} />
+      <Ellipse cx={46} cy={35} rx={19} ry={17} fill={ART.white} />
+      <Path d="M28 42 Q34 51 46 52 Q58 51 64 42 Q56 48 46 48 Q36 48 28 42 Z" fill={ART.fluff} />
+      <Ellipse cx={38.5} cy={35} rx={5.2} ry={7} fill={ART.inkFur} transform="rotate(32, 38.5, 35)" />
+      <Ellipse cx={53.5} cy={35} rx={5.2} ry={7} fill={ART.inkFur} transform="rotate(-32, 53.5, 35)" />
+      <Eyes left={39.5} right={52.5} y={34} r={1.9} unhappy={unhappy} colour={ART.white} />
+
+      <Ellipse cx={46} cy={42.5} rx={3.2} ry={2.3} fill={ART.inkFur} />
+      {unhappy ? (
+        <Path d="M42 47.5 Q46 46 50 47.5" stroke={ART.inkFur} strokeWidth={1.2} strokeLinecap="round" fill="none" />
+      ) : (
+        <Path d="M42.5 46 Q44.5 48.5 46 46 Q47.5 48.5 49.5 46" stroke={ART.inkFur} strokeWidth={1.2} strokeLinecap="round" fill="none" />
+      )}
     </>
   );
 }

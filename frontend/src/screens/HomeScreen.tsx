@@ -129,6 +129,13 @@ export default function HomeScreen() {
           needsAccount
           signInKey="home.gardenSignIn"
         />
+        <Feature
+          route="cards"
+          titleKey="home.cardsTitle"
+          bodyKey="home.cardsBody"
+          actionKey="home.openCards"
+          needsAccount
+        />
       </View>
     </Screen>
   );

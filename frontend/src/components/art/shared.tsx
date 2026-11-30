@@ -20,8 +20,8 @@ export const GROUND = 86;
  * How a neglected garden is drawn: the colour drains out of it.
  *
  * This is one SVG colour-matrix filter applied over a whole drawing, rather
- * than a second "wilted" palette threaded through all eighteen of them. That
- * matters more than it sounds: a parallel palette would be eighteen drawings to
+ * than a second "wilted" palette threaded through all of them. That
+ * matters more than it sounds: a parallel palette would be every drawing twice, to
  * keep in step every time one is tweaked, and the first thing to rot would be
  * the ones nobody looks at.
  *
@@ -100,6 +100,23 @@ export const ART = {
   bambooPale: '#e3d6a8',
   bambooCut: '#f2ead0',
   bambooGreen: '#86a95c',
+  // A grown bamboo culm: greener and glossier than the shoot's sheaths.
+  culmDark: '#4c7a34',
+  culm: '#6e9e45',
+  culmLight: '#9cc46a',
+
+  // Fur and feathers.
+  chestnut: '#8b4a2b',
+  chestnutLight: '#a8613a',
+  buff: '#e8dcc5',
+  buffDark: '#cdbd9f',
+  beak: '#3d3935',
+  shiba: '#d98a40',
+  shibaDark: '#b56a2a',
+  shibaLight: '#eeb26c',
+  inkFur: '#2c2b2f',
+  inkFurLight: '#45434a',
+  fluff: '#e6e3dc',
 
   // Blossom.
   sakura: '#f2aec9',
@@ -169,6 +186,108 @@ export function Mound({ cx = 50, rx = 20 }: { cx?: number; rx?: number }) {
       d={`M${cx - rx} ${GROUND} Q${cx - rx * 0.5} ${GROUND - 8} ${cx} ${GROUND - 8} Q${cx + rx * 0.5} ${GROUND - 8} ${cx + rx} ${GROUND} Z`}
       fill={ART.trunk}
       opacity={0.5}
+    />
+  );
+}
+
+/**
+ * One bamboo culm: a gently tapering stem from `base` up to `top`, leaning
+ * from `x0` at the foot to `x1` at the tip, ringed at each node.
+ *
+ * Three tones as everywhere else: a lit strip down the left, the body, and a
+ * shaded strip down the right. The nodes are the detail that makes it bamboo
+ * rather than a green pole.
+ */
+export function Culm({
+  x0,
+  x1,
+  top,
+  base = GROUND,
+  width,
+  nodes,
+  body = ART.culm,
+  shade = ART.culmDark,
+  light = ART.culmLight,
+}: {
+  x0: number;
+  x1: number;
+  top: number;
+  base?: number;
+  width: number;
+  /** Where the nodes sit, as fractions of the height from the foot. */
+  nodes: number[];
+  body?: string;
+  shade?: string;
+  light?: string;
+}) {
+  const foot = width / 2;
+  const tip = width * 0.36;
+  const at = (t: number) => ({
+    x: x0 + (x1 - x0) * t,
+    y: base - (base - top) * t,
+    half: foot + (tip - foot) * t,
+  });
+  return (
+    <>
+      <Path
+        d={`M${x0 - foot} ${base} L${x1 - tip} ${top + 1.5} Q${x1} ${top - 1} ${x1 + tip} ${top + 1.5} L${x0 + foot} ${base} Z`}
+        fill={body}
+      />
+      <Path
+        d={`M${x0 - foot * 0.55} ${base} L${x1 - tip * 0.6} ${top + 2} L${x1 - tip * 0.15} ${top + 2} L${x0 - foot * 0.1} ${base} Z`}
+        fill={light}
+        opacity={0.55}
+      />
+      <Path
+        d={`M${x0 + foot * 0.45} ${base} L${x1 + tip * 0.4} ${top + 2} L${x1 + tip} ${top + 1.5} L${x0 + foot} ${base} Z`}
+        fill={shade}
+        opacity={0.55}
+      />
+      {nodes.map((t) => {
+        const { x, y, half } = at(t);
+        const w = half + 0.7;
+        return (
+          <React.Fragment key={t}>
+            <Path
+              d={`M${x - w} ${y} Q${x} ${y + 1.8} ${x + w} ${y} L${x + w} ${y - 1.5} Q${x} ${y + 0.3} ${x - w} ${y - 1.5} Z`}
+              fill={shade}
+            />
+            <Path
+              d={`M${x - half} ${y - 1.7} Q${x} ${y - 0.2} ${x + half} ${y - 1.7} L${x + half} ${y - 2.5} Q${x} ${y - 1} ${x - half} ${y - 2.5} Z`}
+              fill={light}
+              opacity={0.7}
+            />
+          </React.Fragment>
+        );
+      })}
+    </>
+  );
+}
+
+/**
+ * One narrow bamboo leaf, pointing along `angle` (degrees clockwise from the
+ * right, as SVG rotates) from the point where it joins its twig.
+ */
+export function BambooLeaf({
+  x,
+  y,
+  angle,
+  length = 16,
+  width = 3.2,
+  fill = ART.leaf,
+}: {
+  x: number;
+  y: number;
+  angle: number;
+  length?: number;
+  width?: number;
+  fill?: string;
+}) {
+  return (
+    <Path
+      d={`M0 0 Q${length * 0.4} ${-width} ${length} 0 Q${length * 0.45} ${width * 0.7} 0 0 Z`}
+      fill={fill}
+      transform={`translate(${x}, ${y}) rotate(${angle})`}
     />
   );
 }

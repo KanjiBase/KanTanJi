@@ -127,7 +127,7 @@ async def _sync_library(args: argparse.Namespace) -> int:
     if summary.skipped:
         print(f"Nothing synced: {summary.skipped}")
         return 0
-    print(f"KanjiBase release {summary.release} (revision {summary.revision_id})")
+    print(f"KanjiBase revision {summary.revision_id} (release {summary.release or 'none'})")
     for course in summary.courses:
         status = "new" if course["created"] else "updated"
         print(
@@ -191,7 +191,7 @@ def build_parser() -> argparse.ArgumentParser:
     tags.add_argument("--source", default=DEFAULT_SOURCE, help=f"the KanjiBase API to read (default {DEFAULT_SOURCE})")
     tags.set_defaults(handler=_seed_tags)
 
-    syncer = sub.add_parser("sync-library", help="update the library from KanjiBase's latest release")
+    syncer = sub.add_parser("sync-library", help="update the library from KanjiBase (its latest merge, or release: KANTANJI_KANJIBASE_FOLLOW)")
     syncer.add_argument("--force", action="store_true", help="re-apply courses whose release is unchanged")
     syncer.set_defaults(handler=_sync_library)
 

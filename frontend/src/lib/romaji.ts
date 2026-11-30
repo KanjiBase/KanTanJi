@@ -9,6 +9,11 @@
  * `shinbun` → しんぶん. Because conversion happens in place as you type, the
  * IME habit of doubling n purely to force ん (`sennsei`) cannot be detected —
  * use an apostrophe instead when ん comes before a vowel: `kin'en` → きんえん.
+ *
+ * A syllable typed in capitals becomes katakana: `TEREBI` → テレビ,
+ * `KO-HI-` → コーヒー. Grading tells the two scripts apart, so this is how a
+ * loanword is written without a Japanese keyboard. Letters still waiting to
+ * become a syllable keep their case, so `T` then `E` is テ.
  */
 
 const KANA: Record<string, string> = {
@@ -76,10 +81,29 @@ export type RomajiOptions = {
   final?: boolean;
 };
 
+/** Hiragana to katakana, for syllables typed in capitals. */
+function toKatakana(text: string): string {
+  let out = '';
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0;
+    // ぁ..ゖ sit 0x60 below ァ..ヶ.
+    out += code >= 0x3041 && code <= 0x3096 ? String.fromCodePoint(code + 0x60) : char;
+  }
+  return out;
+}
+
 export function romajiToKana(input: string, { final = false }: RomajiOptions = {}): string {
+  // Matched in lower case; the case of what was typed picks the script.
   const source = input.toLowerCase();
   let output = '';
   let index = 0;
+
+  /** The kana for `length` typed letters from `from`: katakana when all were capitals. */
+  const write = (kana: string, from: number, length: number) => {
+    const typed = input.slice(from, from + length);
+    const capitals = typed !== typed.toLowerCase() && typed === typed.toUpperCase();
+    output += capitals ? toKatakana(kana) : kana;
+  };
 
   while (index < source.length) {
     const char = source[index];
@@ -87,7 +111,7 @@ export function romajiToKana(input: string, { final = false }: RomajiOptions = {
 
     // Anything that is not a-z (kana, punctuation) passes straight through.
     if (!LATIN.test(char) && char !== '-') {
-      output += char;
+      output += input[index];
       index += 1;
       continue;
     }
@@ -95,20 +119,21 @@ export function romajiToKana(input: string, { final = false }: RomajiOptions = {
     if (char === 'n') {
       if (next === undefined) {
         // Could still become な/に/…, so only commit once the input is done.
-        output += final ? 'ん' : char;
+        if (final) write('ん', index, 1);
+        else output += input[index];
         index += 1;
         continue;
       }
       // An apostrophe forces ん before a vowel: kin'en -> きんえん.
       if (next === "'") {
-        output += 'ん';
+        write('ん', index, 1);
         index += 2;
         continue;
       }
       // Before a consonant "n" is ん; before a vowel or y it starts な/にゃ/….
       // Note "nn" consumes a single n, so konnichiwa -> こんにちわ.
       if (!VOWELS.includes(next) && next !== 'y') {
-        output += 'ん';
+        write('ん', index, 1);
         index += 1;
         continue;
       }
@@ -116,7 +141,7 @@ export function romajiToKana(input: string, { final = false }: RomajiOptions = {
 
     // Doubled consonant -> sokuon: "kko" becomes っこ.
     if (char !== 'n' && !VOWELS.includes(char) && next === char) {
-      output += 'っ';
+      write('っ', index, 1);
       index += 1;
       continue;
     }
@@ -125,7 +150,7 @@ export function romajiToKana(input: string, { final = false }: RomajiOptions = {
     for (let length = Math.min(MAX_KEY_LENGTH, source.length - index); length >= 1; length -= 1) {
       const kana = KANA[source.slice(index, index + length)];
       if (kana) {
-        output += kana;
+        write(kana, index, length);
         index += length;
         matched = true;
         break;
@@ -133,8 +158,9 @@ export function romajiToKana(input: string, { final = false }: RomajiOptions = {
     }
 
     if (!matched) {
-      // Incomplete syllable (e.g. a lone "k") -- keep it so the user can finish.
-      output += char;
+      // Incomplete syllable (e.g. a lone "k") -- keep it, as typed, so the
+      // user can finish it (and its case still picks the script).
+      output += input[index];
       index += 1;
     }
   }

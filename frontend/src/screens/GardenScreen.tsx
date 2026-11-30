@@ -1,14 +1,22 @@
 import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { chestName } from '../api/garden';
 import PlantArt from '../components/art';
 import BambooBadge, { BambooIcon } from '../components/Bamboo';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
 import ChestDialog, { ChestArt } from '../components/ChestDialog';
+import ChestShop from '../components/ChestShop';
 import ConfirmDialog from '../components/ConfirmDialog';
 import GardenCanvas from '../components/GardenCanvas';
+import GardenFullscreen, {
+  enterBrowserFullscreen,
+  leaveBrowserFullscreen,
+  type GardenTools,
+} from '../components/GardenFullscreen';
+import GardenIcon from '../components/GardenIcons';
 import OptionRow from '../components/OptionRow';
 import Screen from '../components/Screen';
 import { useGarden } from '../context/GardenContext';
@@ -46,8 +54,10 @@ const SCALE_STEP = 0.2;
 
 export default function GardenScreen() {
   const { palette } = useTheme();
-  const { t } = useI18n();
-  const { width, isWide } = useResponsive();
+  const { t, language } = useI18n();
+  const { width, height, isWide } = useResponsive();
+  // A phone either way up: its short side is what gives it away.
+  const isPhone = Math.min(width, height) < 600;
   const { navigate } = useNavigation();
   const {
     garden,
@@ -81,6 +91,7 @@ export default function GardenScreen() {
   const [note, setNote] = useState<string | null>(null);
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [measured, setMeasured] = useState<number | null>(null);
+  const [fullscreen, setFullscreen] = useState(false);
 
   const grouped = useMemo(() => {
     const groups = new Map<string, Plant[]>();
@@ -148,6 +159,41 @@ export default function GardenScreen() {
   const shelf = Object.entries(inventory)
     .map(([plantId, count]) => ({ plant: plantById(plantId), count }))
     .filter((entry): entry is { plant: Plant; count: number } => Boolean(entry.plant) && entry.count > 0);
+
+  const selectItem = (id: number | null) => {
+    setSelectedId(id);
+    dismissError();
+  };
+
+  /** What the editing buttons do to the selected item, on the page and full screen alike. */
+  const tools: GardenTools = {
+    smaller: () => {
+      if (selected) void resize(selected.id, Math.max(0.4, selected.scale - SCALE_STEP));
+    },
+    bigger: () => {
+      if (selected) void resize(selected.id, Math.min(2.5, selected.scale + SCALE_STEP));
+    },
+    front: () => {
+      if (selected) void restack(selected.id, 'front');
+    },
+    back: () => {
+      if (selected) void restack(selected.id, 'back');
+    },
+    remove: () => {
+      if (!selected) return;
+      void remove(selected.id).then(() => setSelectedId(null));
+    },
+  };
+
+  const openFullscreen = () => {
+    // Asked for in the tap itself: browsers grant the whole screen only then.
+    enterBrowserFullscreen();
+    setFullscreen(true);
+  };
+  const closeFullscreen = () => {
+    leaveBrowserFullscreen();
+    setFullscreen(false);
+  };
 
   const care = garden.care;
   const careTone = care.stage === 'thriving' ? 'success' : care.stage === 'recovering' ? 'info' : 'error';
@@ -253,23 +299,38 @@ export default function GardenScreen() {
           style={styles.gap}
           onLayout={(event) => setMeasured(event.nativeEvent.layout.width)}
         >
-          <GardenCanvas
-            items={garden.items}
-            ground={garden.ground}
-            health={care.health}
-            plantById={plantById}
-            width={sceneWidth}
-            height={sceneHeight}
-            selectedId={selectedId}
-            onSelect={(id) => {
-              setSelectedId(id);
-              dismissError();
-            }}
-            onMove={move}
-            placing={placing}
-            onPlaceAt={placeAt}
-            emptyHint={t('garden.emptyScene')}
-          />
+          <View style={styles.sceneFrame}>
+            <GardenCanvas
+              items={garden.items}
+              ground={garden.ground}
+              health={care.health}
+              plantById={plantById}
+              width={sceneWidth}
+              height={sceneHeight}
+              selectedId={selectedId}
+              onSelect={selectItem}
+              onMove={move}
+              placing={placing}
+              onPlaceAt={placeAt}
+              emptyHint={t('garden.emptyScene')}
+            />
+            {/* A phone shows the garden no bigger than a postcard: offer the
+                whole screen. */}
+            {isPhone ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('garden.fullscreen')}
+                onPress={openFullscreen}
+                hitSlop={6}
+                style={({ hovered }: any) => [
+                  styles.expand,
+                  { backgroundColor: hovered ? palette.surfaceAlt : palette.surface, borderColor: palette.border },
+                ]}
+              >
+                <GardenIcon name="expand" size={20} color={palette.text} />
+              </Pressable>
+            ) : null}
+          </View>
 
           <Text style={[styles.hint, { color: palette.textMuted }]}>
             {placing
@@ -283,29 +344,33 @@ export default function GardenScreen() {
               page is not a wall of disabled buttons the rest of the time. */}
           {selected ? (
             <View style={styles.toolbar}>
-              <ToolButton
-                label={t('garden.smaller')}
-                onPress={() => resize(selected.id, Math.max(0.4, selected.scale - SCALE_STEP))}
-              />
+              <ToolButton label={t('garden.smaller')} onPress={tools.smaller} />
               <Text style={[styles.scaleReadout, { color: palette.textMuted }]}>
                 {Math.round(selected.scale * 100)}%
               </Text>
-              <ToolButton
-                label={t('garden.bigger')}
-                onPress={() => resize(selected.id, Math.min(2.5, selected.scale + SCALE_STEP))}
-              />
-              <ToolButton label={t('garden.toFront')} onPress={() => restack(selected.id, 'front')} />
-              <ToolButton label={t('garden.toBack')} onPress={() => restack(selected.id, 'back')} />
-              <ToolButton
-                label={t('garden.removeItem')}
-                tone="danger"
-                onPress={async () => {
-                  await remove(selected.id);
-                  setSelectedId(null);
-                }}
-              />
+              <ToolButton label={t('garden.bigger')} onPress={tools.bigger} />
+              <ToolButton label={t('garden.toFront')} onPress={tools.front} />
+              <ToolButton label={t('garden.toBack')} onPress={tools.back} />
+              <ToolButton label={t('garden.removeItem')} tone="danger" onPress={tools.remove} />
             </View>
           ) : null}
+        </View>
+      </Card>
+
+      {/* Chests other than the streak's: the one practice gives, waiting to be
+          opened, and the ones bought with bamboo. Under the garden, so what
+          comes out of one is placed in view. */}
+      <Card>
+        <View style={styles.gap}>
+          <View style={styles.titleBlock}>
+            <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('chests.title')}</Text>
+            <Text style={[styles.hintLeft, { color: palette.textMuted }]}>
+              {rules.practice_chest
+                ? t('chests.subtitlePractice', { name: chestName(rules.practice_chest, language) })
+                : t('chests.subtitle')}
+            </Text>
+          </View>
+          <ChestShop onPlace={(plant) => arm(plant.id, true)} />
         </View>
       </Card>
 
@@ -451,13 +516,42 @@ export default function GardenScreen() {
 
       <ChestDialog
         visible={chestOpen}
-        chests={chests}
-        onOpen={openChest}
+        title={t('streak.chestTitle')}
+        subtitle={t('streak.chestSubtitle', { count: chests })}
+        remaining={chests}
+        openLabel={t('streak.openChest')}
+        againLabel={t('streak.openAnother', { count: chests })}
+        onOpen={() => openChest()}
         onClose={() => setChestOpen(false)}
         onPlace={(plant) => {
           setChestOpen(false);
           arm(plant.id, true);
         }}
+      />
+
+      <GardenFullscreen
+        visible={fullscreen}
+        onClose={closeFullscreen}
+        items={garden.items}
+        ground={garden.ground}
+        health={care.health}
+        plantById={plantById}
+        selected={selected}
+        onSelect={selectItem}
+        onMove={move}
+        placing={placing}
+        onPlaceAt={placeAt}
+        onCancelPlacing={() => {
+          setPlacingId(null);
+          setFromShelf(false);
+        }}
+        shelf={shelf}
+        shop={shop}
+        bamboo={bamboo}
+        onArm={arm}
+        tools={tools}
+        message={error ?? note}
+        emptyHint={t('garden.emptySceneFullscreen')}
       />
 
       <ConfirmDialog
@@ -532,6 +626,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
   },
   toolLabel: { fontSize: 14, fontWeight: '700' },
+  sceneFrame: { alignSelf: 'center' },
+  expand: {
+    position: 'absolute',
+    top: spacing.sm,
+    right: spacing.sm,
+    // Over the items: the scene keeps their stacking to itself.
+    zIndex: 1,
+    width: 36,
+    height: 36,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    opacity: 0.92,
+  },
   scaleReadout: { fontSize: 14, fontWeight: '700', minWidth: 48, textAlign: 'center' },
   sceneActions: {
     flexDirection: 'row',

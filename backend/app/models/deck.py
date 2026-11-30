@@ -37,6 +37,13 @@ class VocabItem(BaseModel):
         description="Meaning per language, e.g. {'cs': ..., 'en': ...}. Empty for decks from JSON files.",
     )
     labels: list[str] = []
+    kb_entity_id: str | None = Field(
+        None,
+        description=(
+            "The KanjiBase word this one is (its entity id), for a link to it in KanjiBase. "
+            "Null for a word not from KanjiBase."
+        ),
+    )
     lesson: str | None = Field(
         None,
         description=(

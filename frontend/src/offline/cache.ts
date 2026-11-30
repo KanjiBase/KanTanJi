@@ -15,6 +15,8 @@ export const DECK_LIST_KEY = 'decks/list';
 const DECK_PREFIX = 'decks/detail/';
 export const GARDEN_KEY = 'garden/state';
 export const SHOP_KEY = 'garden/shop';
+export const CHESTS_KEY = 'garden/chests';
+export const CARDS_KEY = 'cards/collection';
 export const HOMEWORK_KEY = 'homework/assignments';
 export const TESTS_KEY = 'homework/tests';
 

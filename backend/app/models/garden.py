@@ -126,6 +126,9 @@ class Garden(BaseModel):
     inventory: dict[str, int] = {}
     #: Chests earned and not opened yet.
     chests: int = 0
+    #: Chests of other kinds given and not opened yet, by chest id: the one
+    #: given for practice.
+    owned_chests: dict[str, int] = {}
     #: Recent days with streak practice, oldest first. The device works out
     #: "today" and the current run from these, in its own time zone.
     streak_days: list[StreakDay] = []
@@ -165,6 +168,22 @@ class GardenRules(BaseModel):
     miss_penalty: int = 0
     miss_penalty_step: int = 0
     miss_penalty_max: int = 0
+    #: The chest each finished practice gives, so the device can say so
+    #: before the practice has synced. ``None`` when no chest is given.
+    practice_chest: PracticeChest | None = None
+
+
+class PracticeChest(BaseModel):
+    """The chest given for practice (``data/chests.json``, ``for_practice``):
+    one for every practice of at least ``streak_min_questions`` questions with
+    at least ``min_ratio`` of the points."""
+
+    id: str
+    #: Name per language.
+    name: dict[str, str]
+    min_ratio: float = 0.0
+    #: How many of each kind come out: ``items``, ``cards``.
+    drops: dict[str, int] = {}
 
 
 class ComboTier(BaseModel):

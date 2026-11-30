@@ -1,7 +1,8 @@
-import { GARDEN_KEY, SHOP_KEY, type Shop } from '../offline/cache';
+import { CHESTS_KEY, GARDEN_KEY, SHOP_KEY, type Shop } from '../offline/cache';
 import { cached } from '../offline/cached';
 import * as storage from '../offline/storage';
 import type { GardenRules, GardenState, Ground, Plant, Rarity } from '../types';
+import type { CardDrop } from './cards';
 import { apiRequest } from './client';
 
 /**
@@ -65,16 +66,70 @@ export function placeItem(
   });
 }
 
-export type OpenedChest = { plant: Plant; rarity: Rarity; garden: GardenState };
+/**
+ * What came out of a chest. `plant` / `rarity` are the first garden item (null
+ * when the chest drops none); `items` and `cards` are everything.
+ */
+export type OpenedChest = {
+  chest: string;
+  plant: Plant | null;
+  rarity: Rarity | null;
+  items: Plant[];
+  cards: CardDrop[];
+  garden: GardenState;
+};
+
+/** A kind of chest (`data/chests.json` on the server). */
+export type ChestType = {
+  id: string;
+  /** Name per language. */
+  name: Record<string, string>;
+  /** The streak chest: opened from the ones a streak earns, never bought. */
+  earned: boolean;
+  /** Bamboo; null for a chest that cannot be bought. */
+  cost: number | null;
+  /** How many of each kind it drops: `items`, `cards`. */
+  drops: { items?: number; cards?: number };
+  drop_rates: Record<Rarity, number>;
+  /**
+   * Given for every finished practice with at least this share of the points;
+   * null (or missing, from an older server) for a chest that is not.
+   */
+  practice_min_ratio?: number | null;
+};
+
+export type ChestList = {
+  chests: ChestType[];
+  /** Streak chests waiting. */
+  earned: number;
+  /** Chests of other kinds given and not opened, by id. Missing from an older server. */
+  owned?: Record<string, number>;
+  bamboo: number;
+};
+
+/** The kinds of chest. Written through, so the list can be shown offline too. */
+export function listChests(signal?: AbortSignal): Promise<ChestList> {
+  return cached(CHESTS_KEY, () => apiRequest<ChestList>('/garden/chests', { signal }));
+}
 
 /**
- * Open one chest. Rolled on the server, so it needs a connection; the garden
- * it answers with is written through to the local copy.
+ * Open one chest: an earned (streak) one without `chestId`; otherwise one of
+ * that kind, either one you were given (`owned`) or one bought with bamboo.
+ * Rolled on the server, so it needs a connection; the garden it answers with is
+ * written through to the local copy.
  */
-export async function openChest(): Promise<OpenedChest> {
-  const opened = await apiRequest<OpenedChest>('/garden/chests/open', { method: 'POST' });
+export async function openChest(chestId?: string, owned = false): Promise<OpenedChest> {
+  const path = chestId
+    ? `/garden/chests/${encodeURIComponent(chestId)}/open${owned ? '?owned=true' : ''}`
+    : '/garden/chests/open';
+  const opened = await apiRequest<OpenedChest>(path, { method: 'POST' });
   await storage.write(GARDEN_KEY, opened.garden);
   return opened;
+}
+
+/** A chest's name in the interface language, else any it has. */
+export function chestName(chest: Pick<ChestType, 'id' | 'name'>, language: string): string {
+  return chest.name[language] ?? chest.name.en ?? Object.values(chest.name)[0] ?? chest.id;
 }
 
 export type ItemChange = {

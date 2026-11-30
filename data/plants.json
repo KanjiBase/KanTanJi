@@ -17,6 +17,16 @@
       "description": "Where every garden starts."
     },
     {
+      "id": "bamboo",
+      "name": "Bamboo",
+      "name_ja": "竹",
+      "emoji": "🎋",
+      "cost": 50,
+      "rarity": "rare",
+      "category": "plants",
+      "description": "What the shoot becomes: a grove of tall culms."
+    },
+    {
       "id": "moss",
       "name": "Moss patch",
       "name_ja": "苔",
@@ -85,6 +95,16 @@
       "rarity": "rare",
       "category": "water",
       "description": "Pads and a bloom. Floats best on a pond."
+    },
+    {
+      "id": "waterfall",
+      "name": "Waterfall",
+      "name_ja": "滝",
+      "emoji": "🏞️",
+      "cost": 95,
+      "rarity": "epic",
+      "category": "water",
+      "description": "Water pouring through the rocks into a pool of its own."
     },
     {
       "id": "stone",
@@ -177,6 +197,16 @@
       "description": "Will sit exactly where you did not plan."
     },
     {
+      "id": "dog",
+      "name": "Dog",
+      "name_ja": "犬",
+      "emoji": "🐕",
+      "cost": 80,
+      "rarity": "epic",
+      "category": "animals",
+      "description": "A shiba, sitting very straight and very pleased with itself."
+    },
+    {
       "id": "deer",
       "name": "Sika deer",
       "name_ja": "鹿",
@@ -185,6 +215,16 @@
       "rarity": "legendary",
       "category": "animals",
       "description": "Wandered in from Nara and stayed."
+    },
+    {
+      "id": "panda",
+      "name": "Panda",
+      "name_ja": "パンダ",
+      "emoji": "🐼",
+      "cost": 150,
+      "rarity": "legendary",
+      "category": "animals",
+      "description": "Came for the bamboo. Stayed for the bamboo."
     }
   ]
 }

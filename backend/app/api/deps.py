@@ -27,6 +27,8 @@ from app.services.assessment_service import AssessmentService
 from app.services.auth_service import AuthService
 from app.services.classroom_service import ClassroomService
 from app.services.deck_catalog import DeckCatalog
+from app.services.card_service import CardService
+from app.services.chest_service import ChestService
 from app.services.garden_service import GardenService
 from app.services.quiz_service import QuizService
 from app.services.stats_recorder import StatsRecorder
@@ -105,6 +107,22 @@ def get_assessment_service(
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 DeckCatalogDep = Annotated[DeckCatalog, Depends(get_deck_catalog)]
 GardenServiceDep = Annotated[GardenService, Depends(get_garden_service)]
+
+
+def get_card_service(session: SessionDep, settings: SettingsDep) -> CardService:
+    return CardService(session, settings)
+
+
+CardServiceDep = Annotated[CardService, Depends(get_card_service)]
+
+
+def get_chest_service(
+    gardens: GardenRepositoryDep, garden: GardenServiceDep, cards: CardServiceDep, settings: SettingsDep
+) -> ChestService:
+    return ChestService(gardens, garden, cards, settings)
+
+
+ChestServiceDep = Annotated[ChestService, Depends(get_chest_service)]
 TextAnalyzerDep = Annotated[TextAnalyzer, Depends(get_text_analyzer)]
 ClassroomServiceDep = Annotated[ClassroomService, Depends(get_classroom_service)]
 AssessmentServiceDep = Annotated[AssessmentService, Depends(get_assessment_service)]
