@@ -8,7 +8,7 @@ import { useNetwork } from '../context/NetworkContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { LANGUAGES, useI18n, type Language, type TranslationKey } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
-import { ROUTES, menuGroups, menuRouteOf, type RouteName } from '../navigation/routes';
+import { menuGroups, menuRouteOf, needsConnection, type RouteName } from '../navigation/routes';
 import { radius, spacing, useTheme } from '../theme';
 import OptionRow from './OptionRow';
 
@@ -92,7 +92,7 @@ export default function AppSidebar({ open, onClose }: Props) {
                 const active = menuRouteOf(route.name, route.params) === name;
                 // Kept visible but inert offline, so the menu does not reshuffle
                 // every time the connection wobbles.
-                const unavailable = Boolean(ROUTES[name].requiresOnline) && !isOnline;
+                const unavailable = needsConnection(name) && !isOnline;
                 return (
                   <Pressable
                     key={name}

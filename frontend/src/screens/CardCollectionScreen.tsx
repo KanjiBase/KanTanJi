@@ -639,7 +639,14 @@ const styles = StyleSheet.create({
   },
   muted: { fontSize: 14, lineHeight: 21 },
   small: { fontSize: 13, lineHeight: 19 },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md },
+  // Centred, so the space a row of cards leaves over is split on both sides
+  // instead of gathering on the right.
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: spacing.md,
+  },
   tile: { borderRadius: radius.md },
   hovered: { transform: [{ translateY: -2 }] },
   badge: {

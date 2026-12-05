@@ -77,7 +77,7 @@ export const cs: Dictionary = {
   'home.builderSignIn': 'Přihlaste se, abyste si mohli vytvářet a ukládat vlastní balíčky.',
   'home.importTitle': 'Přineste si vlastní balíček',
   'home.importBody':
-    'Máte balíček jako soubor JSON? Nahrajte ho a vznikne balíček, který můžete procvičovat jako každý jiný — nebo si některý vyexportujte a upravte mimo aplikaci.',
+    'Máte balíček jako soubor JSON nebo CSV? Nahrajte ho a vznikne balíček, který můžete procvičovat jako každý jiný',// — nebo si některý vyexportujte a upravte mimo aplikaci.',
   'home.openImport': 'Importovat soubor balíčku',
   'home.gardenTitle': 'Bambus a zahrada',
   'home.gardenBody':
@@ -842,6 +842,9 @@ export const cs: Dictionary = {
   'stats.deckNoMatches': 'Žádný balíček neodpovídá.',
   'stats.deckHint': 'Jen znaky jednoho balíčku, ať byly procvičeny kdekoli. Vyberte kurz a uvidíte jeho lekce.',
   'stats.deckLessons': 'lekcí: {count}',
+  'stats.offline': 'Offline: takto vypadal váš pokrok {date}. Aktualizuje se při příští synchronizaci.',
+  'stats.notSaved': 'Toto období zatím není uložené v tomto zařízení. Uloží se při příští synchronizaci.',
+  'stats.notSavedDeck': 'Tento balíček není pro toto období uložený v tomto zařízení. Každá synchronizace ukládá přehled všech balíčků; jeden balíček se uloží, když ho otevřete online.',
   'stats.waitingSync': 'Procvičování na tomto zařízení čekající na synchronizaci: {count}. Zatím se nepočítá.',
   'stats.emptyMine': 'V tomto období zatím žádné odpovědi. Procvičte si balíček a pokrok se objeví tady.',
   'stats.emptyClass': 'Od této třídy zatím v tomto období žádné odpovědi.',

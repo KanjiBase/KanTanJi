@@ -10,6 +10,7 @@ import { GardenProvider } from './src/context/GardenContext';
 import { NetworkProvider, useNetwork } from './src/context/NetworkContext';
 import { SyncProvider } from './src/context/SyncContext';
 import { useResponsive } from './src/hooks/useResponsive';
+import { useSidebarSwipe } from './src/hooks/useSidebarSwipe';
 import { I18nProvider } from './src/i18n';
 import { NavigationProvider } from './src/navigation/NavigationContext';
 import Navigator from './src/navigation/Navigator';
@@ -24,6 +25,8 @@ function AppShell() {
   // resizing the browser does not leave a drawer stranded over the content.
   const [sidebarOpen, setSidebarOpen] = useState(!isCompact);
   useEffect(() => setSidebarOpen(!isCompact), [isCompact]);
+  // On a phone a sideways swipe works the menu too: right opens it, left closes it.
+  const swipe = useSidebarSwipe(isCompact, sidebarOpen, setSidebarOpen);
 
   // The offline notice, closed by the user: the header then shows an icon
   // instead. Only for this spell offline — the next one shows the notice again.
@@ -34,7 +37,7 @@ function AppShell() {
   }, [isOnline]);
 
   return (
-    <View style={[styles.root, { backgroundColor: palette.background }]}>
+    <View style={[styles.root, { backgroundColor: palette.background }]} {...swipe}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
       <AppHeader
         sidebarOpen={sidebarOpen}

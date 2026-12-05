@@ -80,7 +80,7 @@ export const en = {
   'home.builderSignIn': 'Sign in to build and save your own decks.',
   'home.importTitle': 'Bring your own deck',
   'home.importBody':
-    'Have a deck as a JSON file? Upload it and it becomes a deck you can practise like any other — or export one of yours and edit it outside the app.',
+    'Have a deck as a JSON or CSV file? Upload it and it becomes a deck you can practise like any other',// — or export one of yours and edit it outside the app.',
   'home.openImport': 'Import a deck file',
   'home.gardenTitle': 'Bamboo and the garden',
   'home.gardenBody':
@@ -842,6 +842,9 @@ export const en = {
   'stats.deckNoMatches': 'No deck matches.',
   'stats.deckHint': 'Only the kanji of one deck, wherever they were practised. Choose a course to see its lessons.',
   'stats.deckLessons': '{count} lessons',
+  'stats.offline': 'Offline: this is your progress as it was on {date}. It updates at the next sync.',
+  'stats.notSaved': 'This period is not saved on this device yet. It will be at the next sync.',
+  'stats.notSavedDeck': 'This deck is not saved on this device for this period. Every sync saves the view across all decks; one deck is saved once you open it while online.',
   'stats.waitingSync': '{count} practice session(s) on this device are still waiting to sync, so they are not counted yet.',
   'stats.emptyMine': 'No answers in this period yet. Practise a deck and your progress shows up here.',
   'stats.emptyClass': 'No answers from this class in this period yet.',

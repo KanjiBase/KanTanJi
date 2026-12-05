@@ -7,7 +7,7 @@ A Japanese vocabulary trainer with a reader, a deck builder and a garden to grow
   same source
 - **Auth** — JSON Web Tokens (HS256), with student / teacher / admin roles
 - **Languages** — English and Czech; four colour themes, light and dark
-- **Offline-first** — decks download by themselves; practice, homework, the garden and the reader work with no connection and sync later (SQLite on a phone; IndexedDB and a service worker in a browser)
+- **Offline-first** — decks download by themselves; practice, homework, the garden and the reader work with no connection and sync later, and the card collection and *My progress* show what the last sync saved (SQLite on a phone; IndexedDB and a service worker in a browser)
 - **Deployment** — Docker Compose, ready for localhost
 
 ---
@@ -17,8 +17,9 @@ A Japanese vocabulary trainer with a reader, a deck builder and a garden to grow
 ### Getting around
 
 The top bar holds no page links. Navigation lives in a **hideable sidebar** — docked open on a
-desktop window, a drawer with a backdrop on a phone — grouped into Learn / Create / Classroom /
-More so a teacher's ten entries stay readable.
+desktop window, a drawer with a backdrop on a phone, where a swipe from left to right opens it and
+one back closes it — grouped into Learn / Create / Classroom / More so a teacher's ten entries stay
+readable. Under *Go to* at the bottom are links out: the original KanTanJi materials and KanjiBase.
 
 Practice starts from the **Practise** page, which asks for two things before starting: *which
 exercise* (one per line, each with an example) and *which deck*. The deck list can be searched by
@@ -28,7 +29,9 @@ flagged *Not on this device yet*.
 
 `src/navigation/routes.ts` is the only file that knows the menu: labels live with the menu entries
 rather than on the routes, so "is it in the menu" and "what is it called" are one decision instead
-of two that can disagree. `quiz`, `classroom` and `login` are simply absent from it.
+of two that can disagree. `quiz`, `classroom`, `builder` (New deck, opened from the Deck builder),
+the homework and test editors and `login` are simply absent from it, and `reader` is commented out
+for now.
 
 ### Practice modes
 
@@ -68,6 +71,9 @@ highlighted — and so are the ones you left out. You can type romaji (`ichinens
 transliterated to kana as you go, so no Japanese IME is needed.
 
 ### Reader
+
+**Hidden for now:** the Reader has no menu entry and no card on the home page (both are commented
+out); `#/reader` still opens it.
 
 Paste any Japanese text. It is scanned against the vocabulary in your library, always taking the
 longest match, so 一年生 is read いちねんせい rather than 一 + 年 + 生. **Furigana is hidden until
@@ -165,6 +171,9 @@ question of a test. From those answers the app works out how someone is doing.
 - **A test's question analysis** (Homework → Tests) shows how each question went and the wrong
   answers given most often.
 - **Filters:** 7, 30 or 90 days, a year, or all time, and optionally one deck's kanji.
+- **Offline, My progress shows what the last sync saved**, with its date. Every sync saves each
+  period across all decks; a view of one deck is saved when it is opened online. A class's, a
+  student's and a test's statistics need a connection.
 
 **Who sees what.** A teacher sees a student's results **from the day they joined the class**, and
 only while they are in it. Students are told so when they join and on the class page. Deleting an
@@ -327,6 +336,8 @@ and an imported deck is edited here with the same review-and-edit view as the im
   confirmation lists what will stop working: the classes it is shared with, your decks built from
   it (deleted with it if built from it alone), other people's, homework on it, devices' copies and
   unsynced practice, and the statistics.
+
+The editor of an imported deck has:
 - readings and meaning per kanji, with KanjiBase's beside them, to follow or copy from;
 - meanings in **Czech, or Czech and English**: kanji and words alike;
 - words, editable, added or removed, with their tags (KanjiBase's nine a tap away);
@@ -344,7 +355,7 @@ KanjiBase; decks you built from others, on the picking page.
 ### Importing a deck file
 
 `POST /api/v1/decks/import` turns a deck file into a **personal** deck you can practise. The page
-for it (`#/import`) is currently hidden from the menu. It takes either:
+for it is **Import a deck** in the menu (`#/import`). It takes either:
 - the app's JSON;
 - a **CSV sheet** in the original spreadsheet format, as Excel exports it: rows of key/value pairs
   such as `kanji;一;tango;一<いち>;imi;jedna`.
@@ -397,7 +408,8 @@ student needs and syncs it.
 | Deck homework — filed with the teacher on sync, **dated when you finished it** | Classes, the teacher's Tests tab and the editors |
 | The garden — buy, place, move, change the ground; it wilts and recovers on the device | Signing in for the first time |
 | The Reader, from the downloaded decks | Opening and buying chests, combining cards (the server rolls the draw) |
-| The card collection, as of the last sync — browse, search, filter | |
+| The card collection, as of the last sync — browse, search, filter | A class's, a student's and a test's statistics |
+| *My progress*, as of the last sync — every period; one deck once opened online | |
 
 **How it fits together**
 
@@ -407,7 +419,8 @@ student needs and syncs it.
 - **Sync = push, then pull.** The outbox goes to `POST /api/v1/sync` in batches; the server keeps a
   receipt per id, so resending is harmless, and it **re-grades** practice from the raw answers rather
   than trusting a score. Then every deck, and the card collection, is re-checked with
-  `If-None-Match` — an unchanged one costs an empty `304`.
+  `If-None-Match` — an unchanged one costs an empty `304` — and the garden, the chests, the
+  homework and test lists and *My progress* (each period) are fetched again.
 - **When it syncs.** Settings → *Sync automatically*: **On Wi-Fi** (default), **On any connection**,
   or **Only when I ask**. On mobile data with the default, changes wait and the header shows
   *☁ N to sync* — tap it to sync now. Automatic syncs happen on reconnecting, on returning to the
@@ -420,8 +433,7 @@ student needs and syncs it.
   context, so this works on `https://` or `http://localhost` — not over a plain-http LAN address.
 
 Settings has an **offline pin** that forces the app offline while your connection stays up, for
-trying all this without a flight-mode switch. The full design, with the reasoning, is in
-`expl.md` §23.
+trying all this without a flight-mode switch.
 
 ### Tests
 
@@ -498,8 +510,8 @@ Four **grounds** to build on: dirt, grass, moss and sand (sand comes raked, kare
 
 Twenty-two shop items, each with its own **illustration** rather than an emoji: a pruned pine, a
 maple turning, a grove of grown bamboo, a waterfall pouring into its own pool, a stone lantern, a
-kadomatsu, a torii gate. There are also eight **animals** that idle on a loop: a sparrow hopping, a
-dragonfly hovering, a koi drifting, and a cat, a shiba, a deer and a panda swaying.
+kadomatsu, a torii gate. Eight of them are **animals** that idle on a loop: a sparrow and a frog
+hopping, a dragonfly hovering, a koi drifting, and a cat, a shiba, a deer and a panda swaying.
 
 **Items can also be PNG pictures.** Put `<item id>.png` in `frontend/assets/garden/` (and
 optionally `<item id>.unhappy.png` for a neglected garden), then run `npm run garden:images`. A
@@ -718,7 +730,7 @@ python -m venv .venv
 pip install -r requirements.txt
 
 alembic upgrade head              # create the schema
-python -m app.cli seed            # import data/ (also happens on start-up)
+python -m app.cli seed            # the garden catalogue and demo accounts (also done on start-up)
 uvicorn app.main:app --reload --port 8000
 ```
 
@@ -879,9 +891,9 @@ alembic downgrade base                            # tear down
 
 ## JSON import / export
 
-The JSON files in `data/` are the *interchange format*, not the store. They seed an empty database
-and can be round-tripped at any time. Because the original `tango` markup is stored verbatim, export
-is lossless — exporting and re-importing reproduces the same rows.
+A deck's JSON is the *interchange format*, not the store: an export writes it and an import reads it
+back. (`data/` no longer holds decks; the library comes from KanjiBase.) Because the original `tango`
+markup is stored verbatim, export is lossless — exporting and re-importing reproduces the same rows.
 
 ### CLI
 
@@ -964,6 +976,7 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | GET | `/decks` | opt. | Library decks, plus your own when signed in |
 | GET | `/decks/{id}` | opt. | Full deck, parsed. Sends an `ETag`; answers `If-None-Match` with `304` |
 | GET | `/decks/{id}/export` | opt. | Deck as an importable JSON document |
+| POST | `/decks/import/csv` | ✔ | Read a sheet into the JSON document, without saving it (the preview does this too) |
 | POST | `/decks/import/preview` | ✔ | Read a JSON or CSV file without saving it, and match its kanji against the library (KanjiBase) |
 | POST | `/decks/library/lookup` | ✔ | What KanjiBase has for kanji typed into an editor (`{kanji, words}`): readings, meaning, its words the deck lacks |
 | POST | `/decks/import` | ✔ | Import a JSON document as a deck of your own, with `kanjibase` choices of what to take from the library (`as_library` is refused) |
@@ -976,6 +989,7 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | DELETE | `/decks/{id}` | ✔ | Delete a deck you own |
 | GET | `/quiz/modes` | | Exercise types and their answer format |
 | POST | `/quiz/sessions` | opt. | Start a quiz (signed in ⇒ earns bamboo) |
+| GET | `/quiz/sessions/{id}` | | A session as it stands, without the answer key |
 | POST | `/quiz/sessions/{id}/answers` | | Submit one answer, get feedback + reward |
 | GET | `/garden` | ✔ | Bamboo balance, ground, placed items, and how the garden is doing |
 | GET | `/garden/shop` | ✔ | The catalogue, and the `rules` (prices, refunds, the care clock) a device needs to run the garden offline |
@@ -1000,6 +1014,7 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | DELETE | `/classrooms/{id}/members/{uid}` | teacher | Remove a student |
 | PUT/DELETE | `/classrooms/{id}/decks/{deck}` | teacher | Share / unshare one of your decks |
 | GET/POST | `/tests` | teacher | List or write tests |
+| POST | `/tests/answer-preview` | teacher | For the test editor: the kana form a typed question accepts, any pattern that cannot be used, and what a sample answer would score |
 | GET | `/tests/{id}` | ✔ | The paper (answer key withheld from students) |
 | PATCH/DELETE | `/tests/{id}` | teacher | Edit or delete |
 | GET | `/tests/{id}/attempts?student_id=` | teacher | Every time one student sat it, newest first |
@@ -1018,6 +1033,8 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | GET | `/stats/classrooms/{id}?days=&deck_id=` | teacher | A class you teach: every current member since they joined |
 | GET | `/stats/classrooms/{id}/students/{uid}?days=&deck_id=` | teacher | One student of that class |
 | GET | `/stats/tests/{id}` | teacher | A test of yours, question by question, with the common wrong answers |
+| GET | `/admin/library` | admin | What the library follows, and the KanjiBase revision each library deck was synced from |
+| POST | `/admin/library/sync?force=` | admin | Sync the library from KanjiBase now, instead of waiting for the next poll |
 
 The answer key never ships with a question: choice questions hide which option is right, and reading
 questions send neither the reading nor the furigana. Both are revealed only in the response to an
@@ -1028,27 +1045,33 @@ answer submission, which also carries the character-by-character diff.
 Access tokens are HS256 JWTs carrying `sub`, `iss`, `aud`, `iat`, `nbf`, `exp`, `jti` and a `typ`
 claim that distinguishes access tokens from any other token type added later. Verification requires
 issuer, audience and expiry, so a token minted for another service — or with `alg: none` — is
-rejected. Everything token-shaped goes through `app/core/security.py`, so moving to RS256 with a key
-pair means changing that one module.
+rejected. Everything token-shaped goes through `backend/common/security.py`, shared with KanjiBase
+(`app/core/security.py` re-exports it), so moving to RS256 with a key pair means changing that one
+module.
 
 ---
 
 ## Project layout
 
 ```
-kantanji/
-├── data/                             # the garden catalogue and shared test fixtures
-│   ├── plants.json
-│   ├── grading-fixtures.json, care-fixtures.json, distractor-fixtures.json
+KanTanJi/
+├── data/                             # the garden catalogue, the chests, and shared test fixtures
+│   ├── plants.json, chests.json
+│   ├── *-fixtures.json               # grading, care, distractor, practice-payout, streak, tag-filter
+│   ├── genki.csv
 │   └── bamboo.png
 ├── kanjibase/                        # the KanjiBase data server's web UI and reference data
 │   └── data/samples/elementary-1-80.json   # sample course, in KanjiBase's format
+├── scripts/                          # build-images / push-images (.sh and .cmd)
 ├── backend/
 │   ├── alembic/                      # migrations
+│   ├── common/                       # shared with KanjiBase: settings, database, password hashing, JWTs
+│   ├── kanjibase/                    # the KanjiBase data server (Python package)
+│   ├── server.py                     # the combined server: the app's API and/or KanjiBase
 │   ├── app/
 │   │   ├── main.py                   # app factory, lifespan (connect + seed)
-│   │   ├── cli.py                    # seed / import / export / decks
-│   │   ├── core/                     # settings, password hashing, JWTs
+│   │   ├── cli.py                    # seed, sync-library, export, decks, users, set-role, seed-*
+│   │   ├── core/                     # settings; security re-exports common/security.py
 │   │   ├── db/                       # engine, session, ORM models, seeding
 │   │   ├── models/                   # domain models (no ORM above this line)
 │   │   ├── schemas/                  # request/response DTOs
@@ -1056,35 +1079,43 @@ kantanji/
 │   │   ├── services/
 │   │   │   ├── furigana.py           # parses the tango markup
 │   │   │   ├── kana.py               # normalisation + the answer diff
-│   │   │   ├── deck_io.py            # JSON import/export
+│   │   │   ├── deck_io.py            # JSON import/export (deck_csv.py: the sheets)
 │   │   │   ├── deck_catalog.py       # library / personal / custom decks
+│   │   │   ├── library_sync.py       # the library from KanjiBase
 │   │   │   ├── classroom_service.py  # classes, membership, deck sharing
 │   │   │   ├── assessment_service.py # tests, homework, submissions
 │   │   │   ├── quiz_service.py       # session lifecycle, scoring, rewards
-│   │   │   ├── garden_service.py     # shop, grid and the bamboo wallet
+│   │   │   ├── sync_service.py       # hands in what a device queued, re-grading it
+│   │   │   ├── stats_service.py      # the statistics (stats_recorder.py stores each answer)
+│   │   │   ├── garden_service.py     # shop, the free-form scene and the bamboo wallet
+│   │   │   ├── chest_service.py, card_service.py   # chests and the card collection
 │   │   │   ├── text_analyzer.py      # the reader's furigana engine
-│   │   │   └── generators/           # pluggable exercise types
-│   │   └── api/v1/                   # auth, decks, quiz, garden, analyze
+│   │   │   └── generators/           # pluggable exercise types, similarity.py (the wrong options)
+│   │   └── api/v1/                   # one module per area: auth, decks, quiz, garden, cards, sync, stats, …
 │   ├── smoke_test.py                 # end-to-end against a real database
+│   ├── *_test.py                     # teaching, sync, stats, cards, library_sync (see Tests)
 │   ├── live_check.py                 # end-to-end against a running deployment
 │   └── Dockerfile
 ├── frontend/
 │   ├── App.tsx
+│   ├── public/                       # index.html, manifest.json, icons (the PWA shell)
+│   ├── scripts/                      # the check:* scripts
 │   └── src/
 │       ├── api/                      # fetch client + one module per resource
 │       ├── components/               # AppHeader, AppSidebar, ConfirmDialog, Button,
 │       │   │                         # Ruby, KanaDiff, FuriganaToken, ...
+│       │   ├── stats/                # the statistics' charts, grids and tables
 │       │   └── art/                  # the garden drawings + the field texture
 │       ├── context/                  # Auth, Network, Sync, Garden contexts
-│       ├── hooks/                    # useResponsive, useQuizSession, useDeckSelection
-│       ├── lib/                      # romaji → kana, the web file picker
+│       ├── hooks/                    # useResponsive, useQuizSession, useDeckSelection, useSidebarSwipe
+│       ├── lib/                      # romaji → kana, lessons, tags, meanings, the web file picker, …
 │       ├── navigation/               # tiny dependency-free router + the menu
 │       ├── i18n/                     # en.ts (source of truth), cs.ts, provider
 │       ├── offline/                  # local store (SQLite / IndexedDB), outbox, sync engine,
 │       │                             # and the on-device quiz, garden and reader engines
-│       ├── screens/                  # Home, Login, DeckLibrary, Quiz, Reader,
-│       │                             # DeckBuilder, DeckImport, Garden, Classes,
-│       │                             # Classroom, Homework (+ its editor), TestEditor, Settings
+│       ├── screens/                  # Home, Login, DeckLibrary, Quiz, Reader, DeckBuilder,
+│       │                             # DeckEditor, DeckImport, Garden, CardCollection, Stats,
+│       │                             # Classes, Classroom, Homework (+ its editor), TestEditor, Settings
 │       └── theme/                    # four themes × light/dark, provider
 └── docker-compose.yml
 ```
@@ -1105,14 +1136,23 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
 | `KANTANJI_DATABASE_URL` | `postgresql+asyncpg://kantanji:kantanji@localhost:5432/kantanji` | Must use the asyncpg driver |
 | `KANTANJI_SECRET_KEY` | dev value | Signs the JWTs — **change before any non-local deployment** |
 | `KANTANJI_ACCESS_TOKEN_TTL_SECONDS` | `604800` | Token lifetime |
-| `KANTANJI_DATA_DIR` | `../data` | Seed JSON |
-| `KANTANJI_SEED_ON_STARTUP` | `true` | Import `data/` when the app starts |
+| `KANTANJI_DATA_DIR` | the repo's `data/` | The garden catalogue (`plants.json`) and the chests (`chests.json`) |
+| `KANTANJI_SEED_ON_STARTUP` | `true` | Seed the garden catalogue and the demo accounts when the app starts |
+| `KANTANJI_SEED_DEMO_USER` | `true` | Whether that seeding creates the three demo accounts |
+| `KANTANJI_GARDEN_STARTING_BAMBOO` | `60` | Bamboo a new account starts with |
+| `KANTANJI_GARDEN_REFUND_RATIO` | `0.5` | Share of the price returned when an item is removed |
 | `KANTANJI_BAMBOO_PER_POINT` | `10` | Reward rate |
 | `KANTANJI_COMBO_TIERS` | `[[3, 1.5], [6, 2], [10, 3]]` | Right answers in a row → multiplier (JSON); `[]` for none |
 | `KANTANJI_MISS_PENALTY` | `5` | Bamboo a wrong answer in practice costs; `0` for none |
 | `KANTANJI_MISS_PENALTY_STEP` | `5` | How much more each further wrong answer in a row costs |
 | `KANTANJI_MISS_PENALTY_MAX` | `15` | The most one wrong answer costs; equal to the penalty makes it flat |
-| `KANTANJI_GARDEN_SIZE` | `8` | Grid is `size × size` |
+| `KANTANJI_GARDEN_MAX_ITEMS` | `120` | Items one garden scene may hold (there is no grid) |
+| `KANTANJI_GARDEN_IDLE_HOURS` | `48` | Hours without a finished practice before the garden starts to suffer |
+| `KANTANJI_GARDEN_RECOVERY_SESSIONS` | `3` | Finished practices that bring a neglected garden back |
+| `KANTANJI_STREAK_DAYS` | `7` | Days in a row that earn a streak chest |
+| `KANTANJI_STREAK_PERFECT_SESSIONS` | `1` | A day counts after this many practices without a mistake… |
+| `KANTANJI_STREAK_HALF_SESSIONS` / `_HALF_RATIO` | `3` / `0.5` | …or after this many at this share of the points or better |
+| `KANTANJI_STREAK_MIN_QUESTIONS` | `5` | Shorter practices count for neither the streak nor the practice chest |
 | `KANTANJI_CARD_COMBINE_COUNT` | `3` | Copies of a card at one rarity that combine into one of the next |
 | `KANTANJI_MAX_ANALYZE_LENGTH` | `5000` | Reader input limit |
 | `KANTANJI_LIBRARY_SYNC_ENABLED` | `true` | The background library sync (off only in the test suites, which sync themselves) |
@@ -1136,21 +1176,22 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
   none falls back to the emoji the API already sends.
 - **New exercise type** — add a class in `backend/app/services/generators/` implementing the
   `QuestionGenerator` protocol (`answer_type` `"choice"` or `"text"`) and register it in
-  `registry.py`. It appears in `/quiz/modes`, on the home page and in the reward flow automatically.
-- **New screen** — add a component in `frontend/src/screens/` and one entry in
-  `frontend/src/navigation/routes.ts`; a `titleKey` puts it in the header menu, `requiresAuth: true`
-  gates it behind sign-in, and `roles: ['teacher', 'admin']` restricts both the route and its menu
-  entry.
+  `registry.py`; it then appears in `/quiz/modes`. Practice always runs on the device, so port it
+  to `frontend/src/offline/generators.ts`, branch on it in `offline/session.ts`, add it to
+  `OFFLINE_MODES` in `backend/app/services/sync_service.py` (and teach `_grade` there how to
+  re-grade it), and to `MODES` on the deck page. Then add a case to `check:sync`.
+- **New screen** — add a component in `frontend/src/screens/` and one entry in `ROUTES` in
+  `frontend/src/navigation/routes.ts`; an entry in `MENU_GROUPS` (same file) puts it in the sidebar,
+  `requiresAuth: true` gates it behind sign-in, and `roles: ['teacher', 'admin']` restricts both the
+  route and its menu entry.
 - **New language** — add a dictionary next to `frontend/src/i18n/en.ts` typed as `Dictionary`, and
   register it in `LANGUAGES`. TypeScript then lists any key you missed.
 - **New colour theme** — add a `ThemeDefinition` (light and dark palettes) to
   `frontend/src/theme/palettes.ts`; it appears in Settings automatically.
-- **New exercise type** — practice always runs on the device, so after adding the Python
-  generator, port it to `frontend/src/offline/generators.ts`, branch on it in `offline/session.ts`,
-  add it to `OFFLINE_MODES` in `backend/app/services/sync_service.py` (and teach `_grade` there
-  how to re-grade it), and to `MODES` on the deck page. Then add a case to `check:sync`.
 - **Marking a screen online-only** — set `requiresOnline: true` in
-  `frontend/src/navigation/routes.ts`. `Navigator.tsx` and the header menu both honour it.
+  `frontend/src/navigation/routes.ts`, or a function of the route's params when only some of its
+  pages need the server (as `stats` does: *My progress* works offline, a class's statistics do not).
+  `Navigator.tsx`, the sidebar and the home page's cards all ask `needsConnection()`, so they agree.
 - **Schema change** — edit `app/db/models.py`, run `alembic revision --autogenerate`, review the
   generated migration, then `alembic upgrade head`.
 
@@ -1167,10 +1208,10 @@ Deliberate for this stage of the project:
 - The reader rebuilds its dictionary per request. Fine at this size; worth a cache keyed on the
   deck table if the library grows by orders of magnitude.
 - Quiz sessions are held in memory, so an in-progress test is lost when the backend restarts.
-  Everything else — accounts, decks, gardens, bamboo — is in Postgres.
-- There is no progress history yet, only the score of the round you are playing.
+  Everything else — accounts, decks, gardens, bamboo — is in Postgres. (Practice no longer uses
+  these sessions: it runs on the device.)
 - Passwords use PBKDF2-HMAC-SHA256 at 200k rounds rather than argon2. It is isolated in
-  `app/core/security.py` behind `hash_password`/`verify_password`.
+  `backend/common/security.py` behind `hash_password`/`verify_password`.
 - The deck builder loads a whole deck. It renders one lesson at a time on a desktop and folded
   lessons on a phone, but a deck without lessons is drawn whole; a `FlatList` would be wanted for
   several hundred kanji in one piece.
@@ -1207,8 +1248,9 @@ Deliberate for this stage of the project:
   Windows, so installing from WSL and then building from PowerShell (or the reverse) leaves a tree
   the other side cannot run. Since the Android toolchain lives on Windows, run npm there.
 - **Changing your password does not log out other devices.** Tokens are stateless JWTs with no
-  revocation list, so anything issued before the change stays valid until it expires (24h by
-  default). Revocation would need a token store or a per-user token version column.
+  revocation list, so anything issued before the change stays valid until it expires (7 days by
+  default, `KANTANJI_ACCESS_TOKEN_TTL_SECONDS`). Revocation would need a token store or a per-user
+  token version column.
 - **The garden is daylight-only.** The ground surfaces and every drawing use one fixed palette
   regardless of the light/dark setting — a ground that dimmed at night while the trees on it did
   not looked lit from two different worlds.
@@ -1218,9 +1260,10 @@ Deliberate for this stage of the project:
 - **A neglected garden is driven entirely by the clock, not by a job.** Nothing changes while the app
   is closed; the state is derived from two columns on read. The upside is that it cannot drift out of
   sync, the downside is that there is nowhere to hang a "your garden misses you" notification.
-- **Practice runs on one deck at a time.** The deck page selects a single deck because
-  `POST /quiz/sessions` takes one `deck_id`; mixing several would need the question generators to
-  draw from a merged pool. Building a custom deck out of several sources is the current answer.
+- **Practice runs on one deck at a time.** The deck page selects a single deck because a session
+  is built on the device from one deck (`offline/session.ts`) and synced with one `deck_id`; mixing
+  several would need the question generators to draw from a merged pool. Building a custom deck out
+  of several sources is the current answer.
 
 ---
 
@@ -1233,13 +1276,13 @@ its database, and archives library decks it does not recognise.
 
 ```bash
 cd backend
+pip install -r requirements-dev.txt                 # the app's packages, plus pytest and aiosqlite
 # once: docker compose exec db psql -U kantanji -c "CREATE DATABASE kantanji_test;"
+# Every in-process suite below runs on this database, never on the stack's own `kantanji`.
 export KANTANJI_DATABASE_URL=postgresql+asyncpg://kantanji:kantanji@localhost:5432/kantanji_test
-pip install httpx                                   # only needed for smoke_test.py
 
 # End to end against a real database (creates and deletes its own rows).
-KANTANJI_DATABASE_URL=postgresql+asyncpg://kantanji:kantanji@localhost:5432/kantanji \
-  python smoke_test.py
+python smoke_test.py
 
 # End to end against a running deployment, through the nginx proxy.
 python live_check.py http://localhost:3000
@@ -1256,6 +1299,8 @@ python live_teaching_check.py http://localhost:3000
 python sync_test.py
 # Statistics: classifying mistakes, recording every graded answer, who sees what.
 python stats_test.py
+# Chests and cards: buying, the streak and practice chests, the collection and its ETag, combining.
+python cards_test.py
 # The library from KanjiBase: stable ids across changes, following releases or the latest merge,
 # lessons, both languages, archiving.
 python library_sync_test.py
@@ -1266,7 +1311,7 @@ python -m pytest
 ```bash
 # The device side. check:grading, check:garden, check:garden-images, check:builder, check:tags and check:payout need nothing; the rest need the stack up.
 cd frontend
-npm run check:offline      # all eight below
+npm run check:offline      # all nine below but check:pwa
 npm run check:grading      # TS grading vs the shared fixtures
 npm run check:quiz         # generators + grading invariants, distractor fixtures, the outbox payload
 npm run check:analyzer     # offline furigana vs the server's own analyser
@@ -1276,13 +1321,13 @@ npm run check:sync         # sessions played by the TS engine, re-graded by the 
 npm run check:builder      # the deck builder's lessons and what ticking them picks
 npm run check:tags         # tag groups and the filter vs data/tag-filter-fixtures.json, names, counts
 npm run check:payout       # the combo and the penalties vs data/practice-payout-fixtures.json
-npm run check:pwa          # headless Chrome: install, stop the server, practise, recover
+npm run check:pwa          # headless Chrome: install, stop the server, practise, read the saved copies, recover
 ```
 
-The device runs TypeScript ports of the grading, distractor, furigana and garden rules, so they are
-checked from both sides: `data/grading-fixtures.json`, `data/distractor-fixtures.json` and
-`data/care-fixtures.json` are read by
-`smoke_test.py` *and* by the TS checks, and `check:analyzer` / `check:sync` compare the ports
+The device runs TypeScript ports of the grading, distractor, furigana, garden, payout, streak and
+tag-filter rules, so they are checked from both sides: every `data/*-fixtures.json` (grading,
+distractor, care, practice-payout, streak, tag-filter) is read by `smoke_test.py` *and* by the TS
+checks, and `check:analyzer` / `check:sync` compare the ports
 against the live backend. `check:sync` earned its place on its first run: it caught the device
 previewing half a point for an empty answer to a one-kana word, which the server scores zero.
 `check:pwa` stops the `frontend` container mid-test, so do not run it against a stack someone

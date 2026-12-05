@@ -706,7 +706,9 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
   },
   kanaTitle: { fontSize: 15, fontWeight: '700', flexGrow: 1 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  // Centred, so the space a row of tiles leaves over is split on both sides
+  // instead of gathering on the right.
+  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing.sm },
   sourceTitle: { fontSize: 17, fontWeight: '800', marginTop: spacing.sm },
   hint: { fontSize: 13, lineHeight: 19 },
   chevron: { marginLeft: 'auto', fontSize: 11, paddingHorizontal: spacing.md },

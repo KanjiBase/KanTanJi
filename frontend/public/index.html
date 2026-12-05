@@ -8,7 +8,12 @@
     <!-- Installable web app: the manifest names the app and its icons, and the
          service worker below lets it start with no connection. -->
     <link rel="manifest" href="/manifest.json" />
-    <meta name="theme-color" content="#4f46e5" />
+    <!-- The colour of the phone's own bars around the installed app (the
+         status bar on top, the navigation bar below): black, like the bars of
+         most apps, rather than the accent colour. The manifest's theme_color
+         says the same for the installed app; this tag wins inside the page. -->
+    <meta name="theme-color" content="#000000" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <link rel="apple-touch-icon" href="/logo192.png" />
     <!-- The `react-native-web` recommended style reset: https://necolas.github.io/react-native-web/docs/setup/#root-element -->
     <style id="expo-reset">
@@ -16,6 +21,10 @@
       html,
       body {
         height: 100%;
+        /* A sideways swipe belongs to the app (it opens and closes the menu on
+           a phone). Without this, Chrome reads a swipe from left to right as
+           "go back" on a touchscreen or trackpad and leaves the page. */
+        overscroll-behavior-x: none;
       }
       /* These styles disable body scrolling if you are using <ScrollView> */
       body {

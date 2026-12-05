@@ -85,8 +85,12 @@ export type RouteDefinition = {
    * practice, homework, the garden and the Reader all work from the device —
    * so this is left on the screens that edit shared server state as you go:
    * the deck builder, imports, classes and the teacher's tests.
+   *
+   * A function decides by the route's params, for a route that is several
+   * pages; it is called without params for the menu entry. Ask through
+   * `needsConnection`, which handles both forms.
    */
-  requiresOnline?: boolean;
+  requiresOnline?: boolean | ((params: any) => boolean);
 };
 
 export const ROUTES: Record<RouteName, RouteDefinition> = {
@@ -106,8 +110,14 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
   // Rolled and combined on the server.
   // Offline it shows the copy the last sync kept; combining and chests wait for a connection.
   cards: { component: CardCollectionScreen, requiresAuth: true },
-  // Worked out on the server from every graded answer.
-  stats: { component: StatsScreen, requiresAuth: true, requiresOnline: true },
+  // Worked out on the server from every graded answer. Your own (no params)
+  // opens offline on the copy the last sync saved; a class's, a student's and
+  // a test's need the server.
+  stats: {
+    component: StatsScreen,
+    requiresAuth: true,
+    requiresOnline: (params?: RouteParamList['stats']) => Boolean(params?.classroomId || params?.testId),
+  },
   classroom: { component: ClassroomScreen, requiresAuth: true, requiresOnline: true },
   // The editors are reached from the Homework page rather than the menu: you
   // always arrive knowing whether you are creating or editing.
@@ -127,6 +137,12 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
 };
 
 export const INITIAL_ROUTE: RouteName = 'home';
+
+/** Whether this page needs the backend; without params, whether its menu entry does. */
+export function needsConnection(name: RouteName, params?: unknown): boolean {
+  const rule = ROUTES[name].requiresOnline;
+  return typeof rule === 'function' ? rule(params) : Boolean(rule);
+}
 
 export type MenuItem = {
   route: RouteName;

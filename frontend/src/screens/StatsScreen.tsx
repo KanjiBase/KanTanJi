@@ -8,6 +8,7 @@ import {
   fetchMyStats,
   fetchStudentStats,
   fetchTestStats,
+  savedMyStats,
   type StatsWindow,
 } from '../api/stats';
 import Banner from '../components/Banner';
@@ -28,6 +29,7 @@ import SeriesCharts from '../components/stats/SeriesCharts';
 import StatTiles, { type Tile } from '../components/stats/StatTiles';
 import StudentTable from '../components/stats/StudentTable';
 import WordList from '../components/stats/WordList';
+import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import { useI18n, type TranslationKey } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
@@ -71,8 +73,11 @@ const MODE_NAMES: Record<string, TranslationKey> = {
  * student table and the kanji to revisit in a lesson. With `testId` it is a
  * test's question analysis instead.
  *
- * Needs a connection: the numbers are worked out on the server, from every
- * answer it has graded.
+ * The numbers are worked out on the server, from every answer it has graded.
+ * *My progress* still opens offline: every sync saves it for each period
+ * (across all decks), and a view filtered to one deck is saved whenever it is
+ * opened online, so offline the page shows the saved copy with its date. The
+ * teacher's views need a connection (see the route table).
  */
 export default function StatsScreen({ classroomId, studentId, testId }: Props) {
   if (testId) return <TestAnalysis testId={testId} />;
@@ -84,6 +89,7 @@ function Report({ classroomId, studentId }: { classroomId?: string; studentId?: 
   const { t, language } = useI18n();
   const { navigate } = useNavigation();
   const { version } = useSync();
+  const { isOnline } = useNetwork();
 
   const [days, setDays] = useState<StatsWindow>(30);
   const [deckId, setDeckId] = useState<string | null>(null);
@@ -97,9 +103,12 @@ function Report({ classroomId, studentId }: { classroomId?: string; studentId?: 
   const [folded, setFolded] = useState<ReadonlySet<KanjiStatus>>(() => new Set());
   const [allWords, setAllWords] = useState(false);
   const [waiting, setWaiting] = useState(0);
+  /** Offline: when the copy shown was saved, or 0 when this view was never saved. */
+  const [savedAt, setSavedAt] = useState<number | null>(null);
 
   const isClass = Boolean(classroomId && !studentId);
   const isMine = !classroomId;
+  const offlineCopy = isMine && !isOnline;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -126,6 +135,22 @@ function Report({ classroomId, studentId }: { classroomId?: string; studentId?: 
     setLoading(true);
     setError(null);
     const query = { days, deckId };
+
+    // Offline, your own progress is the copy on the device. Read directly
+    // rather than tried online first, so pinning the app offline shows exactly
+    // what a phone without a signal would.
+    if (offlineCopy) {
+      void savedMyStats(query).then((saved) => {
+        if (controller.signal.aborted) return;
+        // A view never saved shows nothing, rather than another period's numbers.
+        setReport(saved?.report ?? null);
+        setSavedAt(saved?.savedAt ?? 0);
+        setLoading(false);
+      });
+      return () => controller.abort();
+    }
+    setSavedAt(null);
+
     const request = classroomId
       ? studentId
         ? fetchStudentStats(classroomId, studentId, query, controller.signal)
@@ -143,7 +168,7 @@ function Report({ classroomId, studentId }: { classroomId?: string; studentId?: 
         setLoading(false);
       });
     return () => controller.abort();
-  }, [classroomId, studentId, days, deckId, version, t]);
+  }, [classroomId, studentId, days, deckId, version, offlineCopy, t]);
 
   // A tab that no longer applies (lessons without a course) falls back.
   const tabs = useMemo(() => {
@@ -238,6 +263,20 @@ function Report({ classroomId, studentId }: { classroomId?: string; studentId?: 
         </View>
       </View>
 
+      {offlineCopy && savedAt !== null ? (
+        <Banner>
+          {savedAt > 0
+            ? t('stats.offline', {
+                date: new Date(savedAt).toLocaleString(language === 'cs' ? 'cs-CZ' : 'en-GB', {
+                  dateStyle: 'medium',
+                  timeStyle: 'short',
+                }),
+              })
+            : deckId
+              ? t('stats.notSavedDeck')
+              : t('stats.notSaved')}
+        </Banner>
+      ) : null}
       {isMine && waiting > 0 ? <Banner>{t('stats.waitingSync', { count: waiting })}</Banner> : null}
       {isClass ? <Banner>{t('stats.classPrivacy')}</Banner> : null}
       {error ? <Banner tone="error">{error}</Banner> : null}
