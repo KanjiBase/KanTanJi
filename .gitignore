@@ -24,4 +24,3 @@ frontend/ios/
 # agent tooling
 *.claude*
 *CLAUDE.md
-*AGENTS.md
