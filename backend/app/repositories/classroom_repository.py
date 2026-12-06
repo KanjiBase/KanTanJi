@@ -6,6 +6,7 @@ import secrets
 import uuid
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -108,7 +109,6 @@ class ClassroomRepository:
             description=description,
             join_code=code,
             members=[],
-            assignments=[],
         )
         self._session.add(classroom)
         await self._session.flush()
@@ -135,6 +135,22 @@ class ClassroomRepository:
         return result.rowcount > 0
 
     async def delete(self, classroom: models.Classroom) -> None:
+        """Delete the class, and any homework that was set for it alone.
+
+        Homework set for other classes too stays with them; the join table's
+        cascade just drops this class from it.
+        """
+        sole = (
+            select(models.assignment_classrooms.c.assignment_id)
+            .group_by(models.assignment_classrooms.c.assignment_id)
+            .having(
+                func.count() == 1,
+                func.bool_and(models.assignment_classrooms.c.classroom_id == classroom.id),
+            )
+        )
+        await self._session.execute(
+            delete(models.Assignment).where(models.Assignment.id.in_(sole))
+        )
         await self._session.delete(classroom)
         await self._session.flush()
 
@@ -159,9 +175,12 @@ class ClassroomRepository:
         assignments = dict(
             (
                 await self._session.execute(
-                    select(models.Assignment.classroom_id, func.count(models.Assignment.id))
-                    .where(models.Assignment.classroom_id.in_(classroom_ids))
-                    .group_by(models.Assignment.classroom_id)
+                    select(
+                        models.assignment_classrooms.c.classroom_id,
+                        func.count(models.assignment_classrooms.c.assignment_id),
+                    )
+                    .where(models.assignment_classrooms.c.classroom_id.in_(classroom_ids))
+                    .group_by(models.assignment_classrooms.c.classroom_id)
                 )
             ).all()
         )
@@ -170,10 +189,32 @@ class ClassroomRepository:
         }
 
     async def shared_deck_ids(self, classroom_id: uuid.UUID) -> list[str]:
-        stmt = select(models.Deck.id, models.Deck.slug).where(
-            models.Deck.classroom_id == classroom_id
+        links = models.deck_classrooms.c
+        stmt = (
+            select(models.Deck.id, models.Deck.slug)
+            .join(models.deck_classrooms, links.deck_id == models.Deck.id)
+            .where(links.classroom_id == classroom_id)
+            .order_by(links.shared_at)
         )
         return [slug or str(deck_id) for deck_id, slug in await self._session.execute(stmt)]
+
+    async def share_deck(self, classroom_id: uuid.UUID, deck_id: uuid.UUID) -> None:
+        """Share a deck with a class too. Sharing it again changes nothing."""
+        await self._session.execute(
+            insert(models.deck_classrooms)
+            .values(deck_id=deck_id, classroom_id=classroom_id)
+            .on_conflict_do_nothing()
+        )
+
+    async def unshare_deck(self, classroom_id: uuid.UUID, deck_id: uuid.UUID) -> bool:
+        """Stop sharing a deck with one class; its other classes keep it."""
+        links = models.deck_classrooms.c
+        result = await self._session.execute(
+            delete(models.deck_classrooms).where(
+                links.deck_id == deck_id, links.classroom_id == classroom_id
+            )
+        )
+        return result.rowcount > 0
 
     # -- mapping ---------------------------------------------------------
     @staticmethod

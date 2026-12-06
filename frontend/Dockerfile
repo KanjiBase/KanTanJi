@@ -14,7 +14,9 @@ COPY . .
 ARG EXPO_PUBLIC_API_URL=""
 ENV EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL
 
-RUN npx expo export --platform web --output-dir dist
+# Exports the bundle, then has Workbox generate the service worker that lets
+# the installed web app start with no connection (see workbox-config.js).
+RUN npm run build:web
 
 # ---- serve ----------------------------------------------------------------
 FROM nginx:1.27-alpine AS runtime

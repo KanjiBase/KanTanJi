@@ -87,14 +87,14 @@ export default function HomeScreen() {
       </Card>
 
       <View style={[styles.list, isWide && styles.rowWrap]}>
-        <Feature
+        {/* <Feature
           route="reader"
           titleKey="home.readerTitle"
           bodyKey="home.readerBody"
           actionKey="home.openReader"
-        />
+        /> */}
         <Feature
-          route="builder"
+          route="deckEditor"
           titleKey="home.builderTitle"
           bodyKey="home.builderBody"
           actionKey="home.openBuilder"
@@ -128,6 +128,13 @@ export default function HomeScreen() {
           actionKey="home.openGarden"
           needsAccount
           signInKey="home.gardenSignIn"
+        />
+        <Feature
+          route="cards"
+          titleKey="home.cardsTitle"
+          bodyKey="home.cardsBody"
+          actionKey="home.openCards"
+          needsAccount
         />
       </View>
     </Screen>

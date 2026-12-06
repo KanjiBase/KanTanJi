@@ -1,7 +1,7 @@
 import React from 'react';
 import { Circle, Ellipse, G, Path } from 'react-native-svg';
 
-import { ART, Blossom, GROUND, GroundShadow, Mound } from './shared';
+import { ART, BambooLeaf, Blossom, Culm, GROUND, GroundShadow, Mound } from './shared';
 
 /**
  * The planting category: things that grow out of the soil.
@@ -10,7 +10,7 @@ import { ART, Blossom, GROUND, GroundShadow, Mound } from './shared';
  * wrapper lives in `index.tsx` so the viewBox and sizing are decided in exactly
  * one place.
  *
- * House style, so thirteen drawings look like one set:
+ * House style, so every drawing looks like part of one set:
  *   - flat colour, no strokes except where a line *is* the subject
  *   - three tones per material: a shadow side, a body, and one highlight
  *   - the shadow layer is drawn first and offset a few units, which reads as
@@ -45,6 +45,50 @@ export function BambooShoot() {
       <Path d="M50 24 Q41 11 34 16 Q41 23 50 24 Z" fill={ART.bambooGreen} />
       <Path d="M50 24 Q59 9 67 14 Q58 22 50 24 Z" fill={ART.leaf} />
       <Path d="M50 23 Q52 12 50 6 Q47 13 50 23 Z" fill={ART.leafDark} />
+    </>
+  );
+}
+
+/** A spray of leaves where a twig ends: each leaf `[angle, length, fill]`. */
+function LeafSpray({ x, y, leaves }: { x: number; y: number; leaves: [number, number, string][] }) {
+  return (
+    <>
+      {leaves.map(([angle, length, fill], index) => (
+        <BambooLeaf key={index} x={x} y={y} angle={angle} length={length} width={length * 0.2} fill={fill} />
+      ))}
+    </>
+  );
+}
+
+/** 竹 — bamboo, grown: three culms and their sprays of narrow leaves. What the shoot becomes. */
+export function Bamboo() {
+  return (
+    <>
+      <GroundShadow rx={24} />
+
+      {/* Back culms first, darker, so the front one stands out against them. */}
+      <Culm x0={34} x1={30} top={22} width={5.4} nodes={[0.18, 0.4, 0.62, 0.84]} body={ART.culmDark} shade={ART.leafDeep} />
+      <Culm x0={63} x1={67} top={30} width={5} nodes={[0.22, 0.46, 0.7, 0.9]} body={ART.culmDark} shade={ART.leafDeep} />
+
+      {/* Twigs out to the side sprays. */}
+      <Path d="M32.5 50 Q26 46 21 47" stroke={ART.culmDark} strokeWidth={1.2} strokeLinecap="round" fill="none" />
+      <Path d="M65 57 Q71 52 77 52" stroke={ART.culmDark} strokeWidth={1.2} strokeLinecap="round" fill="none" />
+      <Path d="M50.5 43 Q57 37 63 37" stroke={ART.culm} strokeWidth={1.3} strokeLinecap="round" fill="none" />
+
+      <LeafSpray x={30} y={24} leaves={[[-128, 15, ART.leafDark], [-162, 17, ART.leaf], [168, 14, ART.leafDark], [-100, 12, ART.leaf]]} />
+      <LeafSpray x={67} y={32} leaves={[[-52, 15, ART.leafDark], [-12, 17, ART.leaf], [22, 14, ART.leafDark]]} />
+      <LeafSpray x={21} y={47} leaves={[[-170, 15, ART.leaf], [158, 14, ART.leafDark], [-140, 11, ART.leafLight]]} />
+      <LeafSpray x={77} y={52} leaves={[[-18, 14, ART.leaf], [16, 15, ART.leafDark], [42, 11, ART.leaf]]} />
+
+      <Culm x0={48} x1={51} top={15} width={7} nodes={[0.15, 0.34, 0.53, 0.72, 0.89]} />
+
+      <LeafSpray x={63} y={37} leaves={[[-28, 14, ART.leafLight], [8, 15, ART.leaf], [36, 12, ART.leafDark]]} />
+      <LeafSpray x={51} y={17} leaves={[[-70, 13, ART.leafLight], [-118, 15, ART.leaf], [-24, 15, ART.leafDark], [-150, 12, ART.leafDark]]} />
+
+      {/* A shoot coming up beside them, so the grove is still growing. */}
+      <Path d={`M71 ${GROUND} Q72 78 75 72 Q78 78 79 ${GROUND} Z`} fill={ART.bambooPale} />
+      <Path d={`M75 72 Q78 78 79 ${GROUND} L75 ${GROUND} Z`} fill={ART.strawDark} opacity={0.35} />
+      <Path d="M75 73 Q73 68 71 69 Q73 71 75 73 Z" fill={ART.bambooGreen} />
     </>
   );
 }

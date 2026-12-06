@@ -3,7 +3,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 
 import * as authApi from '../api/auth';
 import { ApiError, setAuthTokenProvider } from '../api/client';
-import { clearAll as clearOfflineCache } from '../offline/cache';
+import { activate, destroyActive, requestPersistence } from '../offline/db';
 import type { User } from '../types';
 
 const STORAGE_KEY = '@kantanji/session';
@@ -34,6 +34,8 @@ type AuthValue = {
   setDisplayName: (displayName: string) => Promise<void>;
   /** Replace the password, proving you know the current one. */
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  /** Delete the account for good, proving you know the password; then sign out. */
+  deleteAccount: (password: string) => Promise<void>;
 };
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -53,6 +55,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const persist = useCallback(async (next: StoredSession | null) => {
+    // Open this account's local store before anything renders with the new
+    // session, so no screen reads the previous account's — or the guest's —
+    // copies by mistake.
+    activate(next?.user.id ?? null);
     setSession(next);
     tokenRef.current = next?.token ?? null;
     try {
@@ -74,6 +80,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const stored = JSON.parse(raw) as StoredSession;
         if (cancelled || !stored?.token) return;
 
+        activate(stored.user.id);
         setSession(stored);
         tokenRef.current = stored.token;
 
@@ -81,6 +88,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!cancelled) setSession({ token: stored.token, user });
       } catch (error) {
         // An expired/invalid token gets cleared; a network hiccup does not.
+        // Clearing the session does *not* delete the account's local store:
+        // anything queued offline is still there when they sign in again.
         if (error instanceof ApiError && error.status === 401) {
           await persist(null);
         }
@@ -99,6 +108,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const response = await authApi.login(username, password);
       setIsGuest(false);
       await persist({ token: response.access_token, user: response.user });
+      // Ask the browser to keep this account's offline data (no-op on phones).
+      void requestPersistence();
     },
     [persist],
   );
@@ -113,6 +124,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const response = await authApi.register(username, password, displayName, role);
       setIsGuest(false);
       await persist({ token: response.access_token, user: response.user });
+      void requestPersistence();
     },
     [persist],
   );
@@ -140,12 +152,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [persist],
   );
 
+  const deleteAccount = useCallback(
+    async (password: string) => {
+      // The server goes first: if it refuses (wrong password), nothing here
+      // changes. Once it has deleted the account there is nothing left to sync
+      // to, so the device's copy goes the same way as on sign-out.
+      await authApi.deleteAccount(password);
+      setIsGuest(false);
+      await destroyActive();
+      await persist(null);
+    },
+    [persist],
+  );
+
   const logout = useCallback(async () => {
     setIsGuest(false);
+    // Everything on the device belongs to the account that put it there — a
+    // shared device must not leave one learner's decks, garden or unsynced
+    // practice behind for the next. The sign-out dialog warns first when the
+    // queue is not empty.
+    await destroyActive();
     await persist(null);
-    // Cached decks belong to the account that downloaded them — a shared device
-    // must not leave one user's material behind for the next.
-    await clearOfflineCache();
   }, [persist]);
 
   const value = useMemo<AuthValue>(
@@ -161,6 +188,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       logout,
       setDisplayName,
       changePassword,
+      deleteAccount,
     }),
     [
       session,
@@ -172,6 +200,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       logout,
       setDisplayName,
       changePassword,
+      deleteAccount,
     ],
   );
 

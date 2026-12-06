@@ -2,31 +2,43 @@
 
 Shape of the data:
 
-* ``Kanji`` is global — one row per character, with its readings.
-* A built-in ``Deck`` teaches an ordered list of kanji (``DeckKanji``), and each
-  of those pairs owns the vocabulary that deck uses to teach it (``VocabItem``).
-  Vocabulary hangs off the deck/kanji pair rather than off the kanji, because a
-  different deck may teach the same kanji with different words.
-* A custom ``Deck`` stores *references* into its source deck: whole kanji in
-  ``deck_selected_kanji`` and individual words in ``deck_selected_vocab``. It
-  never copies rows, so it cannot drift from the source.
+* ``Kanji`` is global — one row per character, with its readings. Its data is
+  KanjiBase's: only the library sync writes it.
+* A content ``Deck`` (library or personal) teaches an ordered list of kanji
+  (``DeckKanji``), and each of those pairs owns the vocabulary that deck uses to
+  teach it (``VocabItem``). Vocabulary hangs off the deck/kanji pair rather than
+  off the kanji, because a different deck may teach the same kanji with
+  different words. A personal deck may also carry its own readings and meaning
+  for a kanji on that pair; left empty, the shared ``Kanji`` row's apply.
+* A deck's words written without kanji live in its *kana section*: one
+  ``DeckKanji`` with no kanji.
+* A custom ``Deck`` stores *references* into one or more content decks
+  (``deck_sources``): whole sections in ``deck_selected_entries`` and single
+  words in ``deck_selected_vocab``. It never copies rows, so it cannot drift
+  from its sources, and since a custom deck is never a source, references are
+  one level deep and cannot loop.
 """
 
 from __future__ import annotations
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
+    CheckConstraint,
     Column,
+    Date,
     DateTime,
     Enum,
     Float,
     ForeignKey,
+    Identity,
     Index,
     Integer,
+    SmallInteger,
     String,
     Table,
     Text,
@@ -34,7 +46,8 @@ from sqlalchemy import (
     Uuid,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import false as sa_false
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, utcnow
@@ -120,14 +133,49 @@ class Kanji(Base):
     character: Mapped[str] = mapped_column(String(8), nullable=False, unique=True, index=True)
     kunyomi: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     onyomi: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    #: Meaning per language, ``{"cs": ..., "en": ...}``, from KanjiBase. Empty
+    #: for kanji that only ever arrived in a JSON deck file.
+    meanings: Mapped[dict[str, str]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
+    #: KanjiBase's tags on the kanji (``jlpt:N5``, ``wk:1``, free tags), from
+    #: the library sync. Empty for kanji KanjiBase does not have.
+    tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
 
 
-#: Custom deck selection: every word belonging to this kanji is included.
-deck_selected_kanji = Table(
-    "deck_selected_kanji",
+#: The decks a custom deck draws from, in the order its builder lists them.
+#: Only library and personal decks may be sources, and a deck is never its own:
+#: both are enforced by a trigger as well as by ``DeckCatalog``. Removing a
+#: source drops just this row; a trigger deletes a custom deck left with none.
+deck_sources = Table(
+    "deck_sources",
     Base.metadata,
     Column("deck_id", Uuid, ForeignKey("decks.id", ondelete="CASCADE"), primary_key=True),
-    Column("kanji_id", Integer, ForeignKey("kanji.id", ondelete="CASCADE"), primary_key=True),
+    Column(
+        "source_deck_id",
+        Uuid,
+        ForeignKey("decks.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
+    Column("position", Integer, nullable=False, default=0),
+    CheckConstraint("deck_id <> source_deck_id", name="not_own_source"),
+)
+
+#: Custom deck selection: every word of this section of a source deck (one
+#: kanji, or the kana section) is included. A ``DeckKanji`` belongs to exactly
+#: one deck, so the same kanji taken from two sources stays two selections.
+deck_selected_entries = Table(
+    "deck_selected_entries",
+    Base.metadata,
+    Column("deck_id", Uuid, ForeignKey("decks.id", ondelete="CASCADE"), primary_key=True),
+    Column(
+        "deck_kanji_id",
+        Integer,
+        ForeignKey("deck_kanji.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
 )
 
 #: Custom deck selection: these individual words are included.
@@ -154,29 +202,66 @@ class Deck(Base, TimestampMixin):
     owner_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
-    source_deck_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("decks.id", ondelete="CASCADE"), index=True
-    )
-    #: Set when a teacher shares the deck with a class; everyone in that class
-    #: can then see and practise it.
-    classroom_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("classrooms.id", ondelete="SET NULL"), index=True
-    )
+
+    # --- library decks synced from KanjiBase ---
+    #: The KanjiBase collection (course) this library deck mirrors.
+    kb_collection_id: Mapped[str | None] = mapped_column(String(36), unique=True)
+    #: The KanjiBase release and revision the content was last synced from.
+    kb_release: Mapped[str | None] = mapped_column(String(64))
+    kb_revision_id: Mapped[int | None] = mapped_column(Integer)
+    #: Set when the course disappears from KanjiBase's catalogue. The deck is
+    #: hidden from the list but kept, so custom decks built from it, homework
+    #: and the history that points at its words still resolve.
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     owner: Mapped["User | None"] = relationship(back_populates="decks")
-    source_deck: Mapped["Deck | None"] = relationship(remote_side=[id])
 
     entries: Mapped[list["DeckKanji"]] = relationship(
         back_populates="deck",
         cascade="all, delete-orphan",
         order_by="DeckKanji.position",
     )
-    selected_kanji: Mapped[list[Kanji]] = relationship(secondary=deck_selected_kanji)
-    selected_vocab: Mapped[list["VocabItem"]] = relationship(secondary=deck_selected_vocab)
+    lessons: Mapped[list["DeckLesson"]] = relationship(
+        back_populates="deck",
+        cascade="all, delete-orphan",
+        order_by="DeckLesson.position",
+    )
+
+
+class DeckLesson(Base):
+    """A lesson of a content deck: a named, ordered section of its kanji.
+
+    Courses synced from KanjiBase have KanjiBase's lessons; a personal deck may
+    be arranged into lessons of its own (a file's ``lesson``, or the deck
+    editor). A custom deck has none. Each kanji belongs to the first lesson that
+    teaches it (``DeckKanji.lesson_id``), which is also how KanjiBase counts. A
+    personal deck's words without kanji each name their lesson
+    (``VocabItem.lesson_id``), since they share one kana section.
+    """
+
+    __tablename__ = "deck_lessons"
+    __table_args__ = (UniqueConstraint("deck_id", "key", name="uq_deck_lessons_deck_id_key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    deck_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("decks.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    #: Stable within its deck (KanjiBase's lesson key, or one the app made for
+    #: a personal deck); what homework stores.
+    key: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    deck: Mapped[Deck] = relationship(back_populates="lessons")
 
 
 class DeckKanji(Base):
-    """One kanji as taught by one deck, owning that deck's words for it."""
+    """One kanji as taught by one deck, owning that deck's words for it.
+
+    With no kanji it is the deck's **kana section**: the words written without
+    kanji (あっさり). At most one per deck, and only personal decks have one —
+    KanjiBase files kana words under an anchor kanji in its courses.
+    """
 
     __tablename__ = "deck_kanji"
 
@@ -184,20 +269,44 @@ class DeckKanji(Base):
     deck_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("decks.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    kanji_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("kanji.id", ondelete="RESTRICT"), nullable=False, index=True
+    #: Null for the kana section.
+    kanji_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("kanji.id", ondelete="RESTRICT"), index=True
     )
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    #: The lesson that teaches this kanji, in a deck with lessons. Null otherwise.
+    lesson_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("deck_lessons.id", ondelete="SET NULL"), index=True
+    )
+
+    # --- this deck's own data for the kanji (personal decks) ---
+    #: Readings and meaning this deck gives the kanji. Null means "the shared
+    #: kanji row's", which is KanjiBase's — so a deck that takes KanjiBase's data
+    #: follows later library syncs. Library decks always leave them null.
+    kunyomi: Mapped[list[str] | None] = mapped_column(JSONB)
+    onyomi: Mapped[list[str] | None] = mapped_column(JSONB)
+    meanings: Mapped[dict[str, str] | None] = mapped_column(JSONB)
 
     deck: Mapped[Deck] = relationship(back_populates="entries")
-    kanji: Mapped[Kanji] = relationship(lazy="joined")
+    lesson: Mapped["DeckLesson | None"] = relationship(lazy="joined")
+    kanji: Mapped[Kanji | None] = relationship(lazy="joined")
     vocab: Mapped[list["VocabItem"]] = relationship(
         back_populates="entry",
         cascade="all, delete-orphan",
         order_by="VocabItem.position",
     )
 
-    __table_args__ = (UniqueConstraint("deck_id", "kanji_id", name="uq_deck_kanji_deck_id_kanji_id"),)
+    __table_args__ = (
+        UniqueConstraint("deck_id", "kanji_id", name="uq_deck_kanji_deck_id_kanji_id"),
+        # Postgres treats nulls as distinct, so the constraint above does not
+        # stop a second kana section; this does.
+        Index(
+            "uq_deck_kanji_kana_section",
+            "deck_id",
+            unique=True,
+            postgresql_where=kanji_id.is_(None),
+        ),
+    )
 
 
 class VocabItem(Base):
@@ -219,7 +328,29 @@ class VocabItem(Base):
     #: Parsed ruby segments: ``[{"text": "一", "ruby": "いち"}, ...]``.
     segments: Mapped[list[dict]] = mapped_column(JSONB, nullable=False, default=list)
 
+    # --- from KanjiBase ---
+    #: The KanjiBase word this row mirrors. The row's own id is derived from
+    #: it (see ``library_sync.word_row_id``), so it survives every re-sync.
+    kb_entity_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    #: Meaning per language. ``imi`` holds the primary language's, for
+    #: everything that only knows one.
+    meanings: Mapped[dict[str, str]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
+    labels: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
+    #: KanjiBase's importance level within its course: 0 = every kanji in it is
+    #: already taught, 1 = one comes later in the lesson, 2 = in a later lesson
+    #: or not in the course. 0 for decks from other sources.
+    level: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0, server_default="0")
+    #: The word's own lesson, overriding its section's: a personal deck's words
+    #: without kanji, which share one kana section but not one lesson. Null
+    #: means the section's lesson.
+    lesson_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("deck_lessons.id", ondelete="SET NULL"), index=True
+    )
+
     entry: Mapped[DeckKanji] = relationship(back_populates="vocab")
+    lesson: Mapped["DeckLesson | None"] = relationship(lazy="joined")
 
 
 # --------------------------------------------------------------------------
@@ -244,9 +375,6 @@ class Classroom(Base, TimestampMixin):
     members: Mapped[list["ClassroomMember"]] = relationship(
         back_populates="classroom", cascade="all, delete-orphan"
     )
-    assignments: Mapped[list["Assignment"]] = relationship(
-        back_populates="classroom", cascade="all, delete-orphan"
-    )
 
 
 class ClassroomMember(Base):
@@ -264,6 +392,24 @@ class ClassroomMember(Base):
 
     classroom: Mapped[Classroom] = relationship(back_populates="members")
     student: Mapped[User] = relationship(lazy="joined")
+
+
+#: Which classes a teacher has shared a deck with: everyone in them can see
+#: and practise it. A deck can be shared with any number of its owner's
+#: classes; deleting the class or the deck drops the link.
+deck_classrooms = Table(
+    "deck_classrooms",
+    Base.metadata,
+    Column("deck_id", Uuid, ForeignKey("decks.id", ondelete="CASCADE"), primary_key=True),
+    Column(
+        "classroom_id",
+        Uuid,
+        ForeignKey("classrooms.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
+    Column("shared_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
 
 
 #: Which classes a test has been set for. A test with no rows here is a
@@ -295,6 +441,9 @@ class Test(Base, TimestampMixin):
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     #: When students may start it. NULL means "as soon as it is set".
     available_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: The deadline: after it nobody can start the test. An attempt already
+    #: under way may still be handed in. NULL means it never closes.
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     classrooms: Mapped[list["Classroom"]] = relationship(secondary=test_classrooms)
     questions: Mapped[list["TestQuestion"]] = relationship(
@@ -319,9 +468,19 @@ class TestQuestion(Base):
     prompt: Mapped[str] = mapped_column(Text, nullable=False)
     #: Optional context printed under the prompt.
     prompt_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    #: The expected answer for a typed question. Graded like the reading
-    #: exercise, so one character off is still worth half.
+    #: The model answer for a typed question, shown to students once the paper
+    #: is in. Graded like the reading exercise, so one character off is still
+    #: worth half.
     expected_text: Mapped[str | None] = mapped_column(String(128))
+    #: The model answer written in kana (学生 → がくせい), also accepted. Worked
+    #: out when the test is saved and kept, so grading never changes under a
+    #: library update. NULL when the teacher did not ask for it.
+    kana_answer: Mapped[str | None] = mapped_column(String(128))
+    #: Further accepted answers: ``[{"text": ..., "is_pattern": bool}]``. A
+    #: pattern is a regular expression matched against the whole answer.
+    accepted_answers: Mapped[list[dict]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
     points: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
 
     test: Mapped[Test] = relationship(back_populates="questions")
@@ -374,17 +533,33 @@ class TestSubmission(Base):
     student: Mapped[User] = relationship(lazy="joined")
 
 
+#: Which classes a piece of homework is set for. Unlike a test, homework always
+#: has at least one: a class deleted from under it takes it along once it is
+#: the last (`ClassroomRepository.delete`).
+assignment_classrooms = Table(
+    "assignment_classrooms",
+    Base.metadata,
+    Column(
+        "assignment_id", Uuid, ForeignKey("assignments.id", ondelete="CASCADE"), primary_key=True
+    ),
+    Column(
+        "classroom_id",
+        Uuid,
+        ForeignKey("classrooms.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
+)
+
+
 class Assignment(Base, TimestampMixin):
     """Homework: something to do, by when, and how well."""
 
     __tablename__ = "assignments"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    classroom_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False, index=True
-    )
     teacher_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     title: Mapped[str] = mapped_column(String(128), nullable=False)
     instructions: Mapped[str] = mapped_column(Text, nullable=False, default="")
@@ -406,10 +581,16 @@ class Assignment(Base, TimestampMixin):
     )
 
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: Course decks only: which lessons the homework covers (null = all) and
+    #: the highest word importance level in play (null = every word).
+    lesson_keys: Mapped[list[str] | None] = mapped_column(JSONB)
+    max_level: Mapped[int | None] = mapped_column(SmallInteger)
+    #: Only words with one of these tags (null = any word).
+    labels: Mapped[list[str] | None] = mapped_column(JSONB)
     #: Fraction of the available points needed to pass, 0..1.
     min_pass_rate: Mapped[float] = mapped_column(Float, nullable=False, default=0.6)
 
-    classroom: Mapped[Classroom] = relationship(back_populates="assignments")
+    classrooms: Mapped[list[Classroom]] = relationship(secondary=assignment_classrooms)
     test: Mapped["Test | None"] = relationship()
     submissions: Mapped[list["AssignmentSubmission"]] = relationship(
         back_populates="assignment", cascade="all, delete-orphan"
@@ -441,6 +622,13 @@ class AssignmentSubmission(Base):
     submitted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )
+    #: Done on the device without a connection and handed in by a later sync.
+    #: ``submitted_at`` is then the time the device says the work was finished —
+    #: a claim, not a measurement — so the teacher is shown which attempts
+    #: rest on it.
+    completed_offline: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    #: When the server actually received an offline attempt. Null for online ones.
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     assignment: Mapped[Assignment] = relationship(back_populates="submissions")
     student: Mapped[User] = relationship(lazy="joined")
@@ -457,6 +645,10 @@ class Plant(Base):
     name_ja: Mapped[str] = mapped_column(String(64), nullable=False)
     emoji: Mapped[str] = mapped_column(String(16), nullable=False)
     cost: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: How rarely it drops from a chest: common, rare, epic or legendary.
+    rarity: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="common", server_default="common"
+    )
     category: Mapped[str] = mapped_column(String(32), nullable=False, default="plants")
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
@@ -482,12 +674,27 @@ class Garden(Base):
     #: target. Below the target means the garden is still coming back.
     care_streak: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
+    # -- streak chests ------------------------------------------------------
+    #: Chests earned and not opened yet.
+    chests: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    #: Every chest ever earned. Chests owed are recomputed from the practised
+    #: days and only the difference is paid, so a day is never paid twice.
+    chests_earned: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
 
     user: Mapped[User] = relationship(back_populates="garden")
     items: Mapped[list["GardenItem"]] = relationship(
+        back_populates="garden", cascade="all, delete-orphan"
+    )
+    inventory: Mapped[list["GardenInventory"]] = relationship(
+        back_populates="garden", cascade="all, delete-orphan"
+    )
+    owned_chests: Mapped[list["OwnedChest"]] = relationship(
         back_populates="garden", cascade="all, delete-orphan"
     )
 
@@ -501,8 +708,15 @@ class GardenItem(Base):
     """
 
     __tablename__ = "garden_items"
+    __table_args__ = (
+        UniqueConstraint("user_id", "client_id", name="uq_garden_items_user_id_client_id"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    #: The id the device gave an item it placed while offline. Later queued
+    #: operations on that item can only name it this way, because the server id
+    #: did not exist yet when they were recorded.
+    client_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("gardens.user_id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -516,6 +730,230 @@ class GardenItem(Base):
     planted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
+    #: Placed from the inventory rather than bought: taking it out of the
+    #: scene puts it back there instead of refunding bamboo.
+    from_inventory: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=sa_false()
+    )
 
     garden: Mapped[Garden] = relationship(back_populates="items")
     plant: Mapped[Plant] = relationship(lazy="joined")
+
+
+class GardenInventory(Base):
+    """Items someone owns but has not put in the scene: chest drops, so far."""
+
+    __tablename__ = "garden_inventory"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("gardens.user_id", ondelete="CASCADE"), primary_key=True
+    )
+    plant_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("plants.id", ondelete="RESTRICT"), primary_key=True
+    )
+    count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    garden: Mapped[Garden] = relationship(back_populates="inventory")
+
+
+class OwnedChest(Base):
+    """Chests someone has been given and not opened yet, per kind
+    (``data/chests.json``): the one given for practice, so far.
+
+    The streak chest is counted on the garden row instead (``Garden.chests``),
+    next to the total ever earned that keeps a streak from paying twice.
+    ``chest_id`` is not a foreign key: the kinds of chest live in a file.
+    """
+
+    __tablename__ = "owned_chests"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("gardens.user_id", ondelete="CASCADE"), primary_key=True
+    )
+    chest_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    garden: Mapped[Garden] = relationship(back_populates="owned_chests")
+
+
+class PracticeDay(Base):
+    """One learner's streak practice on one of their local days.
+
+    A day counts once it has a perfect practice or enough half-right ones
+    (see ``GardenService.record_streak``). Kept per day rather than as a
+    running counter because practices played offline arrive late and out of
+    order: a late one can still fill in a day that was missing.
+    """
+
+    __tablename__ = "practice_days"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    #: The learner's local date, from the offset their device reported.
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    perfect: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    qualifying: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class ChestDrop(Base):
+    """One thing that came out of an opened chest: a garden item or a card.
+
+    A chest that drops several things writes one row for each.
+    """
+
+    __tablename__ = "chest_drops"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    #: The garden item dropped; null for a card.
+    plant_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("plants.id", ondelete="RESTRICT"), nullable=True
+    )
+    #: The card dropped (``UserCard.card_id``); null for a garden item.
+    card_id: Mapped[str | None] = mapped_column(String(64))
+    rarity: Mapped[str] = mapped_column(String(16), nullable=False)
+    #: Which kind of chest it came from (``data/chests.json``).
+    chest: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="streak", server_default="streak"
+    )
+    opened_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class UserCard(Base):
+    """Copies of one collectible card at one rarity that a user owns.
+
+    A card (a kanji, for now) is not tied to a rarity: any copy of it can be
+    of any rarity, and combining ``card_combine_count`` copies of one rarity
+    makes one copy of the next. ``card_id`` names the card in its source
+    (``kanji:一``), so new kinds of card need no new table.
+    """
+
+    __tablename__ = "user_cards"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    card_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    rarity: Mapped[str] = mapped_column(String(16), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    #: When the first copy at this rarity arrived.
+    first_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+# --------------------------------------------------------------------------
+# Offline sync
+# --------------------------------------------------------------------------
+class SyncReceipt(Base):
+    """One operation a device queued offline, as the server dealt with it.
+
+    This table is what makes sync safe to retry. A device that loses the
+    response to a sync it sent cannot know which of its operations landed, so it
+    simply sends them all again; the server finds each one here by
+    ``(user_id, op_id)`` and answers with the stored outcome instead of
+    applying it a second time. Without it, a flaky connection would pay out
+    bamboo twice.
+
+    Rejected operations are stored too, so a retry is rejected the same way
+    rather than given a second chance under different circumstances.
+    """
+
+    __tablename__ = "sync_receipts"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    #: Generated on the device when the operation was queued.
+    op_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: ``applied`` or ``rejected``.
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    #: What the device is told about this operation — the same on every replay.
+    result: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    #: When the device says it recorded the operation.
+    client_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+
+# --------------------------------------------------------------------------
+# Statistics
+# --------------------------------------------------------------------------
+class AnswerEvent(Base):
+    """One graded answer: the raw material of every statistic.
+
+    Written by ``StatsRecorder`` wherever the server grades — practice synced
+    from a device, and each question of a test — and never changed afterwards.
+    The word is a snapshot (``word``, ``reading``, ``meaning``) rather than a
+    foreign key, because words are replaced by a library resync and decks get
+    deleted, and a learner's history should outlive both.
+    """
+
+    __tablename__ = "answer_events"
+    __table_args__ = (
+        CheckConstraint("credit >= 0 AND credit <= 1", name="ck_answer_events_credit"),
+        Index("ix_answer_events_user_id_answered_at", "user_id", "answered_at"),
+        Index("ix_answer_events_kanji", "kanji", postgresql_using="gin"),
+        Index("ix_answer_events_test_id_question_id", "test_id", "question_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    #: When it was answered: for synced practice, the device's time clamped the
+    #: way the sync clamps it; for a test, when the paper was handed in.
+    answered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    #: ``practice``, ``homework`` or ``test``.
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    #: Groups the answers of one session: the sync operation's id, or a fresh
+    #: id per handed-in test.
+    attempt_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    deck_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("decks.id", ondelete="SET NULL"), index=True
+    )
+    assignment_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("assignments.id", ondelete="SET NULL"), index=True
+    )
+    test_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("tests.id", ondelete="SET NULL")
+    )
+    question_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("test_questions.id", ondelete="SET NULL"), index=True
+    )
+    #: The exercise's generator key, or ``test``.
+    mode: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: The word asked. No foreign key: the row may be gone by the time anyone
+    #: reads this. ``kb_entity_id`` names the same KanjiBase word in any deck.
+    vocab_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    kb_entity_id: Mapped[str | None] = mapped_column(String(64))
+    #: The word (a test: the question's prompt), its reading and its meaning
+    #: (a test: the model answer, and the note under the prompt).
+    word: Mapped[str] = mapped_column(Text, nullable=False)
+    reading: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    meaning: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    #: Every kanji in the word; empty for a word written in kana.
+    kanji: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, default=list, server_default="{}"
+    )
+    #: The kanji the mistake falls on. Empty when the answer was right.
+    blamed: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, default=list, server_default="{}"
+    )
+    #: The server's grade, 0..1 (½ for one character off).
+    credit: Mapped[float] = mapped_column(Float, nullable=False)
+    #: What was typed or picked.
+    given: Mapped[str] = mapped_column(String(200), nullable=False, default="", server_default="")
+    #: Kinds of mistake (``app.services.mistakes.MISTAKE_KINDS``).
+    mistakes: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, default=list, server_default="{}"
+    )
+    #: A wrong choice: the word the picked option belongs to.
+    confused_with: Mapped[str | None] = mapped_column(Text)

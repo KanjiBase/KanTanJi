@@ -1,0 +1,15 @@
+{
+  "name": "Kantanji",
+  "short_name": "Kantanji",
+  "description": "Learn Japanese vocabulary and kanji — online or off.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "theme_color": "#4f46e5",
+  "background_color": "#f5f6fa",
+  "icons": [
+    { "src": "logo192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "logo512.png", "type": "image/png", "sizes": "512x512" },
+    { "src": "logo512.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable" }
+  ]
+}

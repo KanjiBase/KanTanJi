@@ -2,6 +2,8 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { radius, spacing, useTheme } from '../theme';
+import type { RubySegment } from '../types';
+import Ruby from './Ruby';
 
 /**
  * `selected` is the test state: picked, but not yet marked. It deliberately
@@ -23,9 +25,24 @@ type Props = {
   state: AnswerState;
   disabled: boolean;
   onPress: () => void;
+  /**
+   * An option that is a Japanese word (meaning → word): shown large, with its
+   * furigana once `showReading` is on — after answering, so the reading does
+   * not give the word away but you still learn what the look-alikes were.
+   */
+  segments?: RubySegment[] | null;
+  showReading?: boolean;
 };
 
-export default function AnswerOption({ label, badge, state, disabled, onPress }: Props) {
+export default function AnswerOption({
+  label,
+  badge,
+  state,
+  disabled,
+  onPress,
+  segments,
+  showReading = false,
+}: Props) {
   const { palette } = useTheme();
 
   const colors: Record<AnswerState, { background: string; border: string; text: string }> = {
@@ -61,7 +78,19 @@ export default function AnswerOption({ label, badge, state, disabled, onPress }:
       <View style={[styles.badge, { borderColor: tone.border }]}>
         <Text style={[styles.badgeText, { color: tone.text }]}>{badge}</Text>
       </View>
-      <Text style={[styles.label, { color: tone.text }]}>{label}</Text>
+      {segments && segments.length > 0 ? (
+        <View style={styles.word}>
+          <Ruby
+            segments={segments}
+            size={26}
+            showRuby={showReading}
+            color={tone.text}
+            selectable={false}
+          />
+        </View>
+      ) : (
+        <Text style={[styles.label, { color: tone.text }]}>{label}</Text>
+      )}
     </Pressable>
   );
 }
@@ -88,6 +117,10 @@ const styles = StyleSheet.create({
   badgeText: {
     fontSize: 13,
     fontWeight: '700',
+  },
+  word: {
+    flexShrink: 1,
+    alignItems: 'flex-start',
   },
   label: {
     flexShrink: 1,

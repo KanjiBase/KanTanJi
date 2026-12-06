@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
@@ -31,6 +31,19 @@ class UserRepository:
         except (ValueError, AttributeError, TypeError):
             return None
         return await self._session.get(models.User, parsed)
+
+    async def delete(self, record: models.User) -> None:
+        """Delete an account and, through the foreign keys, everything it owns."""
+        await self._session.execute(delete(models.User).where(models.User.id == record.id))
+        await self._session.flush()
+
+    async def count_admins(self) -> int:
+        return int(
+            await self._session.scalar(
+                select(func.count()).select_from(models.User).where(models.User.role == models.UserRole.admin)
+            )
+            or 0
+        )
 
     async def get_by_username(self, username: str) -> models.User | None:
         # Usernames are case-insensitive; a functional unique index backs this up.

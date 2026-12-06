@@ -32,10 +32,10 @@ export default function KanaDiff({ diff, expectedText }: Props) {
               style={[
                 styles.char,
                 {
+                  // Colour alone marks it — a crossed-out kana is harder to
+                  // read, and reading what you typed is the point here.
                   color: wrong ? palette.danger : palette.text,
                   backgroundColor: wrong ? palette.dangerSoft : 'transparent',
-                  // `extra` means the character does not belong at all.
-                  textDecorationLine: cell.status === 'extra' ? 'line-through' : 'none',
                 },
               ]}
             >

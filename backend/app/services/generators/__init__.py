@@ -6,6 +6,7 @@ from app.services.generators.base import (
     GeneratorContext,
     QuestionGenerator,
     QuestionOption,
+    credit_for,
 )
 from app.services.generators.registry import (
     DEFAULT_MODE,
@@ -22,6 +23,7 @@ __all__ = [
     "GeneratorContext",
     "QuestionGenerator",
     "QuestionOption",
+    "credit_for",
     "DEFAULT_MODE",
     "available_generators",
     "get_generator",

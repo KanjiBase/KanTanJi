@@ -3,18 +3,26 @@ import { Platform, Pressable, StatusBar, StyleSheet, Text, View } from 'react-na
 
 import { useAuth } from '../context/AuthContext';
 import { useGarden } from '../context/GardenContext';
+import { useNetwork } from '../context/NetworkContext';
+import { useSync } from '../context/SyncContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useAppTheme, useTheme } from '../theme';
 import BambooBadge from './Bamboo';
-import ConfirmDialog from './ConfirmDialog';
+import Button from './Button';
+import Dialog from './Dialog';
+import OfflineIcon from './OfflineIcon';
+import SignOutIcon from './SignOutIcon';
 
 const androidStatusBarHeight = Platform.OS === 'android' ? StatusBar.currentHeight ?? 0 : 0;
 
 type Props = {
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
+  /** The offline notice was closed; the bar shows an icon for it instead. */
+  offlineHidden: boolean;
+  onShowOffline: () => void;
 };
 
 /**
@@ -24,16 +32,47 @@ type Props = {
  * stays the same height whatever the user's role, and practice is only ever
  * reached by choosing a deck.
  */
-export default function AppHeader({ sidebarOpen, onToggleSidebar }: Props) {
+export default function AppHeader({ sidebarOpen, onToggleSidebar, offlineHidden, onShowOffline }: Props) {
   const { palette } = useTheme();
   const { isDark, toggleDark } = useAppTheme();
   const { t } = useI18n();
   const { isCompact } = useResponsive();
-  const { navigate, reset } = useNavigation();
+  const { navigate, reset, hasUnsavedChanges } = useNavigation();
   const { user, isAuthenticated, isGuest, logout } = useAuth();
   const { garden, bamboo } = useGarden();
+  const sync = useSync();
+  const { isOnline } = useNetwork();
 
   const [confirmingSignOut, setConfirmingSignOut] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+
+  const signOut = () => {
+    setConfirmingSignOut(false);
+    void logout();
+    // `reset`, not `navigate`: the history behind us is full of screens
+    // that now need a sign-in, and going back to them would bounce. Forced:
+    // the sign-out dialog already said unsaved changes go too.
+    reset('home', { force: true });
+  };
+
+  // Hand in what is queued first, then sign out — but only if it all went:
+  // anything still queued afterwards would be lost by signing out.
+  const syncThenSignOut = async () => {
+    setSigningOut(true);
+    const report = await sync.syncNow();
+    setSigningOut(false);
+    if (report !== null) signOut();
+  };
+
+  //-- The sync indicator: what is waiting, or that a sync is running.
+  const syncLabel =
+    sync.status === 'syncing'
+      ? t('sync.badgeSyncing')
+      : sync.problem === 'auth'
+        ? t('sync.badgeSignIn')
+        : sync.pendingCount > 0
+          ? t('sync.badgePending', { count: sync.pendingCount })
+          : null;
 
   return (
     <View
@@ -61,15 +100,48 @@ export default function AppHeader({ sidebarOpen, onToggleSidebar }: Props) {
             <Text style={[styles.icon, { color: palette.text }]}>☰</Text>
           </Pressable>
 
-          <Pressable onPress={() => navigate('home')} accessibilityRole="link">
+          <Pressable onPress={() => navigate('home')} accessibilityRole="link" accessibilityLabel="Kantanji">
             <View style={styles.brand}>
               <Text style={[styles.brandMark, { color: palette.primary }]}>簡</Text>
-              <Text style={[styles.brandText, { color: palette.text }]}>Kantanji</Text>
+              {/* On a phone the mark alone: the bar has little room to spare. */}
+              {!isCompact ? <Text style={[styles.brandText, { color: palette.text }]}>Kantanji</Text> : null}
             </View>
           </Pressable>
         </View>
 
         <View style={styles.right}>
+          {/* Offline, with the notice under the bar closed: tapping opens it again. */}
+          {!isOnline && offlineHidden ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('offline.show')}
+              onPress={onShowOffline}
+              style={[
+                styles.iconButton,
+                { backgroundColor: palette.warningSoft, borderWidth: 1, borderColor: palette.warning },
+              ]}
+            >
+              <OfflineIcon color={palette.warning} gap={palette.warningSoft} />
+            </Pressable>
+          ) : null}
+
+
+          {/* Shown only when there is something to say, so a synced app has a
+              quiet header. Tapping it syncs now — the manual sync for when the
+              policy keeps it from happening by itself on mobile data. */}
+          {isAuthenticated && syncLabel ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('sync.syncNow')}
+              onPress={() => (isOnline ? void sync.syncNow() : navigate('settings'))}
+              style={[styles.syncPill, { backgroundColor: palette.primarySoft }]}
+            >
+              <Text style={[styles.syncText, { color: palette.primary }]} numberOfLines={1}>
+                {syncLabel}
+              </Text>
+            </Pressable>
+          ) : null}          
+          
           <Pressable
             accessibilityRole="switch"
             accessibilityState={{ checked: isDark }}
@@ -86,14 +158,27 @@ export default function AppHeader({ sidebarOpen, onToggleSidebar }: Props) {
             </Pressable>
           ) : null}
 
-          {isAuthenticated ? (
+          {isAuthenticated && isCompact ? (
+            // On a phone, an icon: a door with 出 on it, and the way out.
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('nav.signOut')}
+              onPress={() => setConfirmingSignOut(true)}
+              style={({ hovered }: any) => [
+                styles.iconButton,
+                { backgroundColor: hovered ? palette.primarySoft : palette.surfaceAlt },
+              ]}
+            >
+              <SignOutIcon color={palette.text} />
+            </Pressable>
+          ) : isAuthenticated ? (
             <Pressable
               accessibilityRole="button"
               onPress={() => setConfirmingSignOut(true)}
               style={styles.navItem}
             >
               <Text style={[styles.navLabel, { color: palette.textMuted }]} numberOfLines={1}>
-                {isCompact ? t('nav.signOut') : `${user?.display_name} · ${t('nav.signOut')}`}
+                {`${user?.display_name} · ${t('nav.signOut')}`}
               </Text>
             </Pressable>
           ) : (
@@ -110,22 +195,42 @@ export default function AppHeader({ sidebarOpen, onToggleSidebar }: Props) {
         </View>
       </View>
 
-      {/* Signing out also clears the offline decks, which is worth a question
-          rather than a single mis-tap. */}
-      <ConfirmDialog
+      {/* Signing out deletes everything this account keeps on the device —
+          and with it any practice not yet handed in — so it is worth a
+          question rather than a single mis-tap. */}
+      <Dialog
         visible={confirmingSignOut}
         title={t('signOut.title')}
-        message={t('signOut.body')}
-        confirmLabel={t('nav.signOut')}
-        destructive
-        onCancel={() => setConfirmingSignOut(false)}
-        onConfirm={() => {
-          setConfirmingSignOut(false);
-          void logout();
-          // `reset`, not `navigate`: the history behind us is full of screens
-          // that now need a sign-in, and going back to them would bounce.
-          reset('home');
-        }}
+        subtitle={[
+          sync.pendingCount > 0
+            ? t('signOut.bodyPending', { count: sync.pendingCount })
+            : t('signOut.body'),
+          hasUnsavedChanges ? t('signOut.unsaved') : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        onClose={() => setConfirmingSignOut(false)}
+        footer={
+          <>
+            <Button
+              label={t('common.cancel')}
+              variant="secondary"
+              onPress={() => setConfirmingSignOut(false)}
+            />
+            {sync.pendingCount > 0 && isOnline ? (
+              <Button
+                label={t('signOut.syncFirst')}
+                loading={signingOut}
+                onPress={() => void syncThenSignOut()}
+              />
+            ) : null}
+            <Button
+              label={sync.pendingCount > 0 ? t('signOut.discard') : t('nav.signOut')}
+              variant={sync.pendingCount > 0 ? 'ghost' : 'primary'}
+              onPress={signOut}
+            />
+          </>
+        }
       />
     </View>
   );
@@ -170,6 +275,13 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   signIn: { paddingHorizontal: spacing.lg },
+  syncPill: {
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.pill,
+    flexShrink: 1,
+  },
+  syncText: { fontSize: 13, fontWeight: '700' },
   navLabel: { fontSize: 14, fontWeight: '600' },
   iconButton: {
     width: 34,

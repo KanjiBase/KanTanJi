@@ -1,0 +1,5 @@
+# Shell scripts run inside Linux containers: a CRLF checkout (core.autocrlf on
+# Windows) turns the shebang into /bin/sh\r and the container cannot start.
+*.sh text eol=lf
+# cmd.exe misreads labels in batch files with LF endings.
+*.cmd text eol=crlf

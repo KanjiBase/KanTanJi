@@ -1,12 +1,21 @@
 from __future__ import annotations
 
 import logging
+import uuid
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, status
 
-from app.api.deps import AssessmentServiceDep, OptionalUserDep, QuizServiceDep, SessionDep
+from app.api.deps import (
+    AssessmentServiceDep,
+    OptionalUserDep,
+    QuizServiceDep,
+    SessionDep,
+    StatsRecorderDep,
+)
 from app.schemas.quiz import (
     AnswerRequest,
+    AnswerWord,
     AnswerResponse,
     CreateSessionRequest,
     DiffCellPublic,
@@ -71,6 +80,7 @@ async def answer_question(
     payload: AnswerRequest,
     quiz: QuizServiceDep,
     assessments: AssessmentServiceDep,
+    stats: StatsRecorderDep,
     db: SessionDep,
     user: OptionalUserDep,
 ) -> AnswerResponse:
@@ -107,6 +117,12 @@ async def answer_question(
         except AssessmentError as exc:
             logger.warning("Could not record test attempt at %s: %s", session.test_id, exc)
 
+    # The whole session for the statistics, once, on its last answer.
+    if session.is_finished and user is not None:
+        await stats.session(
+            user_id=uuid.UUID(user.id), session=session, answered_at=datetime.now(timezone.utc)
+        )
+
     await db.commit()
 
     return AnswerResponse(
@@ -119,8 +135,9 @@ async def answer_question(
         selected_option_id=question.answered_option_id,
         correct_option_id=question.correct_option_id,
         submitted_text=question.answered_text,
-        expected_text=question.expected_text,
+        expected_text=question.shown_answer or question.expected_text,
         diff=[DiffCellPublic.from_cell(cell) for cell in question.diff],
+        answer_word=AnswerWord.of(question),
         progress=SessionProgress.from_session(session),
         bamboo_awarded=awarded,
         bamboo_balance=balance,
@@ -133,6 +150,7 @@ async def submit_test(
     payload: SubmitTestRequest,
     quiz: QuizServiceDep,
     assessments: AssessmentServiceDep,
+    stats: StatsRecorderDep,
     db: SessionDep,
     user: OptionalUserDep,
 ) -> TestResultResponse:
@@ -167,6 +185,12 @@ async def submit_test(
             )
         except AssessmentError as exc:
             logger.warning("Could not record test attempt at %s: %s", session.test_id, exc)
+
+    # Every question, for the teacher's question analysis and the statistics.
+    if user is not None:
+        await stats.session(
+            user_id=uuid.UUID(user.id), session=session, answered_at=datetime.now(timezone.utc)
+        )
 
     await db.commit()
 

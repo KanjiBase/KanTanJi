@@ -21,13 +21,19 @@ from app.repositories.assessment_repository import AssessmentRepository
 from app.repositories.classroom_repository import ClassroomRepository
 from app.repositories.deck_repository import DeckRepository
 from app.repositories.garden_repository import GardenRepository
+from app.repositories.sync_repository import SyncRepository
 from app.repositories.user_repository import UserRepository
 from app.services.assessment_service import AssessmentService
 from app.services.auth_service import AuthService
 from app.services.classroom_service import ClassroomService
 from app.services.deck_catalog import DeckCatalog
+from app.services.card_service import CardService
+from app.services.chest_service import ChestService
 from app.services.garden_service import GardenService
 from app.services.quiz_service import QuizService
+from app.services.stats_recorder import StatsRecorder
+from app.services.stats_service import StatsService
+from app.services.sync_service import SyncService
 from app.services.text_analyzer import TextAnalyzer
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
@@ -101,6 +107,22 @@ def get_assessment_service(
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 DeckCatalogDep = Annotated[DeckCatalog, Depends(get_deck_catalog)]
 GardenServiceDep = Annotated[GardenService, Depends(get_garden_service)]
+
+
+def get_card_service(session: SessionDep, settings: SettingsDep) -> CardService:
+    return CardService(session, settings)
+
+
+CardServiceDep = Annotated[CardService, Depends(get_card_service)]
+
+
+def get_chest_service(
+    gardens: GardenRepositoryDep, garden: GardenServiceDep, cards: CardServiceDep, settings: SettingsDep
+) -> ChestService:
+    return ChestService(gardens, garden, cards, settings)
+
+
+ChestServiceDep = Annotated[ChestService, Depends(get_chest_service)]
 TextAnalyzerDep = Annotated[TextAnalyzer, Depends(get_text_analyzer)]
 ClassroomServiceDep = Annotated[ClassroomService, Depends(get_classroom_service)]
 AssessmentServiceDep = Annotated[AssessmentService, Depends(get_assessment_service)]
@@ -114,6 +136,39 @@ def get_quiz_service(
 
 
 QuizServiceDep = Annotated[QuizService, Depends(get_quiz_service)]
+
+
+def get_stats_recorder(session: SessionDep) -> StatsRecorder:
+    return StatsRecorder(session)
+
+
+StatsRecorderDep = Annotated[StatsRecorder, Depends(get_stats_recorder)]
+
+
+def get_stats_service(
+    session: SessionDep, classrooms: ClassroomRepositoryDep, catalog: DeckCatalogDep
+) -> StatsService:
+    return StatsService(session, classrooms, catalog)
+
+
+StatsServiceDep = Annotated[StatsService, Depends(get_stats_service)]
+
+
+def get_sync_service(
+    session: SessionDep,
+    catalog: DeckCatalogDep,
+    garden: GardenServiceDep,
+    assessments: AssessmentServiceDep,
+    settings: SettingsDep,
+    stats: StatsRecorderDep,
+) -> SyncService:
+    # Replays offline work through the same services the live endpoints use.
+    return SyncService(
+        session, SyncRepository(session), catalog, garden, assessments, settings, stats
+    )
+
+
+SyncServiceDep = Annotated[SyncService, Depends(get_sync_service)]
 
 
 # -- current user -----------------------------------------------------------

@@ -6,6 +6,8 @@ response to an answer submission.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field, model_validator
 
 from app.models.classroom import SubmissionSummary
@@ -35,18 +37,25 @@ class CreateSessionRequest(BaseModel):
 
 
 class QuestionPrompt(BaseModel):
-    """What the learner is shown: the word, with furigana kept separate."""
+    """What the learner is shown: the word, with furigana kept separate.
+
+    Meaning → word shows only ``meaning``: the word is the answer, so
+    ``surface``, ``reading`` and ``segments`` are left empty.
+    """
 
     vocab_id: str
     kanji: str
     surface: str
     reading: str
     segments: list[RubySegment]
+    meaning: str | None = None
 
 
 class OptionPublic(BaseModel):
     id: str
     text: str
+    #: Furigana of an option that is a Japanese word, to show after answering.
+    segments: list[RubySegment] | None = None
 
 
 class QuestionPublic(BaseModel):
@@ -57,18 +66,27 @@ class QuestionPublic(BaseModel):
     points: float
     prompt: QuestionPrompt
     options: list[OptionPublic]
+    #: Typed questions: ``kana`` turns romaji into kana as you type, ``text``
+    #: is a plain box (a teacher's answer in Latin letters).
+    typed_input: Literal["kana", "text"] = "kana"
 
     @classmethod
     def from_question(cls, question: GeneratedQuestion, index: int) -> "QuestionPublic":
         item = question.prompt
-        # A reading exercise must not leak the reading it is asking for.
-        hide_reading = question.answer_type == "text"
-        return cls(
-            id=question.id,
-            index=index,
-            answer_type=question.answer_type,
-            points=question.points,
-            prompt=QuestionPrompt(
+        if question.prompt_kind == "meaning":
+            # Meaning → word: the word is the answer, so only its meaning shows.
+            prompt = QuestionPrompt(
+                vocab_id=item.id,
+                kanji="",
+                surface="",
+                reading="",
+                segments=[],
+                meaning=question.prompt_meaning,
+            )
+        else:
+            # A reading exercise must not leak the reading it is asking for.
+            hide_reading = question.answer_type == "text"
+            prompt = QuestionPrompt(
                 vocab_id=item.id,
                 kanji=item.kanji,
                 surface=item.surface,
@@ -76,8 +94,17 @@ class QuestionPublic(BaseModel):
                 segments=(
                     [RubySegment(text=item.surface)] if hide_reading else item.segments
                 ),
-            ),
-            options=[OptionPublic(id=o.id, text=o.text) for o in question.options],
+            )
+        return cls(
+            id=question.id,
+            index=index,
+            answer_type=question.answer_type,
+            points=question.points,
+            prompt=prompt,
+            options=[
+                OptionPublic(id=o.id, text=o.text, segments=o.segments) for o in question.options
+            ],
+            typed_input=question.typed_input,
         )
 
 
@@ -175,6 +202,8 @@ class QuestionResult(BaseModel):
     #: Revealed only now — a test withholds it until the paper is in.
     correct_option_id: str | None = None
     submitted_text: str | None = None
+    #: The accepted form the answer was compared with (the model answer when a
+    #: pattern matched). Patterns themselves are never sent.
     expected_text: str | None = None
     diff: list[DiffCellPublic] = []
 
@@ -189,7 +218,7 @@ class QuestionResult(BaseModel):
             selected_option_id=question.answered_option_id,
             correct_option_id=question.correct_option_id,
             submitted_text=question.answered_text,
-            expected_text=question.expected_text,
+            expected_text=question.shown_answer or question.expected_text,
             diff=[DiffCellPublic.from_cell(cell) for cell in question.diff],
         )
 
@@ -200,6 +229,21 @@ class TestResultResponse(BaseModel):
     bamboo_awarded: int = 0
     bamboo_balance: int | None = None
     submission: SubmissionSummary | None = None
+
+
+class AnswerWord(BaseModel):
+    """The word a meaning prompt was asking for, revealed once it is answered."""
+
+    surface: str
+    reading: str
+    segments: list[RubySegment]
+
+    @classmethod
+    def of(cls, question: GeneratedQuestion) -> "AnswerWord | None":
+        if question.prompt_kind != "meaning":
+            return None
+        item = question.prompt
+        return cls(surface=item.surface, reading=item.reading, segments=item.segments)
 
 
 class AnswerResponse(BaseModel):
@@ -219,6 +263,9 @@ class AnswerResponse(BaseModel):
     submitted_text: str | None = None
     expected_text: str | None = None
     diff: list[DiffCellPublic] = []
+    #: Meaning prompts: the word that was asked for (its surface is hidden
+    #: from the prompt), so the feedback can show it with its furigana.
+    answer_word: AnswerWord | None = None
 
     progress: SessionProgress
     #: Bamboo credited for this answer (0 for guests, who have no wallet).

@@ -2,6 +2,8 @@ fastapi==0.121.2
 uvicorn[standard]==0.40.0
 pydantic==2.13.1
 pydantic-settings==2.13.0
+# file uploads (KanjiBase imports and assets)
+python-multipart==0.0.32
 
 # database
 SQLAlchemy[asyncio]==2.0.52
@@ -10,3 +12,19 @@ alembic==1.19.2
 
 # auth
 PyJWT==2.13.0
+
+# the library is synced from KanjiBase over HTTP (app/services/library_sync.py)
+httpx==0.28.1
+
+# --- KanjiBase data server -------------------------------------------------
+# input: Google Sheets (only for `python -m kanjibase.cli import-sheets`)
+gspread==6.1.4
+google-auth==2.40.3
+
+# teachers' regular expressions in typed test answers: unlike `re`, it can
+# time out (app/services/answer_matching.py)
+regex==2026.9.29
+
+# generators
+anki==25.9.2
+weasyprint==66.0

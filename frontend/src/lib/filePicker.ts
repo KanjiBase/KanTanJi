@@ -18,6 +18,28 @@ export type PickedFile = {
 /** True where `pickTextFile` can actually open a dialog. */
 export const canPickFiles: boolean = Platform.OS === 'web';
 
+/**
+ * Bytes to text, for files that did not necessarily come out as UTF-8.
+ *
+ * Excel's "CSV UTF-8" writes UTF-8 with a byte-order mark; its plain "CSV"
+ * writes the system code page: Shift_JIS on a Japanese Windows, windows-1250
+ * on a Czech one. Strict UTF-8 is tried first, since it fails loudly on
+ * anything else; then Shift_JIS, which fails on most Czech text; and
+ * windows-1250 last, which accepts any bytes.
+ */
+export function decodeText(bytes: Uint8Array): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
+  for (const encoding of ['utf-8', 'shift_jis']) {
+    try {
+      return new TextDecoder(encoding, { fatal: true }).decode(bytes);
+    } catch {
+      // Not this one.
+    }
+  }
+  return new TextDecoder('windows-1250').decode(bytes);
+}
+
 export function pickTextFile(accept = '.json,application/json'): Promise<PickedFile | null> {
   if (!canPickFiles || typeof document === 'undefined') return Promise.resolve(null);
 
@@ -39,8 +61,8 @@ export function pickTextFile(accept = '.json,application/json'): Promise<PickedF
         return;
       }
       file
-        .text()
-        .then((text) => finish({ name: file.name, text }))
+        .arrayBuffer()
+        .then((buffer) => finish({ name: file.name, text: decodeText(new Uint8Array(buffer)) }))
         .catch((error) => {
           input.remove();
           reject(error);

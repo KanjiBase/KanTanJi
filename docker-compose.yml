@@ -1,3 +1,48 @@
+# Deployment options (pick one profile):
+#
+#   docker compose --profile app up --build    mobile app (web :3000, API /api/v1) + KanjiBase data server (/db)
+#   docker compose --profile data up --build   KanjiBase data server only (http://localhost:8000/db/)
+#
+# Both run the same image (backend/Dockerfile, entry point backend/server.py);
+# the profile only decides which parts it serves and whether the mobile web
+# frontend starts. Postgres runs in either case.
+
+x-server: &server
+  build:
+    # Root context so the shared data/ and kanjibase/ directories end up in the image.
+    context: .
+    dockerfile: backend/Dockerfile
+  image: kantanji-backend
+  depends_on:
+    db:
+      condition: service_healthy
+  volumes:
+    - kanjibase-storage:/app/storage
+  ports:
+    - "8000:8000"
+  restart: unless-stopped
+
+x-server-env: &server-env
+  KANTANJI_DATABASE_URL: postgresql+asyncpg://kantanji:kantanji@db:5432/kantanji
+  KANTANJI_DATA_DIR: /app/data
+  # Requests reach the API through the nginx proxy on the same origin, so
+  # CORS is only needed if you point a dev client at this container.
+  KANTANJI_CORS_ORIGINS: '["*"]'
+  # Sign the JWTs (and key anonymous fingerprints). Change both before
+  # exposing the server outside localhost.
+  KANTANJI_SECRET_KEY: dev-only-secret-change-me
+  KANJIBASE_SECRET_KEY: dev-only-kanjibase-secret-change-me
+  # KanjiBase admin, created on first start (like KEYCLOAK_ADMIN) when
+  # KANJIBASE_ADMIN_PASSWORD is set in the shell or an .env file next to this
+  # file; unset = no admin is created. The password is only the initial one:
+  # change it in the UI (sidebar) — restarts keep the changed one.
+  KANJIBASE_ADMIN_USERNAME: ${KANJIBASE_ADMIN_USERNAME:-admin}
+  KANJIBASE_ADMIN_PASSWORD: ${KANJIBASE_ADMIN_PASSWORD:-}
+  KANTANJI_SERVE_DATA: "true"
+  # The shared library is synced from KanjiBase's releases (app/services/library_sync.py).
+  # The URL is this same container: server.py serves KanjiBase at /db.
+  KANTANJI_KANJIBASE_URL: http://localhost:8000/db/api/v1
+
 services:
   db:
     image: postgres:17-alpine
@@ -17,28 +62,25 @@ services:
       retries: 10
     restart: unless-stopped
 
+  # Mobile app API + data server. Named `backend` because the frontend's nginx
+  # proxies /api/ and /db/ to that host.
   backend:
-    build:
-      # Root context so the shared data/ directory ends up in the image.
-      context: .
-      dockerfile: backend/Dockerfile
-    image: kantanji-backend
-    depends_on:
-      db:
-        condition: service_healthy
+    <<: *server
+    profiles: ["app"]
     environment:
-      KANTANJI_DATABASE_URL: postgresql+asyncpg://kantanji:kantanji@db:5432/kantanji
-      KANTANJI_DATA_DIR: /app/data
-      # Requests reach the API through the nginx proxy on the same origin, so
-      # CORS is only needed if you point a dev client at this container.
-      KANTANJI_CORS_ORIGINS: '["*"]'
-      # Signs the JWTs. Change this before exposing the app outside localhost.
-      KANTANJI_SECRET_KEY: dev-only-secret-change-me
-    ports:
-      - "8000:8000"
-    restart: unless-stopped
+      <<: *server-env
+      KANTANJI_SERVE_APP: "true"
+
+  # Data server only (the mobile API and its seeding are off).
+  data:
+    <<: *server
+    profiles: ["data"]
+    environment:
+      <<: *server-env
+      KANTANJI_SERVE_APP: "false"
 
   frontend:
+    profiles: ["app"]
     build:
       context: ./frontend
       dockerfile: Dockerfile
@@ -51,3 +93,4 @@ services:
 
 volumes:
   kantanji-pgdata:
+  kanjibase-storage:

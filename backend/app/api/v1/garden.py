@@ -5,8 +5,13 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, status
 
-from app.api.deps import CurrentUserDep, GardenServiceDep, SessionDep
+from app.api.deps import ChestServiceDep, CurrentUserDep, GardenServiceDep, SessionDep
 from app.schemas.garden import (
+    CardDropPublic,
+    CardPublic,
+    ChestListResponse,
+    ChestResponse,
+    ChestTypePublic,
     GardenResponse,
     GroundRequest,
     PlaceItemRequest,
@@ -35,7 +40,7 @@ async def get_garden(
 
 @router.get("/shop", response_model=ShopResponse)
 async def get_shop(user: CurrentUserDep, garden: GardenServiceDep) -> ShopResponse:
-    return ShopResponse(plants=await garden.catalogue())
+    return ShopResponse(plants=await garden.catalogue(), rules=garden.rules())
 
 
 @router.post("/items", response_model=GardenResponse, status_code=status.HTTP_201_CREATED)
@@ -47,7 +52,12 @@ async def place_item(
 ) -> GardenResponse:
     try:
         updated = await garden.place(
-            user.id, plant_id=payload.plant_id, x=payload.x, y=payload.y, scale=payload.scale
+            user.id,
+            plant_id=payload.plant_id,
+            x=payload.x,
+            y=payload.y,
+            scale=payload.scale,
+            from_inventory=payload.from_inventory,
         )
     except GardenError as exc:
         raise _bad_request(exc) from exc
@@ -103,6 +113,74 @@ async def clear_garden(
     updated = await garden.clear_all(user.id)
     await session.commit()
     return GardenResponse.from_garden(updated)
+
+
+@router.get("/chests", response_model=ChestListResponse)
+async def list_chests(
+    user: CurrentUserDep, chests: ChestServiceDep, garden: GardenServiceDep
+) -> ChestListResponse:
+    """The kinds of chest (``data/chests.json``): what each drops and costs,
+    with the earned chests waiting and the bamboo to buy others with."""
+    state = await garden.get_garden(user.id)
+    return ChestListResponse(
+        chests=[
+            ChestTypePublic(
+                id=chest.id,
+                name=chest.name,
+                earned=chest.earned,
+                cost=chest.cost,
+                drops=chest.drops,
+                drop_rates=chests.rates(chest),
+                practice_min_ratio=chest.for_practice.min_ratio if chest.for_practice else None,
+            )
+            for chest in chests.types()
+        ],
+        earned=state.chests,
+        owned=state.owned_chests,
+        bamboo=state.bamboo,
+    )
+
+
+async def _open(chests, session, user_id: str, chest_id: str | None, owned: bool = False) -> ChestResponse:
+    try:
+        opened = await chests.open(user_id, chest_id, owned=owned)
+    except GardenError as exc:
+        raise _bad_request(exc) from exc
+    await session.commit()
+    first = opened.items[0] if opened.items else None
+    return ChestResponse(
+        chest=opened.chest.id,
+        plant=first,
+        rarity=first.rarity if first else None,
+        items=opened.items,
+        cards=[
+            CardDropPublic(card=CardPublic.of(drop.card), rarity=drop.rarity, new=drop.new)
+            for drop in opened.cards
+        ],
+        garden=GardenResponse.from_garden(opened.garden),
+    )
+
+
+@router.post("/chests/open", response_model=ChestResponse)
+async def open_chest(user: CurrentUserDep, chests: ChestServiceDep, session: SessionDep) -> ChestResponse:
+    """Open one earned (streak) chest. The roll happens here, never on the
+    device, so a chest needs a connection — and a retried request cannot open
+    the same one twice, because each opening takes a chest."""
+    return await _open(chests, session, user.id, None)
+
+
+@router.post("/chests/{chest_id}/open", response_model=ChestResponse)
+async def open_chest_of(
+    chest_id: str,
+    user: CurrentUserDep,
+    chests: ChestServiceDep,
+    session: SessionDep,
+    owned: bool = False,
+) -> ChestResponse:
+    """Open a chest of one kind. The earned one takes a streak chest; any other
+    is, with ``?owned=true``, one the user was given (for practice), and
+    otherwise bought for its cost in bamboo and opened at once."""
+    return await _open(chests, session, user.id, chest_id, owned)
 
 
 @router.put("/ground", response_model=GardenResponse)

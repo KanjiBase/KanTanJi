@@ -5,7 +5,12 @@
 
 from __future__ import annotations
 
+# First: sets up the scratch KanjiBase and switches off the background sync
+# before anything reads the settings.
+from testlib import library_deck  # isort: skip
+
 import asyncio
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -18,7 +23,8 @@ from app.db.session import dispose_engine, session_scope
 from app.main import app
 from app.repositories.deck_repository import DeckRepository
 
-DECK = "Elementary_1-80"
+#: The sample course's library deck, synced from KanjiBase (see testlib.py).
+DECK = library_deck()
 
 #: Fixed rather than random: re-importing a slug replaces that deck, so even a
 #: run that dies mid-way leaves at most this one deck for the next run to clear.
@@ -220,6 +226,48 @@ with TestClient(app) as client:
     assert deck_id not in refused.json()["detail"], refused.json()
     print(f"refusal reads: {refused.json()['detail']!r}")
 
+    # One deck, several classes: sharing with a second class adds it there,
+    # and the first class keeps it.
+    second_class = client.post(
+        "/api/v1/classrooms", json={"name": "Japanese 101 B"}, headers=teacher["auth"]
+    ).json()
+    classmate = register("student")
+    assert client.post(
+        "/api/v1/classrooms/join", json={"join_code": second_class["join_code"]}, headers=classmate["auth"]
+    ).status_code == 200
+    for _ in range(2):  # sharing twice changes nothing
+        again = client.put(
+            f"/api/v1/classrooms/{second_class['id']}/decks/{deck_id}", headers=teacher["auth"]
+        )
+        assert again.status_code == 204, again.text
+    first_ids = client.get(f"/api/v1/classrooms/{classroom['id']}", headers=teacher["auth"]).json()["deck_ids"]
+    second_ids = client.get(f"/api/v1/classrooms/{second_class['id']}", headers=teacher["auth"]).json()["deck_ids"]
+    assert deck_id in first_ids and second_ids == [deck_id], (first_ids, second_ids)
+    for who in (student, classmate):
+        assert client.get(f"/api/v1/decks/{deck_id}", headers=who["auth"]).status_code == 200
+    assert [d["id"] for d in client.get("/api/v1/decks", headers=teacher["auth"]).json()["decks"]].count(deck_id) == 1
+    print("shared with a second class: both classes have it, the teacher lists it once")
+
+    # Unsharing takes it from that class only.
+    assert client.delete(
+        f"/api/v1/classrooms/{second_class['id']}/decks/{deck_id}", headers=teacher["auth"]
+    ).status_code == 204
+    assert client.get(f"/api/v1/decks/{deck_id}", headers=classmate["auth"]).status_code == 404
+    assert client.get(f"/api/v1/decks/{deck_id}", headers=student["auth"]).status_code == 200
+    assert client.delete(
+        f"/api/v1/classrooms/{second_class['id']}/decks/{deck_id}", headers=teacher["auth"]
+    ).status_code == 400, "it is no longer shared there"
+    # Another teacher cannot share it into their own class.
+    other_class = client.post(
+        "/api/v1/classrooms", json={"name": "Not yours"}, headers=other_teacher["auth"]
+    ).json()
+    assert client.put(
+        f"/api/v1/classrooms/{other_class['id']}/decks/{deck_id}", headers=other_teacher["auth"]
+    ).status_code == 400
+    assert client.delete(f"/api/v1/classrooms/{second_class['id']}", headers=teacher["auth"]).status_code == 204
+    assert client.delete(f"/api/v1/classrooms/{other_class['id']}", headers=other_teacher["auth"]).status_code == 204
+    print("unshared from one class: the other keeps it; nobody else can share it")
+
     # They can practise it.
     practice = client.post(
         "/api/v1/quiz/sessions",
@@ -228,6 +276,76 @@ with TestClient(app) as client:
     )
     assert practice.status_code == 201, practice.text
     print(f"student practised the shared deck: {len(practice.json()['questions'])} questions")
+
+    # A teacher's own import, shared with the class, can be one of a student's
+    # sources. Unshared, it stops contributing; shared again, it is back.
+    handout = client.post(
+        "/api/v1/decks/import",
+        json={"slug": "handout", "title": "Handout", "entries": [
+            {"kanji": "鬱", "vocab": [{"tango": "鬱<うつ>", "imi": "gloom"}]},
+        ]},
+        headers=teacher["auth"],
+    ).json()["deck"]["id"]
+    assert client.put(
+        f"/api/v1/classrooms/{classroom['id']}/decks/{handout}", headers=teacher["auth"]
+    ).status_code == 204
+    combined = client.post(
+        "/api/v1/decks/custom",
+        json={"title": "Mine", "sources": [
+            {"deck_id": DECK, "kanji": [kanji_pick[0]]},
+            {"deck_id": handout, "kanji": ["鬱"]},
+        ]},
+        headers=student["auth"],
+    )
+    assert combined.status_code == 201, combined.text
+    combined_id = combined.json()["deck"]["id"]
+
+    def combined_kanji() -> list[str]:
+        deck = client.get(f"/api/v1/decks/{combined_id}", headers=student["auth"]).json()
+        return [entry["kanji"] for entry in deck["entries"]]
+
+    assert combined_kanji() == [kanji_pick[0], "鬱"]
+    assert client.delete(
+        f"/api/v1/classrooms/{classroom['id']}/decks/{handout}", headers=teacher["auth"]
+    ).status_code == 204
+    assert combined_kanji() == [kanji_pick[0]], "an unshared deck no longer contributes"
+    assert client.put(
+        f"/api/v1/classrooms/{classroom['id']}/decks/{handout}", headers=teacher["auth"]
+    ).status_code == 204
+    assert combined_kanji() == [kanji_pick[0], "鬱"]
+    print("a student's deck can draw on a deck shared with the class; unshared, that part goes quiet")
+
+    # Before deleting it, the owner is told what uses the deck.
+    handout_hw = client.post(
+        f"/api/v1/classrooms/{classroom['id']}/assignments",
+        json={"title": "Handout drill", "kind": "deck_practice", "deck_id": handout,
+              "mode": "tango_to_imi", "question_count": 1},
+        headers=teacher["auth"],
+    )
+    assert handout_hw.status_code == 201, handout_hw.text
+    handout_hw = handout_hw.json()
+    usage = client.get(f"/api/v1/decks/{handout}/usage", headers=teacher["auth"])
+    assert usage.status_code == 200, usage.text
+    assert usage.json() == {
+        "classes": [classroom["name"]],
+        "custom_decks": [],
+        "custom_decks_deleted": [],
+        "others_custom_decks": 1,
+        "others_custom_decks_deleted": 0,
+        "homework": ["Handout drill"],
+        "answers": 0,
+    }, usage.json()
+    assert client.get(f"/api/v1/decks/{handout}/usage", headers=student["auth"]).status_code == 404
+    assert client.delete(f"/api/v1/decks/{handout}", headers=teacher["auth"]).status_code == 204
+    assert combined_kanji() == [kanji_pick[0]], "a deleted source drops out of the student's deck"
+    kept = next(a for a in client.get("/api/v1/assignments", headers=teacher["auth"]).json()["assignments"] if a["id"] == handout_hw["id"])
+    assert kept["deck_id"] is None, "the homework stays, without its deck"
+    started = client.post(f"/api/v1/assignments/{handout_hw['id']}/attempts", headers=student["auth"])
+    assert started.status_code == 400 and "deleted" in started.json()["detail"], started.text
+    assert client.delete(f"/api/v1/assignments/{handout_hw['id']}", headers=teacher["auth"]).status_code == 204
+    print("usage before deleting: the class, a student's deck, the homework; after: the student's deck "
+          f"loses that part, the homework stays but says why it cannot be done ({started.json()['detail']})")
+    assert client.delete(f"/api/v1/decks/{combined_id}", headers=student["auth"]).status_code == 204
 
     # ------------------------------------------------------------- tests --
     print("\n--- custom tests ---")
@@ -473,6 +591,177 @@ with TestClient(app) as client:
     # A student must never see the results sheet.
     assert client.get("/api/v1/tests", headers=student["auth"]).status_code == 403
 
+    # ------------------------------------- typed answers, several right --
+    print()
+    print("--- typed answers that accept more than one form ---")
+    several = {
+        "title": "Several right answers",
+        "classroom_ids": [classroom["id"]],
+        "questions": [
+            {
+                "answer_type": "text",
+                "prompt": "student",
+                "expected_text": "学生",
+                "accept_kana": True,  # left for the server to work out
+                "accepted_answers": [
+                    {"text": "生徒"},
+                    {"text": "   "},  # the editor's spare row
+                    {"text": "生徒"},  # the same again
+                    {"text": "（学|がく）せい", "is_pattern": True},
+                ],
+            },
+            {
+                "answer_type": "text",
+                "prompt": "prvák",
+                "expected_text": "first-year student",
+                "accept_kana": True,  # no kanji, so nothing to do
+                "accepted_answers": [
+                    {"text": "(first[- ]year|freshman)( student)?", "is_pattern": True}
+                ],
+            },
+        ],
+    }
+    made = client.post("/api/v1/tests", json=several, headers=teacher["auth"])
+    assert made.status_code == 201, made.text
+    several_test = made.json()
+    kana_question, english_question = several_test["questions"]
+    assert kana_question["kana_answer"] == "がくせい", kana_question
+    assert [row["text"] for row in kana_question["accepted_answers"]] == ["生徒", "（学|がく）せい"]
+    assert english_question["kana_answer"] is None
+    print(
+        f"saved: kana form {kana_question['kana_answer']}, "
+        f"{len(kana_question['accepted_answers'])} more answers (blank and repeated rows dropped)"
+    )
+
+    as_student = client.get(f"/api/v1/tests/{several_test['id']}", headers=student["auth"]).json()
+    for question in as_student["questions"]:
+        assert question["kana_answer"] is None and question["accepted_answers"] == [], question
+    print("students see none of the accepted answers")
+
+    def sit(student_answers: dict[str, str]) -> dict[str, dict]:
+        """Hand in one paper; the results keyed by prompt."""
+        paper = client.post(
+            f"/api/v1/tests/{several_test['id']}/attempts", headers=student["auth"]
+        ).json()
+        prompt_of = {q["id"]: q["prompt"]["surface"] for q in paper["questions"]}
+        response = client.post(
+            f"/api/v1/quiz/sessions/{paper['id']}/submit",
+            json={
+                "answers": [
+                    {"question_id": qid, "text": student_answers[prompt]}
+                    for qid, prompt in prompt_of.items()
+                ]
+            },
+            headers=student["auth"],
+        )
+        assert response.status_code == 200, response.text
+        return {prompt_of[r["question_id"]]: r for r in response.json()["results"]}
+
+    # The answer box: kana for 学生 (romaji converts, an IME enters kanji), a
+    # plain box for an answer in Latin letters, which kana would garble.
+    paper = client.post(f"/api/v1/tests/{several_test['id']}/attempts", headers=student["auth"]).json()
+    boxes = {q["prompt"]["surface"]: q["typed_input"] for q in paper["questions"]}
+    assert boxes == {"student": "kana", "prvák": "text"}, boxes
+    print(f"answer boxes: {boxes}")
+
+    for kana_typed, english_typed, expected in [
+        ("学生", "Freshman", (1.0, "学生", 1.0)),
+        # The other kana is a mistake, in a test as in practice.
+        ("ガクセイ", "first year student", (0.0, "学生", 1.0)),
+        ("生徒", "First-Year", (1.0, "生徒", 1.0)),
+        ("学せい", "second-year student", (1.0, "学生", 0.0)),
+        ("がくせー", "first-year studnt", (0.5, "がくせい", 0.5)),
+    ]:
+        marked = sit({"student": kana_typed, "prvák": english_typed})
+        kana_result, english_result = marked["student"], marked["prvák"]
+        got = (kana_result["score"], kana_result["expected_text"], english_result["score"])
+        print(f"{kana_typed} / {english_typed} -> {got}")
+        assert got == expected, (kana_typed, english_typed, got)
+        # A pattern is never shown as the right answer.
+        for result in marked.values():
+            assert "|" not in (result["expected_text"] or ""), result
+
+    for bad, why in [
+        ([{"text": "(がく", "is_pattern": True}], "a pattern that does not compile"),
+        ([{"text": "がくせい|", "is_pattern": True}], "a pattern that matches an empty answer"),
+    ]:
+        payload = {
+            **several,
+            "questions": [{**several["questions"][0], "accepted_answers": bad}],
+        }
+        response = client.post("/api/v1/tests", json=payload, headers=teacher["auth"])
+        assert response.status_code == 400, (why, response.text)
+        print(f"rejected ({why}): {response.json()['detail']}")
+    for question, why in [
+        ({"expected_text": "鬱", "accept_kana": True}, "kana asked for, reading not known"),
+        ({"accept_kana": True, "kana_answer": "学せい"}, "a kana form with kanji in it"),
+    ]:
+        payload = {
+            **several,
+            "questions": [{**several["questions"][0], "accepted_answers": [], **question}],
+        }
+        response = client.post("/api/v1/tests", json=payload, headers=teacher["auth"])
+        assert response.status_code == 400, (why, response.text)
+        print(f"rejected ({why}): {response.json()['detail']}")
+
+    # A form the teacher typed is kept as typed.
+    typed_kana = client.post(
+        "/api/v1/tests",
+        json={
+            **several,
+            "questions": [{**several["questions"][0], "kana_answer": "がくせい "}],
+        },
+        headers=teacher["auth"],
+    )
+    assert typed_kana.json()["questions"][0]["kana_answer"] == "がくせい", typed_kana.text
+
+    # The editor's preview: the same grading, before anything is saved.
+    def preview(**body) -> dict:
+        response = client.post("/api/v1/tests/answer-preview", json=body, headers=teacher["auth"])
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    draft = {
+        "expected_text": "学生",
+        "accept_kana": True,
+        "accepted_answers": [{"text": "(がく", "is_pattern": True}, {"text": "生徒"}],
+    }
+    shown = preview(**draft, sample="生徒")
+    assert shown["has_kanji"] and shown["kana_form"] == "がくせい" and shown["guessed"] == []
+    assert [p["index"] for p in shown["pattern_problems"]] == [0], shown
+    assert shown["sample"] == {
+        "credit": 1.0, "matched_by": "accepted", "matched_index": 1, "compared_with": "生徒"
+    }, shown["sample"]
+    assert preview(**draft, sample="がくせい")["sample"]["matched_by"] == "kana"
+    # The preview grades as the paper will: the other kana is a mistake.
+    assert preview(**draft, sample="ガクセイ")["sample"]["credit"] == 0.0
+    near = preview(**draft, sample="がくせー")["sample"]
+    assert near["credit"] == 0.5 and near["compared_with"] == "がくせい", near
+    assert preview(**draft, sample="ねこ")["sample"]["credit"] == 0.0
+    pattern = preview(
+        expected_text="学生",
+        accepted_answers=[{"text": "生徒"}, {"text": "(がく|学)(せい|生)", "is_pattern": True}],
+        sample="がく生",
+    )["sample"]
+    assert pattern["matched_by"] == "pattern" and pattern["matched_index"] == 1, pattern
+    print(f"preview: kana form {shown['kana_form']}, a broken pattern flagged, samples scored")
+
+    # 天 is no word of its own in the course, so its reading is a guess; a
+    # kanji the library does not have leaves no kana form at all.
+    guess = preview(expected_text="天", accept_kana=True)
+    assert guess["kana_form"] == "てん" and guess["guessed"] == [
+        {"character": "天", "reading": "てん"}
+    ], guess
+    unknown = preview(expected_text="鬱", accept_kana=True)
+    assert unknown["kana_form"] is None and unknown["unknown"] == ["鬱"], unknown
+    print("preview: a lone kanji's reading is flagged as a guess, an unknown one has none")
+
+    refused = client.post(
+        "/api/v1/tests/answer-preview", json={"expected_text": "学生"}, headers=student["auth"]
+    )
+    assert refused.status_code == 403, refused.status_code
+    print("students cannot use the preview")
+
     # ---------------------------------------------------------- homework --
     print("\n--- homework ---")
     due = datetime.now(timezone.utc) + timedelta(days=7)
@@ -612,6 +901,194 @@ with TestClient(app) as client:
         f"/api/v1/assignments/{assignment['id']}/attempts", headers=other_teacher["auth"]
     ).status_code == 404
 
+    # ------------------------------- many classes, editing, history --
+    print("\n--- homework for many classes, editing, attempt history ---")
+    both_classes = client.post(
+        "/api/v1/assignments",
+        json={
+            "title": "Shared drill",
+            "classroom_ids": [second["id"], classroom["id"]],
+            "kind": "test",
+            "test_id": test["id"],
+            "min_pass_rate": 0.5,
+        },
+        headers=teacher["auth"],
+    )
+    assert both_classes.status_code == 201, both_classes.text
+    shared = both_classes.json()
+    assert shared["classroom_names"] == sorted(
+        [classroom["name"], second["name"]], key=str.lower
+    ), shared["classroom_names"]
+    print(f"set one piece of homework for {shared['classroom_names']}")
+
+    nowhere = client.post(
+        "/api/v1/assignments",
+        json={"title": "x", "classroom_ids": [], "kind": "test", "test_id": test["id"]},
+        headers=teacher["auth"],
+    )
+    assert nowhere.status_code == 400, nowhere.text
+    print(f"homework for no class -> {nowhere.status_code}: {nowhere.json()['detail']}")
+
+    # The student is in one of the two classes and is told only about that one.
+    seen = {item["id"]: item for item in client.get(
+        "/api/v1/assignments", headers=student["auth"]
+    ).json()["assignments"]}
+    assert seen[shared["id"]]["classroom_names"] == [classroom["name"]], seen[shared["id"]]
+    tests_seen = {item["id"]: item for item in client.get(
+        "/api/v1/tests/available", headers=student["auth"]
+    ).json()}
+    assert tests_seen[test["id"]]["classroom_names"] == [classroom["name"]]
+    print("a student is told only about their own class, for homework and tests alike")
+
+    # Everything can be changed: turn it into deck practice, change the deadline.
+    deadline = (datetime.now(timezone.utc) + timedelta(days=3)).isoformat()
+    edited = client.patch(
+        f"/api/v1/assignments/{shared['id']}",
+        json={
+            "title": "Shared drill, revised",
+            "kind": "deck_practice",
+            "deck_id": deck_id,
+            "mode": "tango_to_imi",
+            "question_count": 6,
+            "due_at": deadline,
+            "min_pass_rate": 0.7,
+        },
+        headers=teacher["auth"],
+    )
+    assert edited.status_code == 200, edited.text
+    edited = edited.json()
+    assert edited["kind"] == "deck_practice" and edited["test_id"] is None
+    assert edited["test_title"] is None and edited["deck_title"], edited
+    assert edited["question_count"] == 6 and edited["min_pass_rate"] == 0.7
+    print(f"edited into deck practice on {edited['deck_title']!r}, {edited['question_count']} questions")
+
+    back = client.patch(
+        f"/api/v1/assignments/{shared['id']}",
+        json={"kind": "test", "test_id": test["id"], "clear_due_at": True},
+        headers=teacher["auth"],
+    ).json()
+    assert back["kind"] == "test" and back["deck_id"] is None and back["mode"] is None
+    assert back["test_title"] == test["title"] and back["due_at"] is None
+    print("and back into the test, with the deadline cleared")
+
+    # Taking a class away hides it from that class's students.
+    narrowed = client.patch(
+        f"/api/v1/assignments/{shared['id']}",
+        json={"classroom_ids": [second["id"]]},
+        headers=teacher["auth"],
+    )
+    assert narrowed.status_code == 200 and narrowed.json()["classroom_ids"] == [second["id"]]
+    ids = {item["id"] for item in client.get(
+        "/api/v1/assignments", headers=student["auth"]
+    ).json()["assignments"]}
+    assert shared["id"] not in ids
+    print("moved to the other class only: the student no longer sees it")
+    for body, why in [
+        ({"classroom_ids": []}, "no class at all"),
+        ({"kind": "deck_practice", "deck_id": deck_id, "mode": "nope"}, "an unknown exercise"),
+    ]:
+        refused = client.patch(
+            f"/api/v1/assignments/{shared['id']}", json=body, headers=teacher["auth"]
+        )
+        assert refused.status_code == 400, (why, refused.text)
+        print(f"edit refused ({why})")
+    assert client.patch(
+        f"/api/v1/assignments/{shared['id']}",
+        json={"title": "mine now"},
+        headers=other_teacher["auth"],
+    ).status_code == 404
+    client.patch(
+        f"/api/v1/assignments/{shared['id']}",
+        json={"classroom_ids": [classroom["id"], second["id"]]},
+        headers=teacher["auth"],
+    )
+
+    # Every attempt, not just the best one, newest first.
+    history = client.get(
+        f"/api/v1/assignments/{assignment['id']}/attempts",
+        params={"student_id": student["id"]},
+        headers=teacher["auth"],
+    )
+    assert history.status_code == 200, history.text
+    rows = history.json()
+    assert len(rows) == 2, rows
+    assert rows[0]["submitted_at"] >= rows[1]["submitted_at"]
+    # Newest first. The scores depend on how the options were shuffled for each
+    # sitting, so only the order of the two attempts is fixed.
+    assert rows[0]["submitted_at"] > rows[1]["submitted_at"], rows
+    print(f"homework history: {[(row['score'], row['passed']) for row in rows]}")
+    test_history = client.get(
+        f"/api/v1/tests/{test['id']}/attempts",
+        params={"student_id": student["id"]},
+        headers=teacher["auth"],
+    ).json()
+    assert len(test_history) == 2 and all(row["passed"] is None for row in test_history)
+    print(f"test history: {[row['score'] for row in test_history]}")
+    assert client.get(
+        f"/api/v1/assignments/{assignment['id']}/attempts",
+        params={"student_id": student["id"]},
+        headers=student["auth"],
+    ).status_code == 403
+    assert client.get(
+        f"/api/v1/tests/{test['id']}/attempts",
+        params={"student_id": student["id"]},
+        headers=other_teacher["auth"],
+    ).status_code == 404
+    print("only the author reads the history")
+
+    # ------------------------------------------------- test deadlines --
+    print("\n--- test deadlines ---")
+    past = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    for body, why in [
+        ({"due_at": past}, "a deadline in the past"),
+        (
+            {
+                "available_from": (datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
+                "due_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+            },
+            "a deadline before it opens",
+        ),
+    ]:
+        refused = client.patch(f"/api/v1/tests/{test['id']}", json=body, headers=teacher["auth"])
+        assert refused.status_code == 400, (why, refused.text)
+        print(f"refused ({why}): {refused.json()['detail']}")
+    refused = client.post(
+        "/api/v1/tests",
+        json={**test_payload, "classroom_ids": [classroom["id"]], "due_at": past},
+        headers=teacher["auth"],
+    )
+    assert refused.status_code == 400, refused.text
+
+    # A deadline two seconds away, then wait for it.
+    soon = datetime.now(timezone.utc) + timedelta(seconds=2)
+    timed = client.patch(
+        f"/api/v1/tests/{test['id']}", json={"due_at": soon.isoformat()}, headers=teacher["auth"]
+    )
+    assert timed.status_code == 200 and timed.json()["due_at"], timed.text
+    listed = {item["id"]: item for item in client.get(
+        "/api/v1/tests/available", headers=student["auth"]
+    ).json()}
+    assert listed[test["id"]]["is_closed"] is False and listed[test["id"]]["due_at"]
+    time.sleep(2.5)
+    listed = {item["id"]: item for item in client.get(
+        "/api/v1/tests/available", headers=student["auth"]
+    ).json()}
+    assert listed[test["id"]]["is_closed"] is True
+    late_start = client.post(f"/api/v1/tests/{test['id']}/attempts", headers=student["auth"])
+    assert late_start.status_code == 400, late_start.text
+    print(f"after the deadline: is_closed, and starting -> {late_start.json()['detail']}")
+
+    # A passed deadline left alone does not block other edits; clearing reopens.
+    renamed = client.patch(
+        f"/api/v1/tests/{test['id']}", json={"title": test["title"]}, headers=teacher["auth"]
+    )
+    assert renamed.status_code == 200, renamed.text
+    reopened = client.patch(
+        f"/api/v1/tests/{test['id']}", json={"clear_due_at": True}, headers=teacher["auth"]
+    )
+    assert reopened.status_code == 200 and reopened.json()["due_at"] is None
+    print("other edits still go through; clearing the deadline reopens it")
+
     # ---------------------------------------------------------- clean up --
     print("\n--- removal ---")
     removed = client.delete(
@@ -623,7 +1100,12 @@ with TestClient(app) as client:
 
     assert client.delete(f"/api/v1/classrooms/{classroom['id']}", headers=teacher["auth"]).status_code == 204
     assert client.get(f"/api/v1/classrooms/{classroom['id']}", headers=teacher["auth"]).status_code == 404
-    print("deleting the class removed it and its homework")
+    left = {item["id"]: item for item in client.get(
+        "/api/v1/assignments", headers=teacher["auth"]
+    ).json()["assignments"]}
+    assert assignment["id"] not in left, "homework set for that class alone went with it"
+    assert left[shared["id"]]["classroom_ids"] == [second["id"]], left[shared["id"]]
+    print("deleting the class removed it and its homework; shared homework stays with the other class")
 
 
 # ------------------------------------------------------- the shared library --
@@ -641,10 +1123,11 @@ try:
         admin = {"Authorization": f"Bearer {signed_in.json()['access_token']}"}
         document = client.get(f"/api/v1/decks/{DECK}/export").json()[:3]
 
-        # Publishing to the library is the one thing only an admin can do. For
-        # anyone else the flag is refused outright rather than quietly downgraded
-        # to a personal import, so a mistaken request is obvious.
-        for actor in (student, teacher):
+        # The shared library comes from KanjiBase now (library_sync_test.py
+        # covers it), so there is no JSON way into it — for an admin either. The
+        # flag is refused outright rather than quietly downgraded to a personal
+        # import, so a mistaken request is obvious.
+        for actor in (student, teacher, {"role": "admin", "auth": admin}):
             denied = client.post(
                 "/api/v1/decks/import",
                 json={"slug": LIBRARY_SLUG, "as_library": True, "entries": document},
@@ -654,41 +1137,6 @@ try:
             assert denied.status_code == 403, denied.text
         public = {d["id"] for d in client.get("/api/v1/decks").json()["decks"]}
         assert LIBRARY_SLUG not in public, "a refused import must not have written anything"
-
-        # The same request from an admin lands in the library, where guests see it.
-        shared = client.post(
-            "/api/v1/decks/import",
-            json={
-                "slug": LIBRARY_SLUG,
-                "title": "Teaching test library deck",
-                "as_library": True,
-                "entries": document,
-            },
-            headers=admin,
-        )
-        assert shared.status_code == 201, shared.text
-        assert shared.json()["deck"]["id"] == LIBRARY_SLUG, "library decks are addressed by slug"
-        assert shared.json()["deck"]["is_custom"] is False
-        public = {d["id"] for d in client.get("/api/v1/decks").json()["decks"]}
-        print(f"admin import is public to guests: {sorted(public)}")
-        assert LIBRARY_SLUG in public
-
-        # Re-importing the slug replaces that deck instead of making a second one.
-        again = client.post(
-            "/api/v1/decks/import",
-            json={
-                "slug": LIBRARY_SLUG,
-                "title": "Teaching test library deck",
-                "as_library": True,
-                "entries": document[:2],
-            },
-            headers=admin,
-        )
-        assert again.status_code == 201, again.text
-        assert again.json()["imported_kanji"] == 2
-        listed = [d["id"] for d in client.get("/api/v1/decks").json()["decks"]]
-        assert listed.count(LIBRARY_SLUG) == 1
-        print("re-importing the same slug replaced the deck rather than duplicating it")
 
         # Without the flag an admin's import is personal, exactly like anyone else's.
         personal = client.post(

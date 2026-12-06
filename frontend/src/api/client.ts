@@ -60,9 +60,13 @@ async function extractErrorMessage(response: Response): Promise<string> {
   return `Request failed with status ${response.status}.`;
 }
 
-export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+async function send(
+  path: string,
+  options: RequestOptions,
+  extraHeaders: Record<string, string> = {},
+): Promise<Response> {
   const { method = 'GET', body, signal } = options;
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  const headers: Record<string, string> = { Accept: 'application/json', ...extraHeaders };
 
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const token = tokenProvider();
@@ -86,10 +90,39 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   // We got an HTTP response, so the backend is reachable even if it said no.
   networkReporter?.onSuccess();
+  return response;
+}
 
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const response = await send(path, options);
   if (!response.ok) {
     throw new ApiError(await extractErrorMessage(response), response.status);
   }
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
+}
+
+export type Conditional<T> =
+  | { changed: false; etag: string | null }
+  | { changed: true; data: T; etag: string | null };
+
+/**
+ * A GET that asks "has this changed since the copy I have?".
+ *
+ * Sends `If-None-Match` with the ETag of the local copy; the server answers an
+ * empty 304 when nothing changed. That is how a sync re-checks every downloaded
+ * deck over mobile data without downloading any of them again.
+ */
+export async function apiConditionalGet<T>(
+  path: string,
+  etag: string | null,
+  signal?: AbortSignal,
+): Promise<Conditional<T>> {
+  const response = await send(path, { signal }, etag ? { 'If-None-Match': etag } : {});
+  const fresh = response.headers.get('etag');
+  if (response.status === 304) return { changed: false, etag: fresh ?? etag };
+  if (!response.ok) {
+    throw new ApiError(await extractErrorMessage(response), response.status);
+  }
+  return { changed: true, data: (await response.json()) as T, etag: fresh };
 }

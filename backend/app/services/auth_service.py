@@ -7,6 +7,7 @@ import logging
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import Settings
+from app.db import models
 from app.core.security import JwtConfig, create_access_token, decode_token, hash_password, verify_password
 from app.models.user import User, UserRole
 from app.repositories.user_repository import UserRepository
@@ -107,6 +108,31 @@ class AuthService:
         record.password_hash = hash_password(new)
         logger.info("Password changed for user %s", user_id)
         return UserRepository.to_domain(record)
+
+    async def delete_account(self, user_id: str, password: str) -> None:
+        """Delete the account and everything that belongs to it.
+
+        The password is asked for even though the request is authenticated, for
+        the same reason as when changing it: a borrowed, unlocked session must
+        not be enough to destroy someone's work.
+
+        Everything goes in one statement, through ``ON DELETE CASCADE`` on every
+        foreign key to ``users``: decks, the garden, class memberships, homework
+        attempts, synced receipts — and, for a teacher, the classes they run,
+        with those classes' homework and tests. The last administrator cannot
+        delete themselves, or the admin-only features would become unreachable.
+        """
+        record = await self._users.get_by_id(user_id)
+        if record is None:
+            raise AuthError("Account not found.")
+        if not verify_password(password, record.password_hash):
+            raise AuthError("That is not your password.")
+        if record.role == models.UserRole.admin and await self._users.count_admins() <= 1:
+            raise AuthError(
+                "You are the only administrator. Make someone else an administrator first."
+            )
+        await self._users.delete(record)
+        logger.info("Account %s deleted at its owner's request", user_id)
 
     def issue_token(self, user: User) -> tuple[str, int]:
         ttl = self._settings.access_token_ttl_seconds
