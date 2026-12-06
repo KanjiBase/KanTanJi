@@ -21,7 +21,6 @@ Each item is one line:
 
 ## P1 — Now (high importance)
 
-- [ ] **Bot protection** — rate limiting, captcha / honeypot on sign-up and forms `effort:M` `area:backend` `status:idea`
 - [ ] **Hot feedback** — quick in-app feedback (button/widget, stored on server) with both feedback and direct-edit link options `effort:S` `area:frontend,backend` `status:idea`
 - [ ] **Improve home page** — first page cluttered after login, clearer dashboard with customizable content, CTA `effort:M` `area:frontend,design` `status:idea`
 - [ ] Bring into the app kana trainings with visual hints (but check the author rights first!) `effort:M` `area:frontend,backend` `status:idea`
@@ -42,6 +41,11 @@ Each item is one line:
 ## Someday / Maybe
 
 <!-- Park unclear ideas here. -->
+
+## In progress
+
+- [ ] **Bot protection** — rate limiting, captcha / honeypot on sign-up and forms `effort:M` `area:backend` `status:planned`
+- [ ] **Multilanguage support** — ensure app supports more languages and has a way of synchronizing `effort:M` `area:backend,frontend` `status:planned`
 
 ## Done
 
