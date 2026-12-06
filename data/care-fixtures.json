@@ -1,0 +1,125 @@
+{
+  "_comment": "Shared by backend/smoke_test.py and frontend/scripts/check-offline. Generated with the settings below; regenerate both if they change.",
+  "idle_hours": 48,
+  "recovery_sessions": 3,
+  "care": [
+    {
+      "idle_hours": 1,
+      "streak": 3,
+      "stage": "thriving",
+      "sessions_to_recover": 0,
+      "health": 1.0,
+      "why": "practised today, streak intact"
+    },
+    {
+      "idle_hours": 47,
+      "streak": 3,
+      "stage": "thriving",
+      "sessions_to_recover": 0,
+      "health": 1.0,
+      "why": "just inside the idle window"
+    },
+    {
+      "idle_hours": 1,
+      "streak": 1,
+      "stage": "recovering",
+      "sessions_to_recover": 2,
+      "health": 0.633333,
+      "why": "came back after a gap, two sessions to go"
+    },
+    {
+      "idle_hours": 1,
+      "streak": 2,
+      "stage": "recovering",
+      "sessions_to_recover": 1,
+      "health": 0.816667,
+      "why": "one more session to full health"
+    },
+    {
+      "idle_hours": 49,
+      "streak": 3,
+      "stage": "wilting",
+      "sessions_to_recover": 0,
+      "health": 0.741667,
+      "why": "past the window, starting to suffer"
+    },
+    {
+      "idle_hours": 72.0,
+      "streak": 3,
+      "stage": "wilting",
+      "sessions_to_recover": 0,
+      "health": 0.55,
+      "why": "halfway through wilting"
+    },
+    {
+      "idle_hours": 97,
+      "streak": 3,
+      "stage": "wilted",
+      "sessions_to_recover": 0,
+      "health": 0.347917,
+      "why": "left for days"
+    },
+    {
+      "idle_hours": 97,
+      "streak": 1,
+      "stage": "wilted",
+      "sessions_to_recover": 2,
+      "health": 0.347917,
+      "why": "neglected and mid-recovery"
+    },
+    {
+      "idle_hours": 288,
+      "streak": 3,
+      "stage": "wilted",
+      "sessions_to_recover": 0,
+      "health": 0.15,
+      "why": "abandoned: fades but never dies"
+    },
+    {
+      "idle_hours": null,
+      "streak": 0,
+      "stage": "recovering",
+      "sessions_to_recover": 3,
+      "health": 0.45,
+      "why": "never practised"
+    }
+  ],
+  "next_streak": [
+    {
+      "gap_hours": null,
+      "streak": 0,
+      "next": 1,
+      "why": "first session ever"
+    },
+    {
+      "gap_hours": 1,
+      "streak": 1,
+      "next": 2,
+      "why": "next session soon after"
+    },
+    {
+      "gap_hours": 1,
+      "streak": 3,
+      "next": 3,
+      "why": "already saturated"
+    },
+    {
+      "gap_hours": 47.5,
+      "streak": 2,
+      "next": 3,
+      "why": "just inside the window"
+    },
+    {
+      "gap_hours": 48,
+      "streak": 3,
+      "next": 1,
+      "why": "exactly at the limit counts as a gap"
+    },
+    {
+      "gap_hours": 144,
+      "streak": 3,
+      "next": 1,
+      "why": "after a long gap"
+    }
+  ]
+}

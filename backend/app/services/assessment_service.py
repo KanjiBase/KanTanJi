@@ -11,12 +11,14 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
 from app.models.classroom import (
     Assignment,
     AssignmentKind,
+    AttemptRecord,
     SubmissionSummary,
     Test,
     TestForStudent,
@@ -25,12 +27,30 @@ from app.models.classroom import (
 from app.models.user import User
 from app.repositories.assessment_repository import AssessmentRepository
 from app.repositories.classroom_repository import ClassroomRepository, as_uuid
-from app.repositories.deck_repository import DeckRepository
+from app.repositories.deck_repository import DeckRepository, public_id
+from app.schemas.classroom import (
+    AnswerPreviewResponse,
+    GuessedReadingPublic,
+    PatternProblem,
+    SamplePreview,
+)
+from app.services.answer_matching import (
+    MAX_ACCEPTED_ANSWERS,
+    AcceptedAnswer,
+    PatternError,
+    compile_pattern,
+    grade_typed,
+)
+from app.services.deck_io import clean_labels
 from app.services.generators import get_generator
+from app.services.kana import contains_kanji, normalise_reading
+from app.services.text_analyzer import TextAnalyzer
 
 logger = logging.getLogger(__name__)
 
 MAX_QUESTIONS_PER_TEST = 100
+#: The answer columns are String(128).
+MAX_ANSWER_LENGTH = 128
 
 
 class AssessmentError(Exception):
@@ -94,9 +114,11 @@ class AssessmentService:
             return AssessmentRepository.test_to_domain(row, include_answers=True)
         # A student may only see a test their class has been set, and never its
         # answer key. A template belongs to no class, so nobody else sees it.
-        for room in row.classrooms:
-            if await self._is_member(room.id, user):
-                return AssessmentRepository.test_to_domain(row, include_answers=False)
+        mine = await self._member_of(row.classrooms, user)
+        if mine:
+            return AssessmentRepository.test_to_domain(
+                row, include_answers=False, visible_classrooms=mine
+            )
         raise AssessmentError("Test was not found.")
 
     async def create_test(
@@ -108,16 +130,19 @@ class AssessmentService:
         classroom_ids: list[str],
         available_from: datetime | None,
         questions: list[dict],
+        due_at: datetime | None = None,
     ) -> Test:
         teacher_id = _require_uuid(teacher.id)
         rooms = await self._owned_classrooms(classroom_ids, teacher)
-        validated = self._validate_questions(questions)
+        _check_window(available_from, due_at, new_deadline=due_at is not None)
+        validated = await self._validate_questions(questions)
 
         test = await self._assessments.create_test(
             teacher_id=teacher_id,
             title=_clean(title, "Give the test a title."),
             description=description.strip(),
             available_from=available_from,
+            due_at=due_at,
         )
         await self._assessments.set_test_classrooms(test, rooms)
         test = await self._assessments.replace_questions(test, validated)
@@ -133,6 +158,8 @@ class AssessmentService:
         classroom_ids: list[str] | None = None,
         available_from: datetime | None = None,
         clear_available_from: bool = False,
+        due_at: datetime | None = None,
+        clear_due_at: bool = False,
         questions: list[dict] | None = None,
     ) -> Test:
         test = await self._owned_test(test_id, teacher)
@@ -149,9 +176,18 @@ class AssessmentService:
             test.available_from = None
         elif available_from is not None:
             test.available_from = available_from
+        moved = False
+        if clear_due_at:
+            test.due_at = None
+        elif due_at is not None:
+            moved = due_at != test.due_at
+            test.due_at = due_at
+        # A deadline left as it was may well be past by now; only a new one
+        # has to be in the future.
+        _check_window(test.available_from, test.due_at, new_deadline=moved)
         if questions is not None:
             test = await self._assessments.replace_questions(
-                test, self._validate_questions(questions)
+                test, await self._validate_questions(questions)
             )
         await self._session.flush()
         return AssessmentRepository.test_to_domain(test, include_answers=True)
@@ -174,16 +210,19 @@ class AssessmentService:
         )
 
         now = datetime.now(timezone.utc)
+        mine = set(classroom_ids)
         tests: list[TestForStudent] = []
         for row in rows:
             # The answer key never leaves the server for a student, open or not.
-            base = AssessmentRepository.test_to_domain(row, include_answers=False)
+            base = AssessmentRepository.test_to_domain(
+                row, include_answers=False, visible_classrooms=mine
+            )
             best, attempts = results.get(row.id, (None, 0))
-            is_open = base.is_open_at(now)
             tests.append(
                 TestForStudent(
                     **base.model_dump(),
-                    is_open=is_open,
+                    is_open=base.is_open_at(now),
+                    is_closed=base.is_closed_at(now),
                     best_score=best,
                     attempts=attempts,
                 )
@@ -196,21 +235,29 @@ class AssessmentService:
         if row is None:
             raise AssessmentError("Test was not found.")
 
-        member = False
-        for room in row.classrooms:
-            if await self._is_member(room.id, student):
-                member = True
-                break
-        if not member:
+        if not await self._member_of(row.classrooms, student):
             raise AssessmentError("Test was not found.")
 
         # Enforced here rather than only in the UI: knowing a test's id must not
-        # be enough to read the questions before it opens.
-        if row.available_from is not None and datetime.now(timezone.utc) < row.available_from:
+        # be enough to read the questions before it opens, or after it closes.
+        now = datetime.now(timezone.utc)
+        if row.available_from is not None and now < row.available_from:
             raise AssessmentError("This test has not opened yet.")
+        if row.due_at is not None and now >= row.due_at:
+            raise AssessmentError("This test has closed.")
         if not row.questions:
             raise AssessmentError("That test is no longer available.")
         return row
+
+    async def test_attempts(
+        self, test_id: str, teacher: User, student_id: str
+    ) -> list[AttemptRecord]:
+        """Every time one student sat one of this teacher's tests."""
+        test = await self._owned_test(test_id, teacher)
+        student = as_uuid(student_id)
+        if student is None:
+            return []
+        return await self._assessments.test_attempts(test.id, student)
 
     async def record_test_attempt(
         self, test_id: str, student: User, *, score: float, max_score: float
@@ -225,12 +272,14 @@ class AssessmentService:
             max_score=max_score,
         )
 
-    def _validate_questions(self, questions: list[dict]) -> list[dict]:
+    async def _validate_questions(self, questions: list[dict]) -> list[dict]:
         if not questions:
             raise AssessmentError("A test needs at least one question.")
         if len(questions) > MAX_QUESTIONS_PER_TEST:
             raise AssessmentError(f"A test can hold at most {MAX_QUESTIONS_PER_TEST} questions.")
 
+        # One analyser for the whole paper, so the library is indexed once.
+        analyzer = TextAnalyzer(self._decks)
         for index, item in enumerate(questions, start=1):
             prompt = (item.get("prompt") or "").strip()
             if not prompt:
@@ -244,7 +293,13 @@ class AssessmentService:
                 expected = (item.get("expected_text") or "").strip()
                 if not expected:
                     raise AssessmentError(f"Question {index} needs an expected answer.")
+                if len(expected) > MAX_ANSWER_LENGTH:
+                    raise AssessmentError(
+                        f"Question {index}: the answer can be at most {MAX_ANSWER_LENGTH} characters."
+                    )
                 item["expected_text"] = expected
+                item["accepted_answers"] = _validate_accepted(index, item.get("accepted_answers"))
+                item["kana_answer"] = await _kana_answer(index, item, expected, analyzer)
                 item["options"] = []
             else:
                 options = [o for o in item.get("options", []) if (o.get("text") or "").strip()]
@@ -254,14 +309,85 @@ class AssessmentService:
                     raise AssessmentError(f"Question {index} has no correct option marked.")
                 item["options"] = options
                 item["expected_text"] = None
+                item["kana_answer"] = None
+                item["accepted_answers"] = []
         return questions
+
+    async def preview_answer(
+        self,
+        *,
+        expected_text: str,
+        accept_kana: bool,
+        kana_answer: str | None,
+        accepted_answers: list[dict],
+        sample: str | None,
+    ) -> AnswerPreviewResponse:
+        """What a typed question being written would accept.
+
+        Uses the very functions that grade a handed-in paper, so the answer a
+        teacher tries here scores exactly as a student's would.
+        """
+        expected = expected_text.strip()
+        has_kanji = contains_kanji(expected)
+
+        form = None
+        if accept_kana and has_kanji:
+            form = await TextAnalyzer(self._decks).kana_form(expected)
+
+        accepted: list[AcceptedAnswer] = []
+        problems: list[PatternProblem] = []
+        for position, row in enumerate(accepted_answers):
+            text = (row.get("text") or "").strip()
+            if not text:
+                continue
+            if row.get("is_pattern"):
+                try:
+                    compile_pattern(text)
+                except PatternError as exc:
+                    problems.append(PatternProblem(index=position, message=_sentence(str(exc))))
+                    continue
+            # Kept in the editor's numbering, so a match names the right row.
+            accepted.append(AcceptedAnswer(text=text, is_pattern=bool(row.get("is_pattern"))))
+
+        result = None
+        if sample is not None and normalise_reading(sample) and expected:
+            kana = None
+            if accept_kana and has_kanji:
+                kana = (kana_answer or "").strip() or (form.kana if form else None)
+            positions = [
+                position
+                for position, row in enumerate(accepted_answers)
+                if (row.get("text") or "").strip()
+                and not any(problem.index == position for problem in problems)
+            ]
+            grade = grade_typed(sample, expected, kana=kana, accepted=accepted)
+            result = SamplePreview(
+                credit=grade.credit,
+                matched_by=grade.matched_by,
+                matched_index=(
+                    positions[grade.matched_index] if grade.matched_index is not None else None
+                ),
+                compared_with=grade.compared_with,
+            )
+
+        return AnswerPreviewResponse(
+            has_kanji=has_kanji,
+            kana_form=form.kana if form else None,
+            guessed=[
+                GuessedReadingPublic(character=item.character, reading=item.reading)
+                for item in (form.guessed if form else [])
+            ],
+            unknown=form.unknown if form else [],
+            pattern_problems=problems,
+            sample=result,
+        )
 
     # ==================================================================
     # Assignments
     # ==================================================================
     async def create_assignment(
         self,
-        classroom_id: str,
+        classroom_ids: list[str],
         teacher: User,
         *,
         title: str,
@@ -270,43 +396,41 @@ class AssessmentService:
         deck_id: str | None = None,
         mode: str | None = None,
         question_count: int | None = None,
+        lesson_keys: list[str] | None = None,
+        max_level: int | None = None,
+        labels: list[str] | None = None,
         test_id: str | None = None,
         due_at: datetime | None = None,
         min_pass_rate: float = 0.6,
     ) -> Assignment:
-        classroom = await self._owned_classroom(classroom_id, teacher)
-        if not 0.0 <= min_pass_rate <= 1.0:
-            raise AssessmentError("The pass mark must be between 0% and 100%.")
+        rooms = await self._homework_classrooms(classroom_ids, teacher)
+        _check_pass_mark(min_pass_rate)
         if due_at is not None and due_at <= datetime.now(timezone.utc):
             raise AssessmentError("The deadline is already in the past.")
 
         fields: dict = {
-            "classroom_id": classroom.id,
             "teacher_id": _require_uuid(teacher.id),
             "title": _clean(title, "Give the homework a title."),
             "instructions": instructions.strip(),
-            "kind": models.AssignmentKind(kind.value),
             "due_at": due_at,
             "min_pass_rate": min_pass_rate,
         }
-
-        if kind is AssignmentKind.deck_practice:
-            deck = await self._decks.resolve(deck_id or "")
-            if deck is None:
-                raise AssessmentError("Choose a deck for this homework.")
-            if get_generator(mode or "") is None:
-                raise AssessmentError(f"Unknown exercise type '{mode}'.")
-            fields.update(
-                deck_id=deck.id, mode=mode, question_count=max(1, int(question_count or 10))
+        fields.update(
+            await self._exercise(
+                teacher,
+                kind=kind,
+                deck_id=deck_id,
+                mode=mode,
+                question_count=question_count,
+                lesson_keys=lesson_keys,
+                max_level=max_level,
+                labels=labels,
+                test_id=test_id,
             )
-        else:
-            test = await self._owned_test(test_id or "", teacher)
-            if not test.questions:
-                raise AssessmentError("That test has no questions yet.")
-            fields.update(test_id=test.id)
-
-        assignment = await self._assessments.create_assignment(**fields)
-        assignment.classroom = classroom
+        )
+        assignment = await self._assessments.create_assignment(rooms, **fields)
+        # Loaded explicitly: a lazy load is not allowed on the async session.
+        await self._session.refresh(assignment, ["test"])
         return await self._decorate([assignment], teacher, is_teacher=True)
 
     async def update_assignment(
@@ -316,22 +440,127 @@ class AssessmentService:
         *,
         title: str | None = None,
         instructions: str | None = None,
+        classroom_ids: list[str] | None = None,
+        kind: AssignmentKind | None = None,
+        deck_id: str | None = None,
+        mode: str | None = None,
+        question_count: int | None = None,
+        lesson_keys: list[str] | None = None,
+        max_level: int | None = None,
+        labels: list[str] | None = None,
+        test_id: str | None = None,
         due_at: datetime | None = None,
+        clear_due_at: bool = False,
         min_pass_rate: float | None = None,
     ) -> Assignment:
+        """Change any part of the homework.
+
+        Giving ``kind`` replaces the whole exercise — deck, exercise type,
+        lessons and length, or the test — with the fields sent alongside it,
+        exactly as creating it would. Attempts already handed in keep their
+        scores: they were marked against what was set at the time.
+        """
         assignment = await self._owned_assignment(assignment_id, teacher)
         if title is not None:
             assignment.title = _clean(title, "Give the homework a title.")
         if instructions is not None:
             assignment.instructions = instructions.strip()
-        if due_at is not None:
+        if classroom_ids is not None:
+            await self._assessments.set_assignment_classrooms(
+                assignment, await self._homework_classrooms(classroom_ids, teacher)
+            )
+        if kind is not None:
+            exercise = await self._exercise(
+                teacher,
+                kind=kind,
+                deck_id=deck_id,
+                mode=mode,
+                question_count=question_count,
+                lesson_keys=lesson_keys,
+                max_level=max_level,
+                labels=labels,
+                test_id=test_id,
+            )
+            for name, value in exercise.items():
+                setattr(assignment, name, value)
+        if clear_due_at:
+            assignment.due_at = None
+        elif due_at is not None:
             assignment.due_at = due_at
         if min_pass_rate is not None:
-            if not 0.0 <= min_pass_rate <= 1.0:
-                raise AssessmentError("The pass mark must be between 0% and 100%.")
+            _check_pass_mark(min_pass_rate)
             assignment.min_pass_rate = min_pass_rate
         await self._session.flush()
+        # The test is a relationship: re-read it, or a changed `test_id` would
+        # still carry the old title.
+        await self._session.refresh(assignment, ["test"])
         return await self._decorate([assignment], teacher, is_teacher=True)
+
+    async def assignment_attempts(
+        self, assignment_id: str, teacher: User, student_id: str
+    ) -> list[AttemptRecord]:
+        """Every attempt one student made at one of this teacher's homework."""
+        assignment = await self._owned_assignment(assignment_id, teacher)
+        student = as_uuid(student_id)
+        if student is None:
+            return []
+        return await self._assessments.attempts(assignment.id, student)
+
+    async def _exercise(
+        self,
+        teacher: User,
+        *,
+        kind: AssignmentKind,
+        deck_id: str | None,
+        mode: str | None,
+        question_count: int | None,
+        lesson_keys: list[str] | None,
+        max_level: int | None,
+        labels: list[str] | None,
+        test_id: str | None,
+    ) -> dict:
+        """The columns that say what the homework is, checked.
+
+        Every one of them is returned, the other kind's as ``None``, so turning
+        deck homework into a test (or back) leaves nothing stale behind.
+        """
+        if kind is AssignmentKind.deck_practice:
+            deck = await self._decks.resolve(deck_id or "")
+            if deck is None:
+                raise AssessmentError("Choose a deck for this homework.")
+            if get_generator(mode or "") is None:
+                raise AssessmentError(f"Unknown exercise type '{mode}'.")
+            return {
+                "kind": models.AssignmentKind.deck_practice,
+                "deck_id": deck.id,
+                "mode": mode,
+                "question_count": max(1, int(question_count or 10)),
+                "lesson_keys": await self._lesson_keys(deck, lesson_keys),
+                "max_level": max_level,
+                "labels": clean_labels(labels) or None,
+                "test_id": None,
+            }
+        test = await self._owned_test(test_id or "", teacher)
+        if not test.questions:
+            raise AssessmentError("That test has no questions yet.")
+        return {
+            "kind": models.AssignmentKind.test,
+            "deck_id": None,
+            "mode": None,
+            "question_count": None,
+            "lesson_keys": None,
+            "max_level": None,
+            "labels": None,
+            "test_id": test.id,
+        }
+
+    async def _homework_classrooms(
+        self, classroom_ids: list[str], teacher: User
+    ) -> list[models.Classroom]:
+        rooms = await self._owned_classrooms(classroom_ids, teacher)
+        if not rooms:
+            raise AssessmentError("Choose at least one class for this homework.")
+        return rooms
 
     async def delete_assignment(self, assignment_id: str, teacher: User) -> None:
         await self._assessments.delete_assignment(
@@ -356,27 +585,47 @@ class AssessmentService:
             classroom_ids = [value for value in classroom_ids if value == wanted]
 
         assignments = await self._assessments.for_classrooms(classroom_ids)
-        return await self._decorate_many(assignments, user, is_teacher=is_teacher)
+        return await self._decorate_many(
+            assignments,
+            user,
+            is_teacher=is_teacher,
+            visible=None if is_teacher else set(classroom_ids),
+        )
 
     async def get_assignment(self, assignment_id: str, user: User) -> Assignment:
         assignment = await self._assessments.get_assignment(assignment_id)
         if assignment is None:
             raise AssessmentError("Homework was not found.")
-        is_teacher = str(assignment.classroom.teacher_id) == user.id
-        if not is_teacher and not await self._is_member(assignment.classroom_id, user):
+        if str(assignment.teacher_id) == user.id:
+            return await self._decorate([assignment], user, is_teacher=True)
+        mine = await self._member_of(assignment.classrooms, user)
+        if not mine:
             raise AssessmentError("Homework was not found.")
-        return await self._decorate([assignment], user, is_teacher=is_teacher)
+        return await self._decorate([assignment], user, is_teacher=False, visible=mine)
 
     # -- results ---------------------------------------------------------
     async def _decorate(
-        self, assignments: list[models.Assignment], user: User, *, is_teacher: bool
+        self,
+        assignments: list[models.Assignment],
+        user: User,
+        *,
+        is_teacher: bool,
+        visible: set[uuid.UUID] | None = None,
     ) -> Assignment:
-        decorated = await self._decorate_many(assignments, user, is_teacher=is_teacher)
+        decorated = await self._decorate_many(
+            assignments, user, is_teacher=is_teacher, visible=visible
+        )
         return decorated[0]
 
     async def _decorate_many(
-        self, assignments: list[models.Assignment], user: User, *, is_teacher: bool
+        self,
+        assignments: list[models.Assignment],
+        user: User,
+        *,
+        is_teacher: bool,
+        visible: set[uuid.UUID] | None = None,
     ) -> list[Assignment]:
+        """``visible``: for a student, the classes they are in — the only ones named."""
         if not assignments:
             return []
 
@@ -389,11 +638,11 @@ class AssessmentService:
         class_sizes: dict[uuid.UUID, int] = {}
         if is_teacher:
             counts = await self._classrooms.counts(
-                list({item.classroom_id for item in assignments})
+                list({room.id for item in assignments for room in item.classrooms})
             )
             class_sizes = {key: value[0] for key, value in counts.items()}
 
-        deck_titles = await self._deck_titles(assignments)
+        decks = await self._deck_names(assignments)
 
         result: list[Assignment] = []
         for item in assignments:
@@ -402,24 +651,54 @@ class AssessmentService:
             result.append(
                 AssessmentRepository.assignment_to_domain(
                     item,
-                    deck_title=deck_titles.get(item.deck_id),
+                    deck_title=decks[item.deck_id][0] if item.deck_id in decks else None,
+                    deck_public_id=decks[item.deck_id][1] if item.deck_id in decks else None,
                     my_submission=None if is_teacher else mine,
                     submissions=rows if is_teacher else None,
-                    class_size=class_sizes.get(item.classroom_id) if is_teacher else None,
+                    # Summed over the classes, as for tests: places, not people.
+                    class_size=(
+                        sum(class_sizes.get(room.id, 0) for room in item.classrooms)
+                        if is_teacher
+                        else None
+                    ),
+                    visible_classrooms=visible,
                 )
             )
         return result
 
-    async def _deck_titles(self, assignments: list[models.Assignment]) -> dict[uuid.UUID, str]:
+    async def _deck_names(
+        self, assignments: list[models.Assignment]
+    ) -> dict[uuid.UUID, tuple[str, str]]:
+        """Title and public id of every deck these assignments practise."""
         deck_ids = {item.deck_id for item in assignments if item.deck_id}
-        titles: dict[uuid.UUID, str] = {}
+        names: dict[uuid.UUID, tuple[str, str]] = {}
         for deck_id in deck_ids:
             row = await self._session.get(models.Deck, deck_id)
             if row is not None:
-                titles[deck_id] = row.title
-        return titles
+                names[deck_id] = (row.title, public_id(row))
+        return names
 
     # -- helpers ---------------------------------------------------------
+    async def _lesson_keys(self, deck: models.Deck, keys: list[str] | None) -> list[str] | None:
+        """Check the chosen lessons exist in the deck. Empty means "all"."""
+        if not keys:
+            return None
+        known = set(
+            await self._session.scalars(
+                select(models.DeckLesson.key).where(models.DeckLesson.deck_id == deck.id)
+            )
+        )
+        unknown = [key for key in keys if key not in known]
+        if unknown:
+            raise AssessmentError("Some of the chosen lessons are not in that deck.")
+        return list(dict.fromkeys(keys))
+
+    async def _member_of(
+        self, rooms: list[models.Classroom], user: User
+    ) -> set[uuid.UUID]:
+        """Which of these classes the user is in."""
+        return {room.id for room in rooms if await self._is_member(room.id, user)}
+
     async def _is_member(self, classroom_id: uuid.UUID | None, user: User) -> bool:
         student_id = as_uuid(user.id)
         if classroom_id is None or student_id is None:
@@ -465,7 +744,7 @@ class AssessmentService:
 
     async def _owned_assignment(self, assignment_id: str, teacher: User) -> models.Assignment:
         assignment = await self._assessments.get_assignment(assignment_id)
-        if assignment is None or str(assignment.classroom.teacher_id) != teacher.id:
+        if assignment is None or str(assignment.teacher_id) != teacher.id:
             raise AssessmentError("Homework was not found.")
         return assignment
 
@@ -478,8 +757,14 @@ class AssessmentService:
         assignment = await self._assessments.get_assignment(assignment_id)
         if assignment is None:
             raise AssessmentError("Homework was not found.")
-        if not await self._is_member(assignment.classroom_id, student):
+        if not await self._member_of(assignment.classrooms, student):
             raise AssessmentError("Homework was not found.")
+        # Deleting a deck or a test keeps the homework (and its results) but
+        # empties the link: say so, rather than fail on a missing deck.
+        if assignment.kind is models.AssignmentKind.deck_practice and assignment.deck_id is None:
+            raise AssessmentError("The deck this homework practised was deleted, so it can no longer be done.")
+        if assignment.kind is models.AssignmentKind.test and assignment.test_id is None:
+            raise AssessmentError("The test this homework set was deleted, so it can no longer be done.")
         return assignment
 
     async def load_test_questions(self, test_id: uuid.UUID) -> models.Test:
@@ -489,8 +774,22 @@ class AssessmentService:
         return test
 
     async def record_attempt(
-        self, assignment: models.Assignment, student: User, *, score: float, max_score: float
+        self,
+        assignment: models.Assignment,
+        student: User,
+        *,
+        score: float,
+        max_score: float,
+        completed_at: datetime | None = None,
     ) -> SubmissionSummary:
+        """File one attempt.
+
+        ``completed_at`` is given for homework done offline: lateness is then
+        judged by when the work was finished, not by when the phone next found
+        a connection. The attempt is marked as offline so the teacher can see
+        which timestamps came from a device rather than from the server.
+        """
+        now = datetime.now(timezone.utc)
         submission = await self._assessments.record_submission(
             assignment_id=assignment.id,
             student_id=_require_uuid(student.id),
@@ -498,7 +797,9 @@ class AssessmentService:
             max_score=max_score,
             min_pass_rate=assignment.min_pass_rate,
             due_at=assignment.due_at,
-            submitted_at=datetime.now(timezone.utc),
+            submitted_at=completed_at or now,
+            completed_offline=completed_at is not None,
+            synced_at=now if completed_at is not None else None,
         )
         attempts = await self._assessments.attempt_count(
             assignment.id, _require_uuid(student.id)
@@ -513,7 +814,93 @@ class AssessmentService:
             passed=submission.passed,
             last_submitted_at=submission.submitted_at,
             late=submission.late,
+            offline=submission.completed_offline,
         )
+
+
+def _check_pass_mark(rate: float) -> None:
+    if not 0.0 <= rate <= 1.0:
+        raise AssessmentError("The pass mark must be between 0% and 100%.")
+
+
+def _check_window(
+    available_from: datetime | None, due_at: datetime | None, *, new_deadline: bool
+) -> None:
+    """A test's deadline comes after it opens, and a newly set one is ahead."""
+    if due_at is None:
+        return
+    if new_deadline and due_at <= datetime.now(timezone.utc):
+        raise AssessmentError("The deadline is already in the past.")
+    if available_from is not None and due_at <= available_from:
+        raise AssessmentError("The deadline must be after the test opens.")
+
+
+def _sentence(message: str) -> str:
+    return message[:1].upper() + message[1:] + "."
+
+
+def _validate_accepted(index: int, rows: list[dict] | None) -> list[dict]:
+    """The extra answers of question ``index``: trimmed, checked, deduplicated."""
+    accepted: list[dict] = []
+    seen: set[tuple[bool, str]] = set()
+    for row_number, row in enumerate(rows or [], start=1):
+        text = (row.get("text") or "").strip()
+        if not text:
+            continue  # the editor's spare row
+        is_pattern = bool(row.get("is_pattern"))
+        if is_pattern:
+            try:
+                compile_pattern(text)
+            except PatternError as exc:
+                raise AssessmentError(f"Question {index}, answer {row_number}: {exc}.") from exc
+            key = (True, text)
+        else:
+            if len(text) > MAX_ANSWER_LENGTH:
+                raise AssessmentError(
+                    f"Question {index}, answer {row_number}: "
+                    f"an answer can be at most {MAX_ANSWER_LENGTH} characters."
+                )
+            key = (False, normalise_reading(text))
+            if not key[1]:
+                continue
+        if key in seen:
+            continue
+        seen.add(key)
+        accepted.append({"text": text, "is_pattern": is_pattern})
+
+    if len(accepted) > MAX_ACCEPTED_ANSWERS:
+        raise AssessmentError(
+            f"Question {index} can accept at most {MAX_ACCEPTED_ANSWERS} further answers."
+        )
+    return accepted
+
+
+async def _kana_answer(
+    index: int, item: dict, expected: str, analyzer: TextAnalyzer
+) -> str | None:
+    """The model answer in kana, when the teacher asked for it to be accepted.
+
+    Kept as typed when the teacher wrote it, worked out from the library when
+    they left it empty. A model answer with no kanji has no other form.
+    """
+    if not item.get("accept_kana") or not contains_kanji(expected):
+        return None
+    typed = (item.get("kana_answer") or "").strip()
+    if typed:
+        if contains_kanji(typed):
+            raise AssessmentError(f"Question {index}: write the kana form without kanji.")
+        if len(typed) > MAX_ANSWER_LENGTH:
+            raise AssessmentError(
+                f"Question {index}: the kana form can be at most {MAX_ANSWER_LENGTH} characters."
+            )
+        return typed
+    form = await analyzer.kana_form(expected)
+    if form.kana is None:
+        raise AssessmentError(
+            f"Question {index}: the reading of {'、'.join(form.unknown)} is not known; "
+            "type the kana form."
+        )
+    return form.kana[:MAX_ANSWER_LENGTH]
 
 
 def _clean(value: str, message: str) -> str:

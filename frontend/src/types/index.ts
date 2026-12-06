@@ -25,35 +25,86 @@ export type DeckMeta = {
   can_edit: boolean;
   /** Owns its own kanji and words, so a custom deck can be built from it. */
   can_be_source: boolean;
-  /** For custom decks, the deck their selections point into. */
+  /** For custom decks, the decks their selections point into, in order. */
+  source_deck_ids?: string[];
+  /** The first of `source_deck_ids` (older servers send only this). */
   source_deck_id: string | null;
+  /** How many lessons it has: a course's, or a personal deck's own (0 otherwise). */
+  lesson_count?: number;
+  /** The KanjiBase release the course was last synced from. */
+  release?: string | null;
 };
 
 export type VocabItem = {
   id: string;
   deck_id: string;
+  /** The kanji it is filed under; empty for a word written without kanji. */
   kanji: string;
   tango_raw: string;
   surface: string;
   reading: string;
   segments: RubySegment[];
+  /** Meaning in the library's primary language. */
   imi: string;
+  /** Meaning per language, from KanjiBase. Missing for decks from JSON files. */
+  meanings?: Record<string, string>;
+  labels?: string[];
+  /** The KanjiBase word this one is, for a link to it there. Missing for a word not from KanjiBase. */
+  kb_entity_id?: string | null;
+  /** The word's own lesson key, where it is not its kanji's: a personal deck's words without kanji. */
+  lesson?: string | null;
+  /**
+   * Importance in its course: 0 = every kanji in it is already taught,
+   * 1 = one comes later in the lesson, 2 = in a later lesson or not in the course.
+   */
+  level?: number;
 };
 
 export type KanjiEntry = {
+  /** The kanji; empty for the kana section. */
   kanji: string;
+  /**
+   * The deck's kana section: its words written without kanji. At most one per
+   * deck, always last, never counted as a kanji. Read it with `isKanaEntry`,
+   * which also recognises copies saved before the flag existed.
+   */
+  kana?: boolean;
   kunyomi: string[];
   onyomi: string[];
+  meanings?: Record<string, string>;
+  /** KanjiBase's tags on the kanji itself (`jlpt:N5`, `wk:1`, free tags). */
+  tags?: string[];
+  /** Key of the lesson that teaches it, in a deck with lessons. */
+  lesson?: string | null;
   vocab: VocabItem[];
+};
+
+/** A section of a deck: a course's, or one a personal deck was arranged into. */
+export type Lesson = {
+  key: string;
+  name: string;
+  kanji: string[];
 };
 
 export type DeckDetail = DeckMeta & {
   entries: KanjiEntry[];
+  /** The course's lessons, in order. Empty or missing for decks without any. */
+  lessons?: Lesson[];
 };
 
 /** A saved custom deck, together with the selections that produced it. */
+/** What a custom deck takes from one source deck. */
+export type SourcePick = {
+  deck_id: string;
+  /** Whole sections, by kanji; `''` is the kana section. */
+  kanji: string[];
+  vocab_ids: string[];
+};
+
 export type CustomDeck = {
   deck: DeckMeta;
+  /** Per source, in order. Missing from older servers, which send only the two lists below. */
+  sources?: SourcePick[];
   kanji: string[];
   vocab_ids: string[];
 };
@@ -96,11 +147,18 @@ export type QuestionPrompt = {
   /** Empty for reading exercises — the client must not know the answer. */
   reading: string;
   segments: RubySegment[];
+  /**
+   * Meaning → word: the meaning asked about. Then the word is the answer, so
+   * `kanji`, `surface`, `reading` and `segments` are empty.
+   */
+  meaning?: string | null;
 };
 
 export type QuizOption = {
   id: string;
   text: string;
+  /** An option that is a Japanese word: its furigana, shown after answering. */
+  segments?: RubySegment[] | null;
 };
 
 export type QuizQuestion = {
@@ -111,6 +169,11 @@ export type QuizQuestion = {
   points: number;
   prompt: QuestionPrompt;
   options: QuizOption[];
+  /**
+   * Typed questions: `kana` turns romaji into kana as you type (the default),
+   * `text` is a plain box, for a teacher's answer in Latin letters.
+   */
+  typed_input?: 'kana' | 'text';
 };
 
 export type SessionProgress = {
@@ -182,10 +245,25 @@ export type AnswerResult = {
   submitted_text: string | null;
   expected_text: string | null;
   diff: DiffCell[];
+  /** Meaning prompts: the word asked for, revealed once answered. */
+  answer_word?: { surface: string; reading: string; segments: RubySegment[] } | null;
+  /**
+   * The KanjiBase word asked about, revealed once answered, for a link to it
+   * there. Set by practice on the device; missing for a word not from
+   * KanjiBase and for a teacher's test.
+   */
+  kb_entity_id?: string | null;
 
   progress: SessionProgress;
+  /** Practice: negative for a mistake, which costs bamboo. */
   bamboo_awarded: number;
   bamboo_balance: number | null;
+  /** Practice: right answers in a row after this one. */
+  combo?: number;
+  /** Practice: what this answer was paid at (1 for a mistake). */
+  multiplier?: number;
+  /** Practice: this answer ended a combo that had reached a tier. */
+  combo_broken?: boolean;
   /** Present on the final answer of a homework attempt: what was filed. */
   submission: SubmissionSummary | null;
 };
@@ -233,7 +311,18 @@ export type TestQuestion = {
   prompt_note: string;
   points: number;
   options: TestOption[];
+  /** The model answer. Like the two below, null / empty for students. */
   expected_text: string | null;
+  /** The model answer in kana, also accepted. Null when not asked for. */
+  kana_answer: string | null;
+  accepted_answers: AcceptedAnswer[];
+};
+
+/** One more answer a typed test question accepts. */
+export type AcceptedAnswer = {
+  text: string;
+  /** A regular expression matched against the whole answer. */
+  is_pattern: boolean;
 };
 
 export type Test = {
@@ -249,6 +338,8 @@ export type Test = {
   questions: TestQuestion[];
   /** ISO timestamp, or null for "open as soon as it is set". */
   available_from: string | null;
+  /** After this nobody can start it; null means it never closes. */
+  due_at?: string | null;
   created_at: string;
 };
 
@@ -275,6 +366,8 @@ export type TestForTeacher = Test & {
 export type TestForStudent = Test & {
   /** False while the test exists but has not opened yet. */
   is_open: boolean;
+  /** True once its deadline passed (as the server saw it when the list was fetched). */
+  is_closed?: boolean;
   best_score: number | null;
   attempts: number;
 };
@@ -282,6 +375,21 @@ export type TestForStudent = Test & {
 /** A test with no classes is kept only to copy from. */
 export function isTemplate(test: Test): boolean {
   return test.classroom_ids.length === 0;
+}
+
+/**
+ * The classes homework is set for, as parallel id and name lists.
+ *
+ * Homework used to belong to one class; a copy cached on the device before
+ * that changed still carries `classroom_id`, and is read the same way.
+ */
+export function assignmentClasses(item: Assignment): { ids: string[]; names: string[] } {
+  if (item.classroom_ids?.length) {
+    return { ids: item.classroom_ids, names: item.classroom_names ?? [] };
+  }
+  return item.classroom_id
+    ? { ids: [item.classroom_id], names: [item.classroom_name ?? ''] }
+    : { ids: [], names: [] };
 }
 
 export type AssignmentKind = 'deck_practice' | 'test';
@@ -296,12 +404,29 @@ export type SubmissionSummary = {
   passed: boolean;
   last_submitted_at: string | null;
   late: boolean;
+  /** The latest attempt was done offline; its time comes from the device. */
+  offline?: boolean;
+};
+
+/** One attempt by one student, in the teacher's attempt history. */
+export type AttemptRecord = {
+  submitted_at: string;
+  score: number;
+  max_score: number;
+  /** Homework only: a test has no pass mark or lateness. */
+  passed: boolean | null;
+  late: boolean | null;
+  offline: boolean;
 };
 
 export type Assignment = {
   id: string;
-  classroom_id: string;
-  classroom_name: string;
+  /** Every class it is set for; a student is told only about their own. */
+  classroom_ids: string[];
+  classroom_names: string[];
+  /** The single class of homework cached by an older version of the app. */
+  classroom_id?: string;
+  classroom_name?: string;
   title: string;
   instructions: string;
   kind: AssignmentKind;
@@ -309,6 +434,11 @@ export type Assignment = {
   deck_title: string | null;
   mode: string | null;
   question_count: number | null;
+  /** Course decks: the lessons it covers (null = all) and the word level in play. */
+  lesson_keys?: string[] | null;
+  max_level?: number | null;
+  /** Only words with one of these tags (null = any word). */
+  labels?: string[] | null;
   test_id: string | null;
   test_title: string | null;
   due_at: string | null;
@@ -366,12 +496,19 @@ export type AnalyzeResult = {
 
 // --- garden ----------------------------------------------------------------
 
+/** How rarely an item drops from a chest, rarest last. Only the chest cares. */
+export type Rarity = 'common' | 'rare' | 'epic' | 'legendary';
+
+export const RARITIES: Rarity[] = ['common', 'rare', 'epic', 'legendary'];
+
 export type Plant = {
   id: string;
   name: string;
   name_ja: string;
   emoji: string;
   cost: number;
+  /** Missing from a catalogue cached before rarities existed: common. */
+  rarity?: Rarity;
   category: string;
   description: string;
 };
@@ -392,6 +529,10 @@ export type GardenItem = {
   /** Paint order. Higher is nearer the viewer. */
   z: number;
   planted_at: string;
+  /** Set when it was placed offline: the id the device gave it. */
+  client_id?: string | null;
+  /** Placed from the inventory: removing it puts it back there, not refunded. */
+  from_inventory?: boolean;
 };
 
 export type GardenCare = {
@@ -404,10 +545,228 @@ export type GardenCare = {
   last_practised_at: string | null;
 };
 
+/**
+ * The garden's numbers, from the server, so the device can run the shop and
+ * the care clock offline exactly the way the server will replay them.
+ */
+export type GardenRules = {
+  bamboo_per_point: number;
+  refund_ratio: number;
+  max_items: number;
+  min_scale: number;
+  max_scale: number;
+  idle_hours: number;
+  recovery_sessions: number;
+  /** The chest: each rarity's share of the drops. */
+  drop_rates: Partial<Record<Rarity, number>>;
+  /** Days in a row that earn a chest. */
+  streak_days: number;
+  /** A day counts with this many practices without a mistake… */
+  streak_perfect: number;
+  /** …or this many at `streak_half_ratio` or better. */
+  streak_half_sessions: number;
+  streak_half_ratio: number;
+  /** Shorter practices do not count towards the streak. */
+  streak_min_questions: number;
+  /** Right answers in a row multiply what practice pays (`offline/payout.ts`)… */
+  combo_tiers: ComboTier[];
+  /** …and wrong ones cost bamboo, `miss_penalty_step` more each in a row, up to the max. */
+  miss_penalty: number;
+  miss_penalty_step: number;
+  miss_penalty_max: number;
+  /**
+   * The chest each finished practice gives (`data/chests.json`, `for_practice`),
+   * so the results can say so before the practice has synced. Null or missing:
+   * none is given.
+   */
+  practice_chest?: PracticeChest | null;
+};
+
+/**
+ * The chest given for practice: one for every practice of at least
+ * `streak_min_questions` questions with at least `min_ratio` of the points.
+ */
+export type PracticeChest = {
+  id: string;
+  /** Name per language. */
+  name: Record<string, string>;
+  min_ratio: number;
+  /** How many of each kind it drops: `items`, `cards`. */
+  drops?: { items?: number; cards?: number };
+};
+
+/** From `at` right answers in a row, each pays `multiplier` × a point. */
+export type ComboTier = { at: number; multiplier: number };
+
+/** The practices on one local day that count towards the streak. */
+export type StreakDay = {
+  /** The learner's local date, YYYY-MM-DD. */
+  day: string;
+  perfect: number;
+  qualifying: number;
+};
+
 export type GardenState = {
   bamboo: number;
   ground: Ground;
   items: GardenItem[];
   care: GardenCare;
   grounds: Ground[];
+  /** Items owned but not in the scene, by plant id. Missing on an old copy. */
+  inventory?: Record<string, number>;
+  /** Chests earned and not opened yet. */
+  chests?: number;
+  /** Chests of other kinds given and not opened yet, by chest id. */
+  owned_chests?: Record<string, number>;
+  /** Recent days with streak practice, oldest first. */
+  streak_days?: StreakDay[];
+};
+
+// --- statistics ------------------------------------------------------------
+/** Mirrors backend/app/schemas/stats.py. */
+export type KanjiStatus = 'weak' | 'learning' | 'strong' | 'few';
+export type StudentFlag = 'inactive' | 'low' | 'dropping';
+export type MistakeKind =
+  | 'other_reading'
+  | 'dakuten'
+  | 'small_tsu'
+  | 'long_vowel'
+  | 'small_kana'
+  | 'wrong_kana'
+  | 'blank'
+  | 'wrong'
+  | 'shared_kanji'
+  | 'same_reading'
+  | 'other_choice';
+
+export type StatsThresholds = {
+  min_answers: number;
+  weak: number;
+  strong: number;
+  revisit_share: number;
+  min_student_answers: number;
+  /** An example or a mix-up is listed from this many repeats on. */
+  min_repeats: number;
+  inactive_days: number;
+  trend_days: number;
+};
+
+export type StatsTotals = {
+  answers: number;
+  accuracy: number | null;
+  active_days: number;
+  sessions: number;
+  kanji: number;
+  words: number;
+  streak: number | null;
+};
+
+export type SeriesPoint = { start: string; answers: number; accuracy: number | null };
+export type ModeStat = { mode: string; answers: number; accuracy: number | null };
+
+export type KanjiStat = {
+  kanji: string;
+  answers: number;
+  accuracy: number;
+  blamed: number;
+  status: KanjiStatus;
+  last_at: string;
+  mistakes: Record<string, number>;
+  students: number;
+  struggling: number;
+  lesson: string | null;
+};
+
+export type WordStat = {
+  key: string;
+  word: string;
+  reading: string;
+  meaning: string;
+  kanji: string[];
+  answers: number;
+  accuracy: number;
+  status: KanjiStatus;
+  typical_wrong: string | null;
+  typical_wrong_count: number;
+};
+
+export type MistakeExample = { word: string; expected: string; given: string; count: number };
+export type MistakeStat = { kind: MistakeKind; count: number; students: number; examples: MistakeExample[] };
+export type Confusion = {
+  word: string;
+  confused_with: string;
+  count: number;
+  kind: MistakeKind;
+  students: number;
+};
+
+export type LessonStat = {
+  key: string;
+  name: string;
+  position: number;
+  kanji_count: number;
+  practised: number;
+  answers: number;
+  accuracy: number | null;
+  weak: number;
+};
+
+export type StudentRow = {
+  student_id: string;
+  display_name: string;
+  username: string;
+  joined_at: string;
+  answers: number;
+  accuracy: number | null;
+  active_days: number;
+  last_at: string | null;
+  recent_accuracy: number | null;
+  previous_accuracy: number | null;
+  weak_kanji: number;
+  flags: StudentFlag[];
+};
+
+export type StatsReport = {
+  subject: {
+    kind: 'me' | 'student' | 'classroom';
+    id: string;
+    name: string;
+    joined_at: string | null;
+    member_count: number | null;
+  };
+  scope: { days: number | null; since: string | null; deck_id: string | null; deck_title: string | null };
+  thresholds: StatsThresholds;
+  totals: StatsTotals;
+  bucket: 'day' | 'week';
+  series: SeriesPoint[];
+  modes: ModeStat[];
+  kanji: KanjiStat[];
+  words: WordStat[];
+  mistakes: MistakeStat[];
+  confusions: Confusion[];
+  lessons: LessonStat[];
+  students: StudentRow[] | null;
+  revisit: string[] | null;
+};
+
+export type QuestionStat = {
+  question_id: string;
+  position: number;
+  prompt: string;
+  answer_type: 'choice' | 'text';
+  points: number;
+  answer: string;
+  answers: number;
+  average: number | null;
+  full_rate: number | null;
+  wrong_answers: { given: string; count: number }[];
+  kanji: string[];
+};
+
+export type TestStats = {
+  test_id: string;
+  title: string;
+  submissions: number;
+  students: number;
+  questions: QuestionStat[];
 };

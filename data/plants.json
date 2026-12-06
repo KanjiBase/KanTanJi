@@ -1,164 +1,230 @@
-[
-  {
-    "id": "bamboo_shoot",
-    "name": "Bamboo shoot",
-    "name_ja": "竹の子",
-    "emoji": "🎋",
-    "cost": 10,
-    "category": "plants",
-    "description": "Where every garden starts."
+{
+  "drop_rates": {
+    "common": 0.6,
+    "rare": 0.27,
+    "epic": 0.1,
+    "legendary": 0.03
   },
-  {
-    "id": "moss",
-    "name": "Moss patch",
-    "name_ja": "苔",
-    "emoji": "🌿",
-    "cost": 15,
-    "category": "plants",
-    "description": "Soft green ground cover."
-  },
-  {
-    "id": "iris",
-    "name": "Iris",
-    "name_ja": "菖蒲",
-    "emoji": "🌷",
-    "cost": 30,
-    "category": "plants",
-    "description": "Blooms at the start of summer."
-  },
-  {
-    "id": "pine",
-    "name": "Pine",
-    "name_ja": "松",
-    "emoji": "🌲",
-    "cost": 45,
-    "category": "plants",
-    "description": "Evergreen and formal."
-  },
-  {
-    "id": "maple",
-    "name": "Maple",
-    "name_ja": "紅葉",
-    "emoji": "🍁",
-    "cost": 55,
-    "category": "plants",
-    "description": "Autumn colour in one tree."
-  },
-  {
-    "id": "sakura",
-    "name": "Cherry tree",
-    "name_ja": "桜",
-    "emoji": "🌸",
-    "cost": 80,
-    "category": "plants",
-    "description": "Blossoms worth a hanami party."
-  },
-  {
-    "id": "pond",
-    "name": "Pond",
-    "name_ja": "池",
-    "emoji": "🌊",
-    "cost": 35,
-    "category": "water",
-    "description": "A patch of still water. Put things on top of it."
-  },
-  {
-    "id": "lotus",
-    "name": "Lotus",
-    "name_ja": "蓮",
-    "emoji": "🪷",
-    "cost": 40,
-    "category": "water",
-    "description": "Pads and a bloom. Floats best on a pond."
-  },
-  {
-    "id": "stone",
-    "name": "Stone",
-    "name_ja": "石",
-    "emoji": "🪨",
-    "cost": 12,
-    "category": "decor",
-    "description": "The essential rock garden element."
-  },
-  {
-    "id": "lantern",
-    "name": "Stone lantern",
-    "name_ja": "灯籠",
-    "emoji": "🏮",
-    "cost": 50,
-    "category": "decor",
-    "description": "Lights the path at dusk."
-  },
-  {
-    "id": "kadomatsu",
-    "name": "Kadomatsu",
-    "name_ja": "門松",
-    "emoji": "🎍",
-    "cost": 90,
-    "category": "decor",
-    "description": "New Year decoration of pine and bamboo."
-  },
-  {
-    "id": "torii",
-    "name": "Torii gate",
-    "name_ja": "鳥居",
-    "emoji": "⛩️",
-    "cost": 140,
-    "category": "decor",
-    "description": "Marks the entrance to sacred ground."
-  },
-  {
-    "id": "sparrow",
-    "name": "Sparrow",
-    "name_ja": "雀",
-    "emoji": "🐦",
-    "cost": 25,
-    "category": "animals",
-    "description": "Hops about and never sits still for long."
-  },
-  {
-    "id": "frog",
-    "name": "Frog",
-    "name_ja": "蛙",
-    "emoji": "🐸",
-    "cost": 30,
-    "category": "animals",
-    "description": "Happiest on a lily pad."
-  },
-  {
-    "id": "dragonfly",
-    "name": "Dragonfly",
-    "name_ja": "蜻蛉",
-    "emoji": "🪰",
-    "cost": 35,
-    "category": "animals",
-    "description": "Hovers over the water all summer."
-  },
-  {
-    "id": "koi",
-    "name": "Koi",
-    "name_ja": "鯉",
-    "emoji": "🐟",
-    "cost": 70,
-    "category": "animals",
-    "description": "Carp for your pond. Place one on the water."
-  },
-  {
-    "id": "cat",
-    "name": "Cat",
-    "name_ja": "猫",
-    "emoji": "🐈",
-    "cost": 85,
-    "category": "animals",
-    "description": "Will sit exactly where you did not plan."
-  },
-  {
-    "id": "deer",
-    "name": "Sika deer",
-    "name_ja": "鹿",
-    "emoji": "🦌",
-    "cost": 120,
-    "category": "animals",
-    "description": "Wandered in from Nara and stayed."
-  }
-]
+  "plants": [
+    {
+      "id": "bamboo_shoot",
+      "name": "Bamboo shoot",
+      "name_ja": "竹の子",
+      "emoji": "🎋",
+      "cost": 10,
+      "rarity": "common",
+      "category": "plants",
+      "description": "Where every garden starts."
+    },
+    {
+      "id": "bamboo",
+      "name": "Bamboo",
+      "name_ja": "竹",
+      "emoji": "🎋",
+      "cost": 50,
+      "rarity": "rare",
+      "category": "plants",
+      "description": "What the shoot becomes: a grove of tall culms."
+    },
+    {
+      "id": "moss",
+      "name": "Moss patch",
+      "name_ja": "苔",
+      "emoji": "🌿",
+      "cost": 15,
+      "rarity": "common",
+      "category": "plants",
+      "description": "Soft green ground cover."
+    },
+    {
+      "id": "iris",
+      "name": "Iris",
+      "name_ja": "菖蒲",
+      "emoji": "🌷",
+      "cost": 30,
+      "rarity": "common",
+      "category": "plants",
+      "description": "Blooms at the start of summer."
+    },
+    {
+      "id": "pine",
+      "name": "Pine",
+      "name_ja": "松",
+      "emoji": "🌲",
+      "cost": 45,
+      "rarity": "rare",
+      "category": "plants",
+      "description": "Evergreen and formal."
+    },
+    {
+      "id": "maple",
+      "name": "Maple",
+      "name_ja": "紅葉",
+      "emoji": "🍁",
+      "cost": 55,
+      "rarity": "rare",
+      "category": "plants",
+      "description": "Autumn colour in one tree."
+    },
+    {
+      "id": "sakura",
+      "name": "Cherry tree",
+      "name_ja": "桜",
+      "emoji": "🌸",
+      "cost": 80,
+      "rarity": "epic",
+      "category": "plants",
+      "description": "Blossoms worth a hanami party."
+    },
+    {
+      "id": "pond",
+      "name": "Pond",
+      "name_ja": "池",
+      "emoji": "🌊",
+      "cost": 35,
+      "rarity": "rare",
+      "category": "water",
+      "description": "A patch of still water. Put things on top of it."
+    },
+    {
+      "id": "lotus",
+      "name": "Lotus",
+      "name_ja": "蓮",
+      "emoji": "🪷",
+      "cost": 40,
+      "rarity": "rare",
+      "category": "water",
+      "description": "Pads and a bloom. Floats best on a pond."
+    },
+    {
+      "id": "waterfall",
+      "name": "Waterfall",
+      "name_ja": "滝",
+      "emoji": "🏞️",
+      "cost": 95,
+      "rarity": "epic",
+      "category": "water",
+      "description": "Water pouring through the rocks into a pool of its own."
+    },
+    {
+      "id": "stone",
+      "name": "Stone",
+      "name_ja": "石",
+      "emoji": "🪨",
+      "cost": 12,
+      "rarity": "common",
+      "category": "decor",
+      "description": "The essential rock garden element."
+    },
+    {
+      "id": "lantern",
+      "name": "Stone lantern",
+      "name_ja": "灯籠",
+      "emoji": "🏮",
+      "cost": 50,
+      "rarity": "rare",
+      "category": "decor",
+      "description": "Lights the path at dusk."
+    },
+    {
+      "id": "kadomatsu",
+      "name": "Kadomatsu",
+      "name_ja": "門松",
+      "emoji": "🎍",
+      "cost": 90,
+      "rarity": "epic",
+      "category": "decor",
+      "description": "New Year decoration of pine and bamboo."
+    },
+    {
+      "id": "torii",
+      "name": "Torii gate",
+      "name_ja": "鳥居",
+      "emoji": "⛩️",
+      "cost": 140,
+      "rarity": "legendary",
+      "category": "decor",
+      "description": "Marks the entrance to sacred ground."
+    },
+    {
+      "id": "sparrow",
+      "name": "Sparrow",
+      "name_ja": "雀",
+      "emoji": "🐦",
+      "cost": 25,
+      "rarity": "common",
+      "category": "animals",
+      "description": "Hops about and never sits still for long."
+    },
+    {
+      "id": "frog",
+      "name": "Frog",
+      "name_ja": "蛙",
+      "emoji": "🐸",
+      "cost": 30,
+      "rarity": "common",
+      "category": "animals",
+      "description": "Happiest on a lily pad."
+    },
+    {
+      "id": "dragonfly",
+      "name": "Dragonfly",
+      "name_ja": "蜻蛉",
+      "emoji": "🪰",
+      "cost": 35,
+      "rarity": "rare",
+      "category": "animals",
+      "description": "Hovers over the water all summer."
+    },
+    {
+      "id": "koi",
+      "name": "Koi",
+      "name_ja": "鯉",
+      "emoji": "🐟",
+      "cost": 70,
+      "rarity": "epic",
+      "category": "animals",
+      "description": "Carp for your pond. Place one on the water."
+    },
+    {
+      "id": "cat",
+      "name": "Cat",
+      "name_ja": "猫",
+      "emoji": "🐈",
+      "cost": 85,
+      "rarity": "epic",
+      "category": "animals",
+      "description": "Will sit exactly where you did not plan."
+    },
+    {
+      "id": "dog",
+      "name": "Dog",
+      "name_ja": "犬",
+      "emoji": "🐕",
+      "cost": 80,
+      "rarity": "epic",
+      "category": "animals",
+      "description": "A shiba, sitting very straight and very pleased with itself."
+    },
+    {
+      "id": "deer",
+      "name": "Sika deer",
+      "name_ja": "鹿",
+      "emoji": "🦌",
+      "cost": 120,
+      "rarity": "legendary",
+      "category": "animals",
+      "description": "Wandered in from Nara and stayed."
+    },
+    {
+      "id": "panda",
+      "name": "Panda",
+      "name_ja": "パンダ",
+      "emoji": "🐼",
+      "cost": 150,
+      "rarity": "legendary",
+      "category": "animals",
+      "description": "Came for the bamboo. Stayed for the bamboo."
+    }
+  ]
+}

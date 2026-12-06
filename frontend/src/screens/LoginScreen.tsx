@@ -89,7 +89,6 @@ export default function LoginScreen() {
               autoCorrect={false}
               autoComplete="username"
               textContentType="username"
-              placeholder="demo"
               editable={!submitting}
             />
 
@@ -158,7 +157,6 @@ export default function LoginScreen() {
             </Text>
           </Pressable>
 
-          {mode === 'login' ? <Banner>{t('login.demoHint')}</Banner> : null}
         </View>
       </Card>
     </Screen>

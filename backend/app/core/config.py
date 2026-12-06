@@ -7,6 +7,7 @@ Docker image is pointed at its Postgres service.
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, PostgresDsn, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -38,10 +39,36 @@ class Settings(BaseSettings):
     db_max_overflow: int = 10
 
     # --- seed data -------------------------------------------------------
-    #: JSON that ships with the app. Imported into an empty database on start-up
-    #: and usable at any time through the import/export endpoints and CLI.
+    #: Data that ships with the app: the garden catalogue (``plants.json``) and
+    #: the shared test fixtures. The *library* is not here — it comes from
+    #: KanjiBase.
     data_dir: Path = PROJECT_ROOT / "data"
     seed_on_startup: bool = True
+
+    # --- the library ------------------------------------------------------
+    #: The shared library is synced from KanjiBase, and only from there
+    #: (``app.services.library_sync``). Off only for the test suites, which run
+    #: a sync of their own against an in-process KanjiBase.
+    library_sync_enabled: bool = True
+    #: What the library follows: ``latest``, every merged change (built from
+    #: KanjiBase's latest data, ``app.services.kanjibase_latest``), or
+    #: ``release``, only what KanjiBase has tagged as a release.
+    kanjibase_follow: Literal["latest", "release"] = "latest"
+    #: KanjiBase's API. The default is the same server process, where the
+    #: combined ``server.py`` mounts it at ``/db``.
+    kanjibase_url: str = "http://localhost:8000/db/api/v1"
+    #: How often to look for a new KanjiBase merge (or release), in seconds.
+    kanjibase_poll_seconds: int = 900
+    #: Wait this long after start-up before the first sync, so the server is
+    #: already answering when it calls KanjiBase in the same process.
+    kanjibase_start_delay_seconds: float = 10.0
+    #: With ``kanjibase_follow = "release"`` only: only take content from a
+    #: tagged release. Off, unreleased data is synced while nothing has been
+    #: released yet (handy for a fresh development setup).
+    kanjibase_require_release: bool = True
+    #: Which language's meaning fills the single ``imi`` column that older
+    #: clients, the export and the Reader read. KanjiBase's primary language.
+    library_primary_language: str = "cs"
 
     # --- auth ------------------------------------------------------------
     secret_key: str = "dev-only-secret-change-me"
@@ -71,6 +98,15 @@ class Settings(BaseSettings):
     garden_refund_ratio: float = 0.5
     #: Bamboo awarded per point scored in a practice exercise.
     bamboo_per_point: int = 10
+    #: Right answers in a row multiply what practice pays: ``(in a row,
+    #: multiplier)``. As JSON in the environment: ``[[3, 1.5], [6, 2], [10, 3]]``.
+    combo_tiers: list[tuple[int, float]] = [(3, 1.5), (6, 2.0), (10, 3.0)]
+    #: A wrong answer in practice costs this much bamboo, ``miss_penalty_step``
+    #: more for each further one in a row, up to ``miss_penalty_max``. A cap
+    #: equal to the first penalty makes it flat; 0 turns penalties off.
+    miss_penalty: int = 5
+    miss_penalty_step: int = 5
+    miss_penalty_max: int = 15
     #: Scenes are free-placement, so a cap replaces the old 8×8 tile limit.
     garden_max_items: int = 120
     #: How small and how large a single item may be drawn.
@@ -80,6 +116,25 @@ class Settings(BaseSettings):
     garden_idle_hours: int = 48
     #: Finished practice sessions needed to bring a neglected garden back.
     garden_recovery_sessions: int = 3
+
+    # --- streak chests -----------------------------------------------------
+    #: Days of practice in a row that earn a chest (and again every as many).
+    streak_days: int = 7
+    #: A day counts once this many practices were finished without a mistake…
+    streak_perfect_sessions: int = 1
+    #: …or once this many were finished at ``streak_half_ratio`` or better.
+    streak_half_sessions: int = 3
+    streak_half_ratio: float = 0.5
+    #: Practices shorter than this do not count, so a one-question round cannot
+    #: keep a streak alive. 1 turns the guard off.
+    streak_min_questions: int = 5
+    #: How many recent practised days the garden sends the device.
+    streak_history_days: int = 21
+
+    # --- collectible cards ---------------------------------------------------
+    #: Copies of one card at one rarity that combine into one copy at the next
+    #: rarity. At least 2.
+    card_combine_count: int = 3
 
     # --- text analyser ---------------------------------------------------
     max_analyze_length: int = 5000
@@ -98,12 +153,13 @@ class Settings(BaseSettings):
         return value
 
     @property
-    def decks_dir(self) -> Path:
-        return self.data_dir / "decks"
-
-    @property
     def plants_path(self) -> Path:
         return self.data_dir / "plants.json"
+
+    @property
+    def chests_path(self) -> Path:
+        """The kinds of chest: what each drops, and what it costs."""
+        return self.data_dir / "chests.json"
 
     @property
     def sync_database_url(self) -> str:

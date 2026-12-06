@@ -2,11 +2,23 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.models.garden import Garden, GardenCare, GardenItem, Ground, Plant
+from app.models.garden import (
+    Garden,
+    GardenCare,
+    GardenItem,
+    GardenRules,
+    Ground,
+    Plant,
+    Rarity,
+    StreakDay,
+)
 
 
 class ShopResponse(BaseModel):
     plants: list[Plant]
+    #: How the shop and the care mechanic count, for a device that runs them
+    #: offline. Optional only so an older client ignoring it stays valid.
+    rules: GardenRules | None = None
 
 
 class GardenResponse(BaseModel):
@@ -16,6 +28,14 @@ class GardenResponse(BaseModel):
     care: GardenCare
     #: Every surface the client may offer, so the picker is not hard-coded there.
     grounds: list[Ground] = list(Ground)
+    #: Items owned but not in the scene, by plant id.
+    inventory: dict[str, int] = {}
+    #: Chests earned and not opened yet.
+    chests: int = 0
+    #: Chests of other kinds given and not opened yet, by chest id.
+    owned_chests: dict[str, int] = {}
+    #: Recent days with streak practice, oldest first.
+    streak_days: list[StreakDay] = []
 
     @classmethod
     def from_garden(cls, garden: Garden) -> "GardenResponse":
@@ -24,6 +44,10 @@ class GardenResponse(BaseModel):
             ground=garden.ground,
             items=garden.items,
             care=garden.care,
+            inventory=garden.inventory,
+            chests=garden.chests,
+            owned_chests=garden.owned_chests,
+            streak_days=garden.streak_days,
         )
 
 
@@ -33,6 +57,8 @@ class PlaceItemRequest(BaseModel):
     x: float = Field(ge=0.0, le=1.0)
     y: float = Field(ge=0.0, le=1.0)
     scale: float | None = Field(default=None, gt=0.0)
+    #: Place one from the inventory, for free, rather than buying it.
+    from_inventory: bool = False
 
 
 class UpdateItemRequest(BaseModel):
@@ -53,3 +79,109 @@ class UpdateItemRequest(BaseModel):
 
 class GroundRequest(BaseModel):
     ground: Ground
+
+
+class CardPublic(BaseModel):
+    """A collectible card, and what the user owns of it."""
+
+    #: ``<kind>:<key>``, e.g. ``kanji:一``.
+    id: str
+    kind: str
+    #: What the card shows large: the kanji.
+    face: str
+    meanings: dict[str, str] = {}
+    onyomi: list[str] = []
+    kunyomi: list[str] = []
+    #: The set it belongs to (the first course teaching the kanji).
+    set: str | None = None
+    #: Still dropping from chests.
+    in_pool: bool = True
+    #: Copies owned per rarity; only rarities with at least one.
+    owned: dict[Rarity, int] = {}
+
+    @classmethod
+    def of(cls, card, owned: dict | None = None) -> "CardPublic":
+        return cls(
+            id=card.id,
+            kind=card.kind,
+            face=card.face,
+            meanings=card.meanings,
+            onyomi=card.onyomi,
+            kunyomi=card.kunyomi,
+            set=card.set,
+            in_pool=card.in_pool,
+            owned=owned or {},
+        )
+
+
+class CardDropPublic(BaseModel):
+    card: CardPublic
+    rarity: Rarity
+    #: The first copy of this card the user has.
+    new: bool
+
+
+class ChestResponse(BaseModel):
+    """An opened chest: what it dropped, and the garden with it on the shelf.
+
+    ``plant`` and ``rarity`` are the first garden item, kept for clients from
+    before chests could drop several things (and cards); null for a chest
+    that drops no item.
+    """
+
+    chest: str = "streak"
+    plant: Plant | None = None
+    rarity: Rarity | None = None
+    items: list[Plant] = []
+    cards: list[CardDropPublic] = []
+    garden: GardenResponse
+
+
+class ChestTypePublic(BaseModel):
+    id: str
+    #: Name per language.
+    name: dict[str, str]
+    #: Opened from the chests a streak earns, rather than bought.
+    earned: bool
+    #: Bamboo; null for a chest that cannot be bought.
+    cost: int | None
+    #: How many of each kind come out: ``items``, ``cards``.
+    drops: dict[str, int]
+    #: The odds per rarity it rolls with.
+    drop_rates: dict[Rarity, float]
+    #: Given for every finished practice with at least this share of the
+    #: points; null for a chest that is not given for practice.
+    practice_min_ratio: float | None = None
+
+
+class ChestListResponse(BaseModel):
+    chests: list[ChestTypePublic]
+    #: Earned chests waiting to be opened.
+    earned: int
+    #: Chests of other kinds given and not opened yet, by chest id.
+    owned: dict[str, int] = {}
+    bamboo: int
+
+
+class CollectionResponse(BaseModel):
+    #: Every card there is to collect (the pool), then any owned card that has
+    #: left it.
+    cards: list[CardPublic]
+    #: Cards in the pool, and how many of them the user has.
+    total: int
+    collected: int
+    #: Copies of one rarity that combine into one of the next.
+    combine_count: int
+    #: Every rarity, from the most common.
+    rarities: list[Rarity] = list(Rarity)
+
+
+class CombineRequest(BaseModel):
+    card_id: str = Field(min_length=3, max_length=64)
+    rarity: Rarity
+
+
+class CombineResponse(BaseModel):
+    card: CardPublic
+    #: The rarity of the copy that was made.
+    made: Rarity

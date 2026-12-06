@@ -34,7 +34,9 @@
           }
         }
       ],
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-sqlite",
+      "expo-font"
     ]
   }
 }

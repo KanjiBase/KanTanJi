@@ -1,0 +1,4518 @@
+{
+ "_comment": "Shared cases for the distractor rule: backend/app/services/generators/similarity.py and frontend/src/offline/similarity.ts must both reproduce them. Words are the sample course (kanjibase/data/samples/elementary-1-80.json, Czech meanings); 'picks' run pick_distractors over all of them with the jitter off. Regenerate from the Python side when the rule changes on purpose.",
+ "words": [
+  {
+   "id": "w0",
+   "surface": "一",
+   "reading": "いち",
+   "meaning": "jedna",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w1",
+   "surface": "一つ",
+   "reading": "ひとつ",
+   "meaning": "jedna (věc)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w2",
+   "surface": "一日",
+   "reading": "いちにち",
+   "meaning": "jeden den",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w3",
+   "surface": "一日",
+   "reading": "ついたち",
+   "meaning": "prvního (v měsíci)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w4",
+   "surface": "一月",
+   "reading": "いちがつ",
+   "meaning": "leden",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w5",
+   "surface": "一人",
+   "reading": "ひとり",
+   "meaning": "jeden člověk, sám",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w6",
+   "surface": "一生",
+   "reading": "いっしょう",
+   "meaning": "celý život",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w7",
+   "surface": "一口",
+   "reading": "ひとくち",
+   "meaning": "jedno sousto",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w8",
+   "surface": "一年生",
+   "reading": "いちねんせい",
+   "meaning": "student prvního ročníku, prvák",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w9",
+   "surface": "二",
+   "reading": "に",
+   "meaning": "dva",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w10",
+   "surface": "二つ",
+   "reading": "ふたつ",
+   "meaning": "dvě (věci)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w11",
+   "surface": "二日",
+   "reading": "ふつか",
+   "meaning": "dva dny, druhého (v měsíci)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w12",
+   "surface": "二月",
+   "reading": "にがつ",
+   "meaning": "únor",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w13",
+   "surface": "二人",
+   "reading": "ふたり",
+   "meaning": "dva lidé",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w14",
+   "surface": "二年生",
+   "reading": "にねんせい",
+   "meaning": "student druhého ročníku, druhák",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w15",
+   "surface": "三",
+   "reading": "さん",
+   "meaning": "tři",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w16",
+   "surface": "三つ",
+   "reading": "みっつ",
+   "meaning": "tři (věci)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w17",
+   "surface": "三日",
+   "reading": "みっか",
+   "meaning": "tři dny, třetího (v měsíci)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w18",
+   "surface": "三月",
+   "reading": "さんがつ",
+   "meaning": "březen",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w19",
+   "surface": "三人",
+   "reading": "さんにん",
+   "meaning": "tři lidé",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w20",
+   "surface": "四",
+   "reading": "よん",
+   "meaning": "čtyři",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w21",
+   "surface": "四つ",
+   "reading": "よっつ",
+   "meaning": "čtyři (věci)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w22",
+   "surface": "四日",
+   "reading": "よっか",
+   "meaning": "čtyři dny, čtvrtého (v měsíci)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w23",
+   "surface": "四月",
+   "reading": "しがつ",
+   "meaning": "duben",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w24",
+   "surface": "四人",
+   "reading": "よにん",
+   "meaning": "čtyři lidé",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w25",
+   "surface": "四国",
+   "reading": "しこく",
+   "meaning": "ostrov Šikoku",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w26",
+   "surface": "四角",
+   "reading": "しかく",
+   "meaning": "čtverec",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w27",
+   "surface": "四季",
+   "reading": "しき",
+   "meaning": "čtyři roční období",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w28",
+   "surface": "四つ葉",
+   "reading": "よつば",
+   "meaning": "čtyřlístek",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w29",
+   "surface": "五",
+   "reading": "ご",
+   "meaning": "pět",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w30",
+   "surface": "五つ",
+   "reading": "いつつ",
+   "meaning": "pět (věcí)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w31",
+   "surface": "五日",
+   "reading": "いつか",
+   "meaning": "pět dní, pátého (v měsíci)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w32",
+   "surface": "五月",
+   "reading": "ごがつ",
+   "meaning": "květen",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w33",
+   "surface": "五人",
+   "reading": "ごにん",
+   "meaning": "pět lidí",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w34",
+   "surface": "六",
+   "reading": "ろく",
+   "meaning": "šest",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w35",
+   "surface": "六つ",
+   "reading": "むっつ",
+   "meaning": "šest (věcí)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w36",
+   "surface": "六日",
+   "reading": "むいか",
+   "meaning": "šest dní, šestého (v měsíci)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w37",
+   "surface": "六月",
+   "reading": "ろくがつ",
+   "meaning": "červen",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w38",
+   "surface": "六人",
+   "reading": "ろくにん",
+   "meaning": "šest lidí",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w39",
+   "surface": "六本木",
+   "reading": "ろっぽんぎ",
+   "meaning": "Roppongi - čtvrť v Tokiu",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w40",
+   "surface": "七",
+   "reading": "なな",
+   "meaning": "sedm",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w41",
+   "surface": "七つ",
+   "reading": "ななつ",
+   "meaning": "sedm (věcí)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w42",
+   "surface": "七日",
+   "reading": "なのか",
+   "meaning": "sedm dní, sedmého (v měsíci)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w43",
+   "surface": "七月",
+   "reading": "しちがつ",
+   "meaning": "červenec",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w44",
+   "surface": "七人",
+   "reading": "しちにん",
+   "meaning": "sedm lidí",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w45",
+   "surface": "七夕",
+   "reading": "たなばた",
+   "meaning": "Tanabata",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w46",
+   "surface": "八",
+   "reading": "はち",
+   "meaning": "osm",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w47",
+   "surface": "八つ",
+   "reading": "やっつ",
+   "meaning": "osm (věcí)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w48",
+   "surface": "八日",
+   "reading": "ようか",
+   "meaning": "osm dní, osmého (v měsíci)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w49",
+   "surface": "八月",
+   "reading": "はちがつ",
+   "meaning": "srpen",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w50",
+   "surface": "八人",
+   "reading": "はちにん",
+   "meaning": "osm lidí",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w51",
+   "surface": "八百屋",
+   "reading": "やおや",
+   "meaning": "zelinář, zelinářství",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w52",
+   "surface": "尺八",
+   "reading": "しゃくはち",
+   "meaning": "šakuhači (hudební nástroj)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w53",
+   "surface": "九",
+   "reading": "きゅう",
+   "meaning": "devět",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w54",
+   "surface": "九つ",
+   "reading": "ここのつ",
+   "meaning": "devět (věcí)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w55",
+   "surface": "九日",
+   "reading": "ここのか",
+   "meaning": "devět dní, devátého (v měsíci)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w56",
+   "surface": "九月",
+   "reading": "くがつ",
+   "meaning": "září",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w57",
+   "surface": "九人",
+   "reading": "きゅうにん",
+   "meaning": "devět lidí",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w58",
+   "surface": "九州",
+   "reading": "きゅうしゅう",
+   "meaning": "Kjúšú (ostrov)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w59",
+   "surface": "十",
+   "reading": "じゅう",
+   "meaning": "deset",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w60",
+   "surface": "十",
+   "reading": "とお",
+   "meaning": "deset (věcí)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w61",
+   "surface": "十日",
+   "reading": "とおか",
+   "meaning": "deset dní, desátého (v měsíci)",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w62",
+   "surface": "十月",
+   "reading": "じゅうがつ",
+   "meaning": "říjen",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w63",
+   "surface": "十人",
+   "reading": "じゅうにん",
+   "meaning": "deset lidí",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w64",
+   "surface": "十分",
+   "reading": "じゅっぷん",
+   "meaning": "deset minut",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w65",
+   "surface": "十分",
+   "reading": "じゅうぶん",
+   "meaning": "dostatek, dost",
+   "labels": [],
+   "lesson": "1"
+  },
+  {
+   "id": "w66",
+   "surface": "百",
+   "reading": "ひゃく",
+   "meaning": "sto",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w67",
+   "surface": "三百",
+   "reading": "さんびゃく",
+   "meaning": "tři sta",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w68",
+   "surface": "六百",
+   "reading": "ろっぴゃく",
+   "meaning": "šest set",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w69",
+   "surface": "八百",
+   "reading": "はっぴゃく",
+   "meaning": "osm set",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w70",
+   "surface": "八百屋",
+   "reading": "やおや",
+   "meaning": "zelinář, zelinářství",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w71",
+   "surface": "千",
+   "reading": "せん",
+   "meaning": "tisíc",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w72",
+   "surface": "三千",
+   "reading": "さんぜん",
+   "meaning": "tři tisíce",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w73",
+   "surface": "六千",
+   "reading": "ろくせん",
+   "meaning": "šest tisíc",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w74",
+   "surface": "八千",
+   "reading": "はっせん",
+   "meaning": "osm tisíc",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w75",
+   "surface": "上",
+   "reading": "うえ",
+   "meaning": "nahoře, na; vrchol",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w76",
+   "surface": "年上",
+   "reading": "としうえ",
+   "meaning": "starší (věkem)",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w77",
+   "surface": "上がる",
+   "reading": "あがる",
+   "meaning": "jít nahoru, stoupat",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w78",
+   "surface": "上げる",
+   "reading": "あげる",
+   "meaning": "zvednout, zvýšit (např. hlas); dát (v kandži spíše vzácně)",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w79",
+   "surface": "上る",
+   "reading": "のぼる",
+   "meaning": "lézt, šplhat",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w80",
+   "surface": "目上",
+   "reading": "めうえ",
+   "meaning": "výše postavený (člověk), nadřízený",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w81",
+   "surface": "村上",
+   "reading": "むらかみ",
+   "meaning": "Murakami (příjmení)",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w82",
+   "surface": "以上",
+   "reading": "いじょう",
+   "meaning": "více než, nad",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w83",
+   "surface": "上手",
+   "reading": "じょうず",
+   "meaning": "zručný, šikovný (v něčem)",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w84",
+   "surface": "上着",
+   "reading": "うわぎ",
+   "meaning": "kabát, bunda",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w85",
+   "surface": "下",
+   "reading": "した",
+   "meaning": "dole, pod",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w86",
+   "surface": "川下",
+   "reading": "かわしも",
+   "meaning": "spodní tok řeky",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w87",
+   "surface": "川下",
+   "reading": "かわした",
+   "meaning": "Kawašita (jap. příjmení)",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w88",
+   "surface": "下がる",
+   "reading": "さがる",
+   "meaning": "klesat, ustoupit",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w89",
+   "surface": "下げる",
+   "reading": "さげる",
+   "meaning": "snížit",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w90",
+   "surface": "下さい",
+   "reading": "ください",
+   "meaning": "dejte mi prosím",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w91",
+   "surface": "地下鉄",
+   "reading": "ちかてつ",
+   "meaning": "metro",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w92",
+   "surface": "上下",
+   "reading": "じょうげ",
+   "meaning": "nahoru a dolu",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w93",
+   "surface": "下水",
+   "reading": "げすい",
+   "meaning": "odpadní voda, “odpad” (trubky na odpadní vodu)",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w94",
+   "surface": "目下",
+   "reading": "めした",
+   "meaning": "níž postavený (člověk), podřízený",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w95",
+   "surface": "左",
+   "reading": "ひだり",
+   "meaning": "vlevo",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w96",
+   "surface": "左手",
+   "reading": "ひだりて",
+   "meaning": "levá ruka",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w97",
+   "surface": "左右",
+   "reading": "さゆう",
+   "meaning": "nalevo i napravo; ovlivnit",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w98",
+   "surface": "左折",
+   "reading": "させつ",
+   "meaning": "zabočení doleva",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w99",
+   "surface": "右",
+   "reading": "みぎ",
+   "meaning": "vpravo",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w100",
+   "surface": "右手",
+   "reading": "みぎて",
+   "meaning": "pravá ruka",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w101",
+   "surface": "左右",
+   "reading": "さゆう",
+   "meaning": "nalevo i napravo; ovlivnit",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w102",
+   "surface": "右折",
+   "reading": "うせつ",
+   "meaning": "zabočení doprava",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w103",
+   "surface": "中",
+   "reading": "なか",
+   "meaning": "uvnitř",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w104",
+   "surface": "田中",
+   "reading": "たなか",
+   "meaning": "Tanaka (běžné jap. příjmení)",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w105",
+   "surface": "中国",
+   "reading": "ちゅうごく",
+   "meaning": "Čína",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w106",
+   "surface": "中学校",
+   "reading": "ちゅうがっこう",
+   "meaning": "škola pro 7.-9. ročník studia (v zásadě druhý stupeň zákl. školy)",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w107",
+   "surface": "一日中",
+   "reading": "いちにちじゅう",
+   "meaning": "celý den",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w108",
+   "surface": "中年",
+   "reading": "ちゅうねん",
+   "meaning": "střední věk",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w109",
+   "surface": "大きい",
+   "reading": "おおきい",
+   "meaning": "velký",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w110",
+   "surface": "大雨",
+   "reading": "おおあめ",
+   "meaning": "silný déšť",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w111",
+   "surface": "大学",
+   "reading": "だいがく",
+   "meaning": "univerzita",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w112",
+   "surface": "大事",
+   "reading": "だいじ",
+   "meaning": "důležitý",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w113",
+   "surface": "大人",
+   "reading": "おとな",
+   "meaning": "dospělý člověk",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w114",
+   "surface": "大変",
+   "reading": "たいへん",
+   "meaning": "těžký, náročný",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w115",
+   "surface": "大丈夫",
+   "reading": "だいじょうぶ",
+   "meaning": "v pořádku",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w116",
+   "surface": "小さい",
+   "reading": "ちいさい",
+   "meaning": "malý",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w117",
+   "surface": "小石",
+   "reading": "こいし",
+   "meaning": "oblázek",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w118",
+   "surface": "小雨",
+   "reading": "こさめ",
+   "meaning": "slabý déšť",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w119",
+   "surface": "小川",
+   "reading": "おがわ",
+   "meaning": "potůček, Ogawa (jméno)",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w120",
+   "surface": "小学校",
+   "reading": "しょうがっこう",
+   "meaning": "základní škola",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w121",
+   "surface": "小学生",
+   "reading": "しょうがくせい",
+   "meaning": "student základní školy",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w122",
+   "surface": "月",
+   "reading": "つき",
+   "meaning": "měsíc (většinou jako nebeské těleso, zřídka i časový úsek)",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w123",
+   "surface": "二月",
+   "reading": "にがつ",
+   "meaning": "únor",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w124",
+   "surface": "二か月",
+   "reading": "にかげつ",
+   "meaning": "dva měsíce",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w125",
+   "surface": "先月",
+   "reading": "せんげつ",
+   "meaning": "minulý měsíc",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w126",
+   "surface": "生年月日",
+   "reading": "せいねんがっぴ",
+   "meaning": "datum narození",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w127",
+   "surface": "月曜日",
+   "reading": "げつようび",
+   "meaning": "pondělí",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w128",
+   "surface": "お正月",
+   "reading": "おしょうがつ",
+   "meaning": "Nový rok",
+   "labels": [],
+   "lesson": "2"
+  },
+  {
+   "id": "w129",
+   "surface": "日",
+   "reading": "ひ",
+   "meaning": "den, slunce",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w130",
+   "surface": "日本、日本",
+   "reading": "にほん、にっぽん",
+   "meaning": "Japonsko",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w131",
+   "surface": "一日",
+   "reading": "いちにち",
+   "meaning": "jeden den",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w132",
+   "surface": "一日",
+   "reading": "ついたち",
+   "meaning": "prvního (v měsíci)",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w133",
+   "surface": "三日",
+   "reading": "みっか",
+   "meaning": "tři dny, třetího (v měsíci)",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w134",
+   "surface": "本日",
+   "reading": "ほんじつ",
+   "meaning": "(formálně) dnes, tento den",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w135",
+   "surface": "日曜日",
+   "reading": "にちようび",
+   "meaning": "neděle",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w136",
+   "surface": "年",
+   "reading": "とし",
+   "meaning": "rok",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w137",
+   "surface": "一年生",
+   "reading": "いちねんせい",
+   "meaning": "student prvního ročníku, prvák",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w138",
+   "surface": "二年生",
+   "reading": "にねんせい",
+   "meaning": "student druhého ročníku, druhák",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w139",
+   "surface": "生年月日",
+   "reading": "せいねんがっぴ",
+   "meaning": "datum narození",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w140",
+   "surface": "学年",
+   "reading": "がくねん",
+   "meaning": "školní rok, akademický rok",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w141",
+   "surface": "中年",
+   "reading": "ちゅうねん",
+   "meaning": "střední věk",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w142",
+   "surface": "年上",
+   "reading": "としうえ",
+   "meaning": "starší (věkem)",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w143",
+   "surface": "年下",
+   "reading": "としした",
+   "meaning": "mladší (věkem)",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w144",
+   "surface": "去年",
+   "reading": "きょねん",
+   "meaning": "minulý rok",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w145",
+   "surface": "今年",
+   "reading": "ことし",
+   "meaning": "letos, tento rok",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w146",
+   "surface": "来年",
+   "reading": "らいねん",
+   "meaning": "příští rok",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w147",
+   "surface": "早い",
+   "reading": "はやい",
+   "meaning": "brzy, brzký; rychlý",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w148",
+   "surface": "早く",
+   "reading": "はやく",
+   "meaning": "brzy, brzo",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w149",
+   "surface": "早朝",
+   "reading": "そうちょう",
+   "meaning": "brzy ráno",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w150",
+   "surface": "早速",
+   "reading": "さっそく",
+   "meaning": "ihned",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w151",
+   "surface": "木",
+   "reading": "き",
+   "meaning": "strom, dřevo",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w152",
+   "surface": "木村",
+   "reading": "きむら",
+   "meaning": "Kimura (příjmení)",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w153",
+   "surface": "木石",
+   "reading": "ぼくせき",
+   "meaning": "stromy a kameny, dřevo a kamení",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w154",
+   "surface": "木曜日",
+   "reading": "もくようび",
+   "meaning": "čtvrtek",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w155",
+   "surface": "木星",
+   "reading": "もくせい",
+   "meaning": "Jupiter (planeta)",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w156",
+   "surface": "林",
+   "reading": "はやし",
+   "meaning": "háj, lesík",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w157",
+   "surface": "小林",
+   "reading": "こばやし",
+   "meaning": "Kobajaši (příjmení)",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w158",
+   "surface": "竹林",
+   "reading": "ちくりん",
+   "meaning": "bambusový háj",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w159",
+   "surface": "山",
+   "reading": "やま",
+   "meaning": "hora",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w160",
+   "surface": "山下",
+   "reading": "やました",
+   "meaning": "Jamašita (příjmení)",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w161",
+   "surface": "火山",
+   "reading": "かざん",
+   "meaning": "sopka, vulkán",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w162",
+   "surface": "本山",
+   "reading": "ほんざん",
+   "meaning": "hlavní chrám",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w163",
+   "surface": "山田",
+   "reading": "やまだ",
+   "meaning": "Jamada (příjmení)",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w164",
+   "surface": "山川",
+   "reading": "やまかわ",
+   "meaning": "hory a řeky, Jamakawa (příjmení)",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w165",
+   "surface": "富士山",
+   "reading": "ふじさん",
+   "meaning": "hora Fudži",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w166",
+   "surface": "川",
+   "reading": "かわ",
+   "meaning": "řeka",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w167",
+   "surface": "ナイル川",
+   "reading": "ナイルがわ",
+   "meaning": "řeka Nil",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w168",
+   "surface": "ドナウ川",
+   "reading": "ドナウがわ",
+   "meaning": "řeka Dunaj",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w169",
+   "surface": "山川",
+   "reading": "やまかわ",
+   "meaning": "hory a řeky, Jamakawa (příjmení)",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w170",
+   "surface": "川口",
+   "reading": "かわぐち",
+   "meaning": "Kawaguči (příjmení)",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w171",
+   "surface": "早川",
+   "reading": "はやかわ",
+   "meaning": "Hajakawa (příjmení)",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w172",
+   "surface": "土",
+   "reading": "つち",
+   "meaning": "zem, půda",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w173",
+   "surface": "土田",
+   "reading": "つちだ",
+   "meaning": "Cučida (příjmení)",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w174",
+   "surface": "土日",
+   "reading": "どにち",
+   "meaning": "víkend, sobota a neděle",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w175",
+   "surface": "土曜日",
+   "reading": "どようび",
+   "meaning": "sobota",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w176",
+   "surface": "お土産",
+   "reading": "おみやげ",
+   "meaning": "dárek z cest, suvenýr",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w177",
+   "surface": "土地",
+   "reading": "とち",
+   "meaning": "půda, pozemek",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w178",
+   "surface": "土星",
+   "reading": "どせい",
+   "meaning": "Saturn (planeta)",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w179",
+   "surface": "土耳古",
+   "reading": "とるこ",
+   "meaning": "Turecko",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w180",
+   "surface": "空間",
+   "reading": "くうかん",
+   "meaning": "prostor",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w181",
+   "surface": "空港",
+   "reading": "くうこう",
+   "meaning": "letiště",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w182",
+   "surface": "空席",
+   "reading": "くうせき",
+   "meaning": "volné místo",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w183",
+   "surface": "空",
+   "reading": "そら",
+   "meaning": "nebe",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w184",
+   "surface": "空気",
+   "reading": "くうき",
+   "meaning": "vzduch",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w185",
+   "surface": "空腹",
+   "reading": "くうふく",
+   "meaning": "hlad",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w186",
+   "surface": "田",
+   "reading": "た",
+   "meaning": "pole",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w187",
+   "surface": "田んぼ",
+   "reading": "たんぼ",
+   "meaning": "rýžové pole (blokové)",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w188",
+   "surface": "山田",
+   "reading": "やまだ",
+   "meaning": "Jamada (příjmení)",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w189",
+   "surface": "田中",
+   "reading": "たなか",
+   "meaning": "Tanaka (příjmení)",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w190",
+   "surface": "水田",
+   "reading": "すいでん",
+   "meaning": "zavodněné pole, rýžové pole",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w191",
+   "surface": "本田",
+   "reading": "ほんだ",
+   "meaning": "Honda (příjmení)",
+   "labels": [],
+   "lesson": "3"
+  },
+  {
+   "id": "w192",
+   "surface": "天気",
+   "reading": "てんき",
+   "meaning": "počasí",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w193",
+   "surface": "天の川",
+   "reading": "あまのがわ",
+   "meaning": "Mléčná dráha",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w194",
+   "surface": "雨天",
+   "reading": "うてん",
+   "meaning": "deštivé počasí",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w195",
+   "surface": "天使",
+   "reading": "てんし",
+   "meaning": "anděl",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w196",
+   "surface": "生まれ",
+   "reading": "うまれ",
+   "meaning": "narození, zrod, původ",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w197",
+   "surface": "生まれる",
+   "reading": "うまれる",
+   "meaning": "narodit se",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w198",
+   "surface": "生きる",
+   "reading": "いきる",
+   "meaning": "žít, existovat, být",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w199",
+   "surface": "生える",
+   "reading": "はえる",
+   "meaning": "růst",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w200",
+   "surface": "学生",
+   "reading": "がくせい",
+   "meaning": "student/ka, studenti",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w201",
+   "surface": "先生",
+   "reading": "せんせい",
+   "meaning": "učitel/ka, vyučující",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w202",
+   "surface": "生ビール",
+   "reading": "なまビール",
+   "meaning": "čepované pivo",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w203",
+   "surface": "人生",
+   "reading": "じんせい",
+   "meaning": "lidský život",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w204",
+   "surface": "一生",
+   "reading": "いっしょう",
+   "meaning": "celý život",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w205",
+   "surface": "生年月日",
+   "reading": "せいねんがっぴ",
+   "meaning": "datum narození",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w206",
+   "surface": "大学生",
+   "reading": "だいがくせい",
+   "meaning": "student vysoké školy",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w207",
+   "surface": "高校生",
+   "reading": "こうこうせい",
+   "meaning": "student střední školy",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w208",
+   "surface": "中学生",
+   "reading": "ちゅうがくせい",
+   "meaning": "student vyšších ročníků základní školy",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w209",
+   "surface": "小学生",
+   "reading": "しょうがくせい",
+   "meaning": "student základní školy",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w210",
+   "surface": "生け花",
+   "reading": "いけばな",
+   "meaning": "ikebana",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w211",
+   "surface": "生魚",
+   "reading": "なまざかな",
+   "meaning": "syrová ryba",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w212",
+   "surface": "生活",
+   "reading": "せいかつ",
+   "meaning": "život",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w213",
+   "surface": "生かす",
+   "reading": "いかす",
+   "meaning": "využít; nechat žít, oživit",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w214",
+   "surface": "生ける",
+   "reading": "いける",
+   "meaning": "udržovat při životě; aranžovat (květiny)",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w215",
+   "surface": "生む",
+   "reading": "うむ",
+   "meaning": "porodit, mít děti",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w216",
+   "surface": "生やす",
+   "reading": "はやす",
+   "meaning": "pěstovat (angl. grow)",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w217",
+   "surface": "花",
+   "reading": "はな",
+   "meaning": "květina",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w218",
+   "surface": "花火",
+   "reading": "はなび",
+   "meaning": "ohňostroj",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w219",
+   "surface": "生け花",
+   "reading": "いけばな",
+   "meaning": "ikebana",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w220",
+   "surface": "花畑",
+   "reading": "はなばたけ",
+   "meaning": "květinový záhon",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w221",
+   "surface": "花見",
+   "reading": "はなみ",
+   "meaning": "hanami, pozorování květin (sakur)",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w222",
+   "surface": "花瓶",
+   "reading": "かびん",
+   "meaning": "váza",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w223",
+   "surface": "花粉",
+   "reading": "かふん",
+   "meaning": "pyl",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w224",
+   "surface": "草",
+   "reading": "くさ",
+   "meaning": "tráva",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w225",
+   "surface": "野草",
+   "reading": "やそう",
+   "meaning": "polní tráva, planá rostlina",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w226",
+   "surface": "草案",
+   "reading": "そうあん",
+   "meaning": "koncept, draft",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w227",
+   "surface": "草食",
+   "reading": "そうしょく",
+   "meaning": "býložravec",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w228",
+   "surface": "煙草",
+   "reading": "たばこ",
+   "meaning": "tabák, cigareta",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w229",
+   "surface": "草履",
+   "reading": "ぞうり",
+   "meaning": "tradiční sandály ze slámy (zōri)",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w230",
+   "surface": "雑草",
+   "reading": "ざっそう",
+   "meaning": "plevel",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w231",
+   "surface": "草原",
+   "reading": "そうげん",
+   "meaning": "travnatá pláň, step",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w232",
+   "surface": "虫",
+   "reading": "むし",
+   "meaning": "hmyz, brouk",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w233",
+   "surface": "毛虫",
+   "reading": "けむし",
+   "meaning": "housenka",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w234",
+   "surface": "虫歯",
+   "reading": "むしば",
+   "meaning": "zubní kaz",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w235",
+   "surface": "弱虫",
+   "reading": "よわむし",
+   "meaning": "bojácný člověk, strašpytel",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w236",
+   "surface": "犬",
+   "reading": "いぬ",
+   "meaning": "pes",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w237",
+   "surface": "子犬",
+   "reading": "こいぬ",
+   "meaning": "štěně",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w238",
+   "surface": "愛犬",
+   "reading": "あいけん",
+   "meaning": "milovaný pes",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w239",
+   "surface": "人",
+   "reading": "ひと",
+   "meaning": "člověk, osoba",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w240",
+   "surface": "チェコ人",
+   "reading": "チェコじん",
+   "meaning": "Čech/Češka",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w241",
+   "surface": "スロバキア人",
+   "reading": "スロバキアじん",
+   "meaning": "Slovák/Slovenka",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w242",
+   "surface": "日本人",
+   "reading": "にほんじん",
+   "meaning": "Japonec/Japonka",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w243",
+   "surface": "人口",
+   "reading": "じんこう",
+   "meaning": "populace",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w244",
+   "surface": "人間",
+   "reading": "にんげん",
+   "meaning": "lidská bytost, člověk",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w245",
+   "surface": "大人",
+   "reading": "おとな",
+   "meaning": "dospělák",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w246",
+   "surface": "一人",
+   "reading": "ひとり",
+   "meaning": "jeden člověk, sám",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w247",
+   "surface": "二人",
+   "reading": "ふたり",
+   "meaning": "dva lidé",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w248",
+   "surface": "三人",
+   "reading": "さんにん",
+   "meaning": "tři lidé",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w249",
+   "surface": "名前",
+   "reading": "なまえ",
+   "meaning": "jméno",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w250",
+   "surface": "名所",
+   "reading": "めいしょ",
+   "meaning": "známé místo",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w251",
+   "surface": "名古屋",
+   "reading": "なごや",
+   "meaning": "Nagoja",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w252",
+   "surface": "名物",
+   "reading": "めいぶつ",
+   "meaning": "specialita, speciální produkt",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w253",
+   "surface": "有名",
+   "reading": "ゆうめい",
+   "meaning": "slavný, známý",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w254",
+   "surface": "名人",
+   "reading": "めいじん",
+   "meaning": "expert, mistr",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w255",
+   "surface": "大名",
+   "reading": "だいみょう",
+   "meaning": "velmož, kníže (titul ve středověkém Jap.)",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w256",
+   "surface": "女",
+   "reading": "おんな",
+   "meaning": "žena",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w257",
+   "surface": "女の子",
+   "reading": "おんなのこ",
+   "meaning": "holka, dívka (hovorově)",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w258",
+   "surface": "女子",
+   "reading": "じょし",
+   "meaning": "holka, dívka (formálně)",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w259",
+   "surface": "少女",
+   "reading": "しょうじょ",
+   "meaning": "děvče, slečna",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w260",
+   "surface": "長女",
+   "reading": "ちょうじょ",
+   "meaning": "nejstarší dcera",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w261",
+   "surface": "女の人",
+   "reading": "おんなのひと",
+   "meaning": "žena, paní, slečna (angl. woman)",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w262",
+   "surface": "女性",
+   "reading": "じょせい",
+   "meaning": "žena (angl. female)",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w263",
+   "surface": "女神",
+   "reading": "めがみ",
+   "meaning": "bohyně",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w264",
+   "surface": "男の人",
+   "reading": "おとこのひと",
+   "meaning": "muž (angl. man)",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w265",
+   "surface": "男性",
+   "reading": "だんせい",
+   "meaning": "muž (angl. male)",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w266",
+   "surface": "男子",
+   "reading": "だんし",
+   "meaning": "kluk (formálně)",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w267",
+   "surface": "男の子",
+   "reading": "おとこのこ",
+   "meaning": "kluk (hovorově)",
+   "labels": [],
+   "lesson": "4"
+  },
+  {
+   "id": "w268",
+   "surface": "子ども",
+   "reading": "こども",
+   "meaning": "dítě",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w269",
+   "surface": "女の子",
+   "reading": "おんなのこ",
+   "meaning": "holka, dívka (hovorově)",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w270",
+   "surface": "女子",
+   "reading": "じょし",
+   "meaning": "holka, dívka (formálně)",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w271",
+   "surface": "一人っ子",
+   "reading": "ひとりっこ",
+   "meaning": "jedináček",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w272",
+   "surface": "男の子",
+   "reading": "おとこのこ",
+   "meaning": "kluk, chlapec (hovorově)",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w273",
+   "surface": "男子",
+   "reading": "だんし",
+   "meaning": "kluk, chlapec (formálně)",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w274",
+   "surface": "目",
+   "reading": "め",
+   "meaning": "oko",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w275",
+   "surface": "目上",
+   "reading": "めうえ",
+   "meaning": "výše postavený (člověk), nadřízený",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w276",
+   "surface": "目下",
+   "reading": "めした",
+   "meaning": "níž postavený (člověk), podřízený",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w277",
+   "surface": "科目",
+   "reading": "かもく",
+   "meaning": "školní předmět",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w278",
+   "surface": "目立つ",
+   "reading": "めだつ",
+   "meaning": "vyčnívat z davu",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w279",
+   "surface": "目的",
+   "reading": "もくてき",
+   "meaning": "účel, cíl",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w280",
+   "surface": "耳",
+   "reading": "みみ",
+   "meaning": "ucho",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w281",
+   "surface": "耳目",
+   "reading": "じもく",
+   "meaning": "oči a uši, sluch a zrak; pozornost",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w282",
+   "surface": "口",
+   "reading": "くち",
+   "meaning": "ústa",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w283",
+   "surface": "入口",
+   "reading": "いりぐち",
+   "meaning": "vchod",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w284",
+   "surface": "出口",
+   "reading": "でぐち",
+   "meaning": "východ",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w285",
+   "surface": "人口",
+   "reading": "じんこう",
+   "meaning": "populace",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w286",
+   "surface": "一口",
+   "reading": "ひとくち",
+   "meaning": "jedno sousto",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w287",
+   "surface": "川口",
+   "reading": "かわぐち",
+   "meaning": "Kawaguči (příjmení)",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w288",
+   "surface": "手",
+   "reading": "て",
+   "meaning": "ruka",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w289",
+   "surface": "手紙",
+   "reading": "てがみ",
+   "meaning": "dopis, list",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w290",
+   "surface": "上手",
+   "reading": "じょうず",
+   "meaning": "zručný, šikovný",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w291",
+   "surface": "下手",
+   "reading": "へた",
+   "meaning": "nešikovný, nepodařený",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w292",
+   "surface": "切手",
+   "reading": "きって",
+   "meaning": "poštovní známka",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w293",
+   "surface": "手当",
+   "reading": "てあて",
+   "meaning": "plat, výplata, odměna",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w294",
+   "surface": "選手",
+   "reading": "せんしゅ",
+   "meaning": "reprezentant (sportovec), hráč, atlet",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w295",
+   "surface": "右手",
+   "reading": "みぎて",
+   "meaning": "pravá ruka",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w296",
+   "surface": "左手",
+   "reading": "ひだりて",
+   "meaning": "levá ruka",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w297",
+   "surface": "足",
+   "reading": "あし",
+   "meaning": "noha",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w298",
+   "surface": "足りる",
+   "reading": "たりる",
+   "meaning": "stačit, dostačovat, vystačit si s",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w299",
+   "surface": "足す",
+   "reading": "たす",
+   "meaning": "přidat (něco někam)",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w300",
+   "surface": "～足",
+   "reading": "～そく",
+   "meaning": "numerativ pro páry ponožek/bot",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w301",
+   "surface": "足音",
+   "reading": "あしおと",
+   "meaning": "krok",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w302",
+   "surface": "不足",
+   "reading": "ふそく",
+   "meaning": "nedostatek",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w303",
+   "surface": "見る",
+   "reading": "みる",
+   "meaning": "vidět, dívat se",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w304",
+   "surface": "見える",
+   "reading": "みえる",
+   "meaning": "jde vidět, je viditelný; vypadat",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w305",
+   "surface": "見せる",
+   "reading": "みせる",
+   "meaning": "ukázat",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w306",
+   "surface": "花見",
+   "reading": "はなみ",
+   "meaning": "hanami, zábava sledování rozkvetlých sakur",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w307",
+   "surface": "見学",
+   "reading": "けんがく",
+   "meaning": "prohlídka, \"učení se pozorováním\"",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w308",
+   "surface": "見物",
+   "reading": "けんぶつ",
+   "meaning": "prohlídka památek",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w309",
+   "surface": "音楽",
+   "reading": "おんがく",
+   "meaning": "hudba",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w310",
+   "surface": "発音",
+   "reading": "はつおん",
+   "meaning": "výslovnost",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w311",
+   "surface": "音",
+   "reading": "おと",
+   "meaning": "zvuk",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w312",
+   "surface": "足音",
+   "reading": "あしおと",
+   "meaning": "zvuk kroků",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w313",
+   "surface": "本音",
+   "reading": "ほんね",
+   "meaning": "pravé úmysly, skutečný názor",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w314",
+   "surface": "力",
+   "reading": "ちから",
+   "meaning": "síla",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w315",
+   "surface": "体力",
+   "reading": "たいりょく",
+   "meaning": "fyzická síla",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w316",
+   "surface": "馬力",
+   "reading": "ばりき",
+   "meaning": "koňská síla (hp)",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w317",
+   "surface": "元気",
+   "reading": "げんき",
+   "meaning": "zdravý, energický, živý",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w318",
+   "surface": "大気",
+   "reading": "たいき",
+   "meaning": "atmosféra",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w319",
+   "surface": "電気",
+   "reading": "でんき",
+   "meaning": "elektřina; světlo (lampa atd.)",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w320",
+   "surface": "病気",
+   "reading": "びょうき",
+   "meaning": "nemoc",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w321",
+   "surface": "気持ち",
+   "reading": "きもち",
+   "meaning": "city, pocity",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w322",
+   "surface": "天気",
+   "reading": "てんき",
+   "meaning": "počasí",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w323",
+   "surface": "気分",
+   "reading": "きぶん",
+   "meaning": "nálada, stav",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w324",
+   "surface": "人気",
+   "reading": "にんき",
+   "meaning": "popularita, oblíbenost",
+   "labels": [],
+   "lesson": "5"
+  },
+  {
+   "id": "w325",
+   "surface": "円",
+   "reading": "えん",
+   "meaning": "japonský jen (měna)",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w326",
+   "surface": "百円",
+   "reading": "ひゃくえん",
+   "meaning": "sto jenů",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w327",
+   "surface": "五千円",
+   "reading": "ごせんえん",
+   "meaning": "pět tisíc jenů",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w328",
+   "surface": "入る",
+   "reading": "はいる",
+   "meaning": "vejít, vstoupit",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w329",
+   "surface": "入れる",
+   "reading": "いれる",
+   "meaning": "vložit, dát dovnitř",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w330",
+   "surface": "入口、入り口",
+   "reading": "いりぐち、いりぐち",
+   "meaning": "vchod",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w331",
+   "surface": "入学",
+   "reading": "にゅうがく",
+   "meaning": "začít studovat na univerzitě",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w332",
+   "surface": "入国",
+   "reading": "にゅうこく",
+   "meaning": "přicestování",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w333",
+   "surface": "入院",
+   "reading": "にゅういん",
+   "meaning": "hospitalizace",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w334",
+   "surface": "出る",
+   "reading": "でる",
+   "meaning": "vyjít ven",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w335",
+   "surface": "出す",
+   "reading": "だす",
+   "meaning": "vyndat, dát ven",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w336",
+   "surface": "出口",
+   "reading": "でぐち",
+   "meaning": "východ (exit)",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w337",
+   "surface": "外出する",
+   "reading": "がいしゅつする",
+   "meaning": "vyjít si ven",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w338",
+   "surface": "思い出",
+   "reading": "おもいで",
+   "meaning": "vzpomínky",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w339",
+   "surface": "出国する",
+   "reading": "しゅっこくする",
+   "meaning": "vycestovat",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w340",
+   "surface": "立つ",
+   "reading": "たつ",
+   "meaning": "postavit se",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w341",
+   "surface": "立てる",
+   "reading": "たてる",
+   "meaning": "postavit, vybudovat",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w342",
+   "surface": "中立",
+   "reading": "ちゅうりつ",
+   "meaning": "neutrální",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w343",
+   "surface": "私立",
+   "reading": "しりつ",
+   "meaning": "soukromý",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w344",
+   "surface": "国立",
+   "reading": "こくりつ",
+   "meaning": "státní",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w345",
+   "surface": "立場",
+   "reading": "たちば",
+   "meaning": "postoj, stanovisko",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w346",
+   "surface": "目立つ",
+   "reading": "めだつ",
+   "meaning": "vyčnívat",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w347",
+   "surface": "休む",
+   "reading": "やすむ",
+   "meaning": "oddychovat, odpočívat; být nepřítomný (např. ve škole)",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w348",
+   "surface": "休み",
+   "reading": "やすみ",
+   "meaning": "přestávka, volno, prázdniny",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w349",
+   "surface": "休日",
+   "reading": "きゅうじつ",
+   "meaning": "volný den, volno (formálně)",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w350",
+   "surface": "休みの日",
+   "reading": "やすみのひ",
+   "meaning": "prázdniny, volno",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w351",
+   "surface": "夏休み",
+   "reading": "なつやすみ",
+   "meaning": "letní prázdniny",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w352",
+   "surface": "冬休み",
+   "reading": "ふゆやすみ",
+   "meaning": "zimní prázdniny",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w353",
+   "surface": "先",
+   "reading": "さき",
+   "meaning": "dřívější, před",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w354",
+   "surface": "先ず",
+   "reading": "まず",
+   "meaning": "nejprve, prvně (často zapisováno jen hiraganou)",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w355",
+   "surface": "先生",
+   "reading": "せんせい",
+   "meaning": "učitel/ka, vyučující",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w356",
+   "surface": "先月",
+   "reading": "せんげつ",
+   "meaning": "minulý měsíc",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w357",
+   "surface": "先日",
+   "reading": "せんじつ",
+   "meaning": "nedávno",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w358",
+   "surface": "先輩",
+   "reading": "せんぱい",
+   "meaning": "senpai, služebně starší kolega",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w359",
+   "surface": "夕べ",
+   "reading": "ゆうべ",
+   "meaning": "večer; včera večer",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w360",
+   "surface": "夕方",
+   "reading": "ゆうがた",
+   "meaning": "večer; odpoledne",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w361",
+   "surface": "夕食",
+   "reading": "ゆうしょく",
+   "meaning": "večeře (formálně)",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w362",
+   "surface": "七夕",
+   "reading": "たなばた",
+   "meaning": "Tanabata, svátek hvězd",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w363",
+   "surface": "本",
+   "reading": "ほん",
+   "meaning": "kniha",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w364",
+   "surface": "日本、日本",
+   "reading": "にほん、にっぽん",
+   "meaning": "Japonsko",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w365",
+   "surface": "～本",
+   "reading": "～ほん",
+   "meaning": "numerativ pro podlouhlé předměty",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w366",
+   "surface": "本日",
+   "reading": "ほんじつ",
+   "meaning": "(formálně) dnes, tento den",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w367",
+   "surface": "本店",
+   "reading": "ほんてん",
+   "meaning": "hlavní obchod; sídlo společnosti",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w368",
+   "surface": "山本",
+   "reading": "やまもと",
+   "meaning": "Jamamoto (příjmení)",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w369",
+   "surface": "本当",
+   "reading": "ほんとう",
+   "meaning": "fakt, skutečnost",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w370",
+   "surface": "本棚",
+   "reading": "ほんだな",
+   "meaning": "police na knihy, knihovna (doma)",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w371",
+   "surface": "文",
+   "reading": "ぶん",
+   "meaning": "věta, text",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w372",
+   "surface": "文字",
+   "reading": "もじ",
+   "meaning": "písmeno",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w373",
+   "surface": "文明",
+   "reading": "ぶんめい",
+   "meaning": "civilizace",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w374",
+   "surface": "作文",
+   "reading": "さくぶん",
+   "meaning": "esej",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w375",
+   "surface": "文学",
+   "reading": "ぶんがく",
+   "meaning": "literatura",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w376",
+   "surface": "文書",
+   "reading": "ぶんしょ",
+   "meaning": "dokument, listina",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w377",
+   "surface": "文章",
+   "reading": "ぶんしょう",
+   "meaning": "styl psaní, esej, článek, text",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w378",
+   "surface": "文部省",
+   "reading": "もんぶしょう",
+   "meaning": "MEXT (Japonské Ministerstvo školství, vědy, kultury a sportu)",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w379",
+   "surface": "注文",
+   "reading": "ちゅうもん",
+   "meaning": "objednávka",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w380",
+   "surface": "例文",
+   "reading": "れいぶん",
+   "meaning": "příkladová věta",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w381",
+   "surface": "字",
+   "reading": "じ",
+   "meaning": "písmo (systém), znak; psaní (rukou)",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w382",
+   "surface": "文字",
+   "reading": "もじ",
+   "meaning": "písmeno",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w383",
+   "surface": "漢字",
+   "reading": "かんじ",
+   "meaning": "kandži",
+   "labels": [],
+   "lesson": "6"
+  },
+  {
+   "id": "w384",
+   "surface": "学ぶ",
+   "reading": "まなぶ",
+   "meaning": "studovat, učit se",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w385",
+   "surface": "学生",
+   "reading": "がくせい",
+   "meaning": "student/ka, studenti",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w386",
+   "surface": "女子学生",
+   "reading": "じょしがくせい",
+   "meaning": "studentka (žena)",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w387",
+   "surface": "男子学生",
+   "reading": "だんしがくせい",
+   "meaning": "student (muž)",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w388",
+   "surface": "大学",
+   "reading": "だいがく",
+   "meaning": "vysoká škola",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w389",
+   "surface": "学年",
+   "reading": "がくねん",
+   "meaning": "školní rok, akademický rok",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w390",
+   "surface": "学校",
+   "reading": "がっこう",
+   "meaning": "škola",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w391",
+   "surface": "学校",
+   "reading": "がっこう",
+   "meaning": "škola",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w392",
+   "surface": "校長",
+   "reading": "こうちょう",
+   "meaning": "ředitel školy",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w393",
+   "surface": "小学校",
+   "reading": "しょうがっこう",
+   "meaning": "základní škola",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w394",
+   "surface": "中学校",
+   "reading": "ちゅうがっこう",
+   "meaning": "nižší střední škola",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w395",
+   "surface": "高校",
+   "reading": "こうこう",
+   "meaning": "střední škola",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w396",
+   "surface": "高校生",
+   "reading": "こうこうせい",
+   "meaning": "student střední školy",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w397",
+   "surface": "村",
+   "reading": "むら",
+   "meaning": "vesnice",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w398",
+   "surface": "木村",
+   "reading": "きむら",
+   "meaning": "Kimura (jap. příjmení)",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w399",
+   "surface": "中村",
+   "reading": "なかむら",
+   "meaning": "Nakamura (jap. příjmení)",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w400",
+   "surface": "村上",
+   "reading": "むらかみ",
+   "meaning": "Murakami (jap. příjmení)",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w401",
+   "surface": "村長",
+   "reading": "そんちょう",
+   "meaning": "starosta vesnice",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w402",
+   "surface": "市町村",
+   "reading": "しちょうそん",
+   "meaning": "města a vesnice",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w403",
+   "surface": "町",
+   "reading": "まち",
+   "meaning": "město",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w404",
+   "surface": "下町",
+   "reading": "したまち",
+   "meaning": "staré město; tradiční městské čtvrti",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w405",
+   "surface": "町長",
+   "reading": "ちょうちょう",
+   "meaning": "starosta",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w406",
+   "surface": "森",
+   "reading": "もり",
+   "meaning": "les",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w407",
+   "surface": "森林",
+   "reading": "しんりん",
+   "meaning": "les(y), lesy a pralesy",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w408",
+   "surface": "森田",
+   "reading": "もりた",
+   "meaning": "Morita (příjmení)",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w409",
+   "surface": "青森",
+   "reading": "あおもり",
+   "meaning": "prefektura Aomori",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w410",
+   "surface": "正しい",
+   "reading": "ただしい",
+   "meaning": "správný",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w411",
+   "surface": "正す",
+   "reading": "ただす",
+   "meaning": "napravit, odčinit",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w412",
+   "surface": "(お)正月",
+   "reading": "(お)しょうがつ",
+   "meaning": "Nový rok",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w413",
+   "surface": "正式",
+   "reading": "せいしき",
+   "meaning": "oficiální; formální",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w414",
+   "surface": "正直",
+   "reading": "しょうじき",
+   "meaning": "upřímný; čestný",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w415",
+   "surface": "正午",
+   "reading": "しょうご",
+   "meaning": "pravé poledne",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w416",
+   "surface": "正座",
+   "reading": "せいざ",
+   "meaning": "formální sed na patách",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w417",
+   "surface": "(お)水",
+   "reading": "(お)みず",
+   "meaning": "voda (studená)",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w418",
+   "surface": "水田",
+   "reading": "すいでん",
+   "meaning": "zavodněné pole, rýžové pole",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w419",
+   "surface": "水車",
+   "reading": "すいしゃ",
+   "meaning": "vodní mlýn",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w420",
+   "surface": "水曜日",
+   "reading": "すいようび",
+   "meaning": "středa",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w421",
+   "surface": "水着",
+   "reading": "みずぎ",
+   "meaning": "plavky",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w422",
+   "surface": "水星",
+   "reading": "すいせい",
+   "meaning": "Merkur (planeta)",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w423",
+   "surface": "火",
+   "reading": "ひ",
+   "meaning": "oheň",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w424",
+   "surface": "火山",
+   "reading": "かざん",
+   "meaning": "sopka, vulkán",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w425",
+   "surface": "花火",
+   "reading": "はなび",
+   "meaning": "ohňostroj",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w426",
+   "surface": "火曜日",
+   "reading": "かようび",
+   "meaning": "úterý",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w427",
+   "surface": "火事",
+   "reading": "かじ",
+   "meaning": "požár",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w428",
+   "surface": "火星",
+   "reading": "かせい",
+   "meaning": "Mars (planeta)",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w429",
+   "surface": "玉",
+   "reading": "たま",
+   "meaning": "drahokam; kulička",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w430",
+   "surface": "玉ねぎ",
+   "reading": "たまねぎ",
+   "meaning": "cibule",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w431",
+   "surface": "お年玉",
+   "reading": "おとしだま",
+   "meaning": "novoroční tradice - peněžní dar pro děti",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w432",
+   "surface": "玉座",
+   "reading": "ぎょくざ",
+   "meaning": "trůn",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w433",
+   "surface": "目玉焼き",
+   "reading": "めだまやき",
+   "meaning": "volské oko",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w434",
+   "surface": "王様",
+   "reading": "おうさま",
+   "meaning": "Král",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w435",
+   "surface": "女王",
+   "reading": "じょおう",
+   "meaning": "Královna",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w436",
+   "surface": "国王",
+   "reading": "こくおう",
+   "meaning": "Král",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w437",
+   "surface": "王子",
+   "reading": "おうじ",
+   "meaning": "Princ",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w438",
+   "surface": "王女",
+   "reading": "おうじょ",
+   "meaning": "Princezna",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w439",
+   "surface": "王国",
+   "reading": "おうこく",
+   "meaning": "Království",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w440",
+   "surface": "王座",
+   "reading": "おうざ",
+   "meaning": "Trůn",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w441",
+   "surface": "ローマ法王",
+   "reading": "ローマほうおう",
+   "meaning": "Papež",
+   "labels": [],
+   "lesson": "7"
+  },
+  {
+   "id": "w442",
+   "surface": "石",
+   "reading": "いし",
+   "meaning": "kámen",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w443",
+   "surface": "石川",
+   "reading": "いしかわ",
+   "meaning": "Išikawa (příjmení)",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w444",
+   "surface": "岩石",
+   "reading": "がんせき",
+   "meaning": "kameny, kamení",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w445",
+   "surface": "石川県",
+   "reading": "いしかわけん",
+   "meaning": "prefektura Išikawa",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w446",
+   "surface": "一石二鳥",
+   "reading": "いっせきにちょう",
+   "meaning": "dvě mouchy jednou ranou (přísloví)",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w447",
+   "surface": "竹",
+   "reading": "たけ",
+   "meaning": "bambus",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w448",
+   "surface": "竹の子",
+   "reading": "たけのこ",
+   "meaning": "bambusové výhonky",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w449",
+   "surface": "竹田",
+   "reading": "たけだ",
+   "meaning": "Takeda (příjmení )",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w450",
+   "surface": "竹林",
+   "reading": "ちくりん",
+   "meaning": "bambusový háj",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w451",
+   "surface": "糸",
+   "reading": "いと",
+   "meaning": "nit, vlákno",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w452",
+   "surface": "金糸",
+   "reading": "きんし",
+   "meaning": "zlatá nit",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w453",
+   "surface": "貝",
+   "reading": "かい",
+   "meaning": "mušle",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w454",
+   "surface": "車",
+   "reading": "くるま",
+   "meaning": "auto",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w455",
+   "surface": "水車",
+   "reading": "すいしゃ",
+   "meaning": "vodní mlýn",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w456",
+   "surface": "電車",
+   "reading": "でんしゃ",
+   "meaning": "vlak",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w457",
+   "surface": "自動車",
+   "reading": "じどうしゃ",
+   "meaning": "automobil, auto",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w458",
+   "surface": "お金",
+   "reading": "おかね",
+   "meaning": "peníze",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w459",
+   "surface": "金",
+   "reading": "きん",
+   "meaning": "zlato",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w460",
+   "surface": "金田",
+   "reading": "かねだ",
+   "meaning": "Kaneda (příjmení)",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w461",
+   "surface": "金魚",
+   "reading": "きんぎょ",
+   "meaning": "zlatá rybka",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w462",
+   "surface": "金曜日",
+   "reading": "きんようび",
+   "meaning": "pátek",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w463",
+   "surface": "金星",
+   "reading": "きんせい",
+   "meaning": "Venuše (planeta)",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w464",
+   "surface": "年金",
+   "reading": "ねんきん",
+   "meaning": "penze",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w465",
+   "surface": "雨",
+   "reading": "あめ",
+   "meaning": "déšť",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w466",
+   "surface": "大雨",
+   "reading": "おおあめ",
+   "meaning": "liják, silný déšť",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w467",
+   "surface": "雨傘",
+   "reading": "あまがさ",
+   "meaning": "deštník",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w468",
+   "surface": "雨天",
+   "reading": "うてん",
+   "meaning": "deštivé počasí, deštivo",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w469",
+   "surface": "小雨",
+   "reading": "こさめ",
+   "meaning": "mrholení, lehký déšť",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w470",
+   "surface": "赤い",
+   "reading": "あかい",
+   "meaning": "červený",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w471",
+   "surface": "赤ちゃん",
+   "reading": "あかちゃん",
+   "meaning": "miminko",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w472",
+   "surface": "赤字",
+   "reading": "あかじ",
+   "meaning": "deficit",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w473",
+   "surface": "赤道",
+   "reading": "せきどう",
+   "meaning": "rovník",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w474",
+   "surface": "青",
+   "reading": "あお",
+   "meaning": "modrá, zelená (barva)",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w475",
+   "surface": "青い",
+   "reading": "あおい",
+   "meaning": "modrý, zelený",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w476",
+   "surface": "青年",
+   "reading": "せいねん",
+   "meaning": "mladík, mladistvý",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w477",
+   "surface": "青空",
+   "reading": "あおぞら",
+   "meaning": "modrá obloha, jasná obloha",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w478",
+   "surface": "青信号",
+   "reading": "あおしんごう",
+   "meaning": "zelená (na semaforu)",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w479",
+   "surface": "青森県",
+   "reading": "あおもりけん",
+   "meaning": "prefektura Aomori",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w480",
+   "surface": "白い",
+   "reading": "しろい",
+   "meaning": "bílý",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w481",
+   "surface": "青白い",
+   "reading": "あおじろい",
+   "meaning": "bledý",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w482",
+   "surface": "真っ白",
+   "reading": "まっしろ",
+   "meaning": "zcela bílý",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w483",
+   "surface": "面白い",
+   "reading": "おもしろい",
+   "meaning": "zajímavý, zábavný",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w484",
+   "surface": "告白",
+   "reading": "こくはく",
+   "meaning": "vyznání, přiznání",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "w485",
+   "surface": "白鳥",
+   "reading": "はくちょう",
+   "meaning": "labuť",
+   "labels": [],
+   "lesson": "8"
+  },
+  {
+   "id": "k0",
+   "surface": "ちょっと",
+   "reading": "ちょっと",
+   "meaning": "trochu, chvilku",
+   "labels": [],
+   "lesson": "kana"
+  },
+  {
+   "id": "k1",
+   "surface": "すこし",
+   "reading": "すこし",
+   "meaning": "trochu",
+   "labels": [],
+   "lesson": "kana"
+  },
+  {
+   "id": "k2",
+   "surface": "とても",
+   "reading": "とても",
+   "meaning": "velmi",
+   "labels": [],
+   "lesson": "kana"
+  },
+  {
+   "id": "k3",
+   "surface": "ここ",
+   "reading": "ここ",
+   "meaning": "tady, zde",
+   "labels": [],
+   "lesson": "kana"
+  },
+  {
+   "id": "k4",
+   "surface": "テレビ",
+   "reading": "テレビ",
+   "meaning": "televize",
+   "labels": [],
+   "lesson": "kana"
+  },
+  {
+   "id": "k5",
+   "surface": "ラジオ",
+   "reading": "ラジオ",
+   "meaning": "rádio",
+   "labels": [],
+   "lesson": "kana"
+  },
+  {
+   "id": "k6",
+   "surface": "カメラ",
+   "reading": "カメラ",
+   "meaning": "fotoaparát",
+   "labels": [],
+   "lesson": "kana"
+  },
+  {
+   "id": "k7",
+   "surface": "コーヒー",
+   "reading": "コーヒー",
+   "meaning": "káva",
+   "labels": [],
+   "lesson": "kana"
+  }
+ ],
+ "word_type": [
+  {
+   "surface": "見る",
+   "labels": [],
+   "type": "verb"
+  },
+  {
+   "surface": "見える",
+   "labels": [],
+   "type": "verb"
+  },
+  {
+   "surface": "大きい",
+   "labels": [],
+   "type": "i_adjective"
+  },
+  {
+   "surface": "学校",
+   "labels": [],
+   "type": "noun"
+  },
+  {
+   "surface": "一つ",
+   "labels": [],
+   "type": "verb"
+  },
+  {
+   "surface": "火曜日",
+   "labels": [],
+   "type": "noun"
+  },
+  {
+   "surface": "きれい",
+   "labels": [],
+   "type": "noun"
+  },
+  {
+   "surface": "静か",
+   "labels": [
+    "na"
+   ],
+   "type": "na_adjective"
+  },
+  {
+   "surface": "勉強",
+   "labels": [
+    "suru"
+   ],
+   "type": "noun"
+  },
+  {
+   "surface": "食べる",
+   "labels": [
+    "ichidan"
+   ],
+   "type": "verb"
+  },
+  {
+   "surface": "行く",
+   "labels": [
+    "godan",
+    "jidoushi"
+   ],
+   "type": "verb"
+  },
+  {
+   "surface": "赤い",
+   "labels": [
+    "i"
+   ],
+   "type": "i_adjective"
+  },
+  {
+   "surface": "ちょっと",
+   "labels": [],
+   "type": "noun"
+  },
+  {
+   "surface": "テレビ",
+   "labels": [],
+   "type": "noun"
+  }
+ ],
+ "score": [
+  {
+   "prompt": {
+    "id": "w426",
+    "surface": "火曜日",
+    "reading": "かようび",
+    "meaning": "úterý",
+    "labels": [],
+    "lesson": "7"
+   },
+   "candidate": {
+    "id": "w127",
+    "surface": "月曜日",
+    "reading": "げつようび",
+    "meaning": "pondělí",
+    "labels": [],
+    "lesson": "2"
+   },
+   "score": 16.0
+  },
+  {
+   "prompt": {
+    "id": "w426",
+    "surface": "火曜日",
+    "reading": "かようび",
+    "meaning": "úterý",
+    "labels": [],
+    "lesson": "7"
+   },
+   "candidate": {
+    "id": "w420",
+    "surface": "水曜日",
+    "reading": "すいようび",
+    "meaning": "středa",
+    "labels": [],
+    "lesson": "7"
+   },
+   "score": 16.5
+  },
+  {
+   "prompt": {
+    "id": "w426",
+    "surface": "火曜日",
+    "reading": "かようび",
+    "meaning": "úterý",
+    "labels": [],
+    "lesson": "7"
+   },
+   "candidate": {
+    "id": "w390",
+    "surface": "学校",
+    "reading": "がっこう",
+    "meaning": "škola",
+    "labels": [],
+    "lesson": "7"
+   },
+   "score": 8.5
+  },
+  {
+   "prompt": {
+    "id": "w390",
+    "surface": "学校",
+    "reading": "がっこう",
+    "meaning": "škola",
+    "labels": [],
+    "lesson": "7"
+   },
+   "candidate": {
+    "id": "w181",
+    "surface": "空港",
+    "reading": "くうこう",
+    "meaning": "letiště",
+    "labels": [],
+    "lesson": "3"
+   },
+   "score": 10.0
+  },
+  {
+   "prompt": {
+    "id": "w390",
+    "surface": "学校",
+    "reading": "がっこう",
+    "meaning": "škola",
+    "labels": [],
+    "lesson": "7"
+   },
+   "candidate": {
+    "id": "w120",
+    "surface": "小学校",
+    "reading": "しょうがっこう",
+    "meaning": "základní škola",
+    "labels": [],
+    "lesson": "2"
+   },
+   "score": 14.0
+  },
+  {
+   "prompt": {
+    "id": "w303",
+    "surface": "見る",
+    "reading": "みる",
+    "meaning": "vidět, dívat se",
+    "labels": [],
+    "lesson": "5"
+   },
+   "candidate": {
+    "id": "w304",
+    "surface": "見える",
+    "reading": "みえる",
+    "meaning": "jde vidět, je viditelný; vypadat",
+    "labels": [],
+    "lesson": "5"
+   },
+   "score": 12.5
+  },
+  {
+   "prompt": {
+    "id": "w303",
+    "surface": "見る",
+    "reading": "みる",
+    "meaning": "vidět, dívat se",
+    "labels": [],
+    "lesson": "5"
+   },
+   "candidate": {
+    "id": "w305",
+    "surface": "見せる",
+    "reading": "みせる",
+    "meaning": "ukázat",
+    "labels": [],
+    "lesson": "5"
+   },
+   "score": 12.5
+  },
+  {
+   "prompt": {
+    "id": "w8",
+    "surface": "一年生",
+    "reading": "いちねんせい",
+    "meaning": "student prvního ročníku, prvák",
+    "labels": [],
+    "lesson": "1"
+   },
+   "candidate": {
+    "id": "w14",
+    "surface": "二年生",
+    "reading": "にねんせい",
+    "meaning": "student druhého ročníku, druhák",
+    "labels": [],
+    "lesson": "1"
+   },
+   "score": 16.5
+  },
+  {
+   "prompt": {
+    "id": "w8",
+    "surface": "一年生",
+    "reading": "いちねんせい",
+    "meaning": "student prvního ročníku, prvák",
+    "labels": [],
+    "lesson": "1"
+   },
+   "candidate": {
+    "id": "w6",
+    "surface": "一生",
+    "reading": "いっしょう",
+    "meaning": "celý život",
+    "labels": [],
+    "lesson": "1"
+   },
+   "score": 14.5
+  },
+  {
+   "prompt": {
+    "id": "w109",
+    "surface": "大きい",
+    "reading": "おおきい",
+    "meaning": "velký",
+    "labels": [],
+    "lesson": "2"
+   },
+   "candidate": {
+    "id": "w116",
+    "surface": "小さい",
+    "reading": "ちいさい",
+    "meaning": "malý",
+    "labels": [],
+    "lesson": "2"
+   },
+   "score": 9.5
+  },
+  {
+   "prompt": {
+    "id": "k4",
+    "surface": "テレビ",
+    "reading": "テレビ",
+    "meaning": "televize",
+    "labels": [],
+    "lesson": "kana"
+   },
+   "candidate": {
+    "id": "k5",
+    "surface": "ラジオ",
+    "reading": "ラジオ",
+    "meaning": "rádio",
+    "labels": [],
+    "lesson": "kana"
+   },
+   "score": 10.5
+  },
+  {
+   "prompt": {
+    "id": "k4",
+    "surface": "テレビ",
+    "reading": "テレビ",
+    "meaning": "televize",
+    "labels": [],
+    "lesson": "kana"
+   },
+   "candidate": {
+    "id": "k7",
+    "surface": "コーヒー",
+    "reading": "コーヒー",
+    "meaning": "káva",
+    "labels": [],
+    "lesson": "kana"
+   },
+   "score": 9.5
+  },
+  {
+   "prompt": {
+    "id": "k4",
+    "surface": "テレビ",
+    "reading": "テレビ",
+    "meaning": "televize",
+    "labels": [],
+    "lesson": "kana"
+   },
+   "candidate": {
+    "id": "k0",
+    "surface": "ちょっと",
+    "reading": "ちょっと",
+    "meaning": "trochu, chvilku",
+    "labels": [],
+    "lesson": "kana"
+   },
+   "score": 8.5
+  },
+  {
+   "prompt": {
+    "id": "k4",
+    "surface": "テレビ",
+    "reading": "テレビ",
+    "meaning": "televize",
+    "labels": [],
+    "lesson": "kana"
+   },
+   "candidate": {
+    "id": "w390",
+    "surface": "学校",
+    "reading": "がっこう",
+    "meaning": "škola",
+    "labels": [],
+    "lesson": "7"
+   },
+   "score": 2.0
+  },
+  {
+   "prompt": {
+    "id": "k0",
+    "surface": "ちょっと",
+    "reading": "ちょっと",
+    "meaning": "trochu, chvilku",
+    "labels": [],
+    "lesson": "kana"
+   },
+   "candidate": {
+    "id": "k2",
+    "surface": "とても",
+    "reading": "とても",
+    "meaning": "velmi",
+    "labels": [],
+    "lesson": "kana"
+   },
+   "score": 9.5
+  },
+  {
+   "prompt": {
+    "id": "w390",
+    "surface": "学校",
+    "reading": "がっこう",
+    "meaning": "škola",
+    "labels": [],
+    "lesson": "7"
+   },
+   "candidate": {
+    "id": "k4",
+    "surface": "テレビ",
+    "reading": "テレビ",
+    "meaning": "televize",
+    "labels": [],
+    "lesson": "kana"
+   },
+   "score": 2.0
+  }
+ ],
+ "too_close": [
+  {
+   "a": "silný déšť",
+   "b": "liják, silný déšť",
+   "close": true
+  },
+  {
+   "a": "jedna, první",
+   "b": "první",
+   "close": true
+  },
+  {
+   "a": "Úterý",
+   "b": "  úterý ",
+   "close": true
+  },
+  {
+   "a": "úterý",
+   "b": "středa",
+   "close": false
+  },
+  {
+   "a": "to go out",
+   "b": "to go in",
+   "close": false
+  },
+  {
+   "a": "to see",
+   "b": "to show",
+   "close": false
+  },
+  {
+   "a": "to see",
+   "b": "to see, to look",
+   "close": true
+  },
+  {
+   "a": "big",
+   "b": "large",
+   "close": false
+  },
+  {
+   "a": "student prvního ročníku",
+   "b": "student druhého ročníku",
+   "close": false
+  },
+  {
+   "a": "vlak",
+   "b": "vlak (dálkový)",
+   "close": true
+  },
+  {
+   "a": "starší bratr [uči]",
+   "b": "starší bratr [soto]",
+   "close": true
+  },
+  {
+   "a": "holka, dívka (formálně)",
+   "b": "holka, dívka (hovorově)",
+   "close": true
+  },
+  {
+   "a": "brzy, brzký; rychlý",
+   "b": "brzy, brzo",
+   "close": true
+  },
+  {
+   "a": "účel, cíl",
+   "b": "cíl, záměr",
+   "close": true
+  },
+  {
+   "a": "to see, to look",
+   "b": "to look (at)",
+   "close": true
+  },
+  {
+   "a": "pole (na pěstování rýže aj.)",
+   "b": "pole (na pěstování obilí, zeleniny, ovoce aj.)",
+   "close": true
+  },
+  {
+   "a": "ocenění, (udělená/udělovaná) cena (angl. prize)",
+   "b": "cena, ocenění (angl. award)",
+   "close": true
+  },
+  {
+   "a": "západní východ (ze stanice, nádraží)",
+   "b": "jižní východ (ze stanice, nádraží)",
+   "close": false
+  },
+  {
+   "a": "vzít s sebou (někoho)",
+   "b": "přivést s sebou (někoho)",
+   "close": false
+  },
+  {
+   "a": "starší sestra [soto]",
+   "b": "starší bratr [soto]",
+   "close": false
+  },
+  {
+   "a": "[numerativ]",
+   "b": "[sufix]",
+   "close": false
+  }
+ ],
+ "picks": [
+  {
+   "prompt": "w426",
+   "count": 3,
+   "expected": [
+    "w420",
+    "w127",
+    "w135"
+   ]
+  },
+  {
+   "prompt": "w8",
+   "count": 3,
+   "expected": [
+    "w14",
+    "w6",
+    "w126"
+   ]
+  },
+  {
+   "prompt": "w303",
+   "count": 3,
+   "expected": [
+    "w304",
+    "w305",
+    "w299"
+   ]
+  },
+  {
+   "prompt": "w390",
+   "count": 3,
+   "expected": [
+    "w385",
+    "w389",
+    "w392"
+   ]
+  },
+  {
+   "prompt": "w110",
+   "count": 3,
+   "expected": [
+    "w111",
+    "w112",
+    "w113"
+   ]
+  },
+  {
+   "prompt": "k4",
+   "count": 3,
+   "expected": [
+    "k5",
+    "k6",
+    "k1"
+   ]
+  },
+  {
+   "prompt": "k0",
+   "count": 3,
+   "expected": [
+    "k2",
+    "k3",
+    "k7"
+   ]
+  }
+ ]
+}

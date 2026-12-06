@@ -13,6 +13,8 @@ type Props = {
   children?: React.ReactNode;
   /** Buttons along the bottom. They lay themselves out; just pass them. */
   footer?: React.ReactNode;
+  /** A small button in the top-right corner, beside the title. */
+  headerAction?: React.ReactNode;
 };
 
 /**
@@ -26,7 +28,7 @@ type Props = {
  * The body scrolls, because a form in here can be taller than a phone once the
  * keyboard is up.
  */
-export default function Dialog({ visible, title, subtitle, onClose, children, footer }: Props) {
+export default function Dialog({ visible, title, subtitle, onClose, children, footer, headerAction }: Props) {
   const { palette } = useTheme();
 
   return (
@@ -38,11 +40,14 @@ export default function Dialog({ visible, title, subtitle, onClose, children, fo
           onPress={() => undefined}
           style={[styles.panel, { backgroundColor: palette.surface, borderColor: palette.border }]}
         >
-          <View style={styles.header}>
-            <Text style={[styles.title, { color: palette.text }]}>{title}</Text>
-            {subtitle ? (
-              <Text style={[styles.subtitle, { color: palette.textMuted }]}>{subtitle}</Text>
-            ) : null}
+          <View style={styles.headerRow}>
+            <View style={styles.header}>
+              <Text style={[styles.title, { color: palette.text }]}>{title}</Text>
+              {subtitle ? (
+                <Text style={[styles.subtitle, { color: palette.textMuted }]}>{subtitle}</Text>
+              ) : null}
+            </View>
+            {headerAction ?? null}
           </View>
 
           {children ? (
@@ -79,7 +84,9 @@ const styles = StyleSheet.create({
     padding: spacing.xl,
     gap: spacing.md,
   },
-  header: { gap: spacing.xs },
+  // Above the body, so a tooltip of the header's button can hang over it.
+  headerRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, zIndex: 1 },
+  header: { flex: 1, gap: spacing.xs },
   title: { fontSize: 19, fontWeight: '700' },
   subtitle: { fontSize: 14, lineHeight: 20 },
   body: { gap: spacing.lg, paddingVertical: spacing.xs },

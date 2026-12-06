@@ -1,8 +1,12 @@
 {
-  "_comment": "Shared by backend/smoke_test.py and frontend/scripts/check-grading.ts. The typed-answer grading rules exist in both Python (app/services/kana.py) and TypeScript (src/offline/kana.ts) because practice runs offline; these cases are what make a divergence show up as a failing check rather than as a wrong grade in front of a student. Add a case whenever you change either implementation.",
+  "_comment": "Shared by backend/smoke_test.py and frontend/scripts/check-grading.ts. The typed-answer grading rules exist in both Python (app/services/kana.py) and TypeScript (src/offline/kana.ts) because practice runs offline; these cases are what make a divergence show up as a failing check rather than as a wrong grade in front of a student. Add a case whenever you change either implementation. Katakana is not folded into hiragana: the other script is a mistake.",
   "cases": [
     { "typed": "いちねんせい", "expected": "いちねんせい", "distance": 0, "credit": 1.0, "why": "exact" },
-    { "typed": "イチネンセイ", "expected": "いちねんせい", "distance": 0, "credit": 1.0, "why": "katakana folds to hiragana" },
+    { "typed": "イチネンセイ", "expected": "いちねんせい", "distance": 6, "credit": 0.0, "why": "katakana is not hiragana: every kana in the wrong script" },
+    { "typed": "いちねんせイ", "expected": "いちねんせい", "distance": 1, "credit": 0.5, "why": "one kana in the wrong script" },
+    { "typed": "てれび", "expected": "テレビ", "distance": 3, "credit": 0.0, "why": "a katakana word written in hiragana" },
+    { "typed": "テレビ", "expected": "テレビ", "distance": 0, "credit": 1.0, "why": "a katakana word in katakana" },
+    { "typed": "ｲﾁﾈﾝｾｲ", "expected": "イチネンセイ", "distance": 0, "credit": 1.0, "why": "half-width katakana is still katakana" },
     { "typed": " いちねんせい ", "expected": "いちねんせい", "distance": 0, "credit": 1.0, "why": "whitespace ignored" },
     { "typed": "いちねんせえ", "expected": "いちねんせい", "distance": 1, "credit": 0.5, "why": "one substitution" },
     { "typed": "いちねんせ", "expected": "いちねんせい", "distance": 1, "credit": 0.5, "why": "one missing kana" },
@@ -14,5 +18,25 @@
     { "typed": "にほん", "expected": "にっぽん", "distance": 2, "credit": 0.0, "why": "different reading of the same word" },
     { "typed": "　せんせい　", "expected": "せんせい", "distance": 0, "credit": 1.0, "why": "full-width space ignored" },
     { "typed": "せんせい・", "expected": "せんせい", "distance": 0, "credit": 1.0, "why": "separator ignored" }
+  ],
+  "_optional_comment": "A word with an optional part in brackets, (お)みず, is said both ways: optional_forms / optionalForms give the full form first, then the one without. Both are right answers; the full one is the model.",
+  "optional": [
+    { "text": "(お)みず", "forms": ["おみず", "みず"], "typable": true, "why": "an optional お" },
+    { "text": "（お）みず", "forms": ["おみず", "みず"], "typable": true, "why": "full-width brackets" },
+    { "text": "(お)しょうがつ", "forms": ["おしょうがつ", "しょうがつ"], "typable": true, "why": "a longer word" },
+    { "text": "(お)水", "forms": ["お水", "水"], "typable": false, "why": "a spelling: both ways, but not kana" },
+    { "text": "みず", "forms": ["みず"], "typable": true, "why": "no optional part" },
+    { "text": "にほん、にっぽん", "forms": ["にほん、にっぽん"], "typable": false, "why": "two readings are not an optional part" }
+  ],
+  "optional_grading": [
+    { "typed": "おみず", "reading": "(お)みず", "credit": 1.0, "compared": "おみず", "why": "with the お" },
+    { "typed": "みず", "reading": "(お)みず", "credit": 1.0, "compared": "みず", "why": "without it" },
+    { "typed": "オミズ", "reading": "(お)みず", "credit": 0.0, "compared": "おみず", "why": "katakana is a mistake" },
+    { "typed": "おみ", "reading": "(お)みず", "credit": 0.5, "compared": "おみず", "why": "one off the full form" },
+    { "typed": "みつ", "reading": "(お)みず", "credit": 0.5, "compared": "みず", "why": "one off the short form" },
+    { "typed": "おさけ", "reading": "(お)さけ", "credit": 1.0, "compared": "おさけ", "why": "osake" },
+    { "typed": "さけ", "reading": "(お)さけ", "credit": 1.0, "compared": "さけ", "why": "sake" },
+    { "typed": "すし", "reading": "(お)さけ", "credit": 0.0, "compared": "さけ", "why": "wrong either way; the nearer form is shown" },
+    { "typed": "いちねんせい", "reading": "いちねんせい", "credit": 1.0, "compared": "いちねんせい", "why": "no optional part: as before" }
   ]
 }

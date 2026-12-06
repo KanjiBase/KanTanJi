@@ -1,0 +1,7958 @@
+{
+ "_about": "Sample content in KanjiBase's document format (kanji, vocab, collection), for development and tests. Load it with backend/dev_seed_kanjibase.py. Words and their Czech meanings are the original KanTanJi 'Elementary 1-80' set; kanji meanings are Czech where the old sheets had them and otherwise English from KANJIDIC2 (EDRDG, CC BY-SA 4.0).",
+ "kanji": [
+  {
+   "char": "一",
+   "meaning": {
+    "cs": "jedna, první",
+    "en": "one, one radical (no.1)"
+   },
+   "onyomi": [
+    "イチ"
+   ],
+   "kunyomi": [
+    "ひと・つ",
+    "ひと～"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "二",
+   "meaning": {
+    "cs": "dva, druhý",
+    "en": "two, two radical (no. 7)"
+   },
+   "onyomi": [
+    "ニ"
+   ],
+   "kunyomi": [
+    "ふた・つ",
+    "ふた～"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "三",
+   "meaning": {
+    "cs": "tři, třetí",
+    "en": "three"
+   },
+   "onyomi": [
+    "サン"
+   ],
+   "kunyomi": [
+    "み",
+    "み・つ",
+    "みっ・つ"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "四",
+   "meaning": {
+    "cs": "čtyři, čtvrtý",
+    "en": "four"
+   },
+   "onyomi": [
+    "シ"
+   ],
+   "kunyomi": [
+    "よ",
+    "よ・つ",
+    "よっ・つ",
+    "よん"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "五",
+   "meaning": {
+    "cs": "pět, pátý",
+    "en": "five"
+   },
+   "onyomi": [
+    "ゴ"
+   ],
+   "kunyomi": [
+    "いつ",
+    "いつ・つ"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "六",
+   "meaning": {
+    "cs": "šest, šestý",
+    "en": "six"
+   },
+   "onyomi": [
+    "ロク"
+   ],
+   "kunyomi": [
+    "む",
+    "むっ・つ",
+    "むい"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "七",
+   "meaning": {
+    "cs": "sedm, sedmý",
+    "en": "seven"
+   },
+   "onyomi": [
+    "シチ"
+   ],
+   "kunyomi": [
+    "なな",
+    "なな・つ",
+    "なの"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "八",
+   "meaning": {
+    "cs": "osm, osmý",
+    "en": "eight, eight radical (no. 12)"
+   },
+   "onyomi": [
+    "ハチ"
+   ],
+   "kunyomi": [
+    "や",
+    "やっ・つ"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "九",
+   "meaning": {
+    "cs": "devět, devátý",
+    "en": "nine"
+   },
+   "onyomi": [
+    "キュウ",
+    "ク"
+   ],
+   "kunyomi": [
+    "ここの",
+    "ここの・つ"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "十",
+   "meaning": {
+    "cs": "deset, desátý",
+    "en": "ten"
+   },
+   "onyomi": [
+    "ジュウ",
+    "ジュ",
+    "ジツ"
+   ],
+   "kunyomi": [
+    "とお"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "百",
+   "meaning": {
+    "cs": "sto",
+    "en": "hundred"
+   },
+   "onyomi": [
+    "ヒャク"
+   ],
+   "kunyomi": [],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "千",
+   "meaning": {
+    "cs": "tisíc",
+    "en": "thousand"
+   },
+   "onyomi": [
+    "セン"
+   ],
+   "kunyomi": [],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "上",
+   "meaning": {
+    "cs": "nahoře",
+    "en": "above, up"
+   },
+   "onyomi": [
+    "ショウ",
+    "ジョウ"
+   ],
+   "kunyomi": [
+    "うえ",
+    "かみ",
+    "あ・がる",
+    "あ・げる"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "下",
+   "meaning": {
+    "cs": "dole",
+    "en": "below, down, descend"
+   },
+   "onyomi": [
+    "カ",
+    "ゲ"
+   ],
+   "kunyomi": [
+    "した",
+    "しも",
+    "さ・がる",
+    "さ・げる"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "左",
+   "meaning": {
+    "cs": "vlevo",
+    "en": "left"
+   },
+   "onyomi": [
+    "サ"
+   ],
+   "kunyomi": [
+    "ひだり"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "右",
+   "meaning": {
+    "cs": "vpravo",
+    "en": "right"
+   },
+   "onyomi": [
+    "ウ",
+    "ユウ"
+   ],
+   "kunyomi": [
+    "みぎ"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "中",
+   "meaning": {
+    "cs": "střed; uvnitř",
+    "en": "in, inside, middle"
+   },
+   "onyomi": [
+    "チュウ"
+   ],
+   "kunyomi": [
+    "なか"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "大",
+   "meaning": {
+    "en": "large, big"
+   },
+   "onyomi": [
+    "タイ",
+    "ダイ"
+   ],
+   "kunyomi": [
+    "おお",
+    "おお・きい"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "小",
+   "meaning": {
+    "cs": "malý",
+    "en": "little, small"
+   },
+   "onyomi": [
+    "ショウ"
+   ],
+   "kunyomi": [
+    "ちい・さい",
+    "こ",
+    "お"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "月",
+   "meaning": {
+    "cs": "měsíc",
+    "en": "month, moon"
+   },
+   "onyomi": [
+    "ゲツ",
+    "～ガツ"
+   ],
+   "kunyomi": [
+    "つき"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "日",
+   "meaning": {
+    "en": "day, sun, Japan"
+   },
+   "onyomi": [
+    "ニチ",
+    "二",
+    "～ジツ"
+   ],
+   "kunyomi": [
+    "ひ",
+    "～び",
+    "か"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "年",
+   "meaning": {
+    "en": "year, counter for years"
+   },
+   "onyomi": [
+    "ネン"
+   ],
+   "kunyomi": [
+    "とし"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "早",
+   "meaning": {
+    "en": "early, fast"
+   },
+   "onyomi": [
+    "ソウ",
+    "サッ"
+   ],
+   "kunyomi": [
+    "はや・い",
+    "はや"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "木",
+   "meaning": {
+    "en": "tree, wood"
+   },
+   "onyomi": [
+    "ボク",
+    "モク"
+   ],
+   "kunyomi": [
+    "き"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "林",
+   "meaning": {
+    "en": "grove, forest"
+   },
+   "onyomi": [
+    "リン"
+   ],
+   "kunyomi": [
+    "はやし"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "山",
+   "meaning": {
+    "en": "mountain"
+   },
+   "onyomi": [
+    "サン"
+   ],
+   "kunyomi": [
+    "やま"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "川",
+   "meaning": {
+    "en": "stream, river, river or three-stroke river radical (no. 47)"
+   },
+   "onyomi": [
+    "セン"
+   ],
+   "kunyomi": [
+    "かわ",
+    "～がわ"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "土",
+   "meaning": {
+    "en": "soil, earth, ground"
+   },
+   "onyomi": [
+    "ド",
+    "ト"
+   ],
+   "kunyomi": [
+    "つち"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "空",
+   "meaning": {
+    "en": "empty, sky, void"
+   },
+   "onyomi": [
+    "クウ"
+   ],
+   "kunyomi": [
+    "そら",
+    "あ・く",
+    "から",
+    "す・く",
+    "す・かす"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "田",
+   "meaning": {
+    "en": "rice field, rice paddy"
+   },
+   "onyomi": [
+    "デン"
+   ],
+   "kunyomi": [
+    "た",
+    "～だ"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "天",
+   "meaning": {
+    "en": "heavens, sky, imperial"
+   },
+   "onyomi": [
+    "テン"
+   ],
+   "kunyomi": [
+    "あま"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "生",
+   "meaning": {
+    "en": "life, genuine, birth"
+   },
+   "onyomi": [
+    "セイ",
+    "ショウ"
+   ],
+   "kunyomi": [
+    "い・きる",
+    "う・まれる",
+    "うま・れる",
+    "う・まれ",
+    "うまれ",
+    "は・える",
+    "なま",
+    "なま-"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "花",
+   "meaning": {
+    "en": "flower"
+   },
+   "onyomi": [
+    "カ"
+   ],
+   "kunyomi": [
+    "はな"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "草",
+   "meaning": {
+    "en": "grass, weeds, herbs"
+   },
+   "onyomi": [
+    "ソウ"
+   ],
+   "kunyomi": [
+    "くさ"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "虫",
+   "meaning": {
+    "en": "insect, bug, temper"
+   },
+   "onyomi": [
+    "チュウ"
+   ],
+   "kunyomi": [
+    "むし"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "犬",
+   "meaning": {
+    "en": "dog"
+   },
+   "onyomi": [
+    "ケン"
+   ],
+   "kunyomi": [
+    "いぬ"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "人",
+   "meaning": {
+    "en": "person"
+   },
+   "onyomi": [
+    "ジン",
+    "ニン"
+   ],
+   "kunyomi": [
+    "ひと",
+    "～り"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "名",
+   "meaning": {
+    "en": "name, noted, distinguished"
+   },
+   "onyomi": [
+    "メイ"
+   ],
+   "kunyomi": [
+    "な"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "女",
+   "meaning": {
+    "en": "woman, female"
+   },
+   "onyomi": [
+    "ジョ",
+    "ニョ"
+   ],
+   "kunyomi": [
+    "おんな",
+    "め"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "男",
+   "meaning": {
+    "en": "male"
+   },
+   "onyomi": [
+    "ダン"
+   ],
+   "kunyomi": [
+    "おとこ"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "子",
+   "meaning": {
+    "en": "child, sign of the rat, 11PM-1AM"
+   },
+   "onyomi": [
+    "シ"
+   ],
+   "kunyomi": [
+    "こ",
+    "～こ"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "目",
+   "meaning": {
+    "en": "eye, class, look"
+   },
+   "onyomi": [
+    "モク",
+    "ボク"
+   ],
+   "kunyomi": [
+    "め"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "耳",
+   "meaning": {
+    "en": "ear"
+   },
+   "onyomi": [
+    "ジ"
+   ],
+   "kunyomi": [
+    "みみ"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "口",
+   "meaning": {
+    "en": "mouth"
+   },
+   "onyomi": [
+    "コウ"
+   ],
+   "kunyomi": [
+    "くち"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "手",
+   "meaning": {
+    "en": "hand"
+   },
+   "onyomi": [
+    "シュ"
+   ],
+   "kunyomi": [
+    "て"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "足",
+   "meaning": {
+    "en": "leg, foot, be sufficient"
+   },
+   "onyomi": [
+    "ソク"
+   ],
+   "kunyomi": [
+    "あし",
+    "た・りる",
+    "た・す"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "見",
+   "meaning": {
+    "en": "see, hopes, chances"
+   },
+   "onyomi": [
+    "ケン"
+   ],
+   "kunyomi": [
+    "み・る",
+    "み・える",
+    "み・せる"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "音",
+   "meaning": {
+    "en": "sound, noise"
+   },
+   "onyomi": [
+    "オン"
+   ],
+   "kunyomi": [
+    "おと",
+    "ね"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "力",
+   "meaning": {
+    "en": "power, strength, strong"
+   },
+   "onyomi": [
+    "リョク",
+    "リキ"
+   ],
+   "kunyomi": [
+    "ちから"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "気",
+   "meaning": {
+    "en": "spirit, mind, air"
+   },
+   "onyomi": [
+    "キ"
+   ],
+   "kunyomi": [],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "円",
+   "meaning": {
+    "en": "circle, yen, round"
+   },
+   "onyomi": [
+    "エン"
+   ],
+   "kunyomi": [],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "入",
+   "meaning": {
+    "en": "enter, insert"
+   },
+   "onyomi": [
+    "ニュウ"
+   ],
+   "kunyomi": [
+    "い・る",
+    "-い・る",
+    "-い・り",
+    "い・れる",
+    "-い・れ",
+    "はい・る"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "出",
+   "meaning": {
+    "en": "exit, leave, go out"
+   },
+   "onyomi": [
+    "シュツ"
+   ],
+   "kunyomi": [
+    "で・る",
+    "-で",
+    "だ・す",
+    "-だ・す"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "立",
+   "meaning": {
+    "en": "stand up, rise, set up"
+   },
+   "onyomi": [
+    "リツ"
+   ],
+   "kunyomi": [
+    "た・つ",
+    "た・てる"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "休",
+   "meaning": {
+    "en": "rest, day off, retire"
+   },
+   "onyomi": [
+    "キュウ"
+   ],
+   "kunyomi": [
+    "やす・む",
+    "やす・み"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "先",
+   "meaning": {
+    "en": "before, ahead, previous"
+   },
+   "onyomi": [
+    "セン"
+   ],
+   "kunyomi": [
+    "さき",
+    "ま・ず"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "夕",
+   "meaning": {
+    "en": "evening"
+   },
+   "onyomi": [],
+   "kunyomi": [
+    "ゆう"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "本",
+   "meaning": {
+    "en": "book, present, main"
+   },
+   "onyomi": [
+    "ホン"
+   ],
+   "kunyomi": [
+    "もと"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "文",
+   "meaning": {
+    "en": "sentence, literature, style"
+   },
+   "onyomi": [
+    "ブン",
+    "モン"
+   ],
+   "kunyomi": [],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "字",
+   "meaning": {
+    "en": "character, letter, word"
+   },
+   "onyomi": [
+    "ジ"
+   ],
+   "kunyomi": [],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "学",
+   "meaning": {
+    "en": "study, learning, science"
+   },
+   "onyomi": [
+    "ガク"
+   ],
+   "kunyomi": [
+    "まな・ぶ"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "校",
+   "meaning": {
+    "en": "exam, school, printing"
+   },
+   "onyomi": [
+    "コウ"
+   ],
+   "kunyomi": [],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "村",
+   "meaning": {
+    "en": "village, town"
+   },
+   "onyomi": [
+    "ソン"
+   ],
+   "kunyomi": [
+    "むら"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "町",
+   "meaning": {
+    "en": "town, village, block"
+   },
+   "onyomi": [
+    "チョウ"
+   ],
+   "kunyomi": [
+    "まち"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "森",
+   "meaning": {
+    "en": "forest, woods"
+   },
+   "onyomi": [
+    "シン"
+   ],
+   "kunyomi": [
+    "もり"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "正",
+   "meaning": {
+    "en": "correct, justice, righteous"
+   },
+   "onyomi": [
+    "セイ",
+    "ショウ"
+   ],
+   "kunyomi": [
+    "ただ・しい",
+    "ただ・す"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "水",
+   "meaning": {
+    "en": "water"
+   },
+   "onyomi": [
+    "スイ"
+   ],
+   "kunyomi": [
+    "みず"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "火",
+   "meaning": {
+    "en": "fire"
+   },
+   "onyomi": [
+    "カ"
+   ],
+   "kunyomi": [
+    "ひ"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "玉",
+   "meaning": {
+    "en": "jewel, ball"
+   },
+   "onyomi": [
+    "ギョク"
+   ],
+   "kunyomi": [
+    "たま"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "王",
+   "meaning": {
+    "en": "king, rule, magnate"
+   },
+   "onyomi": [
+    "オウ",
+    "-ノウ"
+   ],
+   "kunyomi": [],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "石",
+   "meaning": {
+    "en": "stone"
+   },
+   "onyomi": [
+    "セキ"
+   ],
+   "kunyomi": [
+    "いし"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "竹",
+   "meaning": {
+    "en": "bamboo"
+   },
+   "onyomi": [
+    "チク"
+   ],
+   "kunyomi": [
+    "たけ"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "糸",
+   "meaning": {
+    "en": "thread"
+   },
+   "onyomi": [
+    "シ"
+   ],
+   "kunyomi": [
+    "いと"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "貝",
+   "meaning": {
+    "en": "shellfish"
+   },
+   "onyomi": [],
+   "kunyomi": [
+    "かい"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "車",
+   "meaning": {
+    "en": "car"
+   },
+   "onyomi": [
+    "シャ"
+   ],
+   "kunyomi": [
+    "くるま"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "金",
+   "meaning": {
+    "en": "gold"
+   },
+   "onyomi": [
+    "キン"
+   ],
+   "kunyomi": [
+    "かね"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "雨",
+   "meaning": {
+    "en": "rain"
+   },
+   "onyomi": [
+    "ウ"
+   ],
+   "kunyomi": [
+    "あめ"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "赤",
+   "meaning": {
+    "en": "red"
+   },
+   "onyomi": [
+    "セキ",
+    "シャク"
+   ],
+   "kunyomi": [
+    "あか",
+    "あか・い"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "青",
+   "meaning": {
+    "en": "blue, green"
+   },
+   "onyomi": [
+    "セイ",
+    "ショウ"
+   ],
+   "kunyomi": [
+    "あお",
+    "あお-",
+    "あお・い"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  },
+  {
+   "char": "白",
+   "meaning": {
+    "en": "white"
+   },
+   "onyomi": [
+    "ハク"
+   ],
+   "kunyomi": [
+    "しろ",
+    "しろ・い"
+   ],
+   "radical": null,
+   "significance": 0,
+   "notes": [],
+   "tags": []
+  }
+ ],
+ "vocab": [
+  {
+   "kanji": "一",
+   "tango": "一<いち>",
+   "meaning": {
+    "cs": "jedna"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "一",
+   "tango": "一<ひと>つ",
+   "meaning": {
+    "cs": "jedna (věc)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "一",
+   "tango": "一<いち>日<にち>",
+   "meaning": {
+    "cs": "jeden den"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "一",
+   "tango": "<一日><ついたち>",
+   "meaning": {
+    "cs": "prvního (v měsíci)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "一",
+   "tango": "一<いち>月<がつ>",
+   "meaning": {
+    "cs": "leden"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "一",
+   "tango": "一＜ひと＞人＜り＞",
+   "meaning": {
+    "cs": "jeden člověk, sám"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "一",
+   "tango": "一＜いっ＞生＜しょう＞",
+   "meaning": {
+    "cs": "celý život"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "一",
+   "tango": "一＜ひと＞口＜くち＞",
+   "meaning": {
+    "cs": "jedno sousto"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 7,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "一",
+   "tango": "一<いち>年<ねん>生<せい>",
+   "meaning": {
+    "cs": "student prvního ročníku, prvák"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 8,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "二",
+   "tango": "二<に>",
+   "meaning": {
+    "cs": "dva"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "二",
+   "tango": "二<ふた>つ",
+   "meaning": {
+    "cs": "dvě (věci)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "二",
+   "tango": "二<ふつ>日<か>",
+   "meaning": {
+    "cs": "dva dny, druhého (v měsíci)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "二",
+   "tango": "二<に>月<がつ>",
+   "meaning": {
+    "cs": "únor"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "二",
+   "tango": "二<ふた>人＜り＞",
+   "meaning": {
+    "cs": "dva lidé"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "二",
+   "tango": "二<に>年<ねん>生<せい>",
+   "meaning": {
+    "cs": "student druhého ročníku, druhák"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "三",
+   "tango": "三<さん>",
+   "meaning": {
+    "cs": "tři"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "三",
+   "tango": "三<みっ>つ",
+   "meaning": {
+    "cs": "tři (věci)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "三",
+   "tango": "三<みっ>日<か>",
+   "meaning": {
+    "cs": "tři dny, třetího (v měsíci)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "三",
+   "tango": "三<さん>月<がつ>",
+   "meaning": {
+    "cs": "březen"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "三",
+   "tango": "三<さん>人<にん>",
+   "meaning": {
+    "cs": "tři lidé"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "四",
+   "tango": "四<よん>",
+   "meaning": {
+    "cs": "čtyři"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "四",
+   "tango": "四<よっ>つ",
+   "meaning": {
+    "cs": "čtyři (věci)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "四",
+   "tango": "四<よっ>日<か>",
+   "meaning": {
+    "cs": "čtyři dny, čtvrtého (v měsíci)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "四",
+   "tango": "四<し>月<がつ>",
+   "meaning": {
+    "cs": "duben"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "四",
+   "tango": "四＜よ＞人＜にん＞",
+   "meaning": {
+    "cs": "čtyři lidé"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "四",
+   "tango": "四<し>国<こく>",
+   "meaning": {
+    "cs": "ostrov Šikoku"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "四",
+   "tango": "四<し>角<かく>",
+   "meaning": {
+    "cs": "čtverec"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "四",
+   "tango": "四＜し＞季＜き＞",
+   "meaning": {
+    "cs": "čtyři roční období"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 7,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "四",
+   "tango": "四＜よ＞つ葉＜ば＞",
+   "meaning": {
+    "cs": "čtyřlístek"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 8,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "五",
+   "tango": "五<ご>",
+   "meaning": {
+    "cs": "pět"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "五",
+   "tango": "五<いつ>つ",
+   "meaning": {
+    "cs": "pět (věcí)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "五",
+   "tango": "五<いつ>日<か>",
+   "meaning": {
+    "cs": "pět dní, pátého (v měsíci)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "五",
+   "tango": "五<ご>月<がつ>",
+   "meaning": {
+    "cs": "květen"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "五",
+   "tango": "五<ご>人<にん>",
+   "meaning": {
+    "cs": "pět lidí"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "六",
+   "tango": "六<ろく>",
+   "meaning": {
+    "cs": "šest"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "六",
+   "tango": "六<むっ>つ",
+   "meaning": {
+    "cs": "šest (věcí)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "六",
+   "tango": "<六日><むいか>",
+   "meaning": {
+    "cs": "šest dní, šestého (v měsíci)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "六",
+   "tango": "六<ろく>月<がつ>",
+   "meaning": {
+    "cs": "červen"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "六",
+   "tango": "六<ろく>人<にん>",
+   "meaning": {
+    "cs": "šest lidí"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "六",
+   "tango": "六<ろっ>本<ぽん>木<ぎ>",
+   "meaning": {
+    "cs": "Roppongi - čtvrť v Tokiu"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "七",
+   "tango": "七<なな>",
+   "meaning": {
+    "cs": "sedm"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "七",
+   "tango": "七<なな>つ",
+   "meaning": {
+    "cs": "sedm (věcí)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "七",
+   "tango": "七＜なの＞日＜か＞",
+   "meaning": {
+    "cs": "sedm dní, sedmého (v měsíci)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "七",
+   "tango": "七<しち>月<がつ>",
+   "meaning": {
+    "cs": "červenec"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "七",
+   "tango": "七<しち>人<にん>",
+   "meaning": {
+    "cs": "sedm lidí"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "七",
+   "tango": "＜七夕＞＜たなばた＞",
+   "meaning": {
+    "cs": "Tanabata"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "八",
+   "tango": "八<はち>",
+   "meaning": {
+    "cs": "osm"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "八",
+   "tango": "八<やっ>つ",
+   "meaning": {
+    "cs": "osm (věcí)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "八",
+   "tango": "八<よう>日<か>",
+   "meaning": {
+    "cs": "osm dní, osmého (v měsíci)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "八",
+   "tango": "八<はち>月<がつ>",
+   "meaning": {
+    "cs": "srpen"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "八",
+   "tango": "八<はち>人<にん>",
+   "meaning": {
+    "cs": "osm lidí"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "八",
+   "tango": "八<や>百<お>屋<や>",
+   "meaning": {
+    "cs": "zelinář, zelinářství"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "八",
+   "tango": "尺＜しゃく＞八＜はち＞",
+   "meaning": {
+    "cs": "šakuhači (hudební nástroj)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "九",
+   "tango": "九<きゅう>",
+   "meaning": {
+    "cs": "devět"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "九",
+   "tango": "九<ここの>つ",
+   "meaning": {
+    "cs": "devět (věcí)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "九",
+   "tango": "九<ここの>日<か>",
+   "meaning": {
+    "cs": "devět dní, devátého (v měsíci)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "九",
+   "tango": "九<く>月<がつ>",
+   "meaning": {
+    "cs": "září"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "九",
+   "tango": "九<きゅう>人<にん>",
+   "meaning": {
+    "cs": "devět lidí"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "九",
+   "tango": "九＜きゅう＞州＜しゅう＞",
+   "meaning": {
+    "cs": "Kjúšú (ostrov)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "十",
+   "tango": "十<じゅう>",
+   "meaning": {
+    "cs": "deset"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "十",
+   "tango": "十<とお>",
+   "meaning": {
+    "cs": "deset (věcí)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "十",
+   "tango": "十<とお>日<か>",
+   "meaning": {
+    "cs": "deset dní, desátého (v měsíci)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "十",
+   "tango": "十<じゅう>月<がつ>",
+   "meaning": {
+    "cs": "říjen"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "十",
+   "tango": "十<じゅう>人<にん>",
+   "meaning": {
+    "cs": "deset lidí"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "十",
+   "tango": "十＜じゅっ＞分＜ぷん＞",
+   "meaning": {
+    "cs": "deset minut"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "十",
+   "tango": "十＜じゅう＞分＜ぶん＞",
+   "meaning": {
+    "cs": "dostatek, dost"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "百",
+   "tango": "百<ひゃく>",
+   "meaning": {
+    "cs": "sto"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "百",
+   "tango": "三<さん>百<びゃく>",
+   "meaning": {
+    "cs": "tři sta"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "百",
+   "tango": "六<ろっ>百<ぴゃく>",
+   "meaning": {
+    "cs": "šest set"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "百",
+   "tango": "八<はっ>百<ぴゃく>",
+   "meaning": {
+    "cs": "osm set"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "百",
+   "tango": "八<や>百<お>屋<や>",
+   "meaning": {
+    "cs": "zelinář, zelinářství"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "千",
+   "tango": "千<せん>",
+   "meaning": {
+    "cs": "tisíc"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "千",
+   "tango": "三<さん>千<ぜん>",
+   "meaning": {
+    "cs": "tři tisíce"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "千",
+   "tango": "六<ろく>千<せん>",
+   "meaning": {
+    "cs": "šest tisíc"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "千",
+   "tango": "八<はっ>千<せん>",
+   "meaning": {
+    "cs": "osm tisíc"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "上",
+   "tango": "上<うえ>",
+   "meaning": {
+    "cs": "nahoře, na; vrchol"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "上",
+   "tango": "年＜とし＞上＜うえ＞",
+   "meaning": {
+    "cs": "starší (věkem)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "上",
+   "tango": "上<あ>がる",
+   "meaning": {
+    "cs": "jít nahoru, stoupat"
+   },
+   "labels": [
+    "godan",
+    "jidoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "上",
+   "tango": "上<あ>げる",
+   "meaning": {
+    "cs": "zvednout, zvýšit (např. hlas); dát (v kandži spíše vzácně)"
+   },
+   "labels": [
+    "ichidan",
+    "tadoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "上",
+   "tango": "上<のぼ>る",
+   "meaning": {
+    "cs": "lézt, šplhat"
+   },
+   "labels": [
+    "godan",
+    "jidoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "上",
+   "tango": "目<め>上<うえ>",
+   "meaning": {
+    "cs": "výše postavený (člověk), nadřízený"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "上",
+   "tango": "村<むら>上<かみ>",
+   "meaning": {
+    "cs": "Murakami (příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "上",
+   "tango": "以＜い＞上＜じょう＞",
+   "meaning": {
+    "cs": "více než, nad"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 7,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "上",
+   "tango": "上<じょう>手<ず>",
+   "meaning": {
+    "cs": "zručný, šikovný (v něčem)"
+   },
+   "labels": [
+    "na"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 8,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "上",
+   "tango": "上<うわ>着<ぎ>",
+   "meaning": {
+    "cs": "kabát, bunda"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 9,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "下",
+   "tango": "下<した>",
+   "meaning": {
+    "cs": "dole, pod"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "下",
+   "tango": "川<かわ>下<しも>",
+   "meaning": {
+    "cs": "spodní tok řeky"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "下",
+   "tango": "川<かわ>下<した>",
+   "meaning": {
+    "cs": "Kawašita (jap. příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "下",
+   "tango": "下<さ>がる",
+   "meaning": {
+    "cs": "klesat, ustoupit"
+   },
+   "labels": [
+    "godan",
+    "jidoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "下",
+   "tango": "下<さ>げる",
+   "meaning": {
+    "cs": "snížit"
+   },
+   "labels": [
+    "ichidan",
+    "tadoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "下",
+   "tango": "下<くだ>さい",
+   "meaning": {
+    "cs": "dejte mi prosím"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "下",
+   "tango": "地<ち>下<か>鉄<てつ>",
+   "meaning": {
+    "cs": "metro"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "下",
+   "tango": "上<じょう>下<げ>",
+   "meaning": {
+    "cs": "nahoru a dolu"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 7,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "下",
+   "tango": "下<げ>水<すい>",
+   "meaning": {
+    "cs": "odpadní voda, “odpad” (trubky na odpadní vodu)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 8,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "下",
+   "tango": "目＜め＞下＜した＞",
+   "meaning": {
+    "cs": "níž postavený (člověk), podřízený"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 9,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "左",
+   "tango": "左<ひだり>",
+   "meaning": {
+    "cs": "vlevo"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "左",
+   "tango": "左<ひだり>手<て>",
+   "meaning": {
+    "cs": "levá ruka"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "左",
+   "tango": "左<さ>右<ゆう>",
+   "meaning": {
+    "cs": "nalevo i napravo; ovlivnit"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "左",
+   "tango": "左<さ>折<せつ>",
+   "meaning": {
+    "cs": "zabočení doleva"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "右",
+   "tango": "右<みぎ>",
+   "meaning": {
+    "cs": "vpravo"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "右",
+   "tango": "右<みぎ>手<て>",
+   "meaning": {
+    "cs": "pravá ruka"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "右",
+   "tango": "左<さ>右<ゆう>",
+   "meaning": {
+    "cs": "nalevo i napravo; ovlivnit"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "右",
+   "tango": "右<う>折<せつ>",
+   "meaning": {
+    "cs": "zabočení doprava"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "中",
+   "tango": "中<なか>",
+   "meaning": {
+    "cs": "uvnitř"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "中",
+   "tango": "田<た>中<なか>",
+   "meaning": {
+    "cs": "Tanaka (běžné jap. příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "中",
+   "tango": "中<ちゅう>国<ごく>",
+   "meaning": {
+    "cs": "Čína"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "中",
+   "tango": "中<ちゅう>学<がっ>校<こう>",
+   "meaning": {
+    "cs": "škola pro 7.-9. ročník studia (v zásadě druhý stupeň zákl. školy)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "中",
+   "tango": "一<いち>日<にち>中<じゅう>",
+   "meaning": {
+    "cs": "celý den"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "中",
+   "tango": "中<ちゅう>年<ねん>",
+   "meaning": {
+    "cs": "střední věk"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "大",
+   "tango": "大<おお>きい",
+   "meaning": {
+    "cs": "velký"
+   },
+   "labels": [
+    "i"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "大",
+   "tango": "大<おお>雨<あめ>",
+   "meaning": {
+    "cs": "silný déšť"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "大",
+   "tango": "大<だい>学<がく>",
+   "meaning": {
+    "cs": "univerzita"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "大",
+   "tango": "大<だい>事<じ>",
+   "meaning": {
+    "cs": "důležitý"
+   },
+   "labels": [
+    "na"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "大",
+   "tango": "<大人><おとな>",
+   "meaning": {
+    "cs": "dospělý člověk"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "大",
+   "tango": "大<たい>変<へん>",
+   "meaning": {
+    "cs": "těžký, náročný"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "大",
+   "tango": "大<だい>丈<じょう>夫<ぶ>",
+   "meaning": {
+    "cs": "v pořádku"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "小",
+   "tango": "小<ちい>さい",
+   "meaning": {
+    "cs": "malý"
+   },
+   "labels": [
+    "i"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "小",
+   "tango": "小<こ>石<いし>",
+   "meaning": {
+    "cs": "oblázek"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "小",
+   "tango": "小<こ>雨<さめ>",
+   "meaning": {
+    "cs": "slabý déšť"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "小",
+   "tango": "小<お>川<がわ>",
+   "meaning": {
+    "cs": "potůček, Ogawa (jméno)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "小",
+   "tango": "小＜しょう＞学＜がっ＞校＜こう＞",
+   "meaning": {
+    "cs": "základní škola"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "小",
+   "tango": "小<しょう>学<がく>生<せい>",
+   "meaning": {
+    "cs": "student základní školy"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "月",
+   "tango": "月＜つき＞",
+   "meaning": {
+    "cs": "měsíc (většinou jako nebeské těleso, zřídka i časový úsek)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "月",
+   "tango": "二＜に＞月＜がつ＞",
+   "meaning": {
+    "cs": "únor"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "月",
+   "tango": "二＜に＞か月＜げつ＞",
+   "meaning": {
+    "cs": "dva měsíce"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "月",
+   "tango": "先＜せん＞月＜げつ＞",
+   "meaning": {
+    "cs": "minulý měsíc"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "月",
+   "tango": "生＜せい＞年＜ねん＞月＜がっ＞日＜ぴ＞",
+   "meaning": {
+    "cs": "datum narození"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "月",
+   "tango": "月＜げつ＞曜＜よう＞日＜び＞",
+   "meaning": {
+    "cs": "pondělí"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "月",
+   "tango": "お正＜しょう＞月＜がつ＞",
+   "meaning": {
+    "cs": "Nový rok"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "日",
+   "tango": "日＜ひ＞",
+   "meaning": {
+    "cs": "den, slunce"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "日",
+   "tango": "日＜に＞本＜ほん＞、日＜にっ＞本＜ぽん＞",
+   "meaning": {
+    "cs": "Japonsko"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "日",
+   "tango": "一＜いち＞日＜にち＞",
+   "meaning": {
+    "cs": "jeden den"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "日",
+   "tango": "＜一日＞＜ついたち＞",
+   "meaning": {
+    "cs": "prvního (v měsíci)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "日",
+   "tango": "三＜みっ＞日＜か＞",
+   "meaning": {
+    "cs": "tři dny, třetího (v měsíci)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "日",
+   "tango": "本＜ほん＞日＜じつ＞",
+   "meaning": {
+    "cs": "(formálně) dnes, tento den"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "日",
+   "tango": "日＜にち＞曜＜よう＞日＜び＞",
+   "meaning": {
+    "cs": "neděle"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "年",
+   "tango": "年＜とし＞",
+   "meaning": {
+    "cs": "rok"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "年",
+   "tango": "一<いち>年<ねん>生<せい>",
+   "meaning": {
+    "cs": "student prvního ročníku, prvák"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "年",
+   "tango": "二<に>年<ねん>生<せい>",
+   "meaning": {
+    "cs": "student druhého ročníku, druhák"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "年",
+   "tango": "生＜せい＞年＜ねん＞月＜がっ＞日＜ぴ＞",
+   "meaning": {
+    "cs": "datum narození"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "年",
+   "tango": "学＜がく＞年＜ねん＞",
+   "meaning": {
+    "cs": "školní rok, akademický rok"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "年",
+   "tango": "中<ちゅう>年<ねん>",
+   "meaning": {
+    "cs": "střední věk"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "年",
+   "tango": "年＜とし＞上＜うえ＞",
+   "meaning": {
+    "cs": "starší (věkem)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "年",
+   "tango": "年＜とし＞下＜した＞",
+   "meaning": {
+    "cs": "mladší (věkem)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 7,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "年",
+   "tango": "去＜きょ＞年＜ねん＞",
+   "meaning": {
+    "cs": "minulý rok"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 8,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "年",
+   "tango": "今＜こ＞年＜とし＞",
+   "meaning": {
+    "cs": "letos, tento rok"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 9,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "年",
+   "tango": "来＜らい＞年＜ねん＞",
+   "meaning": {
+    "cs": "příští rok"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 10,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "早",
+   "tango": "早＜はや＞い",
+   "meaning": {
+    "cs": "brzy, brzký; rychlý"
+   },
+   "labels": [
+    "i"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "早",
+   "tango": "早＜はや＞く",
+   "meaning": {
+    "cs": "brzy, brzo"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "早",
+   "tango": "早＜そう＞朝＜ちょう＞",
+   "meaning": {
+    "cs": "brzy ráno"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "早",
+   "tango": "早＜さっ＞速＜そく＞",
+   "meaning": {
+    "cs": "ihned"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "木",
+   "tango": "木＜き＞",
+   "meaning": {
+    "cs": "strom, dřevo"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "木",
+   "tango": "木＜き＞村＜むら＞",
+   "meaning": {
+    "cs": "Kimura (příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "木",
+   "tango": "木＜ぼく＞石＜せき＞",
+   "meaning": {
+    "cs": "stromy a kameny, dřevo a kamení"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "木",
+   "tango": "木＜もく＞曜＜よう＞日＜び＞",
+   "meaning": {
+    "cs": "čtvrtek"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "木",
+   "tango": "木＜もく＞星＜せい＞",
+   "meaning": {
+    "cs": "Jupiter (planeta)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "林",
+   "tango": "林＜はやし＞",
+   "meaning": {
+    "cs": "háj, lesík"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "林",
+   "tango": "小＜こ＞林＜ばやし＞",
+   "meaning": {
+    "cs": "Kobajaši (příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "林",
+   "tango": "竹＜ちく＞林＜りん＞",
+   "meaning": {
+    "cs": "bambusový háj"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "山",
+   "tango": "山＜やま＞",
+   "meaning": {
+    "cs": "hora"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "山",
+   "tango": "山＜やま＞下＜した＞",
+   "meaning": {
+    "cs": "Jamašita (příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "山",
+   "tango": "火＜か＞山＜ざん＞",
+   "meaning": {
+    "cs": "sopka, vulkán"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "山",
+   "tango": "本＜ほん＞山＜ざん＞",
+   "meaning": {
+    "cs": "hlavní chrám"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "山",
+   "tango": "山＜やま＞田＜だ＞",
+   "meaning": {
+    "cs": "Jamada (příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "山",
+   "tango": "山＜やま＞川＜かわ＞",
+   "meaning": {
+    "cs": "hory a řeky, Jamakawa (příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "山",
+   "tango": "富<ふ>士<じ>山<さん>",
+   "meaning": {
+    "cs": "hora Fudži"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "川",
+   "tango": "川＜かわ＞",
+   "meaning": {
+    "cs": "řeka"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "川",
+   "tango": "ナイル川＜がわ＞",
+   "meaning": {
+    "cs": "řeka Nil"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "川",
+   "tango": "ドナウ川＜がわ＞",
+   "meaning": {
+    "cs": "řeka Dunaj"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "川",
+   "tango": "山＜やま＞川＜かわ＞",
+   "meaning": {
+    "cs": "hory a řeky, Jamakawa (příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "川",
+   "tango": "川＜かわ＞口＜ぐち＞",
+   "meaning": {
+    "cs": "Kawaguči (příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "川",
+   "tango": "早＜はや＞川＜かわ＞",
+   "meaning": {
+    "cs": "Hajakawa (příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "土",
+   "tango": "土＜つち＞",
+   "meaning": {
+    "cs": "zem, půda"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "土",
+   "tango": "土＜つち＞田＜だ＞",
+   "meaning": {
+    "cs": "Cučida (příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "土",
+   "tango": "土＜ど＞日＜にち＞",
+   "meaning": {
+    "cs": "víkend, sobota a neděle"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "土",
+   "tango": "土＜ど＞曜＜よう＞日＜び＞",
+   "meaning": {
+    "cs": "sobota"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "土",
+   "tango": "お＜土産＞＜みやげ＞",
+   "meaning": {
+    "cs": "dárek z cest, suvenýr"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "土",
+   "tango": "土＜と＞地＜ち＞",
+   "meaning": {
+    "cs": "půda, pozemek"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "土",
+   "tango": "土＜ど＞星＜せい＞",
+   "meaning": {
+    "cs": "Saturn (planeta)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "土",
+   "tango": "土＜と＞耳＜る＞古＜こ＞",
+   "meaning": {
+    "cs": "Turecko"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 7,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "空",
+   "tango": "空＜くう＞間＜かん＞",
+   "meaning": {
+    "cs": "prostor"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "空",
+   "tango": "空＜くう＞港＜こう＞",
+   "meaning": {
+    "cs": "letiště"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "空",
+   "tango": "空＜くう＞席＜せき＞",
+   "meaning": {
+    "cs": "volné místo"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "空",
+   "tango": "空＜そら＞",
+   "meaning": {
+    "cs": "nebe"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "空",
+   "tango": "空＜くう＞気＜き＞",
+   "meaning": {
+    "cs": "vzduch"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "空",
+   "tango": "空＜くう＞腹＜ふく＞",
+   "meaning": {
+    "cs": "hlad"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "田",
+   "tango": "田＜た＞",
+   "meaning": {
+    "cs": "pole"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "田",
+   "tango": "田＜た＞んぼ",
+   "meaning": {
+    "cs": "rýžové pole (blokové)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "田",
+   "tango": "山＜やま＞田＜だ＞",
+   "meaning": {
+    "cs": "Jamada (příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "田",
+   "tango": "田＜た＞中＜なか＞",
+   "meaning": {
+    "cs": "Tanaka (příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "田",
+   "tango": "水＜すい＞田＜でん＞",
+   "meaning": {
+    "cs": "zavodněné pole, rýžové pole"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "田",
+   "tango": "本＜ほん＞田＜だ＞",
+   "meaning": {
+    "cs": "Honda (příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "天",
+   "tango": "天＜てん＞気＜き＞",
+   "meaning": {
+    "cs": "počasí"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "天",
+   "tango": "天＜あま＞の川＜がわ＞",
+   "meaning": {
+    "cs": "Mléčná dráha"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "天",
+   "tango": "雨＜う＞天＜てん＞",
+   "meaning": {
+    "cs": "deštivé počasí"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "天",
+   "tango": "天＜てん＞使＜し＞",
+   "meaning": {
+    "cs": "anděl"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "生",
+   "tango": "生＜う＞まれ",
+   "meaning": {
+    "cs": "narození, zrod, původ"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "生",
+   "tango": "生＜う＞まれる",
+   "meaning": {
+    "cs": "narodit se"
+   },
+   "labels": [
+    "ichidan",
+    "jidoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "生",
+   "tango": "生＜い＞きる",
+   "meaning": {
+    "cs": "žít, existovat, být"
+   },
+   "labels": [
+    "ichidan",
+    "jidoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "生",
+   "tango": "生＜は＞える",
+   "meaning": {
+    "cs": "růst"
+   },
+   "labels": [
+    "ichidan",
+    "jidoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "生",
+   "tango": "学＜がく＞生＜せい＞",
+   "meaning": {
+    "cs": "student/ka, studenti"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "生",
+   "tango": "先＜せん＞生＜せい＞",
+   "meaning": {
+    "cs": "učitel/ka, vyučující"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "生",
+   "tango": "生＜なま＞ビール",
+   "meaning": {
+    "cs": "čepované pivo"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "生",
+   "tango": "人＜じん＞生＜せい＞",
+   "meaning": {
+    "cs": "lidský život"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 7,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "生",
+   "tango": "一＜いっ＞生＜しょう＞",
+   "meaning": {
+    "cs": "celý život"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 8,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "生",
+   "tango": "生＜せい＞年＜ねん＞月＜がっ＞日＜ぴ＞",
+   "meaning": {
+    "cs": "datum narození"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 9,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "生",
+   "tango": "大＜だい＞学＜がく＞生＜せい＞",
+   "meaning": {
+    "cs": "student vysoké školy"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 10,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "生",
+   "tango": "高＜こう＞校＜こう＞生＜せい＞",
+   "meaning": {
+    "cs": "student střední školy"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 11,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "生",
+   "tango": "中＜ちゅう＞学＜がく＞生＜せい＞",
+   "meaning": {
+    "cs": "student vyšších ročníků základní školy"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 12,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "生",
+   "tango": "小＜しょう＞学＜がく＞生＜せい＞",
+   "meaning": {
+    "cs": "student základní školy"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 13,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "生",
+   "tango": "生＜い＞け花＜ばな＞",
+   "meaning": {
+    "cs": "ikebana"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 14,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "生",
+   "tango": "生＜なま＞魚＜ざかな＞",
+   "meaning": {
+    "cs": "syrová ryba"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 15,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "生",
+   "tango": "生＜せい＞活＜かつ＞",
+   "meaning": {
+    "cs": "život"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 16,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "生",
+   "tango": "生＜い＞かす",
+   "meaning": {
+    "cs": "využít; nechat žít, oživit"
+   },
+   "labels": [
+    "godan",
+    "tadoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 17,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "生",
+   "tango": "生＜い＞ける",
+   "meaning": {
+    "cs": "udržovat při životě; aranžovat (květiny)"
+   },
+   "labels": [
+    "ichidan",
+    "tadoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 18,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "生",
+   "tango": "生＜う＞む",
+   "meaning": {
+    "cs": "porodit, mít děti"
+   },
+   "labels": [
+    "godan",
+    "tadoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 19,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "生",
+   "tango": "生＜は＞やす",
+   "meaning": {
+    "cs": "pěstovat (angl. grow)"
+   },
+   "labels": [
+    "godan",
+    "tadoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 20,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "花",
+   "tango": "花＜はな＞",
+   "meaning": {
+    "cs": "květina"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "花",
+   "tango": "花＜はな＞火＜び＞",
+   "meaning": {
+    "cs": "ohňostroj"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "花",
+   "tango": "生＜い＞け花＜ばな＞",
+   "meaning": {
+    "cs": "ikebana"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "花",
+   "tango": "花＜はな＞畑＜ばたけ＞",
+   "meaning": {
+    "cs": "květinový záhon"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "花",
+   "tango": "花＜はな＞見＜み＞",
+   "meaning": {
+    "cs": "hanami, pozorování květin (sakur)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "花",
+   "tango": "花＜か＞瓶＜びん＞",
+   "meaning": {
+    "cs": "váza"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "花",
+   "tango": "花＜か＞粉＜ふん＞",
+   "meaning": {
+    "cs": "pyl"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "草",
+   "tango": "草＜くさ＞",
+   "meaning": {
+    "cs": "tráva"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "草",
+   "tango": "野＜や＞草＜そう＞",
+   "meaning": {
+    "cs": "polní tráva, planá rostlina"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "草",
+   "tango": "草＜そう＞案＜あん＞",
+   "meaning": {
+    "cs": "koncept, draft"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "草",
+   "tango": "草＜そう＞食＜しょく＞",
+   "meaning": {
+    "cs": "býložravec"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "草",
+   "tango": "＜煙草＞＜たばこ＞",
+   "meaning": {
+    "cs": "tabák, cigareta"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "草",
+   "tango": "草＜ぞう＞履＜り＞",
+   "meaning": {
+    "cs": "tradiční sandály ze slámy (zōri)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "草",
+   "tango": "雑＜ざっ＞草＜そう＞",
+   "meaning": {
+    "cs": "plevel"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "草",
+   "tango": "草＜そう＞原＜げん＞",
+   "meaning": {
+    "cs": "travnatá pláň, step"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 7,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "虫",
+   "tango": "虫＜むし＞",
+   "meaning": {
+    "cs": "hmyz, brouk"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "虫",
+   "tango": "毛＜け＞虫＜むし＞",
+   "meaning": {
+    "cs": "housenka"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "虫",
+   "tango": "虫＜むし＞歯＜ば＞",
+   "meaning": {
+    "cs": "zubní kaz"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "虫",
+   "tango": "弱＜よわ＞虫＜むし＞",
+   "meaning": {
+    "cs": "bojácný člověk, strašpytel"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "犬",
+   "tango": "犬＜いぬ＞",
+   "meaning": {
+    "cs": "pes"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "犬",
+   "tango": "子＜こ＞犬＜いぬ＞",
+   "meaning": {
+    "cs": "štěně"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "犬",
+   "tango": "愛＜あい＞犬＜けん＞",
+   "meaning": {
+    "cs": "milovaný pes"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "人",
+   "tango": "人＜ひと＞",
+   "meaning": {
+    "cs": "člověk, osoba"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "人",
+   "tango": "チェコ人＜じん＞",
+   "meaning": {
+    "cs": "Čech/Češka"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "人",
+   "tango": "スロバキア人＜じん＞",
+   "meaning": {
+    "cs": "Slovák/Slovenka"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "人",
+   "tango": "日＜に＞本＜ほん＞人＜じん＞",
+   "meaning": {
+    "cs": "Japonec/Japonka"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "人",
+   "tango": "人＜じん＞口＜こう＞",
+   "meaning": {
+    "cs": "populace"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "人",
+   "tango": "人＜にん＞間＜げん＞",
+   "meaning": {
+    "cs": "lidská bytost, člověk"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "人",
+   "tango": "＜大人＞＜おとな＞",
+   "meaning": {
+    "cs": "dospělák"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "人",
+   "tango": "一＜ひと＞人＜り＞",
+   "meaning": {
+    "cs": "jeden člověk, sám"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 7,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "人",
+   "tango": "二＜ふた＞人＜り＞",
+   "meaning": {
+    "cs": "dva lidé"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 8,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "人",
+   "tango": "三＜さん＞人＜にん＞",
+   "meaning": {
+    "cs": "tři lidé"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 9,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "名",
+   "tango": "名＜な＞前＜まえ＞",
+   "meaning": {
+    "cs": "jméno"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "名",
+   "tango": "名＜めい＞所＜しょ＞",
+   "meaning": {
+    "cs": "známé místo"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "名",
+   "tango": "名＜な＞古＜ご＞屋＜や＞",
+   "meaning": {
+    "cs": "Nagoja"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "名",
+   "tango": "名＜めい＞物＜ぶつ＞",
+   "meaning": {
+    "cs": "specialita, speciální produkt"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "名",
+   "tango": "有＜ゆう＞名＜めい＞",
+   "meaning": {
+    "cs": "slavný, známý"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "名",
+   "tango": "名＜めい＞人＜じん＞",
+   "meaning": {
+    "cs": "expert, mistr"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "名",
+   "tango": "大<だい>名<みょう>",
+   "meaning": {
+    "cs": "velmož, kníže (titul ve středověkém Jap.)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "女",
+   "tango": "女＜おんな＞",
+   "meaning": {
+    "cs": "žena"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "女",
+   "tango": "女＜おんな＞の子＜こ＞",
+   "meaning": {
+    "cs": "holka, dívka (hovorově)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "女",
+   "tango": "女＜じょ＞子＜し＞",
+   "meaning": {
+    "cs": "holka, dívka (formálně)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "女",
+   "tango": "少＜しょう＞女＜じょ＞",
+   "meaning": {
+    "cs": "děvče, slečna"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "女",
+   "tango": "長＜ちょう＞女＜じょ＞",
+   "meaning": {
+    "cs": "nejstarší dcera"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "女",
+   "tango": "女＜おんな＞の人＜ひと＞",
+   "meaning": {
+    "cs": "žena, paní, slečna (angl. woman)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "女",
+   "tango": "女＜じょ＞性＜せい＞",
+   "meaning": {
+    "cs": "žena (angl. female)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "女",
+   "tango": "女<め>神<がみ>",
+   "meaning": {
+    "cs": "bohyně"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 7,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "男",
+   "tango": "男＜おとこ＞の人＜ひと＞",
+   "meaning": {
+    "cs": "muž (angl. man)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "男",
+   "tango": "男＜だん＞性＜せい＞",
+   "meaning": {
+    "cs": "muž (angl. male)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "男",
+   "tango": "男＜だん＞子＜し＞",
+   "meaning": {
+    "cs": "kluk (formálně)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "男",
+   "tango": "男＜おとこ＞の子＜こ＞",
+   "meaning": {
+    "cs": "kluk (hovorově)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "子",
+   "tango": "子＜こ＞ども",
+   "meaning": {
+    "cs": "dítě"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "子",
+   "tango": "女＜おんな＞の子＜こ＞",
+   "meaning": {
+    "cs": "holka, dívka (hovorově)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "子",
+   "tango": "女＜じょ＞子＜し＞",
+   "meaning": {
+    "cs": "holka, dívka (formálně)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "子",
+   "tango": "一＜ひと＞人＜り＞っ子＜こ＞",
+   "meaning": {
+    "cs": "jedináček"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "子",
+   "tango": "男＜おとこ＞の子＜こ＞",
+   "meaning": {
+    "cs": "kluk, chlapec (hovorově)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "子",
+   "tango": "男＜だん＞子＜し＞",
+   "meaning": {
+    "cs": "kluk, chlapec (formálně)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "目",
+   "tango": "目＜め＞",
+   "meaning": {
+    "cs": "oko"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "目",
+   "tango": "目<め>上<うえ>",
+   "meaning": {
+    "cs": "výše postavený (člověk), nadřízený"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "目",
+   "tango": "目＜め＞下＜した＞",
+   "meaning": {
+    "cs": "níž postavený (člověk), podřízený"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "目",
+   "tango": "科＜か＞目＜もく＞",
+   "meaning": {
+    "cs": "školní předmět"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "目",
+   "tango": "目＜め＞立＜だ＞つ",
+   "meaning": {
+    "cs": "vyčnívat z davu"
+   },
+   "labels": [
+    "godan",
+    "jidoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "目",
+   "tango": "目＜もく＞的＜てき＞",
+   "meaning": {
+    "cs": "účel, cíl"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "耳",
+   "tango": "耳＜みみ＞",
+   "meaning": {
+    "cs": "ucho"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "耳",
+   "tango": "耳＜じ＞目＜もく＞",
+   "meaning": {
+    "cs": "oči a uši, sluch a zrak; pozornost"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "口",
+   "tango": "口＜くち＞",
+   "meaning": {
+    "cs": "ústa"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "口",
+   "tango": "入＜いり＞口＜ぐち＞",
+   "meaning": {
+    "cs": "vchod"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "口",
+   "tango": "出＜で＞口＜ぐち＞",
+   "meaning": {
+    "cs": "východ"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "口",
+   "tango": "人＜じん＞口＜こう＞",
+   "meaning": {
+    "cs": "populace"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "口",
+   "tango": "一＜ひと＞口＜くち＞",
+   "meaning": {
+    "cs": "jedno sousto"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "口",
+   "tango": "川＜かわ＞口＜ぐち＞",
+   "meaning": {
+    "cs": "Kawaguči (příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "手",
+   "tango": "手＜て＞",
+   "meaning": {
+    "cs": "ruka"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "手",
+   "tango": "手＜て＞紙＜がみ＞",
+   "meaning": {
+    "cs": "dopis, list"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "手",
+   "tango": "＜上手＞＜じょうず＞",
+   "meaning": {
+    "cs": "zručný, šikovný"
+   },
+   "labels": [
+    "na"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "手",
+   "tango": "＜下手＞＜へた＞",
+   "meaning": {
+    "cs": "nešikovný, nepodařený"
+   },
+   "labels": [
+    "na"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "手",
+   "tango": "切＜きっ＞手＜て＞",
+   "meaning": {
+    "cs": "poštovní známka"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "手",
+   "tango": "手＜て＞当＜あて＞",
+   "meaning": {
+    "cs": "plat, výplata, odměna"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "手",
+   "tango": "選＜せん＞手＜しゅ＞",
+   "meaning": {
+    "cs": "reprezentant (sportovec), hráč, atlet"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "手",
+   "tango": "右＜みぎ＞手＜て＞",
+   "meaning": {
+    "cs": "pravá ruka"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 7,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "手",
+   "tango": "左＜ひだり＞手＜て＞",
+   "meaning": {
+    "cs": "levá ruka"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 8,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "足",
+   "tango": "足＜あし＞",
+   "meaning": {
+    "cs": "noha"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "足",
+   "tango": "足＜た＞りる",
+   "meaning": {
+    "cs": "stačit, dostačovat, vystačit si s"
+   },
+   "labels": [
+    "ichidan",
+    "jidoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "足",
+   "tango": "足＜た＞す",
+   "meaning": {
+    "cs": "přidat (něco někam)"
+   },
+   "labels": [
+    "godan",
+    "tadoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "足",
+   "tango": "～足＜そく＞",
+   "meaning": {
+    "cs": "numerativ pro páry ponožek/bot"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "足",
+   "tango": "足＜あし＞音＜おと＞",
+   "meaning": {
+    "cs": "krok"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "足",
+   "tango": "不＜ふ＞足＜そく＞",
+   "meaning": {
+    "cs": "nedostatek"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "見",
+   "tango": "見<み>る",
+   "meaning": {
+    "cs": "vidět, dívat se"
+   },
+   "labels": [
+    "ichidan",
+    "tadoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "見",
+   "tango": "見<み>える",
+   "meaning": {
+    "cs": "jde vidět, je viditelný; vypadat"
+   },
+   "labels": [
+    "ichidan",
+    "jidoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "見",
+   "tango": "見<み>せる",
+   "meaning": {
+    "cs": "ukázat"
+   },
+   "labels": [
+    "ichidan",
+    "tadoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "見",
+   "tango": "花<はな>見<み>",
+   "meaning": {
+    "cs": "hanami, zábava sledování rozkvetlých sakur"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "見",
+   "tango": "見<けん>学<がく>",
+   "meaning": {
+    "cs": "prohlídka, \"učení se pozorováním\""
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "見",
+   "tango": "見<けん>物<ぶつ>",
+   "meaning": {
+    "cs": "prohlídka památek"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "音",
+   "tango": "音<おん>楽＜がく＞",
+   "meaning": {
+    "cs": "hudba"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "音",
+   "tango": "発＜はつ＞音＜おん＞",
+   "meaning": {
+    "cs": "výslovnost"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "音",
+   "tango": "音＜おと＞",
+   "meaning": {
+    "cs": "zvuk"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "音",
+   "tango": "足＜あし＞音＜おと＞",
+   "meaning": {
+    "cs": "zvuk kroků"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "音",
+   "tango": "本＜ほん＞音＜ね＞",
+   "meaning": {
+    "cs": "pravé úmysly, skutečný názor"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "力",
+   "tango": "力＜ちから＞",
+   "meaning": {
+    "cs": "síla"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "力",
+   "tango": "体＜たい＞力＜りょく＞",
+   "meaning": {
+    "cs": "fyzická síla"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "力",
+   "tango": "馬＜ば＞力＜りき＞",
+   "meaning": {
+    "cs": "koňská síla (hp)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "気",
+   "tango": "元<げん>気<き>",
+   "meaning": {
+    "cs": "zdravý, energický, živý"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "気",
+   "tango": "大＜たい＞気＜き＞",
+   "meaning": {
+    "cs": "atmosféra"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "気",
+   "tango": "電＜でん＞気＜き＞",
+   "meaning": {
+    "cs": "elektřina; světlo (lampa atd.)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "気",
+   "tango": "病＜びょう＞気＜き＞",
+   "meaning": {
+    "cs": "nemoc"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "気",
+   "tango": "気＜き＞持＜も＞ち",
+   "meaning": {
+    "cs": "city, pocity"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "気",
+   "tango": "天＜てん＞気＜き＞",
+   "meaning": {
+    "cs": "počasí"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "気",
+   "tango": "気＜き＞分＜ぶん＞",
+   "meaning": {
+    "cs": "nálada, stav"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "気",
+   "tango": "人＜にん＞気＜き＞",
+   "meaning": {
+    "cs": "popularita, oblíbenost"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 7,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "円",
+   "tango": "円＜えん＞",
+   "meaning": {
+    "cs": "japonský jen (měna)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "円",
+   "tango": "百＜ひゃく＞円＜えん＞",
+   "meaning": {
+    "cs": "sto jenů"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "円",
+   "tango": "五＜ご＞千＜せん＞円＜えん＞",
+   "meaning": {
+    "cs": "pět tisíc jenů"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "入",
+   "tango": "入＜はい＞る",
+   "meaning": {
+    "cs": "vejít, vstoupit"
+   },
+   "labels": [
+    "godan",
+    "jidoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "入",
+   "tango": "入＜い＞れる",
+   "meaning": {
+    "cs": "vložit, dát dovnitř"
+   },
+   "labels": [
+    "ichidan",
+    "tadoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "入",
+   "tango": "入＜いり＞口＜ぐち＞、入＜い＞り口＜ぐち＞",
+   "meaning": {
+    "cs": "vchod"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "入",
+   "tango": "入＜にゅう＞学＜がく＞",
+   "meaning": {
+    "cs": "začít studovat na univerzitě"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "入",
+   "tango": "入＜にゅう＞国＜こく＞",
+   "meaning": {
+    "cs": "přicestování"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "入",
+   "tango": "入＜にゅう＞院＜いん＞",
+   "meaning": {
+    "cs": "hospitalizace"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "出",
+   "tango": "出＜で＞る",
+   "meaning": {
+    "cs": "vyjít ven"
+   },
+   "labels": [
+    "ichidan",
+    "jidoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "出",
+   "tango": "出＜だ＞す",
+   "meaning": {
+    "cs": "vyndat, dát ven"
+   },
+   "labels": [
+    "godan",
+    "tadoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "出",
+   "tango": "出＜で＞口＜ぐち＞",
+   "meaning": {
+    "cs": "východ (exit)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "出",
+   "tango": "外＜がい＞出＜しゅつ＞する",
+   "meaning": {
+    "cs": "vyjít si ven"
+   },
+   "labels": [
+    "suru"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "出",
+   "tango": "思＜おも＞い出＜で＞",
+   "meaning": {
+    "cs": "vzpomínky"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "出",
+   "tango": "出＜しゅっ＞国＜こく＞する",
+   "meaning": {
+    "cs": "vycestovat"
+   },
+   "labels": [
+    "suru"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "立",
+   "tango": "立＜た＞つ",
+   "meaning": {
+    "cs": "postavit se"
+   },
+   "labels": [
+    "godan",
+    "jidoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "立",
+   "tango": "立＜た＞てる",
+   "meaning": {
+    "cs": "postavit, vybudovat"
+   },
+   "labels": [
+    "ichidan",
+    "tadoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "立",
+   "tango": "中＜ちゅう＞立＜りつ＞",
+   "meaning": {
+    "cs": "neutrální"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "立",
+   "tango": "私＜し＞立＜りつ＞",
+   "meaning": {
+    "cs": "soukromý"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "立",
+   "tango": "国＜こく＞立＜りつ＞",
+   "meaning": {
+    "cs": "státní"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "立",
+   "tango": "立＜たち＞場＜ば＞",
+   "meaning": {
+    "cs": "postoj, stanovisko"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "立",
+   "tango": "目＜め＞立＜だ＞つ",
+   "meaning": {
+    "cs": "vyčnívat"
+   },
+   "labels": [
+    "godan",
+    "jidoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "休",
+   "tango": "休＜やす＞む",
+   "meaning": {
+    "cs": "oddychovat, odpočívat; být nepřítomný (např. ve škole)"
+   },
+   "labels": [
+    "godan",
+    "jidoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "休",
+   "tango": "休＜やす＞み",
+   "meaning": {
+    "cs": "přestávka, volno, prázdniny"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "休",
+   "tango": "休＜きゅう＞日＜じつ＞",
+   "meaning": {
+    "cs": "volný den, volno (formálně)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "休",
+   "tango": "休＜やす＞みの日＜ひ＞",
+   "meaning": {
+    "cs": "prázdniny, volno"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "休",
+   "tango": "夏＜なつ＞休＜やす＞み",
+   "meaning": {
+    "cs": "letní prázdniny"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "休",
+   "tango": "冬＜ふゆ＞休＜やす＞み",
+   "meaning": {
+    "cs": "zimní prázdniny"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "先",
+   "tango": "先＜さき＞",
+   "meaning": {
+    "cs": "dřívější, před"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "先",
+   "tango": "先＜ま＞ず",
+   "meaning": {
+    "cs": "nejprve, prvně (často zapisováno jen hiraganou)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "先",
+   "tango": "先＜せん＞生＜せい＞",
+   "meaning": {
+    "cs": "učitel/ka, vyučující"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "先",
+   "tango": "先＜せん＞月＜げつ＞",
+   "meaning": {
+    "cs": "minulý měsíc"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "先",
+   "tango": "先＜せん＞日＜じつ＞",
+   "meaning": {
+    "cs": "nedávno"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "先",
+   "tango": "先＜せん＞輩＜ぱい＞",
+   "meaning": {
+    "cs": "senpai, služebně starší kolega"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "夕",
+   "tango": "夕＜ゆう＞べ",
+   "meaning": {
+    "cs": "večer; včera večer"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "夕",
+   "tango": "夕＜ゆう＞方＜がた＞",
+   "meaning": {
+    "cs": "večer; odpoledne"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "夕",
+   "tango": "夕＜ゆう＞食＜しょく＞",
+   "meaning": {
+    "cs": "večeře (formálně)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "夕",
+   "tango": "七＜たな＞夕＜ばた＞",
+   "meaning": {
+    "cs": "Tanabata, svátek hvězd"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "本",
+   "tango": "本＜ほん＞",
+   "meaning": {
+    "cs": "kniha"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "本",
+   "tango": "日＜に＞本＜ほん＞、日＜にっ＞本＜ぽん＞",
+   "meaning": {
+    "cs": "Japonsko"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "本",
+   "tango": "～本＜ほん＞",
+   "meaning": {
+    "cs": "numerativ pro podlouhlé předměty"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "本",
+   "tango": "本＜ほん＞日＜じつ＞",
+   "meaning": {
+    "cs": "(formálně) dnes, tento den"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "本",
+   "tango": "本＜ほん＞店＜てん＞",
+   "meaning": {
+    "cs": "hlavní obchod; sídlo společnosti"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "本",
+   "tango": "山＜やま＞本＜もと＞",
+   "meaning": {
+    "cs": "Jamamoto (příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "本",
+   "tango": "本＜ほん＞当＜とう＞",
+   "meaning": {
+    "cs": "fakt, skutečnost"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "本",
+   "tango": "本＜ほん＞棚＜だな＞",
+   "meaning": {
+    "cs": "police na knihy, knihovna (doma)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 7,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "文",
+   "tango": "文＜ぶん＞",
+   "meaning": {
+    "cs": "věta, text"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "文",
+   "tango": "文＜も＞字＜じ＞",
+   "meaning": {
+    "cs": "písmeno"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "文",
+   "tango": "文<ぶん>明＜めい＞",
+   "meaning": {
+    "cs": "civilizace"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "文",
+   "tango": "作＜さく＞文＜ぶん＞",
+   "meaning": {
+    "cs": "esej"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "文",
+   "tango": "文＜ぶん＞学＜がく＞",
+   "meaning": {
+    "cs": "literatura"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "文",
+   "tango": "文＜ぶん＞書＜しょ＞",
+   "meaning": {
+    "cs": "dokument, listina"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "文",
+   "tango": "文＜ぶん＞章＜しょう＞",
+   "meaning": {
+    "cs": "styl psaní, esej, článek, text"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "文",
+   "tango": "文＜もん＞部＜ぶ＞省＜しょう＞",
+   "meaning": {
+    "cs": "MEXT (Japonské Ministerstvo školství, vědy, kultury a sportu)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 7,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "文",
+   "tango": "注＜ちゅう＞文＜もん＞",
+   "meaning": {
+    "cs": "objednávka"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 8,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "文",
+   "tango": "例＜れい＞文＜ぶん＞",
+   "meaning": {
+    "cs": "příkladová věta"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 9,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "字",
+   "tango": "字＜じ＞",
+   "meaning": {
+    "cs": "písmo (systém), znak; psaní (rukou)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "字",
+   "tango": "文＜も＞字＜じ＞",
+   "meaning": {
+    "cs": "písmeno"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "字",
+   "tango": "漢＜かん＞字＜じ＞",
+   "meaning": {
+    "cs": "kandži"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "学",
+   "tango": "学＜まな＞ぶ",
+   "meaning": {
+    "cs": "studovat, učit se"
+   },
+   "labels": [
+    "godan",
+    "tadoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "学",
+   "tango": "学＜がく＞生＜せい＞",
+   "meaning": {
+    "cs": "student/ka, studenti"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "学",
+   "tango": "女＜じょ＞子＜し＞学＜がく＞生＜せい＞",
+   "meaning": {
+    "cs": "studentka (žena)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "学",
+   "tango": "男＜だん＞子＜し＞学＜がく＞生＜せい＞",
+   "meaning": {
+    "cs": "student (muž)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "学",
+   "tango": "大＜だい＞学＜がく＞",
+   "meaning": {
+    "cs": "vysoká škola"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "学",
+   "tango": "学＜がく＞年＜ねん＞",
+   "meaning": {
+    "cs": "školní rok, akademický rok"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "学",
+   "tango": "学＜がっ＞校＜こう＞",
+   "meaning": {
+    "cs": "škola"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "校",
+   "tango": "学＜がっ＞校＜こう＞",
+   "meaning": {
+    "cs": "škola"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "校",
+   "tango": "校＜こう＞長＜ちょう＞",
+   "meaning": {
+    "cs": "ředitel školy"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "校",
+   "tango": "小＜しょう＞学＜がっ＞校＜こう＞",
+   "meaning": {
+    "cs": "základní škola"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "校",
+   "tango": "中<ちゅう>学<がっ>校<こう>",
+   "meaning": {
+    "cs": "nižší střední škola"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "校",
+   "tango": "高＜こう＞校＜こう＞",
+   "meaning": {
+    "cs": "střední škola"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "校",
+   "tango": "高＜こう＞校＜こう＞生＜せい＞",
+   "meaning": {
+    "cs": "student střední školy"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "村",
+   "tango": "村<むら>",
+   "meaning": {
+    "cs": "vesnice"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "村",
+   "tango": "木<き>村<むら>",
+   "meaning": {
+    "cs": "Kimura (jap. příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "村",
+   "tango": "中<なか>村<むら>",
+   "meaning": {
+    "cs": "Nakamura (jap. příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "村",
+   "tango": "村<むら>上<かみ>",
+   "meaning": {
+    "cs": "Murakami (jap. příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "村",
+   "tango": "村<そん>長<ちょう>",
+   "meaning": {
+    "cs": "starosta vesnice"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "村",
+   "tango": "市<し>町<ちょう>村<そん>",
+   "meaning": {
+    "cs": "města a vesnice"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "町",
+   "tango": "町<まち>",
+   "meaning": {
+    "cs": "město"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "町",
+   "tango": "下<した>町<まち>",
+   "meaning": {
+    "cs": "staré město; tradiční městské čtvrti"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "町",
+   "tango": "町<ちょう>長<ちょう>",
+   "meaning": {
+    "cs": "starosta"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "森",
+   "tango": "森＜もり＞",
+   "meaning": {
+    "cs": "les"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "森",
+   "tango": "森＜しん＞林＜りん＞",
+   "meaning": {
+    "cs": "les(y), lesy a pralesy"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "森",
+   "tango": "森＜もり＞田＜た＞",
+   "meaning": {
+    "cs": "Morita (příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "森",
+   "tango": "青＜あお＞森＜もり＞",
+   "meaning": {
+    "cs": "prefektura Aomori"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "正",
+   "tango": "正＜ただ＞しい",
+   "meaning": {
+    "cs": "správný"
+   },
+   "labels": [
+    "i"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "正",
+   "tango": "正＜ただ＞す",
+   "meaning": {
+    "cs": "napravit, odčinit"
+   },
+   "labels": [
+    "godan",
+    "tadoushi"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "正",
+   "tango": "(お)正＜しょう＞月＜がつ＞",
+   "meaning": {
+    "cs": "Nový rok"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "正",
+   "tango": "正＜せい＞式＜しき＞",
+   "meaning": {
+    "cs": "oficiální; formální"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "正",
+   "tango": "正＜しょう＞直＜じき＞",
+   "meaning": {
+    "cs": "upřímný; čestný"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "正",
+   "tango": "正＜しょう＞午＜ご＞",
+   "meaning": {
+    "cs": "pravé poledne"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "正",
+   "tango": "正＜せい＞座＜ざ＞",
+   "meaning": {
+    "cs": "formální sed na patách"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "水",
+   "tango": "(お)水＜みず＞",
+   "meaning": {
+    "cs": "voda (studená)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "水",
+   "tango": "水＜すい＞田＜でん＞",
+   "meaning": {
+    "cs": "zavodněné pole, rýžové pole"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "水",
+   "tango": "水＜すい＞車＜しゃ＞",
+   "meaning": {
+    "cs": "vodní mlýn"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "水",
+   "tango": "水＜すい＞曜＜よう＞日＜び＞",
+   "meaning": {
+    "cs": "středa"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "水",
+   "tango": "水＜みず＞着＜ぎ＞",
+   "meaning": {
+    "cs": "plavky"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "水",
+   "tango": "水＜すい＞星＜せい＞",
+   "meaning": {
+    "cs": "Merkur (planeta)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "火",
+   "tango": "火＜ひ＞",
+   "meaning": {
+    "cs": "oheň"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "火",
+   "tango": "火＜か＞山＜ざん＞",
+   "meaning": {
+    "cs": "sopka, vulkán"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "火",
+   "tango": "花＜はな＞火＜び＞",
+   "meaning": {
+    "cs": "ohňostroj"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "火",
+   "tango": "火＜か＞曜＜よう＞日＜び＞",
+   "meaning": {
+    "cs": "úterý"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "火",
+   "tango": "火＜か＞事＜じ＞",
+   "meaning": {
+    "cs": "požár"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "火",
+   "tango": "火＜か＞星＜せい＞",
+   "meaning": {
+    "cs": "Mars (planeta)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "玉",
+   "tango": "玉＜たま＞",
+   "meaning": {
+    "cs": "drahokam; kulička"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "玉",
+   "tango": "玉＜たま＞ねぎ",
+   "meaning": {
+    "cs": "cibule"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "玉",
+   "tango": "お年＜とし＞玉＜だま＞",
+   "meaning": {
+    "cs": "novoroční tradice - peněžní dar pro děti"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "玉",
+   "tango": "玉＜ぎょく＞座＜ざ＞",
+   "meaning": {
+    "cs": "trůn"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "玉",
+   "tango": "目＜め＞玉＜だま＞焼＜や＞き",
+   "meaning": {
+    "cs": "volské oko"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "王",
+   "tango": "王＜おう＞様＜さま＞",
+   "meaning": {
+    "cs": "Král"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "王",
+   "tango": "女＜じょ＞王＜おう＞",
+   "meaning": {
+    "cs": "Královna"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "王",
+   "tango": "国＜こく＞王＜おう＞",
+   "meaning": {
+    "cs": "Král"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "王",
+   "tango": "王＜おう＞子＜じ＞",
+   "meaning": {
+    "cs": "Princ"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "王",
+   "tango": "王＜おう＞女＜じょ＞",
+   "meaning": {
+    "cs": "Princezna"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "王",
+   "tango": "王＜おう＞国＜こく＞",
+   "meaning": {
+    "cs": "Království"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "王",
+   "tango": "王＜おう＞座＜ざ＞",
+   "meaning": {
+    "cs": "Trůn"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "王",
+   "tango": "ローマ法＜ほう＞王＜おう＞",
+   "meaning": {
+    "cs": "Papež"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 7,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "石",
+   "tango": "石＜いし＞",
+   "meaning": {
+    "cs": "kámen"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "石",
+   "tango": "石＜いし＞川＜かわ＞",
+   "meaning": {
+    "cs": "Išikawa (příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "石",
+   "tango": "岩＜がん＞石＜せき＞",
+   "meaning": {
+    "cs": "kameny, kamení"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "石",
+   "tango": "石＜いし＞川＜かわ＞県＜けん＞",
+   "meaning": {
+    "cs": "prefektura Išikawa"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "石",
+   "tango": "一＜いっ＞石＜せき＞二＜に＞鳥＜ちょう＞",
+   "meaning": {
+    "cs": "dvě mouchy jednou ranou (přísloví)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "竹",
+   "tango": "竹＜たけ＞",
+   "meaning": {
+    "cs": "bambus"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "竹",
+   "tango": "竹＜たけ＞の子＜こ＞",
+   "meaning": {
+    "cs": "bambusové výhonky"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "竹",
+   "tango": "竹＜たけ＞田＜だ＞",
+   "meaning": {
+    "cs": "Takeda (příjmení )"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "竹",
+   "tango": "竹＜ちく＞林＜りん＞",
+   "meaning": {
+    "cs": "bambusový háj"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "糸",
+   "tango": "糸＜いと＞",
+   "meaning": {
+    "cs": "nit, vlákno"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "糸",
+   "tango": "金＜きん＞糸＜し＞",
+   "meaning": {
+    "cs": "zlatá nit"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "貝",
+   "tango": "貝＜かい＞",
+   "meaning": {
+    "cs": "mušle"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "車",
+   "tango": "車＜くるま＞",
+   "meaning": {
+    "cs": "auto"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "車",
+   "tango": "水＜すい＞車＜しゃ＞",
+   "meaning": {
+    "cs": "vodní mlýn"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "車",
+   "tango": "電＜でん＞車＜しゃ＞",
+   "meaning": {
+    "cs": "vlak"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "車",
+   "tango": "自＜じ＞動＜どう＞車＜しゃ＞",
+   "meaning": {
+    "cs": "automobil, auto"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "金",
+   "tango": "お金＜かね＞",
+   "meaning": {
+    "cs": "peníze"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "金",
+   "tango": "金＜きん＞",
+   "meaning": {
+    "cs": "zlato"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "金",
+   "tango": "金＜かね＞田＜だ＞",
+   "meaning": {
+    "cs": "Kaneda (příjmení)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "金",
+   "tango": "金＜きん＞魚＜ぎょ＞",
+   "meaning": {
+    "cs": "zlatá rybka"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "金",
+   "tango": "金＜きん＞曜＜よう＞日＜び＞",
+   "meaning": {
+    "cs": "pátek"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "金",
+   "tango": "金＜きん＞星＜せい＞",
+   "meaning": {
+    "cs": "Venuše (planeta)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "金",
+   "tango": "年＜ねん＞金＜きん＞",
+   "meaning": {
+    "cs": "penze"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 6,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "雨",
+   "tango": "雨＜あめ＞",
+   "meaning": {
+    "cs": "déšť"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "雨",
+   "tango": "大＜おお＞雨＜あめ＞",
+   "meaning": {
+    "cs": "liják, silný déšť"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "雨",
+   "tango": "雨＜あま＞傘＜がさ＞",
+   "meaning": {
+    "cs": "deštník"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "雨",
+   "tango": "雨＜う＞天＜てん＞",
+   "meaning": {
+    "cs": "deštivé počasí, deštivo"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "雨",
+   "tango": "小＜こ＞雨＜さめ＞",
+   "meaning": {
+    "cs": "mrholení, lehký déšť"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "赤",
+   "tango": "赤＜あか＞い",
+   "meaning": {
+    "cs": "červený"
+   },
+   "labels": [
+    "i"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "赤",
+   "tango": "赤＜あか＞ちゃん",
+   "meaning": {
+    "cs": "miminko"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "赤",
+   "tango": "赤＜あか＞字＜じ＞",
+   "meaning": {
+    "cs": "deficit"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "赤",
+   "tango": "赤＜せき＞道＜どう＞",
+   "meaning": {
+    "cs": "rovník"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "青",
+   "tango": "青＜あお＞",
+   "meaning": {
+    "cs": "modrá, zelená (barva)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "青",
+   "tango": "青＜あお＞い",
+   "meaning": {
+    "cs": "modrý, zelený"
+   },
+   "labels": [
+    "i"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "青",
+   "tango": "青＜せい＞年＜ねん＞",
+   "meaning": {
+    "cs": "mladík, mladistvý"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "青",
+   "tango": "青＜あお＞空＜ぞら＞",
+   "meaning": {
+    "cs": "modrá obloha, jasná obloha"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "青",
+   "tango": "青＜あお＞信＜しん＞号＜ごう＞",
+   "meaning": {
+    "cs": "zelená (na semaforu)"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "青",
+   "tango": "青＜あお＞森＜もり＞県＜けん＞",
+   "meaning": {
+    "cs": "prefektura Aomori"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "白",
+   "tango": "白＜しろ＞い",
+   "meaning": {
+    "cs": "bílý"
+   },
+   "labels": [
+    "i"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 0,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "白",
+   "tango": "青＜あお＞白＜じろ＞い",
+   "meaning": {
+    "cs": "bledý"
+   },
+   "labels": [
+    "i"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 1,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "白",
+   "tango": "真＜ま＞っ白＜しろ＞",
+   "meaning": {
+    "cs": "zcela bílý"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 2,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "白",
+   "tango": "面＜おも＞白＜しろ＞い",
+   "meaning": {
+    "cs": "zajímavý, zábavný"
+   },
+   "labels": [
+    "i"
+   ],
+   "examples": [],
+   "significance": 0,
+   "position": 3,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "白",
+   "tango": "告＜こく＞白＜はく＞",
+   "meaning": {
+    "cs": "vyznání, přiznání"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 4,
+   "notes": [],
+   "anki_guid": null
+  },
+  {
+   "kanji": "白",
+   "tango": "白＜はく＞鳥＜ちょう＞",
+   "meaning": {
+    "cs": "labuť"
+   },
+   "labels": [],
+   "examples": [],
+   "significance": 0,
+   "position": 5,
+   "notes": [],
+   "anki_guid": null
+  }
+ ],
+ "collections": [
+  {
+   "name": "Elementary 1-80",
+   "description": "Sample course: the first 80 kanji in eight lessons.",
+   "legacy_id": null,
+   "lessons": [
+    {
+     "key": "1",
+     "name": "Lekce 1",
+     "order": 1,
+     "kanji": [
+      "一",
+      "二",
+      "三",
+      "四",
+      "五",
+      "六",
+      "七",
+      "八",
+      "九",
+      "十"
+     ],
+     "hidden": false
+    },
+    {
+     "key": "2",
+     "name": "Lekce 2",
+     "order": 2,
+     "kanji": [
+      "百",
+      "千",
+      "上",
+      "下",
+      "左",
+      "右",
+      "中",
+      "大",
+      "小",
+      "月"
+     ],
+     "hidden": false
+    },
+    {
+     "key": "3",
+     "name": "Lekce 3",
+     "order": 3,
+     "kanji": [
+      "日",
+      "年",
+      "早",
+      "木",
+      "林",
+      "山",
+      "川",
+      "土",
+      "空",
+      "田"
+     ],
+     "hidden": false
+    },
+    {
+     "key": "4",
+     "name": "Lekce 4",
+     "order": 4,
+     "kanji": [
+      "天",
+      "生",
+      "花",
+      "草",
+      "虫",
+      "犬",
+      "人",
+      "名",
+      "女",
+      "男"
+     ],
+     "hidden": false
+    },
+    {
+     "key": "5",
+     "name": "Lekce 5",
+     "order": 5,
+     "kanji": [
+      "子",
+      "目",
+      "耳",
+      "口",
+      "手",
+      "足",
+      "見",
+      "音",
+      "力",
+      "気"
+     ],
+     "hidden": false
+    },
+    {
+     "key": "6",
+     "name": "Lekce 6",
+     "order": 6,
+     "kanji": [
+      "円",
+      "入",
+      "出",
+      "立",
+      "休",
+      "先",
+      "夕",
+      "本",
+      "文",
+      "字"
+     ],
+     "hidden": false
+    },
+    {
+     "key": "7",
+     "name": "Lekce 7",
+     "order": 7,
+     "kanji": [
+      "学",
+      "校",
+      "村",
+      "町",
+      "森",
+      "正",
+      "水",
+      "火",
+      "玉",
+      "王"
+     ],
+     "hidden": false
+    },
+    {
+     "key": "8",
+     "name": "Lekce 8",
+     "order": 8,
+     "kanji": [
+      "石",
+      "竹",
+      "糸",
+      "貝",
+      "車",
+      "金",
+      "雨",
+      "赤",
+      "青",
+      "白"
+     ],
+     "hidden": false
+    }
+   ],
+   "published": true
+  }
+ ]
+}

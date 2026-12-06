@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { useColorScheme } from 'react-native';
+import { Platform, useColorScheme } from 'react-native';
 
 import {
   DEFAULT_THEME,
@@ -103,7 +103,51 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
     };
   }, [themeName, resolvedMode, mode, setMode, setThemeName, toggleDark]);
 
+  useWebChrome(value.palette, value.isDark);
+
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+}
+
+/**
+ * The browser's own chrome in the theme's colours: scrollbars, and
+ * `color-scheme` so form controls and the page's own scrollbar follow light or
+ * dark. Rewritten whenever the theme or the mode changes. Web only; a phone's
+ * scroll indicators are the system's.
+ *
+ * Chromium and Safari take the `::-webkit-scrollbar` rules: a slim, rounded
+ * thumb with no arrow buttons. Firefox has no such selector, so it gets
+ * `scrollbar-color` instead — kept out of Chromium on purpose, where (since
+ * version 121) setting it would switch the webkit rules off.
+ */
+function useWebChrome(palette: Palette, isDark: boolean): void {
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const id = 'kantanji-scrollbars';
+    let style = document.getElementById(id) as HTMLStyleElement | null;
+    if (!style) {
+      style = document.createElement('style');
+      style.id = id;
+      document.head.appendChild(style);
+    }
+    const thumb = palette.border;
+    const hover = palette.textMuted;
+    style.textContent = `
+:root { color-scheme: ${isDark ? 'dark' : 'light'}; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background-color: ${thumb};
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background-color: ${hover}; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: ${thumb} transparent; }
+}
+`;
+  }, [palette, isDark]);
 }
 
 /**

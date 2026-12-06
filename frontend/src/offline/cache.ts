@@ -1,28 +1,30 @@
-import { fetchDeck } from '../api/decks';
-import type { DeckDetail, DeckMeta } from '../types';
+import type { Assignment, DeckDetail, DeckMeta, GardenRules, GardenState, Plant, TestForStudent } from '../types';
 import * as storage from './storage';
 
 /**
- * What is available offline.
+ * The cache keys, and the read side of what is available offline.
  *
- * Two different things end up cached, for two different reasons:
- *
- * - **Incidental**: whatever you happened to open is written through by the
- *   API module, so a connection dropping mid-session is survivable.
- * - **Deliberate**: a deck you explicitly saved. This is what makes offline
- *   practice dependable rather than lucky.
- *
- * Only the deliberate ones are listed as "available offline" in the UI.
+ * Decks are no longer saved one by one: every sync downloads every deck in your
+ * list (see `sync.ts`), so "downloaded" simply means "there is a copy here".
+ * The write side lives in the API modules, which write each response through
+ * as it arrives, so a screen that loaded something once can show it again
+ * without a connection.
  */
 
 export const DECK_LIST_KEY = 'decks/list';
+const DECK_PREFIX = 'decks/detail/';
+export const GARDEN_KEY = 'garden/state';
+export const SHOP_KEY = 'garden/shop';
+export const CHESTS_KEY = 'garden/chests';
+export const CARDS_KEY = 'cards/collection';
+export const HOMEWORK_KEY = 'homework/assignments';
+export const TESTS_KEY = 'homework/tests';
 
 export function deckKey(deckId: string): string {
-  return `decks/detail/${deckId}`;
+  return `${DECK_PREFIX}${deckId}`;
 }
 
-/** Ids of decks the user explicitly saved. */
-const SAVED_INDEX_KEY = 'decks/saved';
+export type Shop = { plants: Plant[]; rules: GardenRules | null };
 
 export type SavedDeck = {
   id: string;
@@ -32,75 +34,61 @@ export type SavedDeck = {
   bytes: number;
 };
 
-async function readIndex(): Promise<string[]> {
-  return (await storage.readData<string[]>(SAVED_INDEX_KEY)) ?? [];
-}
-
-async function writeIndex(ids: string[]): Promise<void> {
-  await storage.write(SAVED_INDEX_KEY, [...new Set(ids)]);
-}
-
-/**
- * Download a deck in full and mark it as available offline.
- *
- * `GET /decks/{id}` already returns everything the offline engine needs: every
- * word with its surface, reading, ruby segments and meaning, and every kanji
- * with its on/kun readings.
- */
-export async function saveDeckOffline(deckId: string): Promise<DeckDetail> {
-  const deck = await fetchDeck(deckId);
-  await storage.write(deckKey(deckId), deck);
-  await writeIndex([...(await readIndex()), deckId]);
-  return deck;
-}
-
-export async function removeOfflineDeck(deckId: string): Promise<void> {
-  await storage.remove(deckKey(deckId));
-  await writeIndex((await readIndex()).filter((id) => id !== deckId));
-}
-
 export async function getOfflineDeck(deckId: string): Promise<DeckDetail | null> {
   return storage.readData<DeckDetail>(deckKey(deckId));
 }
 
-export async function isDeckSaved(deckId: string): Promise<boolean> {
-  return (await readIndex()).includes(deckId);
+/** Ids of every deck with a copy on this device. */
+export async function downloadedDeckIds(): Promise<Set<string>> {
+  const rows = await storage.entries(DECK_PREFIX);
+  return new Set(rows.map((row) => row.key.slice(DECK_PREFIX.length)));
 }
 
-/** The saved decks, with age and size, for the Settings screen. */
+/** The downloaded decks, with age and size, for the Settings screen. */
 export async function listSavedDecks(): Promise<SavedDeck[]> {
-  const ids = await readIndex();
+  const rows = await storage.entries(DECK_PREFIX);
+  const titles = new Map((await cachedDeckList())?.map((deck) => [deck.id, deck.title]) ?? []);
   const decks: SavedDeck[] = [];
-
-  for (const id of ids) {
-    const entry = await storage.read<DeckDetail>(deckKey(id));
-    // An id in the index with no payload means a partial write; drop it.
-    if (!entry) continue;
-    decks.push({
-      id,
-      title: entry.data.title,
-      savedAt: entry.savedAt,
-      bytes: await storage.sizeOf(deckKey(id)),
-    });
+  for (const row of rows) {
+    const id = row.key.slice(DECK_PREFIX.length);
+    let title = titles.get(id);
+    if (!title) title = (await getOfflineDeck(id))?.title ?? id;
+    decks.push({ id, title, savedAt: row.savedAt, bytes: row.bytes });
   }
-  return decks;
+  return decks.sort((a, b) => a.title.localeCompare(b.title));
 }
 
-/**
- * Every deck usable offline right now — the saved ones, plus anything the deck
- * list happens to remember. Used to build the reader's dictionary.
- */
+/** Drop the copies of decks that are no longer in your list. */
+export async function pruneDecks(keep: Set<string>): Promise<void> {
+  for (const id of await downloadedDeckIds()) {
+    if (!keep.has(id)) await storage.remove(deckKey(id));
+  }
+}
+
+/** Every deck usable offline right now. Used to build the reader's dictionary. */
 export async function offlineDecks(): Promise<DeckDetail[]> {
-  const ids = await readIndex();
+  const ids = [...(await downloadedDeckIds())];
   const decks = await Promise.all(ids.map((id) => getOfflineDeck(id)));
   return decks.filter((deck): deck is DeckDetail => deck !== null);
 }
 
-/** The last deck list we saw, so the home screen is not empty offline. */
+/** The last deck list we saw, so the deck page is not empty offline. */
 export async function cachedDeckList(): Promise<DeckMeta[] | null> {
   return storage.readData<DeckMeta[]>(DECK_LIST_KEY);
 }
 
-export async function clearAll(): Promise<void> {
-  await storage.clearAll();
+export async function cachedGarden(): Promise<GardenState | null> {
+  return storage.readData<GardenState>(GARDEN_KEY);
+}
+
+export async function cachedShop(): Promise<Shop | null> {
+  return storage.readData<Shop>(SHOP_KEY);
+}
+
+export async function cachedAssignments(): Promise<Assignment[] | null> {
+  return storage.readData<Assignment[]>(HOMEWORK_KEY);
+}
+
+export async function cachedTests(): Promise<TestForStudent[] | null> {
+  return storage.readData<TestForStudent[]>(TESTS_KEY);
 }

@@ -4,6 +4,9 @@
     python -m app.cli import <file> [--slug] import one deck JSON file
     python -m app.cli export <deck> [-o f]   write a deck back out as JSON
     python -m app.cli decks                  list what is in the database
+    python -m app.cli seed-stats             made-up practice for the statistics (development)
+    python -m app.cli seed-word-labels       labels for the sample course in KanjiBase (development)
+    python -m app.cli seed-word-tags         tags for KanjiBase, borrowed from kantanji.eu (development)
 """
 
 from __future__ import annotations
@@ -20,11 +23,15 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.db import models
 from app.db.seed import seed_all
+from app.db.seed_labels import SeedError, seed_word_labels
+from app.db.seed_tags import DEFAULT_SOURCE, seed_word_tags
+from app.db.seed_stats import seed_stats
 from app.db.session import dispose_engine, session_scope
 from app.repositories.deck_repository import DeckRepository
 from app.repositories.user_repository import UserRepository
 from app.services.deck_catalog import DeckCatalog, DeckCatalogError
-from app.services.deck_io import DeckDocumentError, deck_to_json, parse_deck_file
+from app.services.library_sync import LibrarySync
+from app.services.deck_io import deck_to_json
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -33,30 +40,54 @@ async def _seed(args: argparse.Namespace) -> int:
     settings = get_settings()
     async with session_scope() as session:
         result = await seed_all(session, settings, force=args.force)
+    print(f"plants: {result['plants']}, demo users created: {result['demo_user']}")
+    return 0
+
+
+async def _seed_stats(args: argparse.Namespace) -> int:
+    try:
+        async with session_scope() as session:
+            result = await seed_stats(session, get_settings())
+    except RuntimeError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
     print(
-        f"decks imported: {result['decks']}, plants: {result['plants']}, "
-        f"demo user created: {result['demo_user']}"
+        f"{result['answers']} answers in the course {result['deck']!r} for "
+        f"{', '.join(result['students'])}, in the class {result['classroom']!r} "
+        f"(join code {result['join_code']})"
     )
     return 0
 
 
-async def _import(args: argparse.Namespace) -> int:
-    path = Path(args.path)
-    if not path.is_file():
-        print(f"No such file: {path}", file=sys.stderr)
-        return 1
+async def _seed_tags(args: argparse.Namespace) -> int:
     try:
-        parsed = parse_deck_file(path)
-    except DeckDocumentError as exc:
-        print(f"Cannot import {path.name}: {exc}", file=sys.stderr)
+        result = await seed_word_tags(get_settings(), args.source)
+    except SeedError as exc:
+        print(str(exc), file=sys.stderr)
         return 1
-    if args.slug:
-        parsed.slug = args.slug
+    if not result["release"]:
+        print("Nothing to tag: every entry the source knows already has tags here.")
+        return 0
+    print(
+        f"Tagged {result['kanji']} kanji and {result['vocab']} words in KanjiBase, released as "
+        f"{result['release']}. Now: python -m app.cli sync-library"
+    )
+    return 0
 
-    async with session_scope() as session:
-        catalog = DeckCatalog(session, DeckRepository(session))
-        deck = await catalog.import_parsed(parsed)
-    print(f"imported '{deck.id}': {len(deck.entries)} kanji, {len(deck.vocab)} words")
+
+async def _seed_labels(args: argparse.Namespace) -> int:
+    try:
+        result = await seed_word_labels(get_settings())
+    except SeedError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    if not result["updated"]:
+        print("Every sample word KanjiBase has already has its labels; nothing to do.")
+        return 0
+    print(
+        f"Labelled {result['updated']} words in KanjiBase, released as {result['release']}. "
+        "Now: python -m app.cli sync-library"
+    )
     return 0
 
 
@@ -88,6 +119,30 @@ async def _list_decks(args: argparse.Namespace) -> int:
     return 0
 
 
+async def _sync_library(args: argparse.Namespace) -> int:
+    summary = await LibrarySync(get_settings()).run(force=args.force)
+    if summary.error:
+        print(f"Sync failed: {summary.error}", file=sys.stderr)
+        return 1
+    if summary.skipped:
+        print(f"Nothing synced: {summary.skipped}")
+        return 0
+    print(f"KanjiBase revision {summary.revision_id} (release {summary.release or 'none'})")
+    for course in summary.courses:
+        status = "new" if course["created"] else "updated"
+        print(
+            f"  {status:<8} {course['title']}: {course['lessons']} lessons, {course['kanji']} kanji, "
+            f"+{course['words_added']} ~{course['words_updated']} -{course['words_removed']} words"
+        )
+        for note in course["notes"]:
+            print(f"           ! {note}")
+    for title in summary.unchanged:
+        print(f"  unchanged {title}")
+    for title in summary.archived:
+        print(f"  archived {title}")
+    return 0
+
+
 async def _set_role(args: argparse.Namespace) -> int:
     async with session_scope() as session:
         users = UserRepository(session)
@@ -113,14 +168,32 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="app.cli", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    seed = sub.add_parser("seed", help="import data/ into the database")
-    seed.add_argument("--force", action="store_true", help="re-import decks that already exist")
+    seed = sub.add_parser("seed", help="seed the garden catalogue and the demo accounts")
+    seed.add_argument("--force", action="store_true", help="kept for compatibility; has no effect")
     seed.set_defaults(handler=_seed)
 
-    importer = sub.add_parser("import", help="import one deck JSON file")
-    importer.add_argument("path")
-    importer.add_argument("--slug", help="deck id to import as (defaults to the file name)")
-    importer.set_defaults(handler=_import)
+    demo = sub.add_parser(
+        "seed-stats",
+        help="six weeks of made-up practice for a demo class, to show the statistics (development only)",
+    )
+    demo.set_defaults(handler=_seed_stats)
+
+    labels = sub.add_parser(
+        "seed-word-labels",
+        help="label the sample course's words in KanjiBase, then release (development only)",
+    )
+    labels.set_defaults(handler=_seed_labels)
+
+    tags = sub.add_parser(
+        "seed-word-tags",
+        help="copy another KanjiBase's tags onto this one's kanji and words, then release (development only)",
+    )
+    tags.add_argument("--source", default=DEFAULT_SOURCE, help=f"the KanjiBase API to read (default {DEFAULT_SOURCE})")
+    tags.set_defaults(handler=_seed_tags)
+
+    syncer = sub.add_parser("sync-library", help="update the library from KanjiBase (its latest merge, or release: KANTANJI_KANJIBASE_FOLLOW)")
+    syncer.add_argument("--force", action="store_true", help="re-apply courses whose release is unchanged")
+    syncer.set_defaults(handler=_sync_library)
 
     exporter = sub.add_parser("export", help="write a deck out as JSON")
     exporter.add_argument("deck", help="deck id or slug")

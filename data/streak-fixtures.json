@@ -1,0 +1,131 @@
+{
+  "_comment": "Streak chests, and which practices earn the practice chest (practice_chests: the streak's minimum of questions, then min_ratio of the points), checked on both sides: smoke_test.py (server) and npm run check:garden (device). Days are local dates.",
+  "rules": {
+    "streak_days": 7,
+    "streak_perfect": 1,
+    "streak_half_sessions": 3,
+    "streak_half_ratio": 0.5,
+    "streak_min_questions": 5
+  },
+  "practices": [
+    { "score": 10, "max_score": 10, "counts": true, "perfect": true, "qualifying": true },
+    { "score": 9.5, "max_score": 10, "counts": true, "perfect": false, "qualifying": true },
+    { "score": 5, "max_score": 10, "counts": true, "perfect": false, "qualifying": true },
+    { "score": 4.5, "max_score": 10, "counts": true, "perfect": false, "qualifying": false },
+    { "score": 0, "max_score": 10, "counts": true, "perfect": false, "qualifying": false },
+    { "score": 5, "max_score": 5, "counts": true, "perfect": true, "qualifying": true },
+    { "score": 4, "max_score": 4, "counts": false, "perfect": false, "qualifying": false },
+    { "score": 0, "max_score": 0, "counts": false, "perfect": false, "qualifying": false }
+  ],
+  "days": [
+    { "perfect": 0, "qualifying": 0, "complete": false },
+    { "perfect": 1, "qualifying": 1, "complete": true },
+    { "perfect": 0, "qualifying": 2, "complete": false },
+    { "perfect": 0, "qualifying": 3, "complete": true },
+    { "perfect": 2, "qualifying": 5, "complete": true }
+  ],
+  "chests": [
+    { "name": "nothing yet", "days": [], "chests": 0 },
+    { "name": "six days", "days": ["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05", "2026-10-06"], "chests": 0 },
+    { "name": "seven days", "days": ["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05", "2026-10-06", "2026-10-07"], "chests": 1 },
+    { "name": "seven across a month end", "days": ["2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31", "2026-11-01", "2026-11-02", "2026-11-03"], "chests": 1 },
+    { "name": "a gap breaks the run", "days": ["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08"], "chests": 0 },
+    { "name": "the gap filled in late joins the runs", "days": ["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08"], "chests": 1 },
+    { "name": "fourteen days", "days": ["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09", "2026-10-10", "2026-10-11", "2026-10-12", "2026-10-13", "2026-10-14"], "chests": 2 },
+    { "name": "two separate weeks", "days": ["2026-09-01", "2026-09-02", "2026-09-03", "2026-09-04", "2026-09-05", "2026-09-06", "2026-09-07", "2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05", "2026-10-06", "2026-10-07"], "chests": 2 },
+    { "name": "a day twice counts once", "days": ["2026-10-01", "2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05", "2026-10-06"], "chests": 0 }
+  ],
+  "views": [
+    {
+      "name": "nothing practised",
+      "today": "2026-11-01",
+      "days": [],
+      "queued": [],
+      "expect": { "run": 0, "today_complete": false, "today_perfect": 0, "today_qualifying": 0, "filled": 0 }
+    },
+    {
+      "name": "yesterday kept the run; today is still open",
+      "today": "2026-11-01",
+      "days": [
+        { "day": "2026-10-30", "perfect": 1, "qualifying": 1 },
+        { "day": "2026-10-31", "perfect": 0, "qualifying": 3 }
+      ],
+      "queued": [],
+      "expect": { "run": 2, "today_complete": false, "today_perfect": 0, "today_qualifying": 0, "filled": 2 }
+    },
+    {
+      "name": "a queued perfect practice completes today before it syncs",
+      "today": "2026-11-01",
+      "days": [
+        { "day": "2026-10-30", "perfect": 1, "qualifying": 1 },
+        { "day": "2026-10-31", "perfect": 1, "qualifying": 1 }
+      ],
+      "queued": [{ "day": "2026-11-01", "score": 10, "max_score": 10 }],
+      "expect": { "run": 3, "today_complete": true, "today_perfect": 1, "today_qualifying": 1, "filled": 3 }
+    },
+    {
+      "name": "two half-right practices today are not enough yet",
+      "today": "2026-11-01",
+      "days": [{ "day": "2026-11-01", "perfect": 0, "qualifying": 1 }],
+      "queued": [
+        { "day": "2026-11-01", "score": 6, "max_score": 10 },
+        { "day": "2026-11-01", "score": 3, "max_score": 10 },
+        { "day": "2026-11-01", "score": 4, "max_score": 4 }
+      ],
+      "expect": { "run": 0, "today_complete": false, "today_perfect": 0, "today_qualifying": 2, "filled": 0 }
+    },
+    {
+      "name": "a missed day ends the run",
+      "today": "2026-11-01",
+      "days": [
+        { "day": "2026-10-28", "perfect": 1, "qualifying": 1 },
+        { "day": "2026-10-29", "perfect": 1, "qualifying": 1 },
+        { "day": "2026-10-30", "perfect": 0, "qualifying": 2 }
+      ],
+      "queued": [],
+      "expect": { "run": 0, "today_complete": false, "today_perfect": 0, "today_qualifying": 0, "filled": 0 }
+    },
+    {
+      "name": "the seventh day fills the week",
+      "today": "2026-11-01",
+      "days": [
+        { "day": "2026-10-26", "perfect": 1, "qualifying": 1 },
+        { "day": "2026-10-27", "perfect": 1, "qualifying": 1 },
+        { "day": "2026-10-28", "perfect": 1, "qualifying": 1 },
+        { "day": "2026-10-29", "perfect": 1, "qualifying": 1 },
+        { "day": "2026-10-30", "perfect": 1, "qualifying": 1 },
+        { "day": "2026-10-31", "perfect": 1, "qualifying": 1 },
+        { "day": "2026-11-01", "perfect": 0, "qualifying": 3 }
+      ],
+      "queued": [],
+      "expect": { "run": 7, "today_complete": true, "today_perfect": 0, "today_qualifying": 3, "filled": 7 }
+    },
+    {
+      "name": "after a full week the next one starts empty",
+      "today": "2026-11-02",
+      "days": [
+        { "day": "2026-10-26", "perfect": 1, "qualifying": 1 },
+        { "day": "2026-10-27", "perfect": 1, "qualifying": 1 },
+        { "day": "2026-10-28", "perfect": 1, "qualifying": 1 },
+        { "day": "2026-10-29", "perfect": 1, "qualifying": 1 },
+        { "day": "2026-10-30", "perfect": 1, "qualifying": 1 },
+        { "day": "2026-10-31", "perfect": 1, "qualifying": 1 },
+        { "day": "2026-11-01", "perfect": 1, "qualifying": 1 }
+      ],
+      "queued": [],
+      "expect": { "run": 7, "today_complete": false, "today_perfect": 0, "today_qualifying": 0, "filled": 0 }
+    }
+  ],
+  "practice_chests": [
+    { "score": 10, "max_score": 10, "min_ratio": 0.5, "earns": true },
+    { "score": 5, "max_score": 10, "min_ratio": 0.5, "earns": true },
+    { "score": 4.5, "max_score": 10, "min_ratio": 0.5, "earns": false },
+    { "score": 3, "max_score": 5, "min_ratio": 0.5, "earns": true },
+    { "score": 4, "max_score": 4, "min_ratio": 0.5, "earns": false },
+    { "score": 0, "max_score": 0, "min_ratio": 0.5, "earns": false },
+    { "score": 0, "max_score": 5, "min_ratio": 0, "earns": true },
+    { "score": 0, "max_score": 4, "min_ratio": 0, "earns": false },
+    { "score": 9.5, "max_score": 10, "min_ratio": 1, "earns": false },
+    { "score": 10, "max_score": 10, "min_ratio": 1, "earns": true }
+  ]
+}

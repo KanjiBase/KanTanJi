@@ -19,4 +19,4 @@ async def analyze_text(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail=f"Text is limited to {settings.max_analyze_length} characters.",
         )
-    return AnalyzeResponse.from_result(await analyzer.analyze(payload.text))
+    return AnalyzeResponse.from_result(await analyzer.analyze(payload.text, payload.language))

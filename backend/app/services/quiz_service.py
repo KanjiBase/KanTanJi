@@ -17,17 +17,18 @@ from typing import Protocol
 from app.core.config import Settings
 from app.db import models
 from app.models.deck import RubySegment, VocabItem
+from app.services.answer_matching import AcceptedAnswer, grade_typed, typed_input_for
 from app.services.deck_catalog import DeckCatalog
 from app.services.generators import (
     DEFAULT_MODE,
     FULL_CREDIT,
-    PARTIAL_CREDIT,
     GeneratedQuestion,
     GeneratorContext,
     QuestionOption,
     get_generator,
 )
-from app.services.kana import diff_readings, normalise_reading
+from app.services.kana import normalise_reading
+from app.services.practice_payout import PayoutRules, PayoutState, step
 
 
 #: `mode` of a session built from a teacher's stored questions.
@@ -46,6 +47,14 @@ class RewardSink(Protocol):
     """
 
     async def award_bamboo(self, user_id: str, score: float) -> int: ...
+
+    def payout_rules(self) -> PayoutRules:
+        """What practice pays per answer: the combo and the penalties."""
+        ...
+
+    async def apply_bamboo(self, user_id: str, delta: int) -> int:
+        """Add (or take) bamboo, never below zero; returns the new balance."""
+        ...
 
     async def balance(self, user_id: str) -> int: ...
 
@@ -76,6 +85,11 @@ class QuizSession:
     test_id: str | None = None
     #: Guards the one-shot "you practised" signal to the garden.
     practice_recorded: bool = False
+    #: Practice only: right and wrong answers in a row, for what each pays.
+    payout: PayoutState = field(default_factory=PayoutState)
+    #: Practice only: what the answers so far count for, before the session's
+    #: zero floor — mistakes can make it negative, the payout never is.
+    payout_total: int = 0
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
     @property
@@ -150,7 +164,7 @@ class QuizService:
         # Custom decks belong to their owner, so resolution needs the user.
         deck = await self._decks.resolve(deck_id, owner_id)
         if deck is None:
-            raise QuizError(f"Deck '{deck_id}' was not found.")
+            raise QuizError("That deck was not found.")
 
         generator = get_generator(mode)
         if generator is None:
@@ -166,7 +180,7 @@ class QuizService:
         )
         questions = generator.generate(deck, context)
         if not questions:
-            raise QuizError(f"Deck '{deck_id}' does not contain enough data for this quiz.")
+            raise QuizError("That deck does not contain enough words for this exercise.")
 
         session = QuizSession(
             id=uuid.uuid4().hex,
@@ -229,6 +243,12 @@ class QuizService:
                     options=options,
                     correct_option_id=correct_option_id,
                     expected_text=row.expected_text,
+                    kana_answer=row.kana_answer,
+                    accepted_answers=[
+                        AcceptedAnswer(text=item["text"], is_pattern=bool(item.get("is_pattern")))
+                        for item in row.accepted_answers or []
+                    ],
+                    typed_input=typed_input_for(row.expected_text or ""),
                     points=row.points,
                 )
             )
@@ -287,9 +307,10 @@ class QuizService:
             self._grade_text(question, text)
         question.answered = True
 
-        # Rewards follow how well it was answered, not what the question was
-        # worth, so a heavily weighted test question cannot farm bamboo.
-        awarded, balance = await self._reward(session, question.credit)
+        # Paid as practice on the device pays: right answers in a row
+        # multiply, mistakes cost (`practice_payout`). By how well it was
+        # answered, not what the question was worth.
+        awarded, balance = await self._reward_practice(session, question.credit)
         return question, awarded, balance
 
     async def submit_all(
@@ -349,22 +370,41 @@ class QuizService:
 
     @staticmethod
     def _grade_text(question: GeneratedQuestion, text: str | None) -> None:
-        expected = question.expected_text or ""
-        answer = normalise_reading(text or "")
-        if not answer:
+        if not normalise_reading(text or ""):
             raise QuizError("Type the reading before submitting.")
 
-        distance, cells = diff_readings(answer, expected)
-        question.answered_text = answer
-        question.diff = cells
-        # Exactly one character off -- a substitution, a missing kana or one too
-        # many -- still earns half a point.
-        question.credit = (
-            FULL_CREDIT if distance == 0 else PARTIAL_CREDIT if distance == 1 else 0.0
+        # With only a model answer (every generated exercise) this is the
+        # reading exercise's grading; a teacher's question may accept more.
+        grade = grade_typed(
+            text or "",
+            question.expected_text or "",
+            kana=question.kana_answer,
+            accepted=question.accepted_answers,
         )
+        question.answered_text = grade.answer
+        question.diff = grade.diff
+        question.credit = grade.credit
+        question.shown_answer = grade.compared_with
 
     # -- rewards ---------------------------------------------------------
+    async def _reward_practice(self, session: QuizSession, credit: float) -> tuple[int, int | None]:
+        if self._rewards is None or session.owner_id is None:
+            return 0, None
+        awarded = step(session.payout, credit, self._rewards.payout_rules()).amount
+        # The wallet moves by what the session pays so far, which stops at
+        # zero: a mistake takes back what this session paid, never more.
+        before = max(0, session.payout_total)
+        session.payout_total += awarded
+        paid = max(0, session.payout_total) - before
+        balance = await self._rewards.apply_bamboo(session.owner_id, paid)
+        session.bamboo_awarded += paid
+        if session.is_finished and not session.practice_recorded:
+            session.practice_recorded = True
+            await self._rewards.record_practice(session.owner_id)
+        return awarded, balance
+
     async def _reward(self, session: QuizSession, score: float) -> tuple[int, int | None]:
+        """A test's payout: flat, from the paper's total credit."""
         if self._rewards is None or session.owner_id is None:
             return 0, None
         awarded = await self._rewards.award_bamboo(session.owner_id, score)

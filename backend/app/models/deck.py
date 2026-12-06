@@ -11,6 +11,8 @@ import uuid
 
 from pydantic import BaseModel, Field
 
+from app.services.tag_groups import matches_tags
+
 
 class RubySegment(BaseModel):
     """One chunk of a word plus its optional furigana reading."""
@@ -22,19 +24,72 @@ class RubySegment(BaseModel):
 class VocabItem(BaseModel):
     id: str = Field(description="Public id of the vocabulary row (a UUID).")
     deck_id: str = Field(description="Public id of the deck this word is stored in.")
-    kanji: str = Field(description="The kanji this vocabulary item belongs to.")
+    kanji: str = Field(
+        description="The kanji this vocabulary item belongs to; empty for a word written without kanji."
+    )
     tango_raw: str = Field(description="Original markup, e.g. '一<いち>年<ねん>生<せい>'.")
     surface: str = Field(description="The word without furigana markup, e.g. '一年生'.")
     reading: str = Field(description="Full kana reading, e.g. 'いちねんせい'.")
     segments: list[RubySegment]
-    imi: str = Field(description="Meaning / translation.")
+    imi: str = Field(description="Meaning in the library's primary language.")
+    meanings: dict[str, str] = Field(
+        default_factory=dict,
+        description="Meaning per language, e.g. {'cs': ..., 'en': ...}. Empty for decks from JSON files.",
+    )
+    labels: list[str] = []
+    kb_entity_id: str | None = Field(
+        None,
+        description=(
+            "The KanjiBase word this one is (its entity id), for a link to it in KanjiBase. "
+            "Null for a word not from KanjiBase."
+        ),
+    )
+    lesson: str | None = Field(
+        None,
+        description=(
+            "The word's own lesson key, where it is not its kanji's: a personal deck's words "
+            "without kanji each name theirs. Null means the entry's lesson."
+        ),
+    )
+    level: int = Field(
+        0,
+        description=(
+            "Importance in its course: 0 = every kanji in it is already taught, "
+            "1 = one comes later in the lesson, 2 = in a later lesson or not in the course."
+        ),
+    )
+
+    def meaning_in(self, language: str | None) -> str:
+        """The meaning in ``language``, falling back to the primary one."""
+        return (self.meanings.get(language) if language else None) or self.imi
 
 
 class KanjiEntry(BaseModel):
+    #: The kanji; empty for the kana section.
     kanji: str
+    #: The deck's kana section: its words written without kanji. At most one
+    #: per deck, always last, and never counted as a kanji.
+    kana: bool = False
     kunyomi: list[str] = []
     onyomi: list[str] = []
+    meanings: dict[str, str] = {}
+    #: KanjiBase's tags on the kanji itself (``jlpt:N5``, ``wk:1``, free tags).
+    tags: list[str] = []
+    #: Key of the lesson that teaches it, in a deck with lessons.
+    lesson: str | None = None
     vocab: list[VocabItem] = []
+
+    def lesson_of(self, item: VocabItem) -> str | None:
+        """The lesson a word of this entry is taught in: its own, else the entry's."""
+        return item.lesson or self.lesson
+
+
+class Lesson(BaseModel):
+    """A section of a deck: a course's, or one a personal deck was arranged into."""
+
+    key: str
+    name: str
+    kanji: list[str] = []
 
 
 class DeckMeta(BaseModel):
@@ -54,8 +109,15 @@ class DeckMeta(BaseModel):
     #: True when the user who asked owns it. A deck shared with your class is
     #: visible but not yours.
     is_owner: bool = False
-    #: For custom decks, the public id of the deck their selections point into.
+    #: For custom decks, the public ids of the decks their selections point
+    #: into, in order. ``source_deck_id`` is the first of them, kept for clients
+    #: from before a custom deck could have several.
+    source_deck_ids: list[str] = []
     source_deck_id: str | None = None
+    #: How many lessons (a course's, or a personal deck's own); the release
+    #: tag for courses synced from KanjiBase.
+    lesson_count: int = 0
+    release: str | None = None
 
     @property
     def can_edit(self) -> bool:
@@ -77,11 +139,39 @@ class Deck(BaseModel):
     is_custom: bool = False
     kind: str = "library"
     is_owner: bool = False
+    source_deck_ids: list[str] = []
     source_deck_id: str | None = None
+    lessons: list[Lesson] = []
+    release: str | None = None
 
     @property
     def vocab(self) -> list[VocabItem]:
         return [item for entry in self.entries for item in entry.vocab]
+
+    def vocab_in(
+        self,
+        lesson_keys: list[str] | None = None,
+        max_level: int | None = None,
+        labels: list[str] | None = None,
+    ) -> list[VocabItem]:
+        """The words in play for a choice of lessons, importance level and tags.
+
+        The one definition of "which words does this exercise draw from",
+        shared by the generators and by the re-grading of synced sessions —
+        and mirrored by ``deckVocab`` in ``frontend/src/offline/generators.ts``.
+        ``None`` means "all lessons", "every level" and "any tags"; with tags,
+        a word needs one of the chosen tags from each group they are in
+        (``app.services.tag_groups``).
+        """
+        wanted = set(lesson_keys) if lesson_keys else None
+        return [
+            item
+            for entry in self.entries
+            for item in entry.vocab
+            if (wanted is None or entry.lesson_of(item) in wanted)
+            and (max_level is None or item.level <= max_level)
+            and matches_tags(item.labels, labels)
+        ]
 
     @property
     def meta(self) -> DeckMeta:
@@ -89,10 +179,13 @@ class Deck(BaseModel):
             id=self.id,
             db_id=self.db_id,
             title=self.title,
-            kanji_count=len(self.entries),
+            kanji_count=sum(1 for entry in self.entries if not entry.kana),
             vocab_count=len(self.vocab),
             is_custom=self.is_custom,
             kind=self.kind,
             is_owner=self.is_owner,
+            source_deck_ids=self.source_deck_ids,
             source_deck_id=self.source_deck_id,
+            lesson_count=len(self.lessons),
+            release=self.release,
         )

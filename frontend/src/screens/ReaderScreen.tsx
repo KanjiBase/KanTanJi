@@ -7,6 +7,7 @@ import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
 import FuriganaToken from '../components/FuriganaToken';
+import HelpButton from '../components/HelpButton';
 import Screen from '../components/Screen';
 import { useNetwork } from '../context/NetworkContext';
 import { useResponsive } from '../hooks/useResponsive';
@@ -20,7 +21,7 @@ const SAMPLE = '山田先生は大学で日本文学を教えます。一年生�
 
 export default function ReaderScreen() {
   const { palette } = useTheme();
-  const { t } = useI18n();
+  const { t, meaningLanguage } = useI18n();
   const { isOnline } = useNetwork();
   const { isWide } = useResponsive();
 
@@ -50,11 +51,11 @@ export default function ReaderScreen() {
       // Offline the dictionary is whatever decks were saved to the device.
       let analysis: AnalyzeResult;
       if (isOnline) {
-        analysis = await analyzeText(source);
+        analysis = await analyzeText(source, undefined, meaningLanguage);
       } else {
         const decks = await offlineDecks();
         if (decks.length === 0) throw new ApiError(t('offline.noSavedDeck'), 0);
-        analysis = analyzeOffline(source, decks);
+        analysis = analyzeOffline(source, decks, meaningLanguage);
       }
       setResult(analysis);
       setRevealed(new Set());
@@ -100,6 +101,7 @@ export default function ReaderScreen() {
 
       <Card>
         <View style={styles.form}>
+          <View>
           <TextInput
             value={text}
             onChangeText={setText}
@@ -117,20 +119,22 @@ export default function ReaderScreen() {
               },
             ]}
           />
+          {/* A sample text, for someone who has none to hand — tucked into
+              the corner as a hint, so it does not compete with Analyse. */}
+          <HelpButton
+            label={t('reader.example')}
+            hint={t('reader.exampleHint')}
+            onPress={() => {
+              setText(SAMPLE);
+              void analyze(SAMPLE);
+            }}
+          />
+          </View>
           <View style={styles.formActions}>
             <Button
               label={t('reader.analyse')}
               onPress={() => analyze()}
               loading={analyzing}
-              fullWidth={!isWide}
-            />
-            <Button
-              label={t('reader.example')}
-              variant="secondary"
-              onPress={() => {
-                setText(SAMPLE);
-                void analyze(SAMPLE);
-              }}
               fullWidth={!isWide}
             />
           </View>
@@ -296,6 +300,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.md,
     padding: spacing.lg,
+    // Room for the "?" in the corner, so text never runs under it.
+    paddingRight: spacing.lg + 36,
     fontSize: 17,
     minHeight: 130,
     textAlignVertical: 'top',

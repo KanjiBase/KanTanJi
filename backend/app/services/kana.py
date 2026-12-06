@@ -3,6 +3,9 @@
 Used by the "type the reading" exercise: it normalises whatever the learner
 typed, then aligns it against the expected reading so the client can highlight
 exactly which characters are wrong.
+
+Mirrored by ``frontend/src/offline/kana.ts``; ``data/grading-fixtures.json``
+checks the two agree.
 """
 
 from __future__ import annotations
@@ -18,6 +21,8 @@ _KANA_OFFSET = 0x60  # katakana code point minus hiragana code point
 
 # Hiragana plus the long-vowel mark, which shows up in loanword readings.
 _TYPABLE_RE = re.compile(r"^[ぁ-ゖー]+$")
+# An optional part in brackets, ASCII or full-width: the (お) of (お)みず.
+_OPTIONAL_RE = re.compile(r"[(（]([^()（）]*)[)）]")
 _KANJI_RE = re.compile(r"[㐀-䶿一-鿿豈-﫿]")
 _IGNORED_CHARS = str.maketrans({"・": None, "･": None, " ": None, "　": None, "-": None})
 
@@ -31,14 +36,44 @@ def to_hiragana(text: str) -> str:
 
 
 def normalise_reading(text: str) -> str:
-    """Fold a typed answer into the form used for comparison."""
+    """Fold a typed answer into the form used for comparison.
+
+    Width, case, spaces and separators are folded; the script is not.
+    Katakana stays katakana, so writing a word in the other kana is a mistake
+    (the ``wrong_kana`` kind in ``app.services.mistakes``).
+    """
     folded = unicodedata.normalize("NFKC", text).strip().lower()
-    return to_hiragana(folded).translate(_IGNORED_CHARS)
+    return folded.translate(_IGNORED_CHARS)
+
+
+def optional_forms(text: str) -> list[str]:
+    """A word with an optional part in brackets, the two ways it is said.
+
+    ``(お)みず`` is ``["おみず", "みず"]``: with the part first, then without.
+    ``(お)水`` likewise gives ``["お水", "水"]``. Anything else is itself alone.
+    """
+    if not _OPTIONAL_RE.search(text):
+        return [text]
+    forms = (_OPTIONAL_RE.sub(r"\1", text), _OPTIONAL_RE.sub("", text))
+    return [form for form in dict.fromkeys(forms) if form]
 
 
 def is_typable_reading(reading: str) -> bool:
-    """True when a reading consists purely of kana a learner can type."""
-    return bool(reading) and _TYPABLE_RE.match(reading) is not None
+    """True when a reading consists purely of kana a learner can type.
+
+    A reading with an optional part, ``(お)みず``, counts when both its forms
+    do: either is then a right answer (see :func:`optional_forms`).
+    """
+    return bool(reading) and all(_TYPABLE_RE.match(form) for form in optional_forms(reading))
+
+
+def is_typable_word(reading: str) -> bool:
+    """True when a learner can type the reading: hiragana, or katakana (テレビ).
+
+    The answer box writes katakana for romaji typed in capitals (TEREBI), so a
+    loanword's katakana reading is just as typable as a hiragana one.
+    """
+    return is_typable_reading(to_hiragana(reading))
 
 
 def contains_kanji(text: str) -> bool:
