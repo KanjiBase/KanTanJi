@@ -24,6 +24,7 @@ Each item is one line:
 - [ ] **Hot feedback** — quick in-app feedback (button/widget, stored on server) with both feedback and direct-edit link options `effort:S` `area:frontend,backend` `status:idea`
 - [ ] **Improve home page** — first page cluttered after login, clearer dashboard with customizable content, CTA `effort:M` `area:frontend,design` `status:idea`
 - [ ] Bring into the app kana trainings with visual hints (but check the author rights first!) `effort:M` `area:frontend,backend` `status:idea`
+- [ ] Improve the folder structure so it is obvious we host two apps `effort:S` `area:refactoring` `status:idea`
 
 ## P2 — Next (medium importance)
 
