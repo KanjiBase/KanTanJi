@@ -16,6 +16,9 @@ type Props = {
   kanji: number;
   onSelectAll: () => void;
   onClear: () => void;
+  /** How many lessons the deck has; the button opens them. */
+  lessonCount: number;
+  onLessons: () => void;
   editing: boolean;
   saving: boolean;
   onSave: () => void;
@@ -37,6 +40,8 @@ export default function BuilderBar({
   kanji,
   onSelectAll,
   onClear,
+  lessonCount,
+  onLessons,
   editing,
   saving,
   onSave,
@@ -76,6 +81,12 @@ export default function BuilderBar({
           <View style={styles.buttons}>
             <Button label={t('decks.selectAll')} variant="ghost" size="sm" onPress={onSelectAll} />
             <Button label={t('decks.clear')} variant="ghost" size="sm" onPress={onClear} disabled={words === 0} />
+            <Button
+              label={lessonCount > 0 ? t('lessons.title', { count: lessonCount }) : t('decks.lessons')}
+              variant="ghost"
+              size="sm"
+              onPress={onLessons}
+            />
             {editing ? (
               <Button label={t('decks.startNew')} variant="ghost" size="sm" onPress={onStartNew} />
             ) : null}
@@ -112,10 +123,14 @@ const styles = StyleSheet.create({
   counts: { flexGrow: 1, minWidth: 110 },
   words: { fontSize: 17, fontWeight: '700' },
   kanji: { fontSize: 12 },
+  // No wider than the bar, so on a phone the buttons wrap onto a second line
+  // instead of running off the screen.
   buttons: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     gap: spacing.xs,
+    flexShrink: 1,
+    maxWidth: '100%',
   },
 });

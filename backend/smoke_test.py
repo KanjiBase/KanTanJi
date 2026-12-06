@@ -1612,6 +1612,75 @@ with TestClient(app) as client:
     assert k1["vocab"][0]["surface"] not in surfaces and k1["vocab"][1]["surface"] in surfaces
     assert client.post("/api/v1/decks/library/lookup", json={"kanji": ["一"]}).status_code == 401
     print("a kanji typed in is looked up in KanjiBase; words the deck has are not offered again")
+
+    # A deck built from it (and from the course), divided into lessons of its own.
+    kana_words = [v["id"] for v in by_kanji[""]["vocab"]]
+    built_lessons = [
+        # 鬱 is not in the deck; k1 and the second word are listed twice (the first lesson keeps them).
+        {"key": "new-1", "name": "  Week   one ", "kanji": [k1["kanji"], "鬱"], "vocab_ids": kana_words[:2]},
+        {"key": "new-2", "name": "Week two", "kanji": [k2["kanji"], k1["kanji"]], "vocab_ids": [kana_words[1]]},
+    ]
+    built = client.post(
+        "/api/v1/decks/custom",
+        json={
+            "title": "Built in lessons",
+            "sources": [
+                {"deck_id": lessoned_id, "kanji": [k1["kanji"], ""]},
+                {"deck_id": DECK, "kanji": [k2["kanji"]]},
+            ],
+            "lessons": built_lessons,
+        },
+        headers=auth,
+    )
+    assert built.status_code == 201, built.text
+    built_id = built.json()["deck"]["id"]
+    stored = built.json()["lessons"]
+    assert [lesson["name"] for lesson in stored] == ["Week one", "Week two"], stored
+    bk1, bk2 = (lesson["key"] for lesson in stored)
+    assert {bk1, bk2}.isdisjoint({"new-1", "new-2", key1, key3}), "the builder's keys are replaced by keys of its own"
+    assert (stored[0]["kanji"], stored[1]["kanji"]) == ([k1["kanji"]], [k2["kanji"]]), stored
+    assert (stored[0]["vocab_ids"], stored[1]["vocab_ids"]) == (sorted(kana_words[:2]), []), stored
+    assert built.json()["deck"]["lesson_count"] == 2
+    detail = client.get(f"/api/v1/decks/{built_id}", headers=auth).json()
+    assert [(lesson["key"], lesson["kanji"]) for lesson in detail["lessons"]] == [(bk1, [k1["kanji"]]), (bk2, [k2["kanji"]])]
+    built_by_kanji = {entry["kanji"]: entry for entry in detail["entries"]}
+    assert (built_by_kanji[k1["kanji"]]["lesson"], built_by_kanji[k2["kanji"]]["lesson"], built_by_kanji[""]["lesson"]) == (bk1, bk2, None)
+    assert [v["lesson"] for v in built_by_kanji[""]["vocab"]] == [bk1, bk1, None], "words without kanji, one by one"
+    assert all(v["lesson"] is None for v in built_by_kanji[k2["kanji"]]["vocab"]), "a kanji's words follow the kanji"
+    listed = {d["id"]: d for d in client.get("/api/v1/decks", headers=auth).json()["decks"]}
+    assert listed[built_id]["lesson_count"] == 2, "the list counts a built deck's lessons"
+    reopened = client.get(f"/api/v1/decks/custom/{built_id}", headers=auth).json()
+    assert reopened["lessons"] == stored, "the builder reopens a deck with its lessons"
+
+    # Renamed and one dropped: the key stays, the dropped lesson's kanji is in none.
+    patched = client.patch(
+        f"/api/v1/decks/custom/{built_id}",
+        json={"lessons": [{"key": bk1, "name": "Week 1", "kanji": [k1["kanji"]], "vocab_ids": [kana_words[0]]}]},
+        headers=auth,
+    )
+    assert patched.status_code == 200, patched.text
+    assert [(lesson["key"], lesson["name"]) for lesson in patched.json()["lessons"]] == [(bk1, "Week 1")]
+    detail = client.get(f"/api/v1/decks/{built_id}", headers=auth).json()
+    built_by_kanji = {entry["kanji"]: entry for entry in detail["entries"]}
+    assert (built_by_kanji[k1["kanji"]]["lesson"], built_by_kanji[k2["kanji"]]["lesson"]) == (bk1, None)
+    assert [v["lesson"] for v in built_by_kanji[""]["vocab"]] == [bk1, None, None]
+    renamed = client.patch(f"/api/v1/decks/custom/{built_id}", json={"title": "Built, renamed"}, headers=auth)
+    assert renamed.status_code == 200 and renamed.json()["lessons"] == patched.json()["lessons"],         "a save without lessons keeps them"
+    twice = [{"key": "a", "name": "A"}, {"key": "a", "name": "B"}]
+    assert client.patch(
+        f"/api/v1/decks/custom/{built_id}", json={"lessons": twice}, headers=auth
+    ).status_code == 400, "a key listed twice"
+    unnamed = [{"key": "a", "name": "  "}]
+    assert client.patch(
+        f"/api/v1/decks/custom/{built_id}", json={"lessons": unnamed}, headers=auth
+    ).status_code == 400, "a lesson without a name"
+    cleared = client.patch(f"/api/v1/decks/custom/{built_id}", json={"lessons": []}, headers=auth)
+    assert cleared.status_code == 200 and cleared.json()["lessons"] == []
+    detail = client.get(f"/api/v1/decks/{built_id}", headers=auth).json()
+    assert detail["lessons"] == [] and detail["lesson_count"] == 0, "no lessons: the deck is in one piece again"
+    assert client.delete(f"/api/v1/decks/{built_id}", headers=auth).status_code == 204
+    print("a built deck in lessons of its own: keys made, kanji and words without kanji put in them (one lesson "
+          "each, only what the deck has), reopened; renamed (key kept), one dropped, kept on a rename, cleared")
     on_it = client.post(
         "/api/v1/decks/custom",
         json={"title": "On lessoned", "sources": [{"deck_id": lessoned_id, "kanji": [k1["kanji"]]}]},

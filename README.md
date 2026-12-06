@@ -277,6 +277,14 @@ chains, no loops. The database enforces that too, with a trigger. Taking a sourc
 drops what you picked from it; deleting a source drops it from every deck built on it, and a deck left
 with no source at all goes with it.
 
+A custom deck can be split into **lessons of its own**, like a course. **Lessons** in the builder's
+bottom bar opens a dialog to name, order, add and remove them. Each kanji tile then has a menu for
+its lesson, and so do a lesson's words without kanji and each of the sources' lessons as a whole
+(that one acts on what is picked from it, or picks all of it). Choosing a lesson for a kanji that is
+not picked picks it. A kanji is in one lesson whichever deck it came from; one in no lesson is still
+in the deck. The Practise page and the homework editor then offer the deck's lessons as they do a
+course's. A deck with none is one list, as before.
+
 ### Words without kanji
 
 KanjiBase lets a word be written without kanji (あっさり), optionally **anchored** to the kanji it is
@@ -331,7 +339,7 @@ and an imported deck is edited here with the same review-and-edit view as the im
 - **Edit** on an imported deck opens that editor; on a deck built from others, the page that picks
   its kanji and words.
 - **New deck** opens that picking page: a new deck put together from courses and your imports,
-  lesson by lesson. It has no menu entry of its own.
+  lesson by lesson, and split into lessons of its own if you like. It has no menu entry of its own.
 - **Delete** first asks the server what uses the deck (`GET /decks/{id}/usage`), and the
   confirmation lists what will stop working: the classes it is shared with, your decks built from
   it (deleted with it if built from it alone), other people's, homework on it, devices' copies and
@@ -837,6 +845,9 @@ users ──< decks ──< deck_kanji >── kanji
 decks ──< deck_sources >── decks                 a custom deck's sources (library / personal only)
 decks ──< deck_selected_entries >── deck_kanji   custom-deck selections: whole sections…
 decks ──< deck_selected_vocab >── vocab_items    …and single words
+decks ──< deck_lessons                           a deck's lessons: a course's, a personal deck's, a custom deck's own
+decks ──< deck_lesson_kanji >── kanji            a custom deck's kanji, each in one of its lessons…
+decks ──< deck_lesson_vocab >── vocab_items      …and its words without kanji
 
 users ──1 gardens ──< garden_items >── plants
              └──< garden_inventory >── plants      (items on the shelf)
@@ -980,9 +991,9 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | POST | `/decks/import/preview` | ✔ | Read a JSON or CSV file without saving it, and match its kanji against the library (KanjiBase) |
 | POST | `/decks/library/lookup` | ✔ | What KanjiBase has for kanji typed into an editor (`{kanji, words}`): readings, meaning, its words the deck lacks |
 | POST | `/decks/import` | ✔ | Import a JSON document as a deck of your own, with `kanjibase` choices of what to take from the library (`as_library` is refused) |
-| POST | `/decks/custom` | ✔ | Build a deck from selected kanji / words of one or more decks (`sources`) |
-| GET | `/decks/custom/{id}` | ✔ | The stored selections per source, for re-editing |
-| PATCH | `/decks/custom/{id}` | ✔ | Rename, or replace the sources and selections |
+| POST | `/decks/custom` | ✔ | Build a deck from selected kanji / words of one or more decks (`sources`), optionally in `lessons` of its own |
+| GET | `/decks/custom/{id}` | ✔ | The stored selections per source and its own lessons, for re-editing |
+| PATCH | `/decks/custom/{id}` | ✔ | Rename, or replace the sources and selections, or its `lessons` (matched by key, so a lesson keeps its key) |
 | GET | `/decks/{id}/editor` | ✔ | One of your imported decks, as the deck editor edits it (word ids, what follows KanjiBase, KanjiBase matches) |
 | PUT | `/decks/{id}/content` | ✔ | Save the deck editor's document and `lessons` over the deck, in place: words and lessons keep their ids |
 | GET | `/decks/{id}/usage` | ✔ | What uses one of your decks (classes, decks built from it, homework, answers): asked before deleting it |
@@ -1318,7 +1329,7 @@ npm run check:analyzer     # offline furigana vs the server's own analyser
 npm run check:garden       # TS garden rules vs data/care-fixtures.json, and queue replay
 npm run check:garden-images # the PNG garden pictures are registered (npm run garden:images)
 npm run check:sync         # sessions played by the TS engine, re-graded by the real server
-npm run check:builder      # the deck builder's lessons and what ticking them picks
+npm run check:builder      # the deck builder's lessons, what ticking them picks, and a built deck's own lessons
 npm run check:tags         # tag groups and the filter vs data/tag-filter-fixtures.json, names, counts
 npm run check:payout       # the combo and the penalties vs data/practice-payout-fixtures.json
 npm run check:pwa          # headless Chrome: install, stop the server, practise, read the saved copies, recover
@@ -1334,7 +1345,7 @@ previewing half a point for an empty answer to a one-kana word, which the server
 else is using.
 
 `smoke_test.py` covers the furigana parser, the ½-point grading rules, JWT signing and every way a
-token can be rejected, deck import/export round-tripping, custom decks and their privacy, the
+token can be rejected, deck import/export round-tripping, custom decks, their privacy and their own lessons, the
 garden economy, and the reader.
 
 `teaching_test.py` covers role enforcement (including that admin cannot be self-granted), join

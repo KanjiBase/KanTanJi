@@ -13,6 +13,7 @@ from app.schemas.deck import (
     CsvDeckResponse,
     CsvIssuePublic,
     CustomDeckResponse,
+    CustomLessonInput,
     DeckDetailResponse,
     DeckEditorResponse,
     DeckListResponse,
@@ -34,7 +35,7 @@ from app.schemas.deck import (
     SourcePick,
     UpdateCustomDeckRequest,
 )
-from app.repositories.deck_repository import SourceSelection
+from app.repositories.deck_repository import CustomLesson, SourceSelection
 from app.services.deck_catalog import DeckCatalog, DeckCatalogError
 from app.services.deck_csv import DeckCsvError, parse_deck_csv
 from app.services.deck_io import (
@@ -77,11 +78,24 @@ async def _custom_response(catalog: DeckCatalog, deck_id: str, user_id: str) -> 
         ],
         kanji=[value for pick in selection for value in pick.kanji],
         vocab_ids=[value for pick in selection for value in pick.vocab_ids],
+        lessons=[
+            CustomLessonInput(key=lesson.key, name=lesson.name, kanji=lesson.kanji, vocab_ids=lesson.vocab_ids)
+            for lesson in await catalog.get_custom_lessons(deck_id, user_id)
+        ],
     )
 
 
 def _selections(picks: list[SourcePick]) -> list[SourceSelection]:
     return [SourceSelection(pick.deck_id, list(pick.kanji), list(pick.vocab_ids)) for pick in picks]
+
+
+def _lessons(lessons: list[CustomLessonInput] | None) -> list[CustomLesson] | None:
+    if lessons is None:
+        return None
+    return [
+        CustomLesson(key=lesson.key, name=lesson.name, kanji=list(lesson.kanji), vocab_ids=list(lesson.vocab_ids))
+        for lesson in lessons
+    ]
 
 
 @router.get("", response_model=DeckListResponse)
@@ -334,7 +348,10 @@ async def create_custom_deck(
 ) -> CustomDeckResponse:
     try:
         deck = await catalog.create_custom(
-            user.id, title=payload.title, sources=_selections(payload.picks())
+            user.id,
+            title=payload.title,
+            sources=_selections(payload.picks()),
+            lessons=_lessons(payload.lessons),
         )
     except DeckCatalogError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -367,7 +384,9 @@ async def update_custom_deck(
             *current[1:],
         ]
     try:
-        deck = await catalog.update_custom(deck_id, user.id, title=payload.title, sources=sources)
+        deck = await catalog.update_custom(
+            deck_id, user.id, title=payload.title, sources=sources, lessons=_lessons(payload.lessons)
+        )
     except DeckCatalogError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     await session.commit()

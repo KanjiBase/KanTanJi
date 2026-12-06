@@ -73,6 +73,18 @@ class SourcePick(BaseModel):
     vocab_ids: list[str] = Field(default=[], max_length=20000)
 
 
+class CustomLessonInput(BaseModel):
+    """One of a custom deck's own lessons and what the builder put in it."""
+
+    #: An existing lesson's key keeps that lesson; any other key makes a new one.
+    key: str = Field(min_length=1, max_length=64)
+    name: str = Field(max_length=128)
+    #: Its kanji, by character.
+    kanji: list[str] = Field(default=[], max_length=5000)
+    #: Its words without kanji, by vocab item id.
+    vocab_ids: list[str] = Field(default=[], max_length=20000)
+
+
 class CreateCustomDeckRequest(BaseModel):
     """``sources`` lists every deck it is built from. A client from before a
     deck could have several sends ``source_deck_id``, ``kanji`` and
@@ -83,6 +95,8 @@ class CreateCustomDeckRequest(BaseModel):
     source_deck_id: str | None = None
     kanji: list[str] = []
     vocab_ids: list[str] = []
+    #: The deck's own lessons, if it is divided into any.
+    lessons: list[CustomLessonInput] | None = Field(default=None, max_length=200)
 
     def picks(self) -> list[SourcePick]:
         if self.sources is not None:
@@ -97,12 +111,14 @@ class UpdateCustomDeckRequest(BaseModel):
 
     ``sources`` replaces the sources and what is taken from each. The older
     ``kanji`` / ``vocab_ids`` replace the selection from the first source.
+    ``lessons`` replaces the deck's own lessons; an empty list removes them.
     """
 
     title: str | None = Field(default=None, min_length=1, max_length=64)
     sources: list[SourcePick] | None = None
     kanji: list[str] | None = None
     vocab_ids: list[str] | None = None
+    lessons: list[CustomLessonInput] | None = Field(default=None, max_length=200)
 
 
 class CustomDeckResponse(BaseModel):
@@ -114,6 +130,8 @@ class CustomDeckResponse(BaseModel):
     #: could have several sources.
     kanji: list[str]
     vocab_ids: list[str]
+    #: The deck's own lessons, in order, with what is in each.
+    lessons: list[CustomLessonInput] = []
 
 
 class KanjiChoice(BaseModel):

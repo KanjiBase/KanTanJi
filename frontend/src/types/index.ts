@@ -101,12 +101,25 @@ export type SourcePick = {
   vocab_ids: string[];
 };
 
+/** One of a custom deck's own lessons, with what the deck builder put in it. */
+export type CustomLesson = {
+  /** Its key; one the builder made up for a new lesson until it is saved. */
+  key: string;
+  name: string;
+  /** Its kanji, by character. */
+  kanji: string[];
+  /** Its words without kanji, by id. */
+  vocab_ids: string[];
+};
+
 export type CustomDeck = {
   deck: DeckMeta;
   /** Per source, in order. Missing from older servers, which send only the two lists below. */
   sources?: SourcePick[];
   kanji: string[];
   vocab_ids: string[];
+  /** The deck's own lessons, in order. Missing from older servers. */
+  lessons?: CustomLesson[];
 };
 
 export type UserRole = 'student' | 'teacher' | 'admin';

@@ -5,10 +5,12 @@ import { ApiError } from '../api/client';
 import { createCustomDeck, fetchCustomDeck, fetchDeck, listDecks, updateCustomDeck } from '../api/decks';
 import Banner from '../components/Banner';
 import BuilderBar from '../components/BuilderBar';
+import BuilderLessonsDialog from '../components/BuilderLessonsDialog';
 import Card from '../components/Card';
 import Checkbox from '../components/Checkbox';
 import ConfirmDialog from '../components/ConfirmDialog';
 import KanjiTile from '../components/KanjiTile';
+import LessonMenu from '../components/LessonMenu';
 import Screen from '../components/Screen';
 import TextField from '../components/TextField';
 import WordChecklist from '../components/WordChecklist';
@@ -17,11 +19,25 @@ import { useDeckSelection } from '../hooks/useDeckSelection';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { groupEntries, groupWordCount, lessonGroups, NO_LESSON, type LessonGroup } from '../lib/builderLessons';
+import {
+  assign,
+  fromSaved,
+  lessonOf,
+  lessonsPayload,
+  lessonSizes,
+  NO_LESSONS,
+  sentWithSavedKeys,
+  setLessons,
+  withSavedKeys,
+  type BuiltLessons,
+  type LessonTarget,
+} from '../lib/customLessons';
 import { meaningOf } from '../lib/meaning';
 import { tagName } from '../lib/tags';
 import { useNavigation, useUnsavedChanges } from '../navigation/NavigationContext';
+import { isKanaEntry } from '../offline/kana';
 import { radius, spacing, useTheme } from '../theme';
-import type { DeckDetail, DeckMeta, KanjiEntry, SourcePick, VocabItem } from '../types';
+import type { CustomLesson, DeckDetail, DeckMeta, KanjiEntry, SourcePick, VocabItem } from '../types';
 
 type Props = {
   /** Opens the builder on an existing custom deck for editing. */
@@ -40,20 +56,21 @@ type SourceView = {
 const groupId = (deck: DeckDetail, group: LessonGroup) => `${deck.id}:${group.key}`;
 
 /**
- * A deck as it would be saved: its name and what it takes from each source,
- * in a fixed order. Equal signatures mean nothing to save.
+ * A deck as it would be saved: its name, what it takes from each source, in
+ * a fixed order, and its lessons. Equal signatures mean nothing to save.
  */
-function signatureOf(picks: SourcePick[], title: string): string {
+function signatureOf(picks: SourcePick[], title: string, lessons: CustomLesson[]): string {
   return JSON.stringify([
     title.trim(),
     picks
       .filter((pick) => pick.kanji.length > 0 || pick.vocab_ids.length > 0)
       .map((pick) => [pick.deck_id, [...pick.kanji].sort(), [...pick.vocab_ids].sort()])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    lessons,
   ]);
 }
 
-const UNTOUCHED = signatureOf([], '');
+const UNTOUCHED = signatureOf([], '', []);
 
 /**
  * Builds a custom deck from library courses and the learner's own decks.
@@ -65,6 +82,10 @@ const UNTOUCHED = signatureOf([], '');
  * tiles. On a desktop the lessons are a list on the left and the open one
  * fills the right; on a phone they fold open one under another. What is
  * picked, and Save, sit in a bar pinned below the page.
+ *
+ * The deck may have lessons of its own, named in a dialog the bar opens. Each
+ * kanji tile then has a menu for its lesson, and so do a lesson's words
+ * without kanji and the lesson as a whole.
  */
 export default function DeckBuilderScreen({ editDeckId }: Props) {
   const { palette } = useTheme();
@@ -91,6 +112,10 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
   const [wordsOf, setWordsOf] = useState<KanjiEntry | null>(null);
   const [wordsFromKanjiBase, setWordsFromKanjiBase] = useState(false);
 
+  //-- The deck's own lessons, and whether the dialog naming them is open.
+  const [built, setBuilt] = useState<BuiltLessons>(NO_LESSONS);
+  const [lessonsOpen, setLessonsOpen] = useState(false);
+
   const [editingId, setEditingId] = useState<string | null>(editDeckId ?? null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -108,7 +133,8 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
   //-- The deck as last saved (or as it starts): leaving with anything else
   //-- loses work. Unknown while a saved deck is still loading.
   const [baseline, setBaseline] = useState<string | null>(editDeckId ? null : UNTOUCHED);
-  const current = signatureOf(selection.picks(sourceIds), title);
+  const lessonsNow = useMemo(() => lessonsPayload(built), [built]);
+  const current = signatureOf(selection.picks(sourceIds), title, lessonsNow);
   useUnsavedChanges(baseline !== null && current !== baseline && !saving);
 
   // --- loading -------------------------------------------------------------
@@ -141,9 +167,11 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
               ? [{ deck_id: saved.deck.source_deck_id, kanji: saved.kanji, vocab_ids: saved.vocab_ids }]
               : []);
           if (picks.length > 0) starting = picks.map((pick) => pick.deck_id);
+          const savedLessons = fromSaved(saved.lessons);
           setTitle(saved.deck.title);
           reset(picks);
-          setBaseline(signatureOf(picks, saved.deck.title));
+          setBuilt(savedLessons);
+          setBaseline(signatureOf(picks, saved.deck.title, lessonsPayload(savedLessons)));
         }
         setSourceIds(starting);
       } catch (err) {
@@ -277,12 +305,44 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
     ((deck.lessons ?? []).length > 0 && group.key === NO_LESSON ? t('lessons.notInLesson') : t('decks.wholeDeck'));
   const hasLessons = (deck: DeckDetail) => (deck.lessons ?? []).length > 0;
 
+  // --- the deck's own lessons ------------------------------------------------
+  const ownLessons = built.lessons.length > 0;
+  const sizes = useMemo(() => lessonSizes(built, selection.inDeck), [built, selection.inDeck]);
+
+  /**
+   * What a lesson menu acts on: the part of these the deck has, or all of
+   * them while it has none (choosing a lesson then picks them).
+   */
+  const lessonTarget = (list: KanjiEntry[]): { target: LessonTarget; picked: boolean } => {
+    const kanji = list.filter((entry) => !isKanaEntry(entry)).map((entry) => entry.kanji);
+    const words = list.filter(isKanaEntry).flatMap((entry) => entry.vocab.map((item) => item.id));
+    const target = {
+      kanji: kanji.filter((character) => selection.inDeck.kanji.has(character)),
+      words: words.filter((id) => selection.inDeck.words.has(id)),
+    };
+    const picked = target.kanji.length + target.words.length > 0;
+    return { target: picked ? target : { kanji, words }, picked };
+  };
+  const putInLesson = (list: KanjiEntry[], key: string | null) => {
+    const { target, picked } = lessonTarget(list);
+    if (key !== null && !picked) selection.toggle(list);
+    setBuilt((current) => assign(current, target, key));
+  };
+  /** A lesson menu's props for these entries. */
+  const lessonMenu = (list: KanjiEntry[]) => ({
+    lessons: built.lessons,
+    value: lessonOf(built, lessonTarget(list).target),
+    onChange: (key: string | null) => putInLesson(list, key),
+    onEdit: () => setLessonsOpen(true),
+  });
+
   // --- actions -------------------------------------------------------------
   const startNew = () =>
     confirmLeave(() => {
       setEditingId(null);
       setTitle('');
       selection.clear();
+      setBuilt(NO_LESSONS);
       setBaseline(UNTOUCHED);
       setNotice(null);
       setError(null);
@@ -308,13 +368,16 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
       const picks = selection
         .picks(sourceIds)
         .filter((pick) => pick.kanji.length > 0 || pick.vocab_ids.length > 0);
-      const payload = { title: title.trim(), sources: picks };
+      const sent = lessonsNow;
+      const payload = { title: title.trim(), sources: picks, lessons: sent };
       const saved = editingId
         ? await updateCustomDeck(editingId, payload)
         : await createCustomDeck(payload);
 
       setEditingId(saved.deck.id);
-      setBaseline(signatureOf(picks, payload.title));
+      // A new lesson's made-up key becomes the one the server gave it.
+      setBuilt((current) => withSavedKeys(current, sent, saved.lessons ?? []));
+      setBaseline(signatureOf(picks, payload.title, sentWithSavedKeys(sent, saved.lessons ?? [])));
       await refreshDeckList();
       setNotice(t('decks.savedAs', { title: saved.deck.title, count: saved.deck.vocab_count }));
     } catch (err) {
@@ -395,6 +458,16 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
   /** A lesson's contents: its words without kanji, then its kanji. */
   const lessonBody = (view: SourceView, group: LessonGroup) => (
     <View style={styles.lessonBody}>
+      {ownLessons ? (
+        <View style={styles.inLesson}>
+          <Text style={[styles.lessonCounts, { color: palette.textMuted }]}>{t('decks.groupInLesson')}</Text>
+          <LessonMenu
+            {...lessonMenu(groupEntries(group))}
+            label={t('lessons.lessonOf', { what: groupName(view.deck, group) })}
+            variant="chip"
+          />
+        </View>
+      ) : null}
       {group.kana ? (
         <View style={[styles.kanaBlock, { borderColor: palette.border, backgroundColor: palette.surface }]}>
           <View style={styles.kanaHead}>
@@ -414,6 +487,13 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
                 total: group.kana.vocab.length,
               })}
             </Text>
+            {ownLessons ? (
+              <LessonMenu
+                {...lessonMenu([group.kana])}
+                label={t('lessons.lessonOf', { what: t('decks.kanaGroup') })}
+                variant="chip"
+              />
+            ) : null}
           </View>
           <WordChecklist
             words={group.kana.vocab}
@@ -431,6 +511,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
               entry={entry}
               picked={selection.selectedCountFor(entry)}
               onToggle={() => selection.toggle([entry])}
+              lesson={ownLessons ? lessonMenu([entry]) : undefined}
               onOpenWords={() => {
                 setWordsOf(entry);
                 setWordsFromKanjiBase(
@@ -526,6 +607,8 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
             kanji={selection.touchedKanji}
             onSelectAll={selection.selectAll}
             onClear={selection.clear}
+            lessonCount={built.lessons.length}
+            onLessons={() => setLessonsOpen(true)}
             editing={editingId !== null}
             saving={saving}
             onSave={save}
@@ -630,6 +713,16 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
         onToggleAll={() => wordsOf && selection.toggle([wordsOf])}
         onClose={() => setWordsOf(null)}
       />
+      <BuilderLessonsDialog
+        visible={lessonsOpen}
+        lessons={built.lessons}
+        sizes={sizes}
+        onChange={(lessons) => setBuilt((current) => setLessons(current, lessons))}
+        onRemove={(key) =>
+          setBuilt((current) => setLessons(current, current.lessons.filter((lesson) => lesson.key !== key)))
+        }
+        onClose={() => setLessonsOpen(false)}
+      />
       <ConfirmDialog
         visible={removingSource !== null}
         title={t('decks.removeSourceTitle')}
@@ -691,6 +784,7 @@ const styles = StyleSheet.create({
   navTitle: { fontSize: 15, fontWeight: '700' },
   lessonCounts: { fontSize: 12 },
   lessonBody: { gap: spacing.md },
+  inLesson: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
   kanaBlock: {
     borderWidth: 1,
     borderRadius: radius.md,

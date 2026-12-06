@@ -188,6 +188,46 @@ deck_selected_vocab = Table(
     ),
 )
 
+#: A custom deck's own lessons (``deck_lessons`` rows of the custom deck):
+#: which lesson each of its kanji is in. Keyed by the shared kanji row, not a
+#: source's section, because a custom deck merges a kanji taken from several
+#: sources into one entry, and the entry is what sits in a lesson.
+deck_lesson_kanji = Table(
+    "deck_lesson_kanji",
+    Base.metadata,
+    Column("deck_id", Uuid, ForeignKey("decks.id", ondelete="CASCADE"), primary_key=True),
+    Column("kanji_id", Integer, ForeignKey("kanji.id", ondelete="CASCADE"), primary_key=True),
+    Column(
+        "lesson_id",
+        Integer,
+        ForeignKey("deck_lessons.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+)
+
+#: ...and which lesson each of its words without kanji is in: they share one
+#: kana section, so each word names its own, as in a personal deck.
+deck_lesson_vocab = Table(
+    "deck_lesson_vocab",
+    Base.metadata,
+    Column("deck_id", Uuid, ForeignKey("decks.id", ondelete="CASCADE"), primary_key=True),
+    Column(
+        "vocab_item_id",
+        Uuid,
+        ForeignKey("vocab_items.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
+    Column(
+        "lesson_id",
+        Integer,
+        ForeignKey("deck_lessons.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+)
+
 
 class Deck(Base, TimestampMixin):
     __tablename__ = "decks"
@@ -229,14 +269,18 @@ class Deck(Base, TimestampMixin):
 
 
 class DeckLesson(Base):
-    """A lesson of a content deck: a named, ordered section of its kanji.
+    """A lesson of a deck: a named, ordered section of its kanji.
 
     Courses synced from KanjiBase have KanjiBase's lessons; a personal deck may
     be arranged into lessons of its own (a file's ``lesson``, or the deck
-    editor). A custom deck has none. Each kanji belongs to the first lesson that
-    teaches it (``DeckKanji.lesson_id``), which is also how KanjiBase counts. A
-    personal deck's words without kanji each name their lesson
-    (``VocabItem.lesson_id``), since they share one kana section.
+    editor). Each kanji belongs to the first lesson that teaches it
+    (``DeckKanji.lesson_id``), which is also how KanjiBase counts. A personal
+    deck's words without kanji each name their lesson (``VocabItem.lesson_id``),
+    since they share one kana section.
+
+    A custom deck may have lessons of its own too, made in the deck builder. Its
+    sections are its sources' rows, so what is in each lesson is kept apart, in
+    ``deck_lesson_kanji`` and ``deck_lesson_vocab``.
     """
 
     __tablename__ = "deck_lessons"

@@ -20,6 +20,18 @@ import {
   toggleWord,
   type Selection,
 } from '../src/lib/builderSelection.ts';
+import {
+  assign,
+  fromSaved,
+  lessonOf,
+  lessonsPayload,
+  lessonSizes,
+  MIXED,
+  NO_LESSONS,
+  sentWithSavedKeys,
+  setLessons,
+  withSavedKeys,
+} from '../src/lib/customLessons.ts';
 import type { DeckDetail, KanjiEntry, VocabItem } from '../src/types/index.ts';
 
 let failures = 0;
@@ -122,6 +134,62 @@ const partly = toggleWord(EMPTY, ei, ei.vocab[0]);
 check(entriesState(partly, groupEntries(l3)) === 'partial', 'a lesson with some words in is partial');
 check(entriesState(toggleEntries(partly, groupEntries(l3), fullOf), groupEntries(l3)) === 'checked', 'ticking a partial lesson fills it');
 check(entriesState(EMPTY, [empty]) === 'unchecked' && toggleEntries(EMPTY, [empty], fullOf).sections.size === 0, 'a kanji without words cannot be picked');
+
+// -- a built deck's own lessons ------------------------------------------------
+console.log("\na built deck's own lessons");
+let own = setLessons(NO_LESSONS, [
+  { key: 'new-1', name: 'Week one' },
+  { key: 'new-2', name: '  ' },
+]);
+own = assign(own, { kanji: ['映', '画'], words: ['chotto'] }, 'new-1');
+own = assign(own, { kanji: ['画'] }, 'new-2');
+check(lessonOf(own, { kanji: ['映'] }) === 'new-1' && lessonOf(own, { kanji: ['画'] }) === 'new-2', 'a kanji is in one lesson; putting it in another moves it');
+check(lessonOf(own, { kanji: ['映', '画'] }) === MIXED, 'two kanji in different lessons are several');
+check(lessonOf(own, { kanji: ['駅'] }) === null && lessonOf(own, {}) === null, 'a kanji in none, and nothing at all, is in none');
+check(assign(own, { kanji: ['駅'] }, 'nope') === own, 'a lesson the deck does not have is refused');
+own = assign(own, { words: ['chotto'] }, null);
+check(lessonOf(own, { words: ['chotto'] }) === null, 'a word without kanji taken out of its lesson');
+own = assign(own, { words: ['totemo', 'mou'] }, 'new-1');
+
+const sent = lessonsPayload(own);
+check(
+  JSON.stringify(sent) ===
+    JSON.stringify([
+      { key: 'new-1', name: 'Week one', kanji: ['映'], vocab_ids: ['mou', 'totemo'] },
+      { key: 'new-2', name: '2', kanji: ['画'], vocab_ids: [] },
+    ]),
+  'sent in order, an unnamed lesson by its number, members sorted',
+);
+const sizes = lessonSizes(own, { kanji: new Set(['映']), words: new Set(['totemo']) });
+check(
+  sizes.get('new-1')?.kanji === 1 && sizes.get('new-1')?.words === 1 && sizes.get('new-2')?.kanji === 0,
+  'sizes count only what the deck has (画 and もう are not picked)',
+);
+
+const saved = [
+  { key: 'k1', name: 'Week one', kanji: ['映'], vocab_ids: ['totemo'] },
+  { key: 'k2', name: '2', kanji: [], vocab_ids: [] },
+];
+const after = withSavedKeys(own, sent, saved);
+check(
+  after.lessons.map((lesson) => lesson.key).join() === 'k1,k2' && lessonOf(after, { kanji: ['画'] }) === 'k2',
+  "the server's keys replace the made-up ones; what is not picked keeps its lesson",
+);
+check(
+  JSON.stringify(lessonsPayload(after)) === JSON.stringify(sentWithSavedKeys(sent, saved)),
+  'what was saved, with its keys, is what the page now holds (nothing left to save)',
+);
+const removed = setLessons(after, after.lessons.filter((lesson) => lesson.key !== 'k1'));
+check(
+  lessonOf(removed, { kanji: ['映'] }) === null && lessonOf(removed, { words: ['totemo'] }) === null && lessonOf(removed, { kanji: ['画'] }) === 'k2',
+  "a removed lesson's kanji and words are in none",
+);
+const reopened = fromSaved(saved);
+check(
+  lessonOf(reopened, { kanji: ['映'] }) === 'k1' && lessonOf(reopened, { words: ['totemo'] }) === 'k1' && reopened.lessons.length === 2,
+  'a saved deck reopens with its lessons',
+);
+check(fromSaved(undefined) === NO_LESSONS && lessonsPayload(NO_LESSONS).length === 0, 'a deck without lessons sends none');
 
 if (failures) {
   console.log(`\n${failures} check(s) failed`);

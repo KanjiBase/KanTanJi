@@ -124,9 +124,24 @@ export function useDeckSelection(entries: KanjiEntry[]) {
     return seen.size;
   }, [byKey, selection]);
 
+  /** What the deck has: kanji (by character) with something picked, and the picked words without kanji. */
+  const inDeck = useMemo(() => {
+    const kanji = new Set<string>();
+    const words = new Set<string>();
+    for (const entry of byKey.values()) {
+      if (isKanaEntry(entry)) {
+        for (const item of entry.vocab) if (isPicked(selection, item)) words.add(item.id);
+      } else if (pickedCount(selection, entry) > 0) {
+        kanji.add(entry.kanji);
+      }
+    }
+    return { kanji, words };
+  }, [byKey, selection]);
+
   return {
     totalWords,
     touchedKanji,
+    inDeck,
     isEmpty: totalWords === 0,
     isVocabSelected,
     selectedCountFor,

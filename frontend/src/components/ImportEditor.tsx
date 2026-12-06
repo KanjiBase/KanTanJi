@@ -11,7 +11,6 @@ import {
   joinReadings,
   lessonOfWord,
   newDraft,
-  newLesson,
   newWord,
   secondLanguage,
   usesSecondLanguage,
@@ -24,6 +23,7 @@ import { KANJIBASE_TAGS, tagName } from "../lib/tags";
 import { radius, spacing, useTheme } from "../theme";
 import Button from "./Button";
 import Checkbox from "./Checkbox";
+import LessonListEditor from "./LessonListEditor";
 import OptionRow from "./OptionRow";
 import TagEditor from "./TagEditor";
 import { Badge, Tag } from "./TaskCard";
@@ -577,8 +577,6 @@ function LessonsPanel({
   onChange: (value: DeckDraft) => void;
   onRemoved: () => void;
 }) {
-  const { palette } = useTheme();
-  const { t } = useI18n();
   const { lessons, drafts } = value;
 
   const sizes = useMemo(() => {
@@ -601,18 +599,6 @@ function LessonsPanel({
     return out;
   }, [drafts]);
 
-  const rename = (key: string, name: string) =>
-    onLessons(
-      lessons.map((lesson) =>
-        lesson.key === key ? { ...lesson, name } : lesson,
-      ),
-    );
-  const move = (index: number, by: number) => {
-    const next = [...lessons];
-    const [lesson] = next.splice(index, 1);
-    next.splice(index + by, 0, lesson);
-    onLessons(next);
-  };
   const remove = (key: string) => {
     // Its kanji and words are then in no lesson; nothing else is lost.
     onChange({
@@ -630,92 +616,13 @@ function LessonsPanel({
   };
 
   return (
-    <View style={[styles.lessons, { borderColor: palette.border }]}>
-      <Text style={[styles.label, { color: palette.textMuted }]}>
-        {t("lessons.title", { count: lessons.length })}
-      </Text>
-      {lessons.length === 0 ? (
-        <Text style={[styles.small, { color: palette.textMuted }]}>
-          {t("lessons.none")}
-        </Text>
-      ) : (
-        lessons.map((lesson, index) => {
-          const size = sizes.get(lesson.key) ?? { kanji: 0, words: 0 };
-          return (
-            <View key={lesson.key} style={styles.lessonRow}>
-              <Text style={[styles.value, { color: palette.textMuted }]}>
-                {index + 1}.
-              </Text>
-              <View style={styles.lessonMain}>
-                <TextInput
-                  value={lesson.name}
-                  onChangeText={(name) => rename(lesson.key, name)}
-                  placeholder={t("lessons.namePlaceholder")}
-                  placeholderTextColor={palette.textMuted}
-                  accessibilityLabel={t("lessons.nameOf", { n: index + 1 })}
-                  maxLength={128}
-                  style={[
-                    styles.input,
-                    styles.lessonName,
-                    {
-                      color: palette.text,
-                      backgroundColor: palette.surfaceAlt,
-                      borderColor: lesson.name.trim()
-                        ? palette.border
-                        : palette.danger,
-                    },
-                  ]}
-                />
-                <Text style={[styles.small, { color: palette.textMuted }]}>
-                  {t("lessons.size", { kanji: size.kanji, words: size.words })}
-                </Text>
-              </View>
-              <View style={styles.lessonButtons}>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  label="↑"
-                  disabled={index === 0}
-                  onPress={() => move(index, -1)}
-                />
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  label="↓"
-                  disabled={index === lessons.length - 1}
-                  onPress={() => move(index, 1)}
-                />
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t("lessons.remove", {
-                    name: lesson.name || String(index + 1),
-                  })}
-                  onPress={() => remove(lesson.key)}
-                  style={styles.remove}
-                >
-                  <Text style={[styles.removeText, { color: palette.danger }]}>
-                    ×
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-          );
-        })
-      )}
-      <View style={styles.addRow}>
-        <Button
-          size="sm"
-          variant="ghost"
-          label={t("lessons.add")}
-          onPress={() =>
-            onLessons([
-              ...lessons,
-              newLesson(t("lessons.defaultName", { n: lessons.length + 1 })),
-            ])
-          }
-        />
-      </View>
-    </View>
+    <LessonListEditor
+      lessons={lessons}
+      sizes={sizes}
+      onChange={onLessons}
+      onRemove={remove}
+      framed
+    />
   );
 }
 
@@ -1590,24 +1497,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: spacing.md,
   },
-  lessons: {
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    gap: spacing.sm,
-  },
-  lessonRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  lessonMain: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    columnGap: spacing.sm,
-    rowGap: 2,
-  },
-  lessonName: { flexGrow: 1, flexBasis: 140, minWidth: 0 },
-  lessonButtons: { flexDirection: "row", alignItems: "center" },
   selectWrap: { gap: spacing.xs, maxWidth: "100%" },
   selectChip: {
     alignSelf: "flex-start",

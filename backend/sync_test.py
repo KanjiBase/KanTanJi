@@ -901,6 +901,32 @@ with TestClient(app) as client:
     assert [r["status"] for r in results] == ["applied", "rejected", "rejected"], results
     print("a lesson's kanji and its words without kanji are graded; another lesson's words are refused")
 
+    # A deck built from it, in a lesson of its own: 二 and とても (L2's in the source).
+    built = client.post(
+        "/api/v1/decks/custom",
+        json={
+            "title": "Built in lessons",
+            "sources": [{"deck_id": lessoned, "kanji": ["一", "二", ""]}],
+            "lessons": [{"key": "new-1", "name": "Mine", "kanji": ["二"], "vocab_ids": [lesson_words["とても"]["id"]]}],
+        },
+        headers=tagger["auth"],
+    )
+    assert built.status_code == 201, built.text
+    built_id = built.json()["deck"]["id"]
+    mine = built.json()["lessons"][0]["key"]
+
+    def built_op(surfaces: list[str], keys: list[str] | None) -> dict:
+        return {**lesson_op(surfaces, keys), "deck_id": built_id}
+
+    results = sync(tagger, [
+        built_op(["二", "とても"], [mine]),
+        built_op(["一"], [mine]),
+        built_op(["ちょっと"], [mine]),
+        built_op(["一"], [l1]),
+    ])["results"]
+    assert [r["status"] for r in results] == ["applied", "rejected", "rejected", "rejected"], results
+    print("a built deck's own lesson is graded like a course's; its other words, and its sources' lessons, are refused")
+
     # ------------------------------------------------------------ guarding --
     assert client.post("/api/v1/sync", json={"operations": []}).status_code == 401
     too_many = client.post(
