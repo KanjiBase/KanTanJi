@@ -57,6 +57,11 @@ def _clean_tags(value: list[str]) -> list[str]:
     return normalise_tags(value)
 
 
+def _drop_empty(value: Meanings) -> Meanings:
+    """An empty meaning is no meaning: the language is left out."""
+    return {lang: text for lang, text in value.items() if text}
+
+
 class TextFormat(str, enum.Enum):
     plain = "plain"
     markdown = "markdown"
@@ -108,6 +113,7 @@ class KanjiDoc(_Doc):
     tags: list[str] = Field(default_factory=list)
 
     clean_tags = field_validator("tags")(_clean_tags)
+    drop_empty = field_validator("meaning")(_drop_empty)
 
     @field_validator("onyomi", "kunyomi", mode="before")
     @classmethod
@@ -148,6 +154,7 @@ class VocabDoc(_Doc):
     tags: list[str] = Field(default_factory=list)
 
     clean_tags = field_validator("tags")(_clean_tags)
+    drop_empty = field_validator("meaning")(_drop_empty)
 
     @model_validator(mode="after")
     def _anchor_needs_no_kanji(self) -> VocabDoc:

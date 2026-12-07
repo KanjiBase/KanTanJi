@@ -112,8 +112,8 @@ export const cs: Record<string, string> = {
   "merged by {who}": "schválil(a) {who}",
 
   // editor
-  "Meaning (Czech)": "Význam (česky)",
-  "Meaning (English, optional)": "Význam (anglicky, nepovinné)",
+  "Meaning ({language})": "Význam ({language})",
+  "Meaning ({language}, optional)": "Význam ({language}, nepovinné)",
   Meaning: "Význam",
   "On'yomi (katakana)": "On'yomi (katakanou)",
   "Kun'yomi (hiragana, ・ before okurigana)": "Kun'yomi (hiraganou, ・ před okurigana)",

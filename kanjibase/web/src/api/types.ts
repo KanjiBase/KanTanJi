@@ -304,6 +304,10 @@ export interface HistoryEntry {
 export interface Meta {
   labels: string[];
   licenses: string[];
+  /** Content languages, the primary one first. */
+  languages: string[];
+  /** Language every entry must have a meaning in. */
+  primary_language: string;
   attribution: string;
   reference: { kanjidic: boolean; words: boolean };
 }

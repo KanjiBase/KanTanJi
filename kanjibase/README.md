@@ -53,6 +53,8 @@ mobile API alone):
 | `KANJIBASE_PUBLISH_FILE_TIMEOUT_SECONDS` | `900` | time limit per file |
 | `KANJIBASE_PUBLISH_RETRY_MINUTES` | `60` | how long after a build its failed files are tried again |
 | `KANJIBASE_PUBLISH_FILE_MEMORY_MB` | `2560` | memory limit per file (Linux); keep it under the container's |
+| `KANJIBASE_PRIMARY_LANGUAGE` | `cs` | language every entry needs a meaning in; sheets are written in it |
+| `KANJIBASE_LANGUAGES` | `["cs","en","hr"]` | content languages (JSON list), offered by the editors in this order; must contain the primary one |
 
 The container entrypoint migrates only the enabled parts (`alembic upgrade head`
 for the app, `alembic -n kanjibase upgrade head` for the data server).
@@ -96,11 +98,33 @@ All data-server settings use the `KANJIBASE_` prefix; see `backend/kanjibase/cor
   Releases tag a revision, and the download catalogue serves the latest release.
 * **Conflicts work like a three-way merge.** A proposal remembers what it was
   based on. If someone else merged changes to *other* fields of the same entry
-  in the meantime, the proposal is rebased automatically. If both changed the
-  same field, the reviewer picks which value wins.
+  in the meantime, the proposal is rebased automatically. Meanings merge per
+  language: a Czech and an English edit of the same kanji both go in. If both
+  changed the same field (or the same language), the reviewer picks which value wins.
+* **Texts are stored per language.** An entry's own row holds what does not
+  depend on language (characters, readings, structure); its text in each
+  language (meaning, example translations, notes, names) is a *translation*
+  entity of its own, with its own history. The API, checks and generators see
+  the entry composed of both (`kanjibase/domain/translations.py`), so the
+  format clients read is unchanged.
 * **Mirror to git.** `python -m kanjibase.cli export ./mirror` writes one JSON
   file per entry, which gives diff-friendly backups to commit on a schedule.
   `GET /db/api/v1/export` returns the same data as a single document.
+
+### Moving older data to per-language storage
+
+Entries written before texts were stored per language still hold their text
+in their own row. They read the same and are split by their next merged edit;
+to split all of them at once (one revision, no content change):
+
+```bash
+python -m kanjibase.cli split-translations --dry-run   # report: counts per type and language, entries it would not split
+python -m kanjibase.cli split-translations             # do it
+```
+
+An entry the split would change (for example an invalid document) is listed and
+left alone: fix it through a proposal and run the command again. Running it
+twice does nothing. Take a backup first, and try it on a copy of the live database.
 
 ## Input: sheets
 

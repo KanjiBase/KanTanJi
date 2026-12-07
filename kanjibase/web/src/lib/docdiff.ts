@@ -39,3 +39,31 @@ export function docDiff(before: Record<string, unknown> | null, after: Record<st
   }
   return out;
 }
+
+/** Value at a conflict path: a top-level field, or `field.key` inside a dict field (`meaning.cs`). */
+export function fieldAt(doc: Record<string, unknown>, path: string): unknown {
+  const [field, key] = splitPath(path);
+  const value = doc[field];
+  if (key === undefined) return value;
+  return value && typeof value === "object" ? (value as Record<string, unknown>)[key] : undefined;
+}
+
+/** `doc` with the value at `path` replaced; `undefined` removes a dict key. */
+export function withFieldAt(doc: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> {
+  const [field, key] = splitPath(path);
+  if (key === undefined) return { ...doc, [field]: value };
+  const inner = { ...((doc[field] as Record<string, unknown> | undefined) ?? {}) };
+  if (value === undefined) delete inner[key];
+  else inner[key] = value;
+  return { ...doc, [field]: inner };
+}
+
+/** Does a diff row of `field` fall under one of the conflict paths? */
+export function inConflict(field: string, conflicts: string[]): boolean {
+  return conflicts.some((c) => c === field || field.startsWith(`${c}.`));
+}
+
+function splitPath(path: string): [string, string | undefined] {
+  const dot = path.indexOf(".");
+  return dot < 0 ? [path, undefined] : [path.slice(0, dot), path.slice(dot + 1)];
+}

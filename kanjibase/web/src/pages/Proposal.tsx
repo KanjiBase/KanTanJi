@@ -7,6 +7,7 @@ import { useI18n } from "../i18n";
 import { DocumentView, FieldDiffTable, describe, fieldName } from "../components/diff";
 import { KanjiPanel, WordEditor, emptyKanji, emptyWord, wordHome, type WordRow } from "../components/editor";
 import { normalizeKanji } from "../lib/readings";
+import { fieldAt, withFieldAt } from "../lib/docdiff";
 import { FindingList, entityLink } from "../components/findings";
 import { Empty, ErrorBox, Loading, SeverityPills, Tabs, Who, timeAgo, useToast } from "../components/ui";
 import { ChangeCounts } from "./Proposals";
@@ -29,8 +30,8 @@ function ConflictResolver({
   const head = change.head ?? {};
   const proposed = change.data ?? {};
   const result = useMemo(() => {
-    const doc: Record<string, unknown> = { ...(change.result ?? head) };
-    for (const f of fields) doc[f] = choices[f] === "head" ? head[f] : proposed[f];
+    let doc: Record<string, unknown> = { ...(change.result ?? head) };
+    for (const f of fields) doc = withFieldAt(doc, f, fieldAt(choices[f] === "head" ? head : proposed, f));
     return doc;
   }, [choices, change.result, head, proposed, fields]);
 
@@ -54,7 +55,7 @@ function ConflictResolver({
                 <span>
                   <span className="faint">{c === "head" ? t("Current data") : t("This proposal")}</span>
                   <div className="jp" style={{ whiteSpace: "pre-wrap" }}>
-                    {describe(c === "head" ? head[f] : proposed[f])}
+                    {describe(fieldAt(c === "head" ? head : proposed, f))}
                   </div>
                 </span>
               </label>

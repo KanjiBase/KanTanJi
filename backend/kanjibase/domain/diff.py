@@ -95,12 +95,13 @@ class MergeResult:
         return not self.conflicts
 
 
-def merge3(base: dict[str, Any], head: dict[str, Any], proposed: dict[str, Any]) -> MergeResult:
+def merge3(base: dict[str, Any], head: dict[str, Any], proposed: dict[str, Any], *, _prefix: str = "") -> MergeResult:
     """Replay a proposal made against ``base`` onto the current ``head``.
 
     A field takes the proposal's value when only the proposal changed it, the
     head's value when only the head did, and conflicts when both changed it to
-    different things.
+    different things. Dict fields (``meaning``) merge key by key, so edits to
+    different languages never conflict.
     """
     merged: dict[str, Any] = {}
     conflicts: list[str] = []
@@ -112,8 +113,12 @@ def merge3(base: dict[str, Any], head: dict[str, Any], proposed: dict[str, Any])
             value = h
         elif h == b or h == p:
             value = p
+        elif not _prefix and all(v is _MISSING or isinstance(v, dict) for v in (b, h, p)):
+            inner = merge3(*(v if isinstance(v, dict) else {} for v in (b, h, p)), _prefix=f"{key}.")
+            conflicts.extend(inner.conflicts)
+            value = inner.merged
         else:
-            conflicts.append(key)
+            conflicts.append(f"{_prefix}{key}")
             value = h
         if value is not _MISSING:
             merged[key] = value

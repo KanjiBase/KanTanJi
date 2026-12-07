@@ -22,7 +22,6 @@ from kanjibase.db.models import (
     REVIEW_ROLES,
     ChangeOp,
     ChangeStatus,
-    Entity,
     Proposal,
     ProposalChange,
     ProposalComment,
@@ -33,7 +32,7 @@ from kanjibase.db.models import (
 from kanjibase.domain.diff import diff, merge3
 from kanjibase.domain.documents import EntityType, entity_key
 from kanjibase.domain.state import Overlay
-from kanjibase.repositories import ContentRepository, ProposalRepository
+from kanjibase.repositories import ContentRepository, Head, ProposalRepository
 from kanjibase.services.checks import CheckService, delta_out
 from kanjibase.services.content import ContentService, PlannedChange, moved_home, validated
 from kanjibase.services.limits import tier_limit
@@ -85,7 +84,7 @@ class Resolution:
     conflicts: list[str]
 
 
-def resolve(change: ProposalChange, head: Entity | None, kanji_taken: bool = False) -> Resolution:
+def resolve(change: ProposalChange, head: Head | None, kanji_taken: bool = False) -> Resolution:
     if change.op is ChangeOp.create:
         if head is not None or kanji_taken:
             return Resolution(ChangeState.exists, change.data, [])

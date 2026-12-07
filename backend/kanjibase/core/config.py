@@ -131,7 +131,9 @@ class Settings(BaseSettings):
     # --- content ---------------------------------------------------------
     #: Language every entry must have a meaning in; others are optional.
     primary_language: str = "cs"
-    languages: list[str] = ["cs", "en"]
+    #: Languages entries are translated into, as a JSON list in the environment
+    #: (``KANJIBASE_LANGUAGES='["cs","en","hr"]'``). Editors offer these, in this order.
+    languages: list[str] = ["cs", "en", "hr"]
 
     # --- http ------------------------------------------------------------
     cors_origins: list[str] = ["*"]
@@ -140,6 +142,14 @@ class Settings(BaseSettings):
     def _shared_database(self) -> "Settings":
         if not self.database_url:
             self.database_url = os.environ.get("KANTANJI_DATABASE_URL") or DEFAULT_DATABASE_URL
+        return self
+
+    @model_validator(mode="after")
+    def _primary_is_a_language(self) -> "Settings":
+        if self.primary_language not in self.languages:
+            raise ValueError(
+                f"KANJIBASE_PRIMARY_LANGUAGE {self.primary_language!r} is not one of KANJIBASE_LANGUAGES {self.languages}."
+            )
         return self
 
     @model_validator(mode="after")

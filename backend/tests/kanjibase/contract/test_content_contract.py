@@ -41,8 +41,12 @@ async def test_stats_on_an_empty_database(client):
 
 async def test_meta(client):
     meta = (await client.get("/meta")).json()
-    assert_shape(meta, {"labels": list, "licenses": list, "entity_types": list, "attribution": str, "reference": dict})
+    assert_shape(
+        meta,
+        {"labels": list, "licenses": list, "entity_types": list, "languages": list, "primary_language": str, "attribution": str, "reference": dict},
+    )
     assert set(meta["entity_types"]) == {"kanji", "vocab", "collection", "asset"}
+    assert meta["languages"][0] == meta["primary_language"], "editors list the primary language first"
     assert "unknown" in meta["licenses"] and "godan" in meta["labels"]
 
 

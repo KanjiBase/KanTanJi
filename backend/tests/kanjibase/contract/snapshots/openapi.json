@@ -2450,7 +2450,7 @@
     },
     "/api/v1/meta": {
       "get": {
-        "description": "Vocabulary for forms: labels, licences, entity types, data attribution.",
+        "description": "Vocabulary for forms: labels, licences, entity types, content languages, data attribution.",
         "operationId": "meta_api_v1_meta_get",
         "responses": {
           "200": {

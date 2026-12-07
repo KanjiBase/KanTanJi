@@ -1,6 +1,6 @@
 import { parse, reading, surface } from "../lib/furigana";
 import { diffChars } from "../lib/textdiff";
-import { docDiff } from "../lib/docdiff";
+import { docDiff, fieldAt, inConflict, withFieldAt } from "../lib/docdiff";
 import { parseReadings } from "../lib/readings";
 import { computeChanges, emptyKanji, withHome, wordHome, type WordRow } from "../components/editor";
 import { computeKanaChanges } from "../pages/Kana";
@@ -169,5 +169,28 @@ describe("editing findings from Data health", () => {
   it("caps how many findings one edit link carries", () => {
     const ids = Array.from({ length: MAX_EDIT + 5 }, (_, i) => `f${i}`);
     expect(fixFindingsUrl(ids).split(",")).toHaveLength(MAX_EDIT);
+  });
+});
+
+describe("conflict paths", () => {
+  const head = { char: "一", meaning: { cs: "jedna", en: "one" } };
+  const proposed = { char: "一", meaning: { cs: "první", en: "one" } };
+
+  it("reads and writes one language of a dict field", () => {
+    expect(fieldAt(proposed, "meaning.cs")).toBe("první");
+    expect(fieldAt(head, "char")).toBe("一");
+    const doc = withFieldAt(head, "meaning.cs", fieldAt(proposed, "meaning.cs"));
+    expect(doc).toEqual({ char: "一", meaning: { cs: "první", en: "one" } });
+    expect(head.meaning.cs).toBe("jedna");
+  });
+
+  it("removes a language the chosen side lacks", () => {
+    expect(withFieldAt(head, "meaning.en", undefined)).toEqual({ char: "一", meaning: { cs: "jedna" } });
+  });
+
+  it("marks only the conflicting language's row", () => {
+    expect(inConflict("meaning.cs", ["meaning.cs"])).toBe(true);
+    expect(inConflict("meaning.en", ["meaning.cs"])).toBe(false);
+    expect(inConflict("meaning.en", ["meaning"])).toBe(true);
   });
 });

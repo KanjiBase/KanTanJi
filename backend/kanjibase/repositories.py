@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -27,9 +28,25 @@ from kanjibase.db.models import (
     Suppression,
     User,
 )
+from kanjibase.core.config import get_settings
 from kanjibase.domain.documents import EntityType
 from kanjibase.domain.search import SearchIndex
 from kanjibase.domain.state import ContentState, Item
+from kanjibase.domain.translations import (
+    TRANSLATION,
+    is_combined,
+    is_translatable,
+    join,
+    split,
+    translation_id,
+    translation_key,
+)
+
+
+def _chunks(values: Sequence[str], size: int = 900) -> Iterator[Sequence[str]]:
+    """Bound ``IN (...)`` lists: SQLite allows a limited number of parameters."""
+    for start in range(0, len(values), size):
+        yield values[start : start + size]
 
 
 class UserRepository:
@@ -60,26 +77,127 @@ class UserRepository:
 _search_index: tuple[tuple[Any, ...], SearchIndex] | None = None
 
 
+@dataclass
+class Head:
+    """An entry as the rest of KanjiBase sees it: its composed document
+    (see :mod:`kanjibase.domain.translations`)."""
+
+    id: str
+    type: str
+    key: str
+    parent: str | None
+    data: dict[str, Any]
+    revision_id: int
+    created_revision_id: int
+
+
+@dataclass(frozen=True)
+class VersionView:
+    """One entry's composed document after one revision; ``data=None`` once deleted."""
+
+    entity_id: str
+    entity_type: str
+    key: str
+    op: ChangeOp
+    data: dict[str, Any] | None
+
+
+@dataclass(frozen=True)
+class RevisionChange:
+    entity_id: str
+    entity_type: str
+    key: str
+    op: ChangeOp
+    before: dict[str, Any] | None
+    after: dict[str, Any] | None
+
+
+def _target_of(version: EntityVersion) -> str:
+    """The entry a translation version belongs to (its key is ``target:lang``)."""
+    return version.key.rsplit(":", 1)[0]
+
+
 class ContentRepository:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, primary: str | None = None, languages: list[str] | None = None) -> None:
         self.session = session
+        if primary is None or languages is None:
+            settings = get_settings()
+            primary = primary or settings.primary_language
+            languages = languages or settings.languages
+        self.primary = primary
+        self.languages = list(dict.fromkeys([primary, *languages]))
+
+    # -- composing -------------------------------------------------------
+    def _join(self, entity_type: str, base: dict[str, Any], translations: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        return join(EntityType(entity_type), base, translations, self.primary, self.languages)
+
+    async def _stored_languages(self) -> list[str]:
+        """Every language some translation is stored in (``parent`` holds it)."""
+        rows = await self.session.execute(select(Entity.parent).where(Entity.type == TRANSLATION).distinct())
+        return list(dict.fromkeys([*self.languages, *(r for r in rows.scalars().all() if r)]))
+
+    async def _translation_rows(self, target_ids: Iterable[str]) -> dict[str, dict[str, Entity]]:
+        """target id -> lang -> stored translation row."""
+        target_ids = list(set(target_ids))
+        if not target_ids:
+            return {}
+        keys = [translation_key(t, lang) for t in target_ids for lang in await self._stored_languages()]
+        out: dict[str, dict[str, Entity]] = {}
+        for chunk in _chunks(keys):
+            rows = await self.session.execute(select(Entity).where(Entity.type == TRANSLATION, Entity.key.in_(chunk)))
+            for row in rows.scalars().all():
+                out.setdefault(row.data["target_id"], {})[row.data["lang"]] = row
+        return out
+
+    async def _heads(self, rows: Sequence[Entity]) -> list[Head]:
+        translations = await self._translation_rows(r.id for r in rows if is_translatable(r.type))
+        return [
+            Head(
+                id=r.id,
+                type=r.type,
+                key=r.key,
+                parent=r.parent,
+                data=self._join(r.type, r.data, {lang: t.data for lang, t in translations.get(r.id, {}).items()}),
+                revision_id=r.revision_id,
+                created_revision_id=r.created_revision_id,
+            )
+            for r in rows
+        ]
+
+    def _compose_all(self, rows: Iterable[tuple[str, str, dict[str, Any]]]) -> list[Item]:
+        """Items of (id, type, data) rows, translation rows folded into their entries."""
+        bases: list[tuple[str, str, dict[str, Any]]] = []
+        translations: dict[str, dict[str, dict[str, Any]]] = {}
+        for entity_id, entity_type, data in rows:
+            if entity_type == TRANSLATION:
+                translations.setdefault(data["target_id"], {})[data["lang"]] = data
+            else:
+                bases.append((entity_id, entity_type, data))
+        return [
+            Item(entity_id, EntityType(entity_type), self._join(entity_type, data, translations.get(entity_id, {})))
+            for entity_id, entity_type, data in bases
+        ]
 
     # -- head ------------------------------------------------------------
-    async def get(self, entity_id: str) -> Entity | None:
-        return await self.session.get(Entity, entity_id)
+    async def get(self, entity_id: str) -> Head | None:
+        return (await self.get_many([entity_id])).get(entity_id)
 
-    async def get_many(self, ids: Iterable[str]) -> dict[str, Entity]:
+    async def get_many(self, ids: Iterable[str]) -> dict[str, Head]:
         ids = list(set(ids))
         if not ids:
             return {}
-        rows = (await self.session.execute(select(Entity).where(Entity.id.in_(ids)))).scalars().all()
-        return {row.id: row for row in rows}
+        rows: list[Entity] = []
+        for chunk in _chunks(ids):
+            result = await self.session.execute(select(Entity).where(Entity.id.in_(chunk), Entity.type != TRANSLATION))
+            rows.extend(result.scalars().all())
+        return {head.id: head for head in await self._heads(rows)}
 
-    async def kanji_by_char(self, char: str) -> Entity | None:
+    async def kanji_by_char(self, char: str) -> Head | None:
         result = await self.session.execute(
             select(Entity).where(Entity.type == EntityType.kanji.value, Entity.key == char)
         )
-        return result.scalars().first()
+        row = result.scalars().first()
+        return (await self._heads([row]))[0] if row else None
 
     async def kanji_ids(self, chars: Iterable[str]) -> dict[str, str]:
         """char -> entity id for the given characters (one query)."""
@@ -91,11 +209,12 @@ class ContentRepository:
         )
         return {key: entity_id for key, entity_id in rows.all()}
 
-    async def vocab_of(self, char: str) -> Sequence[Entity]:
+    async def vocab_of(self, char: str) -> list[Head]:
         result = await self.session.execute(
             select(Entity).where(Entity.type == EntityType.vocab.value, Entity.parent == char)
         )
-        return sorted(result.scalars().all(), key=lambda e: (e.data.get("position", 0), e.data["tango"]))
+        heads = await self._heads(result.scalars().all())
+        return sorted(heads, key=lambda e: (e.data.get("position", 0), e.data["tango"]))
 
     async def search(
         self,
@@ -106,7 +225,7 @@ class ContentRepository:
         tag: str | None = None,
         offset: int = 0,
         limit: int = 100,
-    ) -> tuple[Sequence[Entity], int]:
+    ) -> tuple[Sequence[Head], int]:
         tag = tag.strip() if tag and tag.strip() else None
         if (query and query.strip()) or tag:
             ranked = (await self.search_index()).search(entity_type, query or "", keys=keys, tag=tag)
@@ -118,28 +237,43 @@ class ContentRepository:
             stmt = stmt.where(Entity.key.in_(list(keys)))
         total = (await self.session.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
         stmt = stmt.order_by(Entity.created_revision_id, Entity.key).offset(offset).limit(limit)
-        return (await self.session.execute(stmt)).scalars().all(), total
+        return await self._heads((await self.session.execute(stmt)).scalars().all()), total
 
     async def search_index(self) -> SearchIndex:
         global _search_index
         head = await self.head_revision()
         stamp = (str(self.session.bind.url), head.id if head else None, head.created_at if head else None)
         if _search_index is None or _search_index[0] != stamp:
+            searched = [EntityType.kanji.value, EntityType.vocab.value]
             rows = await self.session.execute(
                 select(Entity.id, Entity.type, Entity.key, Entity.data)
-                .where(Entity.type.in_([EntityType.kanji.value, EntityType.vocab.value]))
+                .where(Entity.type.in_([*searched, TRANSLATION]))
                 .order_by(Entity.created_revision_id, Entity.key)
             )
-            _search_index = (stamp, SearchIndex(rows.tuples().all()))
+            rows = rows.tuples().all()
+            keys = {entity_id: key for entity_id, entity_type, key, _ in rows if entity_type in searched}
+            items = self._compose_all(
+                (entity_id, entity_type, data)
+                for entity_id, entity_type, _, data in rows
+                if entity_type in searched or data.get("target_type") in searched
+            )
+            _search_index = (stamp, SearchIndex([(i.id, i.type.value, keys[i.id], i.data) for i in items]))
         return _search_index[1]
 
     async def counts(self) -> dict[str, int]:
-        rows = await self.session.execute(select(Entity.type, func.count()).group_by(Entity.type))
+        rows = await self.session.execute(
+            select(Entity.type, func.count()).where(Entity.type != TRANSLATION).group_by(Entity.type)
+        )
         return {t: n for t, n in rows.all()}
 
     async def load_state(self) -> ContentState:
         rows = (await self.session.execute(select(Entity.id, Entity.type, Entity.data))).all()
-        return ContentState(Item(r.id, EntityType(r.type), r.data) for r in rows)
+        return ContentState(self._compose_all((r.id, r.type, r.data) for r in rows))
+
+    async def combined_entities(self) -> list[Head]:
+        """Entries whose stored document still holds its own text (not split yet)."""
+        rows = (await self.session.execute(select(Entity).where(Entity.type != TRANSLATION))).scalars().all()
+        return await self._heads([r for r in rows if is_combined(r.type, r.data)])
 
     # -- writes ----------------------------------------------------------
     async def add_revision(self, revision: Revision) -> Revision:
@@ -147,14 +281,79 @@ class ContentRepository:
         await self.session.flush()
         return revision
 
-    async def put(self, entity: Entity) -> None:
-        self.session.add(entity)
+    def _version(self, revision_id: int, row: Entity, op: ChangeOp) -> None:
+        self.session.add(
+            EntityVersion(
+                revision_id=revision_id,
+                entity_id=row.id,
+                entity_type=row.type,
+                key=row.key,
+                op=op,
+                data=None if op is ChangeOp.delete else row.data,
+            )
+        )
 
-    async def remove(self, entity: Entity) -> None:
-        await self.session.delete(entity)
+    async def write(
+        self,
+        *,
+        revision_id: int,
+        entity_id: str,
+        entity_type: EntityType,
+        op: ChangeOp,
+        data: dict[str, Any],
+        key: str,
+        parent: str | None,
+    ) -> None:
+        """Create or update an entry from its composed document: the base row
+        and each language's translation row, with a version for every row that changed."""
+        row = await self.session.get(Entity, entity_id)
+        if op is ChangeOp.create:
+            row = Entity(id=entity_id, type=entity_type.value, created_revision_id=revision_id, data={})
+        assert row is not None
+        stored = (await self._translation_rows([entity_id])).get(entity_id, {})
+        base, translations = split(entity_type, data, entity_id, {lang: t.data for lang, t in stored.items()}, self.primary)
 
-    async def add_version(self, version: EntityVersion) -> None:
-        self.session.add(version)
+        changed = op is ChangeOp.create or row.data != base or row.key != key
+        row.key, row.parent, row.data, row.revision_id = key, parent, base, revision_id
+        self.session.add(row)
+        if changed:
+            self._version(revision_id, row, op)
+
+        for lang, doc in translations.items():
+            current = stored.get(lang)
+            if doc is None:
+                if current is not None:
+                    await self.session.delete(current)
+                    self._version(revision_id, current, ChangeOp.delete)
+                continue
+            if current is None:
+                current = Entity(
+                    id=translation_id(entity_id, lang),
+                    type=TRANSLATION,
+                    key=translation_key(entity_id, lang),
+                    parent=lang,
+                    data=doc,
+                    revision_id=revision_id,
+                    created_revision_id=revision_id,
+                )
+                self.session.add(current)
+                self._version(revision_id, current, ChangeOp.create)
+            elif current.data != doc:
+                current.data = doc
+                current.revision_id = revision_id
+                self._version(revision_id, current, ChangeOp.update)
+
+    async def delete(self, *, revision_id: int, entity_id: str) -> bool:
+        """Delete an entry with its translations; ``False`` when it is already gone."""
+        row = await self.session.get(Entity, entity_id)
+        if row is None or row.type == TRANSLATION:
+            return False
+        for translation in (await self._translation_rows([entity_id])).get(entity_id, {}).values():
+            await self.session.delete(translation)
+            self._version(revision_id, translation, ChangeOp.delete)
+        await self.session.delete(row)
+        self._version(revision_id, row, ChangeOp.delete)
+        return True
 
     # -- history ---------------------------------------------------------
     async def head_revision(self) -> Revision | None:
@@ -168,48 +367,114 @@ class ContentRepository:
         result = await self.session.execute(select(Revision).order_by(Revision.id.desc()).offset(offset).limit(limit))
         return result.scalars().all()
 
-    async def versions_in(self, revision_id: int) -> Sequence[EntityVersion]:
-        result = await self.session.execute(
-            select(EntityVersion).where(EntityVersion.revision_id == revision_id).order_by(EntityVersion.id)
-        )
-        return result.scalars().all()
-
-    async def history_of(self, entity_id: str) -> Sequence[tuple[EntityVersion, Revision]]:
+    async def history_of(self, entity_id: str) -> list[tuple[VersionView, Revision]]:
+        """The entry's composed document after each revision that changed it or
+        one of its translations, newest first."""
         result = await self.session.execute(
             select(EntityVersion, Revision)
             .join(Revision, Revision.id == EntityVersion.revision_id)
-            .where(EntityVersion.entity_id == entity_id)
-            .order_by(EntityVersion.revision_id.desc())
+            .where(
+                (EntityVersion.entity_id == entity_id)
+                | ((EntityVersion.entity_type == TRANSLATION) & EntityVersion.key.like(f"{entity_id}:%"))
+            )
+            .order_by(EntityVersion.revision_id, EntityVersion.id)
         )
-        return result.tuples().all()
+        base: dict[str, Any] | None = None
+        entity_type, key = "", ""
+        translations: dict[str, dict[str, Any]] = {}
+        by_revision: dict[int, tuple[Revision, list[EntityVersion]]] = {}
+        for version, revision in result.tuples().all():
+            by_revision.setdefault(revision.id, (revision, []))[1].append(version)
+        out: list[tuple[VersionView, Revision]] = []
+        for revision, versions in by_revision.values():
+            op = ChangeOp.update
+            for version in versions:
+                if version.entity_type == TRANSLATION:
+                    lang = version.key.rsplit(":", 1)[1]
+                    if version.data is None:
+                        translations.pop(lang, None)
+                    else:
+                        translations[lang] = version.data
+                    continue
+                op, base, entity_type, key = version.op, version.data, version.entity_type, version.key
+            if not entity_type:
+                continue  # translations of an entry whose own history is missing
+            data = None if op is ChangeOp.delete or base is None else self._join(entity_type, base, translations)
+            out.append((VersionView(entity_id, entity_type, key, op, data), revision))
+        out.reverse()
+        return out
 
-    async def version_before(self, entity_id: str, revision_id: int) -> EntityVersion | None:
-        result = await self.session.execute(
-            select(EntityVersion)
-            .where(EntityVersion.entity_id == entity_id, EntityVersion.revision_id < revision_id)
-            .order_by(EntityVersion.revision_id.desc())
-            .limit(1)
+    async def _versions_at(self, revision_id: int, *, entity_ids: Iterable[str] | None = None, keys: Iterable[str] | None = None) -> list[EntityVersion]:
+        """Latest version of each entity at ``revision_id`` (deletions included)."""
+        latest = select(EntityVersion.entity_id, func.max(EntityVersion.revision_id).label("rev")).where(
+            EntityVersion.revision_id <= revision_id
         )
-        return result.scalar_one_or_none()
+        if entity_ids is not None:
+            latest = latest.where(EntityVersion.entity_id.in_(list(entity_ids)))
+        if keys is not None:
+            latest = latest.where(EntityVersion.entity_type == TRANSLATION, EntityVersion.key.in_(list(keys)))
+        latest = latest.group_by(EntityVersion.entity_id).subquery()
+        rows = await self.session.execute(
+            select(EntityVersion)
+            .join(latest, (latest.c.entity_id == EntityVersion.entity_id) & (latest.c.rev == EntityVersion.revision_id))
+            .order_by(EntityVersion.id)
+        )
+        # A revision writes an entity at most once, but keep the last to be safe.
+        return list({v.entity_id: v for v in rows.scalars().all()}.values())
+
+    async def _composed_at(self, target_ids: list[str], revision_id: int) -> dict[str, VersionView]:
+        langs = await self._stored_languages()
+        found: dict[str, VersionView] = {}
+        for chunk in _chunks(target_ids, 300):
+            bases = await self._versions_at(revision_id, entity_ids=chunk)
+            keys = [translation_key(t, lang) for t in chunk for lang in langs]
+            translations: dict[str, dict[str, dict[str, Any]]] = {}
+            for v in await self._versions_at(revision_id, keys=keys):
+                if v.data is not None:
+                    translations.setdefault(_target_of(v), {})[v.data["lang"]] = v.data
+            for v in bases:
+                data = None
+                if v.op is not ChangeOp.delete and v.data is not None:
+                    data = self._join(v.entity_type, v.data, translations.get(v.entity_id, {}))
+                found[v.entity_id] = VersionView(v.entity_id, v.entity_type, v.key, v.op, data)
+        return found
+
+    async def revision_changes(self, revision_id: int) -> list[RevisionChange]:
+        """What a revision did to each entry, as composed documents before and after."""
+        result = await self.session.execute(
+            select(EntityVersion).where(EntityVersion.revision_id == revision_id).order_by(EntityVersion.id)
+        )
+        targets: list[str] = []
+        own_ops: dict[str, ChangeOp] = {}
+        for version in result.scalars().all():
+            if version.entity_type == TRANSLATION:
+                target = _target_of(version)
+            else:
+                target = version.entity_id
+                own_ops[target] = version.op
+            if target not in targets:
+                targets.append(target)
+        after = await self._composed_at(targets, revision_id)
+        before = await self._composed_at(targets, revision_id - 1)
+        changes = []
+        for target in targets:
+            now, then = after.get(target), before.get(target)
+            if now is None:
+                continue
+            # Only its translations changed: the entry itself was updated.
+            op = own_ops.get(target, ChangeOp.update)
+            changes.append(RevisionChange(target, now.entity_type, now.key, op, then.data if then else None, now.data))
+        return changes
 
     async def state_at(self, revision_id: int) -> ContentState:
         """Rebuild the full content as it was right after ``revision_id``."""
-        latest = (
-            select(EntityVersion.entity_id, func.max(EntityVersion.revision_id).label("rev"))
-            .where(EntityVersion.revision_id <= revision_id)
-            .group_by(EntityVersion.entity_id)
-            .subquery()
-        )
-        rows = await self.session.execute(
-            select(EntityVersion).join(
-                latest,
-                (latest.c.entity_id == EntityVersion.entity_id) & (latest.c.rev == EntityVersion.revision_id),
-            )
-        )
+        versions = await self._versions_at(revision_id)
         return ContentState(
-            Item(v.entity_id, EntityType(v.entity_type), v.data)
-            for v in rows.scalars().all()
-            if v.op is not ChangeOp.delete and v.data is not None
+            self._compose_all(
+                (v.entity_id, v.entity_type, v.data)
+                for v in versions
+                if v.op is not ChangeOp.delete and v.data is not None
+            )
         )
 
     # -- releases --------------------------------------------------------
