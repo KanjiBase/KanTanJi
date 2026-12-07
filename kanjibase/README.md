@@ -388,9 +388,38 @@ older id-less deck format, for anything that imports deck files.
 
 ```bash
 cd backend && .venv/Scripts/python -m pytest              # SQLite by default (data server + combined server)
-KANJIBASE_TEST_DATABASE_URL=postgresql+asyncpg://... pytest # against Postgres (schema kb is recreated)
+python -m pytest --cov                                      # with coverage; fails below the floor in pyproject.toml
+KANJIBASE_TEST_DATABASE_URL=postgresql+asyncpg://... pytest # against Postgres (schema kb built once, emptied per test)
+KB_UPDATE_SNAPSHOTS=1 python -m pytest tests/kanjibase/contract  # rewrite contract snapshots after an intended change
 cd kanjibase/web && npm test && npm run typecheck
 ```
+
+A throwaway Postgres for the second line:
+`docker run -d --rm --name kb-test-pg -e POSTGRES_PASSWORD=kbtest -e POSTGRES_DB=kb_test -p 127.0.0.1:55432:5432 postgres:16-alpine`
+with `KANJIBASE_TEST_DATABASE_URL=postgresql+asyncpg://postgres:kbtest@127.0.0.1:55432/kb_test`.
+
+CI (`.github/workflows/ci.yml`) runs the backend suite on SQLite with coverage and
+on Postgres, plus the web typecheck and vitest, on every push and pull request.
+
+### Contract tests
+
+`backend/tests/kanjibase/contract/` tests the API only through HTTP, never by
+importing `kanjibase`, so they keep passing while the code behind the API is
+reorganised and fail when what a client sees changes:
+
+* `routes.py` lists every route with who may call it; `test_route_inventory`
+  fails on a route that is not listed, `test_permissions` calls each route as
+  nobody, a guest, a contributor, a reviewer and an admin;
+* `test_*_contract.py` pin status codes, response shapes and behaviour per area;
+* `snapshots/openapi.json` pins the request schemas of every route;
+* `snapshots/{export,catalog,app-library,mobile-decks}.json` pin, byte for byte,
+  what KanTanJi's library sync and other consumers read (ids and times replaced
+  by readable placeholders).
+
+A snapshot diff is either a regression or an intended change; in the second
+case rerun with `KB_UPDATE_SNAPSHOTS=1`, review the diff and commit it with the
+change. A change to the export/catalog snapshots is a change to KanTanJi's
+input: update `app/services/library_sync.py` and `library_sync_test.py` too.
 
 The backend tests cover:
 
@@ -402,4 +431,5 @@ The backend tests cover:
 * imports and re-imports;
 * autofix and suppression;
 * generators, including importing the `.apkg` back into Anki;
-* migration drift.
+* migration drift;
+* the HTTP contract of every route (see above).

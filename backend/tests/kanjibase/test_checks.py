@@ -257,6 +257,12 @@ def test_readings_missing_filled_from_kanjidic(reference):
     assert {"text": "ニチ", "significance": 0} in f.fix.data["onyomi"]
 
 
+def test_not_a_kanji(empty_reference):
+    found = findings([K("あ"), K("A"), K("一"), K("々"), K("〇")], empty_reference, "kanji.not_a_kanji")
+    assert sorted(f.key for f in found) == ["A", "あ"]
+    assert all(f.severity is Severity.error and f.field == "char" for f in found)
+
+
 def test_radical_override_and_unknown(reference):
     [f] = findings([K("一", radical=9)], reference, "kanji.radical_override")
     assert f.fix.data["radical"] is None

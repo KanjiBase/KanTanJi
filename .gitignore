@@ -33,3 +33,7 @@ kanjibase/web/dist/
 compares.txt
 *.dump
 kb-backup-*.tgz
+# Test artifacts
+.coverage
+.coverage.*
+htmlcov/

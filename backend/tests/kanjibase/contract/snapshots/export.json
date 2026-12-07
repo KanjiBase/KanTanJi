@@ -1,0 +1,201 @@
+{
+  "asset": [],
+  "attribution": "Kanji and word reference data: KANJIDIC2 and JMdict by the Electronic Dictionary Research and Development Group (EDRDG), CC BY-SA 4.0; furigana alignment from JmdictFurigana by Doublevil, CC BY-SA 4.0.",
+  "collection": [
+    {
+      "description": "",
+      "id": "<collection:Japonský kurz>",
+      "legacy_id": null,
+      "lessons": [
+        {
+          "hidden": false,
+          "kanji": [
+            "一",
+            "二"
+          ],
+          "key": "1",
+          "name": "Lekce 1",
+          "order": 1,
+          "slug": null
+        },
+        {
+          "hidden": false,
+          "kanji": [
+            "三"
+          ],
+          "key": "2",
+          "name": "Lekce 2",
+          "order": 2,
+          "slug": null
+        },
+        {
+          "hidden": true,
+          "kanji": [
+            "一"
+          ],
+          "key": "x",
+          "name": "Skrytá",
+          "order": 3,
+          "slug": null
+        }
+      ],
+      "name": "Japonský kurz",
+      "published": true,
+      "slug": null
+    }
+  ],
+  "kanji": [
+    {
+      "char": "一",
+      "id": "<kanji:一>",
+      "kunyomi": [
+        {
+          "significance": 0,
+          "text": "ひと・つ"
+        }
+      ],
+      "meaning": {
+        "cs": "jedna"
+      },
+      "notes": [],
+      "onyomi": [
+        {
+          "significance": 0,
+          "text": "イチ"
+        }
+      ],
+      "radical": null,
+      "significance": 0,
+      "tags": []
+    },
+    {
+      "char": "三",
+      "id": "<kanji:三>",
+      "kunyomi": [
+        {
+          "significance": 0,
+          "text": "みっ・つ"
+        }
+      ],
+      "meaning": {
+        "cs": "tři"
+      },
+      "notes": [],
+      "onyomi": [
+        {
+          "significance": 0,
+          "text": "サン"
+        }
+      ],
+      "radical": null,
+      "significance": 0,
+      "tags": []
+    },
+    {
+      "char": "二",
+      "id": "<kanji:二>",
+      "kunyomi": [
+        {
+          "significance": 0,
+          "text": "ふた・つ"
+        }
+      ],
+      "meaning": {
+        "cs": "dva"
+      },
+      "notes": [],
+      "onyomi": [
+        {
+          "significance": 0,
+          "text": "ニ"
+        }
+      ],
+      "radical": null,
+      "significance": 0,
+      "tags": []
+    }
+  ],
+  "revision_id": 1,
+  "vocab": [
+    {
+      "anchor": null,
+      "anki_guid": "一.一tango",
+      "examples": [],
+      "id": "<vocab:一>",
+      "kanji": "一",
+      "labels": [],
+      "meaning": {
+        "cs": "jedna"
+      },
+      "notes": [],
+      "position": 0,
+      "significance": 0,
+      "tags": [],
+      "tango": "一<いち>"
+    },
+    {
+      "anchor": null,
+      "anki_guid": "一.一つtango",
+      "examples": [],
+      "id": "<vocab:一つ>",
+      "kanji": "一",
+      "labels": [],
+      "meaning": {
+        "cs": "jeden kus"
+      },
+      "notes": [],
+      "position": 0,
+      "significance": 0,
+      "tags": [],
+      "tango": "一<ひと>つ"
+    },
+    {
+      "anchor": null,
+      "anki_guid": "三.三tango",
+      "examples": [],
+      "id": "<vocab:三>",
+      "kanji": "三",
+      "labels": [],
+      "meaning": {
+        "cs": "tři"
+      },
+      "notes": [],
+      "position": 0,
+      "significance": 0,
+      "tags": [],
+      "tango": "三<さん>"
+    },
+    {
+      "anchor": null,
+      "anki_guid": "二.一二tango",
+      "examples": [],
+      "id": "<vocab:一二>",
+      "kanji": "二",
+      "labels": [],
+      "meaning": {
+        "cs": "dvanáct"
+      },
+      "notes": [],
+      "position": 0,
+      "significance": 0,
+      "tags": [],
+      "tango": "一<いち>二<に>"
+    },
+    {
+      "anchor": null,
+      "anki_guid": "二.二つtango",
+      "examples": [],
+      "id": "<vocab:二つ>",
+      "kanji": "二",
+      "labels": [],
+      "meaning": {
+        "cs": "dva kusy"
+      },
+      "notes": [],
+      "position": 0,
+      "significance": 0,
+      "tags": [],
+      "tango": "二<ふた>つ"
+    }
+  ]
+}

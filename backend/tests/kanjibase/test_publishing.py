@@ -193,6 +193,9 @@ async def test_every_format_gets_a_permanent_link(client, reviewer_headers, sett
             assert "attachment" in response.headers["content-disposition"]
     assert (await client.get(f"{URL}/japonsky-kurz/lekce-1/pdf")).status_code == 200
     assert (await client.get(f"{URL}/japonsky-kurz/pdf")).status_code == 404, "only sections have a PDF"
+    for bare in ("japonsky-kurz", "no-such-ordering", "no-such-ordering/json"):
+        assert (await client.get(f"{URL}/{bare}")).status_code == 404, f"{bare} names no file"
+        assert (await client.head(f"{URL}/{bare}")).status_code == 404, f"{bare} names no file"
     assert (await client.get(f"{URL}/japonsky-kurz/anki")).content == b"anki-1"
     assert (await client.get(f"{URL}/japonsky-kurz/anki-advanced")).content == b"anki-2"
     assert "advanced" in (await client.get(f"{URL}/japonsky-kurz/anki-advanced")).headers["content-disposition"]

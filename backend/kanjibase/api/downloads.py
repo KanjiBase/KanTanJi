@@ -55,8 +55,12 @@ def _locate(manifest: dict[str, Any], ordering: str, parts: list[str]) -> dict[s
     return None
 
 
-@router.api_route("/{ordering}", methods=["GET", "HEAD"], include_in_schema=False)
-@router.api_route("/{ordering}/{path:path}", methods=["GET", "HEAD"])
+# One route per method: FastAPI names an operation after the first method of a
+# route's set, so a shared GET/HEAD route gets one, randomly chosen, operationId.
+@router.get("/{ordering}", include_in_schema=False)
+@router.head("/{ordering}", include_in_schema=False)
+@router.get("/{ordering}/{path:path}")
+@router.head("/{ordering}/{path:path}")
 async def published_file(
     ordering: str, request: Request, publications: PublicationRepositoryDep, settings: SettingsDep, path: str = ""
 ) -> Response:

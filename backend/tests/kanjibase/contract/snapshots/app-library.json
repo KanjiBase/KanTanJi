@@ -1,0 +1,134 @@
+{
+  "document": {
+    "collection": {
+      "description": "",
+      "id": "<collection:Japonský kurz>",
+      "name": "Japonský kurz"
+    },
+    "kanji": [
+      {
+        "char": "一",
+        "id": "<kanji:一>",
+        "kunyomi": [
+          "ひと・つ"
+        ],
+        "lesson": "1",
+        "meaning": {
+          "cs": "jedna"
+        },
+        "onyomi": [
+          "イチ"
+        ],
+        "tags": [],
+        "words": [
+          {
+            "id": "<vocab:一>",
+            "labels": [],
+            "level": 0,
+            "meaning": {
+              "cs": "jedna"
+            },
+            "tags": [],
+            "tango": "一<いち>"
+          },
+          {
+            "id": "<vocab:一つ>",
+            "labels": [],
+            "level": 0,
+            "meaning": {
+              "cs": "jeden kus"
+            },
+            "tags": [],
+            "tango": "一<ひと>つ"
+          }
+        ]
+      },
+      {
+        "char": "二",
+        "id": "<kanji:二>",
+        "kunyomi": [
+          "ふた・つ"
+        ],
+        "lesson": "1",
+        "meaning": {
+          "cs": "dva"
+        },
+        "onyomi": [
+          "ニ"
+        ],
+        "tags": [],
+        "words": [
+          {
+            "id": "<vocab:一二>",
+            "labels": [],
+            "level": 0,
+            "meaning": {
+              "cs": "dvanáct"
+            },
+            "tags": [],
+            "tango": "一<いち>二<に>"
+          },
+          {
+            "id": "<vocab:二つ>",
+            "labels": [],
+            "level": 0,
+            "meaning": {
+              "cs": "dva kusy"
+            },
+            "tags": [],
+            "tango": "二<ふた>つ"
+          }
+        ]
+      },
+      {
+        "char": "三",
+        "id": "<kanji:三>",
+        "kunyomi": [
+          "みっ・つ"
+        ],
+        "lesson": "2",
+        "meaning": {
+          "cs": "tři"
+        },
+        "onyomi": [
+          "サン"
+        ],
+        "tags": [],
+        "words": [
+          {
+            "id": "<vocab:三>",
+            "labels": [],
+            "level": 0,
+            "meaning": {
+              "cs": "tři"
+            },
+            "tags": [],
+            "tango": "三<さん>"
+          }
+        ]
+      }
+    ],
+    "lessons": [
+      {
+        "kanji": [
+          "一",
+          "二"
+        ],
+        "key": "1",
+        "name": "Lekce 1",
+        "order": 1
+      },
+      {
+        "kanji": [
+          "三"
+        ],
+        "key": "2",
+        "name": "Lekce 2",
+        "order": 2
+      }
+    ],
+    "release": "2026.12",
+    "revision_id": 1
+  },
+  "etag": "W/\"kb-1\""
+}
