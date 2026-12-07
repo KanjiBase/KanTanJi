@@ -32,6 +32,7 @@ from kanjibase.db.models import (
 from kanjibase.domain.diff import diff, merge3
 from kanjibase.domain.documents import EntityType, entity_key
 from kanjibase.domain.state import Overlay
+from kanjibase.domain.translations import is_translation_id, unknown_languages
 from kanjibase.repositories import ContentRepository, Head, ProposalRepository
 from kanjibase.services.checks import CheckService, delta_out
 from kanjibase.services.content import ContentService, PlannedChange, moved_home, validated
@@ -170,6 +171,7 @@ class ProposalService:
         if not inputs:
             raise InvalidData("A proposal needs at least one change.")
         heads = await self.content.get_many(i.entity_id for i in inputs if i.entity_id)
+        taken = await self.content.taken_ids(i.entity_id for i in inputs if i.entity_id and i.op is ChangeOp.create)
         changes: list[ProposalChange] = []
         seen: set[str] = set()
         for index, item in enumerate(inputs):
@@ -179,8 +181,10 @@ class ProposalService:
             seen.add(entity_id)
             head = heads.get(entity_id)
             if item.op is ChangeOp.create:
-                if head is not None:
+                if head is not None or entity_id in taken:
                     raise Conflict(f"Entry {entity_id} already exists.")
+                if is_translation_id(entity_id):
+                    raise InvalidData(f"Id {entity_id} is reserved; leave it out to get a new one.")
                 base, data = None, validated(item.entity_type, item.data)
             else:
                 if head is None:
@@ -191,6 +195,7 @@ class ProposalService:
                 data = None if item.op is ChangeOp.delete else validated(item.entity_type, item.data, base)
                 if item.op is ChangeOp.update and data == base:
                     continue  # nothing changed — not worth a reviewer's time
+            self._check_languages(item.entity_type, data)
             changes.append(
                 ProposalChange(
                     position=index,
@@ -205,6 +210,13 @@ class ProposalService:
             raise InvalidData("The proposal does not change anything.")
         await self._check_moves([*context, *changes])
         return changes
+
+    def _check_languages(self, entity_type: EntityType, data: dict[str, Any] | None) -> None:
+        unknown = unknown_languages(entity_type, data or {}, self.content.languages)
+        if unknown:
+            raise InvalidData(
+                f"{', '.join(unknown)} is not a language of this database (it has {', '.join(self.content.languages)})."
+            )
 
     async def _rate_limit(self, author: Author) -> None:
         s = self.settings
@@ -282,6 +294,7 @@ class ProposalService:
             raise InvalidData("A deletion has no document to edit.")
         head = await self.content.get(change.entity_id) if change.op is ChangeOp.update else None
         change.data = validated(EntityType(change.entity_type), data, head.data if head else change.base)
+        self._check_languages(EntityType(change.entity_type), change.data)
         if head is not None:
             # Re-based on the current head: the editor saw the latest version.
             change.base = head.data

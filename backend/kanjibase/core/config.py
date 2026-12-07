@@ -38,6 +38,10 @@ RESERVED_PATHS = frozenset(
 )
 
 
+#: Language codes stored with translations (``entity.parent`` holds at most 16 characters).
+LANGUAGE_CODE = re.compile(r"[a-z]{2,3}(-[A-Za-z0-9]{2,8})?")
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="KANJIBASE_",
@@ -146,6 +150,9 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _primary_is_a_language(self) -> "Settings":
+        bad = [lang for lang in self.languages if not LANGUAGE_CODE.fullmatch(lang)]
+        if bad:
+            raise ValueError(f"KANJIBASE_LANGUAGES has invalid language codes {bad} (expected e.g. cs, en, pt-BR).")
         if self.primary_language not in self.languages:
             raise ValueError(
                 f"KANJIBASE_PRIMARY_LANGUAGE {self.primary_language!r} is not one of KANJIBASE_LANGUAGES {self.languages}."

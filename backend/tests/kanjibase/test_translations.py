@@ -336,3 +336,55 @@ async def test_split_reports_entries_it_cannot_take_apart(client):
     assert [p.key for p in plan.problems] == ["二"] and plan.problems[0].fields == ["char"]
     assert "二" in plan.summary()
     assert len(plan.ready) == 1
+
+
+# -- what a proposal may not do -------------------------------------------------
+async def test_meanings_only_in_configured_languages(client, reviewer_headers):
+    bad = {"op": "create", "entity_type": "kanji", "data": {**KANJI, "meaning": {"cs": "jedna", "xx:cs": "?"}}}
+    response = await client.post("/proposals", json={"changes": [bad]}, headers=ANON)
+    assert response.status_code == 422 and "xx:cs" in response.json()["detail"]
+    assert await _rows() == []
+
+    await seed(client, reviewer_headers, [{"op": "create", "entity_type": "kanji", "data": KANJI}])
+    with_hr = {**(await _kanji(client))["data"], "meaning": {"cs": "jedna", "hr": "jedan"}}
+    kanji_id = (await _kanji(client))["id"]
+    await seed(client, reviewer_headers, [{"op": "update", "entity_type": "kanji", "entity_id": kanji_id, "data": with_hr}])
+    assert (await _kanji(client))["data"]["meaning"] == {"cs": "jedna", "hr": "jedan"}, "every configured language works"
+
+
+async def test_commit_refuses_unconfigured_languages(settings):
+    import pytest
+
+    from kanjibase.core.errors import InvalidData
+    from kanjibase.services.content import PlannedChange
+
+    async with db_session.session_scope() as session:
+        service = ContentService(ContentRepository(session), ReferenceData())
+        doc = {**KANJI, "meaning": {"cs": "jedna", "de": "eins"}}
+        with pytest.raises(InvalidData, match="de is not a configured language"):
+            await service.commit([PlannedChange("k1", EntityType.kanji, ChangeOp.create, doc)], message="x", author=None)
+
+
+async def test_an_entry_cannot_take_a_translations_id(client, reviewer_headers):
+    await seed(client, reviewer_headers, [{"op": "create", "entity_type": "kanji", "data": KANJI}])
+    kanji_id = (await _kanji(client))["id"]
+    for lang in ("cs", "hr"):  # an existing translation, and one that does not exist yet
+        squat = {"op": "create", "entity_type": "kanji", "entity_id": translation_id(kanji_id, lang), "data": kanji_doc("二", "dva")}
+        response = await client.post("/proposals", json={"changes": [squat]}, headers=ANON)
+        assert response.status_code in (409, 422), (lang, response.text)
+    with_hr = {**(await _kanji(client))["data"], "meaning": {"cs": "jedna", "en": "one", "hr": "jedan"}}
+    await seed(client, reviewer_headers, [{"op": "update", "entity_type": "kanji", "entity_id": kanji_id, "data": with_hr}])
+    assert {t.data["lang"] for t in await _rows(TRANSLATION)} == {"cs", "en", "hr"}, "the Croatian one was not squatted"
+
+
+def test_language_codes_are_checked(monkeypatch):
+    import pytest
+    from pydantic import ValidationError
+
+    from kanjibase.core.config import Settings
+
+    monkeypatch.setenv("KANJIBASE_LANGUAGES", '["cs", "en:x"]')
+    with pytest.raises(ValidationError, match="invalid language codes"):
+        Settings()
+    monkeypatch.setenv("KANJIBASE_LANGUAGES", '["cs", "pt-BR"]')
+    assert Settings().languages == ["cs", "pt-BR"]

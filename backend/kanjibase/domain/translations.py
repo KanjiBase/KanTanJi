@@ -118,6 +118,25 @@ def translation_id(target_id: str, lang: str) -> str:
     return str(uuid.uuid5(_NAMESPACE, f"{target_id}:{lang}"))
 
 
+def is_translation_id(value: str) -> bool:
+    """Is ``value`` in the id space of translations (name-based UUIDs)?
+
+    No entry may be created with such an id: it could take the place of a
+    translation that does not exist yet.
+    """
+    try:
+        return uuid.UUID(value).version == 5
+    except ValueError:
+        return False
+
+
+def unknown_languages(entity_type: EntityType, composed: dict[str, Any], languages: list[str]) -> list[str]:
+    """Languages a composed document has text in that are not configured."""
+    if entity_type not in (EntityType.kanji, EntityType.vocab):
+        return []
+    return sorted(set(composed.get("meaning") or {}) - set(languages))
+
+
 def translation_key(target_id: str, lang: str) -> str:
     return f"{target_id}:{lang}"
 

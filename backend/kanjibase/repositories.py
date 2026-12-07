@@ -29,6 +29,7 @@ from kanjibase.db.models import (
     User,
 )
 from kanjibase.core.config import get_settings
+from kanjibase.core.errors import Conflict, InvalidData
 from kanjibase.domain.documents import EntityType
 from kanjibase.domain.search import SearchIndex
 from kanjibase.domain.state import ContentState, Item
@@ -36,10 +37,12 @@ from kanjibase.domain.translations import (
     TRANSLATION,
     is_combined,
     is_translatable,
+    is_translation_id,
     join,
     split,
     translation_id,
     translation_key,
+    unknown_languages,
 )
 
 
@@ -131,17 +134,12 @@ class ContentRepository:
     def _join(self, entity_type: str, base: dict[str, Any], translations: dict[str, dict[str, Any]]) -> dict[str, Any]:
         return join(EntityType(entity_type), base, translations, self.primary, self.languages)
 
-    async def _stored_languages(self) -> list[str]:
-        """Every language some translation is stored in (``parent`` holds it)."""
-        rows = await self.session.execute(select(Entity.parent).where(Entity.type == TRANSLATION).distinct())
-        return list(dict.fromkeys([*self.languages, *(r for r in rows.scalars().all() if r)]))
-
     async def _translation_rows(self, target_ids: Iterable[str]) -> dict[str, dict[str, Entity]]:
         """target id -> lang -> stored translation row."""
         target_ids = list(set(target_ids))
         if not target_ids:
             return {}
-        keys = [translation_key(t, lang) for t in target_ids for lang in await self._stored_languages()]
+        keys = [translation_key(t, lang) for t in target_ids for lang in self.languages]
         out: dict[str, dict[str, Entity]] = {}
         for chunk in _chunks(keys):
             rows = await self.session.execute(select(Entity).where(Entity.type == TRANSLATION, Entity.key.in_(chunk)))
@@ -191,6 +189,14 @@ class ContentRepository:
             result = await self.session.execute(select(Entity).where(Entity.id.in_(chunk), Entity.type != TRANSLATION))
             rows.extend(result.scalars().all())
         return {head.id: head for head in await self._heads(rows)}
+
+    async def taken_ids(self, ids: Iterable[str]) -> set[str]:
+        """Which ids some stored row already has, translations included."""
+        ids = list(set(ids))
+        taken: set[str] = set()
+        for chunk in _chunks(ids):
+            taken.update((await self.session.execute(select(Entity.id).where(Entity.id.in_(chunk)))).scalars().all())
+        return taken
 
     async def kanji_by_char(self, char: str) -> Head | None:
         result = await self.session.execute(
@@ -306,10 +312,16 @@ class ContentRepository:
     ) -> None:
         """Create or update an entry from its composed document: the base row
         and each language's translation row, with a version for every row that changed."""
+        unknown = unknown_languages(entity_type, data, self.languages)
+        if unknown:
+            raise InvalidData(f"{', '.join(unknown)} is not a configured language.")
         row = await self.session.get(Entity, entity_id)
         if op is ChangeOp.create:
+            if row is not None or is_translation_id(entity_id):
+                raise Conflict(f"Id {entity_id} is taken.")
             row = Entity(id=entity_id, type=entity_type.value, created_revision_id=revision_id, data={})
-        assert row is not None
+        elif row is None or row.type != entity_type.value:
+            raise Conflict(f"{entity_type.value} {entity_id} no longer exists.")
         stored = (await self._translation_rows([entity_id])).get(entity_id, {})
         base, translations = split(entity_type, data, entity_id, {lang: t.data for lang, t in stored.items()}, self.primary)
 
@@ -423,11 +435,10 @@ class ContentRepository:
         return list({v.entity_id: v for v in rows.scalars().all()}.values())
 
     async def _composed_at(self, target_ids: list[str], revision_id: int) -> dict[str, VersionView]:
-        langs = await self._stored_languages()
         found: dict[str, VersionView] = {}
         for chunk in _chunks(target_ids, 300):
             bases = await self._versions_at(revision_id, entity_ids=chunk)
-            keys = [translation_key(t, lang) for t in chunk for lang in langs]
+            keys = [translation_key(t, lang) for t in chunk for lang in self.languages]
             translations: dict[str, dict[str, dict[str, Any]]] = {}
             for v in await self._versions_at(revision_id, keys=keys):
                 if v.data is not None:
