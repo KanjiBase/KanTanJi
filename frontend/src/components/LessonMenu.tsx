@@ -5,6 +5,7 @@ import { useI18n } from '../i18n';
 import { MIXED, type LessonValue } from '../lib/customLessons';
 import type { DraftLesson } from '../lib/importDraft';
 import { radius, spacing, useTheme } from '../theme';
+import PopupBackdrop from './PopupBackdrop';
 
 type Props = {
   lessons: DraftLesson[];
@@ -99,10 +100,11 @@ export default function LessonMenu({ lessons, value, onChange, onEdit, label, va
       </Pressable>
 
       <Modal visible={frame !== null} transparent animationType="none" onRequestClose={close}>
-        <Pressable style={styles.backdrop} onPress={close} accessibilityLabel={t('common.close')}>
+        <View style={styles.backdrop}>
+          {/* Before the backdrop, and where the focus starts: see PopupBackdrop. */}
           {frame ? (
-            <Pressable
-              onPress={() => undefined}
+            <View
+              tabIndex={-1}
               style={[
                 styles.menu,
                 {
@@ -164,9 +166,10 @@ export default function LessonMenu({ lessons, value, onChange, onEdit, label, va
               >
                 <Text style={[styles.optionLabel, { color: palette.primary }]}>{t('lessons.edit')}</Text>
               </Pressable>
-            </Pressable>
+            </View>
           ) : null}
-        </Pressable>
+          <PopupBackdrop onClose={close} />
+        </View>
       </Modal>
     </>
   );
@@ -207,6 +210,9 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 6 },
     elevation: 8,
+    // Above the backdrop, which comes after it; no focus ring around it.
+    zIndex: 1,
+    ...({ outlineStyle: 'none' } as object),
   },
   list: { flexGrow: 0, flexShrink: 1 },
   option: {

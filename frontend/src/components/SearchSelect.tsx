@@ -12,6 +12,7 @@ import {
 
 import { radius, spacing, useTheme } from '../theme';
 import Checkbox from './Checkbox';
+import PopupBackdrop from './PopupBackdrop';
 
 export type SelectOption = {
   value: string;
@@ -161,10 +162,12 @@ export default function SearchSelect({
       </Pressable>
 
       <Modal visible={frame !== null} transparent animationType="none" onRequestClose={close}>
-        <Pressable style={styles.backdrop} onPress={close} accessibilityLabel={placeholder}>
+        <View style={styles.backdrop}>
+          {/* Before the backdrop, so the search box is the first thing in it
+              that takes the focus: see PopupBackdrop. */}
           {frame ? (
-            <Pressable
-              onPress={() => undefined}
+            <View
+              tabIndex={-1}
               style={[
                 styles.menu,
                 {
@@ -239,9 +242,10 @@ export default function SearchSelect({
                   })
                 )}
               </ScrollView>
-            </Pressable>
+            </View>
           ) : null}
-        </Pressable>
+          <PopupBackdrop onClose={close} />
+        </View>
       </Modal>
     </View>
   );
@@ -294,6 +298,9 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 6 },
     elevation: 8,
+    // Above the backdrop, which comes after it; no focus ring around it.
+    zIndex: 1,
+    ...({ outlineStyle: 'none' } as object),
   },
   search: {
     borderWidth: 1,

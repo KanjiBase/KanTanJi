@@ -10,6 +10,7 @@ import { useI18n } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useAppTheme, useTheme } from '../theme';
 import BambooBadge from './Bamboo';
+import BrandMark from './BrandMark';
 import Button from './Button';
 import Dialog from './Dialog';
 import OfflineIcon from './OfflineIcon';
@@ -102,7 +103,7 @@ export default function AppHeader({ sidebarOpen, onToggleSidebar, offlineHidden,
 
           <Pressable onPress={() => navigate('home')} accessibilityRole="link" accessibilityLabel="Kantanji">
             <View style={styles.brand}>
-              <Text style={[styles.brandMark, { color: palette.primary }]}>簡</Text>
+              <BrandMark height={28} />
               {/* On a phone the mark alone: the bar has little room to spare. */}
               {!isCompact ? <Text style={[styles.brandText, { color: palette.text }]}>Kantanji</Text> : null}
             </View>
@@ -260,7 +261,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
-  brandMark: { fontSize: 24, fontWeight: '700' },
   brandText: { fontSize: 19, fontWeight: '700', letterSpacing: -0.3 },
   right: {
     flexDirection: 'row',

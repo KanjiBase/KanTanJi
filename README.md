@@ -63,7 +63,8 @@ meanings apart. The rule lives in `backend/app/services/generators/similarity.py
 
 After each answer the right one is shown, the last question included: the results only open on
 *See results*. On a computer, **Space** does the same as the Next button (except while typing in
-the answer box). A word from KanjiBase then also gets a small **pencil** beside the bamboo, which
+the answer box). The answer box already has the cursor when a typed question appears, so a round
+goes type, Enter, Space without touching the mouse. A word from KanjiBase then also gets a small **pencil** beside the bamboo, which
 opens its record in KanjiBase in a new tab, to look at it or correct it.
 
 Typed answers are aligned against the correct reading, so the exact characters you got wrong are
@@ -188,6 +189,11 @@ The whole interface is available in **English and Czech**, picked up from the de
 and switchable in Settings. `src/i18n/en.ts` is the source of truth for the key set and `cs.ts` is
 typed against it, so a missing Czech translation is a compile error rather than an English string
 leaking into the UI.
+
+A request the server refuses for not fitting its schema (a password too short, a name too long) is
+worded on the device, per field and in the app's language: "Your password needs at least 8
+characters." The server's own refusals ("Incorrect username or password.") are still English in both
+languages.
 
 Appearance has two independent axes, both saved on the device:
 
@@ -1119,7 +1125,7 @@ KanTanJi/
 │       │   └── art/                  # the garden drawings + the field texture
 │       ├── context/                  # Auth, Network, Sync, Garden contexts
 │       ├── hooks/                    # useResponsive, useQuizSession, useDeckSelection, useSidebarSwipe
-│       ├── lib/                      # romaji → kana, lessons, tags, meanings, the web file picker, …
+│       ├── lib/                      # romaji → kana, lessons, tags, meanings, the web file picker, the wording of a server's 422, …
 │       ├── navigation/               # tiny dependency-free router + the menu
 │       ├── i18n/                     # en.ts (source of truth), cs.ts, provider
 │       ├── offline/                  # local store (SQLite / IndexedDB), outbox, sync engine,
@@ -1197,8 +1203,22 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
   route and its menu entry.
 - **New language** — add a dictionary next to `frontend/src/i18n/en.ts` typed as `Dictionary`, and
   register it in `LANGUAGES`. TypeScript then lists any key you missed.
-- **New colour theme** — add a `ThemeDefinition` (light and dark palettes) to
-  `frontend/src/theme/palettes.ts`; it appears in Settings automatically.
+- **Changing an error message** — a form mistake the server finds (HTTP 422): the wording is in the
+  `errors.*` keys of `frontend/src/i18n/en.ts` and `cs.ts`, and the tables at the top of
+  `frontend/src/lib/apiErrors.ts` say which message fits which field (`OVERRIDES`, keyed
+  `field:type`, e.g. `password:string_too_short`), what a field is called (`FIELD_LABELS`) and what
+  each kind of problem says (`BY_TYPE`). The field and the kind are in the 422 response: the last
+  item of `loc`, and `type`. Run `npm run check:errors` afterwards. A refusal written in the backend
+  (`raise …Error("…")` in `backend/app/services/`) is changed where it is raised.
+- **New colour theme** — add a `ThemeDefinition` (light and dark palettes, and the `icon` colours
+  the bamboo logo is drawn in) to `frontend/src/theme/palettes.ts`; it appears in Settings
+  automatically.
+- **Changing the app icon** — replace `frontend/assets/icon_kantanji.png` (square, a transparent
+  background, an outline and a fill colour) and run `npm run icons`. It writes every icon from it:
+  the app's, Android's adaptive and themed ones, the favicon, the installed web app's, and the two
+  layers the logo is recoloured from. The logo in the top bar and the browser tab follow the colour
+  theme; an installed app's icon stays indigo, since the browser or the launcher takes it once, at
+  install. A built Android app needs `npx expo prebuild --clean -p android` and a rebuild.
 - **Marking a screen online-only** — set `requiresOnline: true` in
   `frontend/src/navigation/routes.ts`, or a function of the route's params when only some of its
   pages need the server (as `stats` does: *My progress* works offline, a class's statistics do not).
@@ -1249,12 +1269,22 @@ Deliberate for this stage of the project:
 - **Choosing an import file needs a browser.** The picker is a DOM `<input type="file">`
   (`src/lib/filePicker.ts`); on a phone the same screen offers a paste box instead. A real native
   picker means adding `expo-document-picker` + `expo-file-system` and rebuilding the app.
-- **Do not run `npm audit fix --force` in `frontend/`.** The remaining advisories are all in build
-  tooling (Metro, the Expo CLI, the RN CLI) rather than in anything that ships to a browser or a
-  phone, and npm's "fix" for them is to install **expo@44.0.6** — a four-year downgrade that would
-  destroy the project. The correct update path for an Expo app is `npx expo install --check` and
-  `npx expo install --fix`, which keep every package on the version its SDK expects. Plain
-  `npm audit fix` (no `--force`) is safe and has already been applied.
+- **Do not run `npm audit fix --force` in `frontend/`.** For an advisory deep in a dependency, npm's
+  "fix" is often a downgrade that would wreck the project: it has offered `expo@44` and `@52`,
+  `react-native-svg@10` and `workbox-cli@2`. Update an Expo app with `npx expo install --check` and
+  `npx expo install --fix`, which keep every package on the version its SDK expects, and then plain
+  `npm audit fix` (no `--force`).
+  - **What `npm audit` still reports:** three moderate advisories, all `css-what` under
+    `react-native-svg` → `css-select` 5. Not even the newest `react-native-svg` has a fixed one.
+    The app never uses react-native-svg's CSS support (`react-native-svg/css`), so that code is not
+    in the bundle. The fixed `css-what` (8.1) is ESM-only and `css-select` 5 loads it with
+    `require`, so it is not forced in either.
+  - **`overrides` in `package.json`** force fixed versions of three libraries deep in the tools,
+    each only under the package that pulls in the old one: `tmp` under `external-editor` (a
+    workbox-cli prompt), `glob` under `workbox-build` and `workbox-cli`, and `minimatch` under
+    `@expo/fingerprint`. Each was checked against how the tool calls it. When a newer workbox or
+    Expo release depends on fixed versions itself, delete the entry; `npm audit` shows whether the
+    warning comes back.
 - **Pick one OS for npm.** `node_modules/.bin` gets shell shims on Linux and `.cmd` wrappers on
   Windows, so installing from WSL and then building from PowerShell (or the reverse) leaves a tree
   the other side cannot run. Since the Android toolchain lives on Windows, run npm there.
@@ -1320,9 +1350,9 @@ python -m pytest
 ```
 
 ```bash
-# The device side. check:grading, check:garden, check:garden-images, check:builder, check:tags and check:payout need nothing; the rest need the stack up.
+# The device side. check:grading, check:garden, check:garden-images, check:builder, check:tags, check:payout and check:errors need nothing; the rest need the stack up.
 cd frontend
-npm run check:offline      # all nine below but check:pwa
+npm run check:offline      # all ten below but check:pwa
 npm run check:grading      # TS grading vs the shared fixtures
 npm run check:quiz         # generators + grading invariants, distractor fixtures, the outbox payload
 npm run check:analyzer     # offline furigana vs the server's own analyser
@@ -1332,6 +1362,7 @@ npm run check:sync         # sessions played by the TS engine, re-graded by the 
 npm run check:builder      # the deck builder's lessons, what ticking them picks, and a built deck's own lessons
 npm run check:tags         # tag groups and the filter vs data/tag-filter-fixtures.json, names, counts
 npm run check:payout       # the combo and the penalties vs data/practice-payout-fixtures.json
+npm run check:errors       # how a server's 422 is worded per field, in English and Czech
 npm run check:pwa          # headless Chrome: install, stop the server, practise, read the saved copies, recover
 ```
 

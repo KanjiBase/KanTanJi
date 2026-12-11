@@ -55,6 +55,14 @@ type SourceView = {
 
 const groupId = (deck: DeckDetail, group: LessonGroup) => `${deck.id}:${group.key}`;
 
+/** The set with `key` added, or taken out if it was in. */
+function toggled(set: Set<string>, key: string): Set<string> {
+  const next = new Set(set);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  return next;
+}
+
 /**
  * A deck as it would be saved: its name, what it takes from each source, in
  * a fixed order, and its lessons. Equal signatures mean nothing to save.
@@ -80,8 +88,9 @@ const UNTOUCHED = signatureOf([], '', []);
  * without kanji) shows up in each, with just that lesson's words. A lesson
  * holds its words without kanji as a checklist, then its kanji as a grid of
  * tiles. On a desktop the lessons are a list on the left and the open one
- * fills the right; on a phone they fold open one under another. What is
- * picked, and Save, sit in a bar pinned below the page.
+ * fills the right; on a phone they fold open one under another, and with
+ * several sources each whole deck folds away too. Folding never drops what is
+ * picked. What is picked, and Save, sit in a bar pinned below the page.
  *
  * The deck may have lessons of its own, named in a dialog the bar opens. Each
  * kanji tile then has a menu for its lesson, and so do a lesson's words
@@ -107,6 +116,9 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
   //-- dozens, each with up to a hundred kanji). Desktop: the one shown.
   const [openLessons, setOpenLessons] = useState<Set<string>>(new Set());
   const [activeLesson, setActiveLesson] = useState<string | null>(null);
+  //-- Phone, with several sources: the decks folded away by hand. They start
+  //-- open; folding one keeps what was picked from it.
+  const [foldedDecks, setFoldedDecks] = useState<Set<string>>(new Set());
   //-- The kanji whose words are open in the word picker, and whether it is
   //-- KanjiBase's: from a course, or with words taken from KanjiBase.
   const [wordsOf, setWordsOf] = useState<KanjiEntry | null>(null);
@@ -291,13 +303,8 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
       ({ view, group }) => groupId(view.deck, group) === activeLesson,
     ) ?? (firstGroup ? { view: firstGroup, group: firstGroup.groups[0] } : null);
 
-  const toggleLessonOpen = (key: string) =>
-    setOpenLessons((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+  const toggleLessonOpen = (key: string) => setOpenLessons((current) => toggled(current, key));
+  const toggleDeckFolded = (id: string) => setFoldedDecks((current) => toggled(current, id));
 
   /** A lesson's name; a deck without lessons is one group with none. */
   const groupName = (deck: DeckDetail, group: LessonGroup) =>
@@ -576,6 +583,36 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
       <Text style={[styles.sourceTitle, { color: palette.text }]}>{deck.title}</Text>
     ) : null;
 
+  /**
+   * Phone, several sources: a deck's title, counts and what is picked from
+   * it, folding the deck away. What is picked stays picked while it is folded.
+   */
+  const deckHeader = (deck: DeckDetail, folded: boolean) => {
+    const kanji = deck.entries.filter((entry) => !isKanaEntry(entry)).length;
+    const words = deck.entries.reduce((sum, entry) => sum + entry.vocab.length, 0);
+    const picked = deck.entries.reduce((sum, entry) => sum + selection.selectedCountFor(entry), 0);
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={deck.title}
+        accessibilityState={{ expanded: !folded }}
+        // react-native-web writes only this one to the page (as KanjiGrid does).
+        aria-expanded={!folded}
+        onPress={() => toggleDeckFolded(deck.id)}
+        style={[styles.deckHeader, { backgroundColor: palette.surfaceAlt, borderColor: palette.border }]}
+      >
+        <View style={styles.lessonText}>
+          <Text style={[styles.deckTitle, { color: palette.text }]}>{deck.title}</Text>
+          <Text style={[styles.lessonCounts, { color: palette.textMuted }]}>
+            {t('decks.lessonCounts', { kanji, words })}
+            {picked > 0 ? ` · ${t('decks.lessonPicked', { count: picked })}` : ''}
+          </Text>
+        </View>
+        <Text style={[styles.chevron, { color: palette.textMuted }]}>{folded ? '▼' : '▲'}</Text>
+      </Pressable>
+    );
+  };
+
   /** Every lesson with a match, each opened: what a search shows. */
   const searchResults = views.map((view) =>
     view.shown.length > 0 ? (
@@ -683,24 +720,31 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
           </Card>
           {searching
             ? searchResults
-            : views.map((view) => (
-                <View key={view.deck.id} style={styles.deckList}>
-                  {sourceTitle(view.deck)}
-                  {view.groups.map((group) => {
-                    if (!hasLessons(view.deck)) {
-                      return <View key={groupId(view.deck, group)}>{lessonBody(view, group)}</View>;
-                    }
-                    const key = groupId(view.deck, group);
-                    const open = openLessons.has(key);
-                    return (
-                      <View key={key} style={styles.lessonSection}>
-                        {lessonHeader(view, group, { open, onPress: () => toggleLessonOpen(key) })}
-                        {open ? lessonBody(view, group) : null}
-                      </View>
-                    );
-                  })}
-                </View>
-              ))}
+            : views.map((view) => {
+                // One source needs no fold: there is nothing below it to reach.
+                const foldable = sources.length > 1;
+                const folded = foldable && foldedDecks.has(view.deck.id);
+                return (
+                  <View key={view.deck.id} style={styles.deckList}>
+                    {foldable ? deckHeader(view.deck, folded) : null}
+                    {folded
+                      ? null
+                      : view.groups.map((group) => {
+                          if (!hasLessons(view.deck)) {
+                            return <View key={groupId(view.deck, group)}>{lessonBody(view, group)}</View>;
+                          }
+                          const key = groupId(view.deck, group);
+                          const open = openLessons.has(key);
+                          return (
+                            <View key={key} style={styles.lessonSection}>
+                              {lessonHeader(view, group, { open, onPress: () => toggleLessonOpen(key) })}
+                              {open ? lessonBody(view, group) : null}
+                            </View>
+                          );
+                        })}
+                  </View>
+                );
+              })}
           {nothingShown ? <Banner>{t('decks.noMatch', { query })}</Banner> : null}
         </View>
       )}
@@ -804,6 +848,17 @@ const styles = StyleSheet.create({
   // instead of gathering on the right.
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: spacing.sm },
   sourceTitle: { fontSize: 17, fontWeight: '800', marginTop: spacing.sm },
+  deckHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+    paddingVertical: spacing.sm,
+    paddingLeft: spacing.md,
+    borderWidth: 1,
+    borderRadius: radius.md,
+  },
+  deckTitle: { fontSize: 17, fontWeight: '800' },
   hint: { fontSize: 13, lineHeight: 19 },
   chevron: { marginLeft: 'auto', fontSize: 11, paddingHorizontal: spacing.md },
   deckList: {

@@ -25,6 +25,11 @@ type Props = {
    * box then takes text as typed instead of turning it into kana.
    */
   convertRomaji?: boolean;
+  /**
+   * Puts the cursor in the box as it appears, so the next question can be
+   * typed straight away without a tap or click first.
+   */
+  autoFocus?: boolean;
 };
 
 /**
@@ -40,6 +45,7 @@ export default function ReadingInput({
   submitLabel,
   hideSubmit = false,
   convertRomaji = true,
+  autoFocus = false,
 }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
@@ -77,6 +83,7 @@ export default function ReadingInput({
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         editable={!disabled && !submitting}
+        autoFocus={autoFocus}
         autoCapitalize="none"
         autoCorrect={false}
         autoComplete="off"

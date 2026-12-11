@@ -482,6 +482,12 @@ export default function QuizScreen({
       {isTyped ? (
         answered ? null : (
           <ReadingInput
+            // A fresh box for every question, with the cursor already in it:
+            // practice can be typed answer after answer without reaching for
+            // the mouse. Keyed by question so a test, which keeps the box
+            // between typed questions, focuses it on each one as well.
+            key={question.id}
+            autoFocus
             // In a test the box is a draft: it keeps what was typed so coming
             // back to a question shows your answer, and there is no per-question
             // submit — the whole paper goes in at the end.
