@@ -3,25 +3,40 @@
   "version": "1.0.0",
   "main": "index.ts",
   "dependencies": {
-    "@expo/metro-runtime": "~57.0.3",
+    "@expo/metro-runtime": "~58.0.19",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-community/netinfo": "12.0.1",
-    "expo": "~57.0.30",
-    "expo-build-properties": "~57.0.22",
-    "expo-font": "~57.0.4",
-    "expo-sqlite": "~57.0.4",
-    "expo-status-bar": "~57.0.1",
-    "expo-system-ui": "~57.0.4",
-    "react": "19.2.3",
-    "react-dom": "19.2.3",
-    "react-native": "0.86.3",
-    "react-native-svg": "15.15.4",
-    "react-native-web": "^0.21.2"
+    "expo": "~58.1.2",
+    "expo-asset": "~58.0.21",
+    "expo-build-properties": "~58.0.12",
+    "expo-font": "~58.0.12",
+    "expo-sqlite": "~58.0.18",
+    "expo-status-bar": "~58.0.6",
+    "expo-system-ui": "~58.0.7",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-svg": "15.16.0",
+    "react-native-web": "^0.21.4"
   },
   "devDependencies": {
-    "@types/react": "~19.2.2",
+    "@types/react": "~19.3.0",
     "typescript": "~6.0.3",
-    "workbox-cli": "7.3.0"
+    "workbox-cli": "7.4.1"
+  },
+  "overrides": {
+    "@expo/fingerprint": {
+      "minimatch": "^11.0.12"
+    },
+    "external-editor": {
+      "tmp": "^0.2.7"
+    },
+    "workbox-build": {
+      "glob": "^14.0.9"
+    },
+    "workbox-cli": {
+      "glob": "^14.0.9"
+    }
   },
   "scripts": {
     "start": "expo start",
@@ -38,12 +53,13 @@
     "check:builder": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-builder.mts",
     "check:tags": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-tags.mts",
     "check:payout": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-payout.mts",
+    "check:errors": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-errors.mts",
     "check:pwa": "node scripts/check-pwa.cjs",
     "garden:images": "node scripts/garden-images.mjs",
     "check:garden-images": "node scripts/garden-images.mjs --check",
-    "check:offline": "npm run check:grading && npm run check:quiz && npm run check:analyzer && npm run check:garden && npm run check:garden-images && npm run check:sync && npm run check:builder && npm run check:tags && npm run check:payout",
+    "check:offline": "npm run check:grading && npm run check:quiz && npm run check:analyzer && npm run check:garden && npm run check:garden-images && npm run check:sync && npm run check:builder && npm run check:tags && npm run check:payout && npm run check:errors",
     "art:preview": "node scripts/render-art.cjs",
-    "pwa:icons": "node scripts/make-pwa-icons.cjs"
+    "icons": "node scripts/make-icons.cjs"
   },
   "private": true
 }

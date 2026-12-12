@@ -1,5 +1,15 @@
 import React, { useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import {
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type ViewInstance,
+} from 'react-native';
 
 import { useI18n } from '../i18n';
 import { MIXED, type LessonValue } from '../lib/customLessons';
@@ -35,7 +45,7 @@ export default function LessonMenu({ lessons, value, onChange, onEdit, label, va
   const { palette } = useTheme();
   const { t } = useI18n();
   const window = useWindowDimensions();
-  const anchor = useRef<View>(null);
+  const anchor = useRef<ViewInstance>(null);
   const [frame, setFrame] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
 
   const nameOf = (lesson: DraftLesson, index: number) => lesson.name.trim() || String(index + 1);
@@ -210,9 +220,10 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 6 },
     elevation: 8,
-    // Above the backdrop, which comes after it; no focus ring around it.
+    // Above the backdrop, which comes after it; no focus ring around it (web
+    // only: on a View, native React Native rejects `none` and logs an error).
     zIndex: 1,
-    ...({ outlineStyle: 'none' } as object),
+    ...Platform.select({ web: { outlineStyle: 'none' } as object }),
   },
   list: { flexGrow: 0, flexShrink: 1 },
   option: {

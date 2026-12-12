@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,6 +9,7 @@ import {
   TextInput,
   View,
   useWindowDimensions,
+  type ViewInstance,
 } from 'react-native';
 
 import { radius, spacing, useTheme } from '../theme';
@@ -66,7 +68,7 @@ export default function SearchSelect({
 }: Props) {
   const { palette } = useTheme();
   const window = useWindowDimensions();
-  const anchor = useRef<View>(null);
+  const anchor = useRef<ViewInstance>(null);
   const [frame, setFrame] = useState<{ x: number; y: number; width: number; height: number } | null>(
     null,
   );
@@ -298,9 +300,10 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 6 },
     elevation: 8,
-    // Above the backdrop, which comes after it; no focus ring around it.
+    // Above the backdrop, which comes after it; no focus ring around it (web
+    // only: on a View, native React Native rejects `none` and logs an error).
     zIndex: 1,
-    ...({ outlineStyle: 'none' } as object),
+    ...Platform.select({ web: { outlineStyle: 'none' } as object }),
   },
   search: {
     borderWidth: 1,
@@ -308,7 +311,8 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     fontSize: 15,
-    ...({ outlineStyle: 'none' } as object),
+    // No focus ring on the web; web only, since native React Native rejects `none`.
+    ...Platform.select({ web: { outlineStyle: 'none' } as object }),
   },
   list: { flexGrow: 0 },
   empty: { fontSize: 14, padding: spacing.md },

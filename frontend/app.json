@@ -36,7 +36,8 @@
       "expo-status-bar",
       "expo-sqlite",
       "expo-font",
-      "expo-asset"
+      "expo-asset",
+      "./plugins/withCmakeObjectPathMax.js"
     ]
   }
 }

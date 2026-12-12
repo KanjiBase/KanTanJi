@@ -165,8 +165,11 @@ async function main() {
 
   console.log('\n--- practice offline ---');
   // A KanjiBase course, when there is one: pick it and only its first lesson.
-  // The tag is uppercased by CSS, so innerText reads '8 LESSONS'.
-  const hasCourse = await click('[0-9]+ (LESSONS|lessons)');
+  // The tag is uppercased by CSS, so innerText reads '8 LESSONS'. A deck the
+  // user made or was given can have lessons too ('YOURS', 'SHARED WITH YOU'
+  // on its card); KanjiBase cards carry no such tag, and their lessons are
+  // the 'Lekce N' this check picks.
+  const hasCourse = await click('^(?![\\s\\S]*(YOURS|Yours|SHARED|Shared))[\\s\\S]*[0-9]+ (LESSONS|lessons)');
   if (hasCourse) {
     await sleep(1200);
     check(/Which lessons\?/.test(await text()), 'a course deck offers its lessons, offline');

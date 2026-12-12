@@ -1,5 +1,5 @@
 import React from 'react';
-import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { radius, spacing, useTheme } from '../theme';
 import PopupBackdrop from './PopupBackdrop';
@@ -93,8 +93,9 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     // Above the backdrop, which comes after it.
     zIndex: 1,
-    // The focus starts here on the web; no ring around the whole dialog.
-    ...({ outlineStyle: 'none' } as object),
+    // The focus starts here on the web; no ring around the whole dialog. Web
+    // only: on a View, native React Native rejects `none` and logs an error.
+    ...Platform.select({ web: { outlineStyle: 'none' } as object }),
   },
   // Above the body, so a tooltip of the header's button can hang over it.
   headerRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, zIndex: 1 },

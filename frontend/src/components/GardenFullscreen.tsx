@@ -12,6 +12,7 @@ import {
   View,
   type ModalProps,
   type PanResponderGestureState,
+  type ScrollViewInstance,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
@@ -346,7 +347,7 @@ function TurnableScroll({
   contentContainerStyle?: StyleProp<ViewStyle>;
   children: React.ReactNode;
 }) {
-  const ref = useRef<ScrollView>(null);
+  const ref = useRef<ScrollViewInstance>(null);
   const own = turned && Platform.OS === 'web';
   /** Where the list is scrolled to, how long its content is, and how long it shows. */
   const at = useRef(0);

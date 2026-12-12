@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { lookupLibraryKanji, type KanjiMatch } from "../api/decks";
 import { useI18n } from "../i18n";
@@ -1476,8 +1476,8 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     paddingHorizontal: spacing.md,
     fontSize: 15,
-    // `outlineStyle` is a react-native-web extension; harmless on native.
-    outlineStyle: "none",
+    // No focus ring on the web; web only, since native React Native rejects `none`.
+    ...Platform.select({ web: { outlineStyle: "none" } as object }),
   } as any,
   wordInput: { flexGrow: 1, flexBasis: 160 },
   meaningInput: { flexGrow: 2, flexBasis: 200 },

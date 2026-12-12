@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useI18n } from '../i18n';
 import { isFullyConverted, romajiToKana } from '../lib/romaji';
@@ -134,7 +134,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     fontSize: 26,
     textAlign: 'center',
-    ...({ outlineStyle: 'none' } as object),
+    // No focus ring on the web; web only, since native React Native rejects `none`.
+    ...Platform.select({ web: { outlineStyle: 'none' } as object }),
   },
   hint: {
     fontSize: 13,
