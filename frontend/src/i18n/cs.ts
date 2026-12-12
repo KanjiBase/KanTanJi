@@ -231,7 +231,8 @@ export const cs: Dictionary = {
   'decks.builtFrom': 'Vytvořeno z',
   'decks.sourcesHint':
     'Vyberte jeden balíček nebo více: kurz i vlastní importy mohou být v jednom balíčku. Kandži z více balíčků se sloučí.',
-  'decks.pickSource': 'Nahoře vyberte aspoň jeden balíček, ze kterého budete vybírat kandži a slova.',
+  'decks.sourcesPlaceholder': 'Vyhledejte balíček, ze kterého chcete vytvářet…',
+  'decks.pickSource': 'V poli „Vytvořeno z“ vyberte aspoň jeden balíček, ze kterého budete vybírat kandži a slova.',
   'decks.noMatchHere': 'V tomto balíčku nic neodpovídá.',
   'decks.removeSourceTitle': 'Přestat vytvářet z tohoto balíčku?',
   'decks.removeSourceConfirm': 'Co jste z „{title}“ vybrali, bude odebráno.',
@@ -827,7 +828,7 @@ export const cs: Dictionary = {
   'decks.lessonsTitle': 'Lekce balíčku',
   'decks.lessonsHint': 'Rozdělte balíček na lekce, které jde procvičovat zvlášť — jako u kurzu. Tady je pojmenujte, pak každému kandži vyberte lekci v nabídce na jeho dlaždici. Kandži bez lekce v balíčku zůstává.',
   'decks.lessonsDone': 'Hotovo',
-  'decks.groupInLesson': 'Lekce ve vašem balíčku:',
+  'decks.groupInLesson': 'Změňte lekci vašeho balíčku pro vybrána slova:',
   'decks.tileLabel': '{kanji}, slov: {count}',
   'decks.openWordsOf': 'Vybrat slova kandži {kanji}',
   'decks.pickAll': 'Vybrat vše',

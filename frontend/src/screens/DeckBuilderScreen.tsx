@@ -12,6 +12,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import KanjiTile from '../components/KanjiTile';
 import LessonMenu from '../components/LessonMenu';
 import Screen from '../components/Screen';
+import SearchSelect from '../components/SearchSelect';
 import TextField from '../components/TextField';
 import WordChecklist from '../components/WordChecklist';
 import WordPickerDialog from '../components/WordPickerDialog';
@@ -88,9 +89,9 @@ const UNTOUCHED = signatureOf([], '', []);
  * without kanji) shows up in each, with just that lesson's words. A lesson
  * holds its words without kanji as a checklist, then its kanji as a grid of
  * tiles. On a desktop the lessons are a list on the left and the open one
- * fills the right; on a phone they fold open one under another, and with
- * several sources each whole deck folds away too. Folding never drops what is
- * picked. What is picked, and Save, sit in a bar pinned below the page.
+ * fills the right; on a phone they fold open one under another. With several
+ * sources each whole deck folds away too, on either. Folding never drops what
+ * is picked. What is picked, and Save, sit in a bar pinned below the page.
  *
  * The deck may have lessons of its own, named in a dialog the bar opens. Each
  * kanji tile then has a menu for its lesson, and so do a lesson's words
@@ -116,8 +117,8 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
   //-- dozens, each with up to a hundred kanji). Desktop: the one shown.
   const [openLessons, setOpenLessons] = useState<Set<string>>(new Set());
   const [activeLesson, setActiveLesson] = useState<string | null>(null);
-  //-- Phone, with several sources: the decks folded away by hand. They start
-  //-- open; folding one keeps what was picked from it.
+  //-- With several sources: the decks folded away by hand. They start open;
+  //-- folding one keeps what was picked from it.
   const [foldedDecks, setFoldedDecks] = useState<Set<string>>(new Set());
   //-- The kanji whose words are open in the word picker, and whether it is
   //-- KanjiBase's: from a course, or with words taken from KanjiBase.
@@ -238,6 +239,34 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
   const removeSource = (deck: DeckMeta) => {
     selection.dropSource(deck.id);
     setSourceIds((current) => current.filter((id) => id !== deck.id));
+  };
+
+  //-- The deck search: every deck that can be built from, found by its name,
+  //-- its counts or "yours". A change adds a deck or takes one out, and taking
+  //-- one out asks first, as above.
+  const sourceOptions = useMemo(
+    () =>
+      sourceDecks.map((deck) => ({
+        value: deck.id,
+        label: deck.title,
+        hint: [
+          t('decks.lessonCounts', { kanji: deck.kanji_count, words: deck.vocab_count }),
+          deck.is_owner ? t('home.yours') : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      })),
+    [sourceDecks, t],
+  );
+  const changeSources = (ids: string[]) => {
+    const changed = [
+      ...ids.filter((id) => !sourceIds.includes(id)),
+      ...sourceIds.filter((id) => !ids.includes(id)),
+    ];
+    for (const id of changed) {
+      const deck = sourceDecks.find((item) => item.id === id);
+      if (deck) toggleSource(deck);
+    }
   };
 
   // --- lessons and search --------------------------------------------------
@@ -536,32 +565,17 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
     <>
       {sourceDecks.length > 1 ? (
         <View style={styles.sourceRow}>
-          <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>{t('decks.builtFrom')}</Text>
-          <View style={styles.chips}>
-            {sourceDecks.map((deck) => {
-              const on = sourceIds.includes(deck.id);
-              return (
-                <Pressable
-                  key={deck.id}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: on }}
-                  onPress={() => toggleSource(deck)}
-                  style={[
-                    styles.chip,
-                    {
-                      backgroundColor: on ? palette.primarySoft : palette.surfaceAlt,
-                      borderColor: on ? palette.primary : palette.border,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.chipText, { color: on ? palette.primary : palette.textMuted }]}>
-                    {on ? '✓ ' : ''}
-                    {deck.title}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          <SearchSelect
+            label={t('decks.builtFrom')}
+            options={sourceOptions}
+            selected={sourceIds}
+            onChange={changeSources}
+            placeholder={t('decks.sourcesPlaceholder')}
+            searchPlaceholder={t('select.searchDecks')}
+            noMatches={t('select.noMatches')}
+            removeLabel={(name) => t('select.remove', { name })}
+            disabled={saving}
+          />
           <Text style={[styles.hint, { color: palette.textMuted }]}>{t('decks.sourcesHint')}</Text>
         </View>
       ) : null}
@@ -584,8 +598,9 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
     ) : null;
 
   /**
-   * Phone, several sources: a deck's title, counts and what is picked from
-   * it, folding the deck away. What is picked stays picked while it is folded.
+   * Several sources: a deck's title, counts and what is picked from it,
+   * folding the deck away (on a phone its lessons and kanji, on a desktop its
+   * list of lessons). What is picked stays picked while it is folded.
    */
   const deckHeader = (deck: DeckDetail, folded: boolean) => {
     const kanji = deck.entries.filter((entry) => !isKanaEntry(entry)).length;
@@ -682,20 +697,27 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
               <View style={styles.sideCard}>{sourcesAndSearch}</View>
             </Card>
             {!searching
-              ? views.map((view) =>
-                  view.groups.length > 0 ? (
+              ? views.map((view) => {
+                  if (view.groups.length === 0) return null;
+                  // As on a phone: with several sources each deck folds away,
+                  // and the lesson open on the right stays open.
+                  const foldable = sources.length > 1;
+                  const folded = foldable && foldedDecks.has(view.deck.id);
+                  return (
                     <View key={view.deck.id} style={styles.nav}>
-                      {sourceTitle(view.deck)}
-                      {view.groups.map((group) =>
-                        lessonHeader(view, group, {
-                          nav: true,
-                          current: active?.group === group,
-                          onPress: () => setActiveLesson(groupId(view.deck, group)),
-                        }),
-                      )}
+                      {foldable ? deckHeader(view.deck, folded) : null}
+                      {folded
+                        ? null
+                        : view.groups.map((group) =>
+                            lessonHeader(view, group, {
+                              nav: true,
+                              current: active?.group === group,
+                              onPress: () => setActiveLesson(groupId(view.deck, group)),
+                            }),
+                          )}
                     </View>
-                  ) : null,
-                )
+                  );
+                })
               : null}
           </View>
           <View style={styles.main}>
@@ -864,29 +886,8 @@ const styles = StyleSheet.create({
   deckList: {
     gap: spacing.md,
   },
-  fieldLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    letterSpacing: 0.3,
-    textTransform: 'uppercase',
-  },
   sourceRow: {
     gap: spacing.sm,
-  },
-  chips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-  },
-  chip: {
-    borderWidth: 1.5,
-    borderRadius: radius.pill,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.lg,
-  },
-  chipText: {
-    fontSize: 14,
-    fontWeight: '600',
   },
   muted: {
     fontSize: 14,

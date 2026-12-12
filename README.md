@@ -352,6 +352,8 @@ and an imported deck is edited here with the same review-and-edit view as the im
   its kanji and words.
 - **New deck** opens that picking page: a new deck put together from courses and your imports,
   lesson by lesson, and split into lessons of its own if you like. It has no menu entry of its own.
+  The decks it takes from are found by name in its **Built from** search box; taking out one
+  that something was picked from asks first.
 - **Delete** first asks the server what uses the deck (`GET /decks/{id}/usage`), and the
   confirmation lists what will stop working: the classes it is shared with, your decks built from
   it (deleted with it if built from it alone), other people's, homework on it, devices' copies and

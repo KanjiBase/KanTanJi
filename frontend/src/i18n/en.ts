@@ -233,7 +233,8 @@ export const en = {
   'decks.builtFrom': 'Built from',
   'decks.sourcesHint':
     'Pick one deck or several: a course and your own imports can go into one deck. A kanji in more than one is merged.',
-  'decks.pickSource': 'Choose at least one deck above to pick kanji and words from.',
+  'decks.sourcesPlaceholder': 'Search for a deck to build from…',
+  'decks.pickSource': 'Choose at least one deck in “Built from” to pick kanji and words from.',
   'decks.noMatchHere': 'Nothing in this deck matches.',
   'decks.removeSourceTitle': 'Stop building from this deck?',
   'decks.removeSourceConfirm': 'What you picked from “{title}” will be taken out.',
@@ -827,7 +828,7 @@ export const en = {
   'decks.lessonsTitle': 'The deck\'s lessons',
   'decks.lessonsHint': 'Split the deck into lessons to practise one at a time, like a course\'s. Name them here, then choose each kanji\'s lesson in the menu on its tile. A kanji in no lesson is still in the deck.',
   'decks.lessonsDone': 'Done',
-  'decks.groupInLesson': 'Lesson in your deck:',
+  'decks.groupInLesson': 'Change your deck\'s lesson for chosen words:',
   'decks.tileLabel': '{kanji}, {count} words',
   'decks.openWordsOf': 'Pick words of {kanji}',
   'decks.pickAll': 'Take all',
