@@ -135,6 +135,9 @@ class Settings(BaseSettings):
     #: Copies of one card at one rarity that combine into one copy at the next
     #: rarity. At least 2.
     card_combine_count: int = 3
+    #: Right answers on words written with a kanji (practice and homework, not
+    #: tests) that earn one common card of it. At least 1.
+    practice_card_answers: int = 10
 
     # --- text analyser ---------------------------------------------------
     max_analyze_length: int = 5000

@@ -35,21 +35,27 @@ for now.
 
 ### Practice modes
 
-| Mode | You see | You answer | Scoring |
-| ---- | ------- | ---------- | ------- |
-| **Word → meaning** | 一年生 (with furigana) | pick 1 of 4 meanings | 1 point |
-| **Word → reading** | 一年生 (no furigana) | type いちねんせい — for 十分, either じゅっぷん or じゅうぶん | 1 point, or **½ point if you are one character off** |
-| **Meaning → word** (*Pick the word*) | “student prvního ročníku, prvák” | pick 1 of 4 words, without furigana until you answer (or switch it on) | 1 point |
-| **Meaning → word, written** (*Write the word*) | “trochu” | type ちょっと — or the kanji spelling, or a word meaning the same; with *Kanji required*, 学生 rather than がくせい | 1 point, or **½ if one character off** |
+| Exercise | You see | You answer | Scoring |
+| -------- | ------- | ---------- | ------- |
+| **Pick the meaning** (word → meaning) | 一年生 (with furigana) | pick 1 of 4 meanings | 1 point |
+| **Type the reading** (word → reading) | 一年生 (no furigana) | type いちねんせい — for 十分, either じゅっぷん or じゅうぶん | 1 point, or **½ point if you are one character off** |
+| **Pick the word** (meaning → word) | “student prvního ročníku, prvák” | pick 1 of 4 words, without furigana until you answer (or switch it on) | 1 point |
+| **Type the word** (meaning → word, typed) | “trochu” | type ちょっと — or the kanji spelling, or a word meaning the same; with *Kanji required*, 学生 rather than がくせい | 1 point, or **½ if one character off** |
+
+**The names** say how you answer (*pick* from four, or *type*) and what you give; the line under
+each on the Practise page adds the direction, prompt → answer, with an example. Czech: *Vybrat
+význam*, *Napsat čtení*, *Vybrat slovo*, *Napsat slovo*. The statistics use the same names; the
+homework editor says them in the plural (*Pick the meanings* … *Type the words*; *Vybírat významy*
+… *Psát slova*).
 
 **Typed answers tell the two scripts apart.** Hiragana typed for katakana, or the other way round,
 is a mistake (*wrong kana* in the statistics): てれび for テレビ scores nothing, and one kana in the
 other script is one character off. The answer box turns romaji into hiragana, and romaji typed in
 capitals into katakana (`TEREBI` → テレビ), so no Japanese keyboard is needed. A word with an
-optional part, **(お)水**, is right both with it and without it (おみず or みず). After *Write the
+optional part, **(お)水**, is right both with it and without it (おみず or みず). After *Type the
 word*, the word asked for is always shown with its furigana.
 
-**Kanji required.** Under *Write the word* the Practise page has a switch: *Kana is fine* (the
+**Kanji required.** Under *Type the word* the Practise page has a switch: *Kana is fine* (the
 default) or *Kanji required*. With kanji required, a word that has kanji must be typed with them:
 学生, not がくせい. A synonym counts only in its kanji spelling, an answer typed without any kanji
 scores nothing even when it is one kana off (め for 目), and an answer one kanji off is still worth
@@ -58,12 +64,12 @@ session tells the server (`require_kanji` in `practice.finished`), which grades 
 Homework does not offer the switch.
 
 **A word written the same as another entry** of the deck, such as 十分 (じゅっぷん “ten minutes”,
-じゅうぶん “enough”), is right read either way in *Word → reading*, where only the word is shown.
+じゅうぶん “enough”), is right read either way in *Type the reading*, where only the word is shown.
 The answer is compared with the nearer reading, and the result names the other one with its
-meaning. Multiple choice never offers the other entry as a wrong option, since its meaning is right
-too.
+meaning. *Pick the meaning* and *Pick the word* never offer the other entry as a wrong option,
+since its meaning is right too.
 
-**Words written without kanji** (ちょっと, テレビ) are asked in every exercise except *Word → reading*,
+**Words written without kanji** (ちょっと, テレビ) are asked in every exercise except *Type the reading*,
 where the answer would be on screen. Their wrong options are written the same way: kana among kana,
 katakana among katakana, so the script does not give the answer away. With no furigana to show, such
 a word gets no furigana toggle.
@@ -445,7 +451,7 @@ student needs and syncs it.
 | Practice, every exercise — and **it counts**: bamboo and garden care are paid when it syncs | Deck builder, JSON import |
 | Deck homework — filed with the teacher on sync, **dated when you finished it** | Classes, the teacher's Tests tab and the editors |
 | The garden — buy, place, move, change the ground; it wilts and recovers on the device | Signing in for the first time |
-| The Reader, from the downloaded decks | Opening and buying chests, combining cards (the server rolls the draw) |
+| The Reader, from the downloaded decks | Opening and buying chests, combining cards (the server rolls the draw), claiming cards from practice |
 | The card collection, as of the last sync — browse, search, filter | A class's, a student's and a test's statistics |
 | *My progress*, as of the last sync — every period; one deck once opened online | |
 
@@ -684,11 +690,22 @@ finished practice that counts:
   is any one of the pool, equally likely.
 - **Combining:** 3 copies of a card at one rarity make 1 copy at the next (common → rare → epic →
   legendary). The 3 is `KANTANJI_CARD_COMBINE_COUNT`.
+- **Cards from practice:** every 10 right answers on words written with a kanji earn a **common
+  card of that kanji**, claimed with **Claim cards from practice** in the collection. The claimed
+  cards are then shown as a chest's last window shows what came out, and added.
+  - **What counts:** an exercise answered with full credit, on its own or as homework. Half a point
+    does not, and neither does a test's question. Each kanji of the word counts once: 学生 right is
+    one for 学 and one for 生. Only kanji that are cards count.
+  - **Counted from the statistics** (`answer_events`) whenever the collection is asked for, so
+    nothing is decided on the device: practice done offline earns its cards once it syncs, and
+    past practice counts too. `practice_card_claims` remembers how many of each kanji's cards were
+    already claimed, so each is claimed once.
+  - The 10 is `KANTANJI_PRACTICE_CARD_ANSWERS`. The rule is in `app/services/practice_cards.py`.
 - **Card collection** (in the menu) shows:
   - every card, with the ones you have in the colour of your rarest copy and the rest as
     outlines;
-  - search, a filter for collected, missing and combinable cards, and the card chests waiting to
-    be opened and for sale;
+  - search, a filter for collected, missing and combinable cards, the card chests waiting to be
+    opened and for sale, and the cards from practice waiting to be claimed;
   - for each card, its readings and meaning, the copies per rarity, and a Combine button.
 - **Each rarity can have its own font** for the card's kanji, set in
   `frontend/src/config/cardFonts.ts`: put the font file in `frontend/assets/fonts/` and point the
@@ -698,7 +715,7 @@ finished practice that counts:
   about to be opened), not at start-up.
 - **Offline**, the collection shows the copy kept on the device, with when it was saved; search and
   the filters work. Every sync re-checks it by `ETag`, so it is current without opening the page
-  first. Combining and opening chests wait for a connection.
+  first. Combining, opening chests and claiming cards from practice wait for a connection.
 - **A kanji that leaves every course** stops dropping, but copies already collected stay.
 
 **Adding a kind of card** (KanjiBase's words, say):
@@ -1095,8 +1112,9 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | GET | `/garden/chests` | ✔ | The kinds of chest (`data/chests.json`): what each drops and costs, which one practice gives, and how many of each are waiting (`owned`) |
 | POST | `/garden/chests/open` | ✔ | Open an earned streak chest: items onto the shelf and cards into the collection |
 | POST | `/garden/chests/{id}/open` | ✔ | Open a chest of one kind: `?owned=true` opens one you were given (for practice), otherwise it is bought for its cost in bamboo |
-| GET | `/cards` | ✔ | The card collection: every card to collect, with your copies per rarity. Sends an `ETag`; answers `If-None-Match` with `304` |
+| GET | `/cards` | ✔ | The card collection: every card to collect, with your copies per rarity, and how many cards practice has earned and not claimed (`practice_waiting`). Sends an `ETag`; answers `If-None-Match` with `304` |
 | POST | `/cards/combine` | ✔ | Combine `{card_id, rarity}`: 3 copies (`KANTANJI_CARD_COMBINE_COUNT`) into one of the next rarity |
+| POST | `/cards/practice/claim` | ✔ | Add every card practice has earned and not claimed yet (a common card of a kanji per 10 right answers on its words); answers with what was added |
 | PUT | `/garden/ground` | ✔ | Choose dirt / grass / moss / sand |
 | POST | `/analyze` | | Furigana for arbitrary text |
 | GET | `/classrooms` | ✔ | Classes you teach, or have joined |
@@ -1249,6 +1267,7 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
 | `KANTANJI_STREAK_HALF_SESSIONS` / `_HALF_RATIO` | `3` / `0.5` | …or after this many at this share of the points or better |
 | `KANTANJI_STREAK_MIN_QUESTIONS` | `5` | Shorter practices count for neither the streak nor the practice chest |
 | `KANTANJI_CARD_COMBINE_COUNT` | `3` | Copies of a card at one rarity that combine into one of the next |
+| `KANTANJI_PRACTICE_CARD_ANSWERS` | `10` | Right answers on words with a kanji (practice and homework, not tests) that earn one common card of it |
 | `KANTANJI_MAX_ANALYZE_LENGTH` | `5000` | Reader input limit |
 | `KANTANJI_LIBRARY_SYNC_ENABLED` | `true` | The background library sync (off only in the test suites, which sync themselves) |
 | `KANTANJI_KANJIBASE_URL` | `http://localhost:8000/db/api/v1` | KanjiBase's API; the default is the same server |

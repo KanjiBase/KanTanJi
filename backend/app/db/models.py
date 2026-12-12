@@ -914,6 +914,26 @@ class UserCard(Base):
     )
 
 
+class PracticeCardClaim(Base):
+    """How many cards of one kanji a learner has claimed for practising it.
+
+    Practice earns a common card of a kanji for every
+    ``practice_card_answers`` right answers on words written with it
+    (``app.services.practice_cards``). What has been earned is counted from
+    ``answer_events`` whenever it is asked for; this row only remembers how
+    many of those cards were handed out already, so each is claimed once.
+    """
+
+    __tablename__ = "practice_card_claims"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    #: The card (``UserCard.card_id``), ``kanji:一``.
+    card_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    claimed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
 # --------------------------------------------------------------------------
 # Offline sync
 # --------------------------------------------------------------------------

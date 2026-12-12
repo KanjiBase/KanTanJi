@@ -174,6 +174,26 @@ class CollectionResponse(BaseModel):
     combine_count: int
     #: Every rarity, from the most common.
     rarities: list[Rarity] = list(Rarity)
+    #: Cards earned by practice and not claimed yet
+    #: (``app.services.practice_cards``).
+    practice_waiting: int = 0
+    #: Right answers on a kanji's words that earn one card of it.
+    practice_every: int = 10
+
+
+class ClaimedCardPublic(BaseModel):
+    """Copies of one card claimed for practice."""
+
+    card: CardPublic
+    rarity: Rarity
+    count: int
+    #: The first copy of this card the user has.
+    new: bool
+
+
+class PracticeClaimResponse(BaseModel):
+    #: What was added, in the pool's order; empty when nothing was waiting.
+    cards: list[ClaimedCardPublic]
 
 
 class CombineRequest(BaseModel):
