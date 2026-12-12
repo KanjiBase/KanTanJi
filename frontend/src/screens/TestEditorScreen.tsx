@@ -7,6 +7,7 @@ import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
 import Checkbox from '../components/Checkbox';
+import OptionRow from '../components/OptionRow';
 import Screen from '../components/Screen';
 import SearchSelect from '../components/SearchSelect';
 import TextField from '../components/TextField';
@@ -16,7 +17,7 @@ import { useI18n } from '../i18n';
 import { badWhen, inputWhen, parseWhen } from '../lib/when';
 import { useNavigation, useUnsavedChanges } from '../navigation/NavigationContext';
 import { spacing, useTheme } from '../theme';
-import { isTemplate, type Classroom, type Test } from '../types';
+import { isTemplate, type Classroom, type ResultsShown, type Test } from '../types';
 
 type Props = {
   /** Editing an existing test. */
@@ -28,6 +29,14 @@ type Props = {
 };
 
 type QuestionDraft = teaching.QuestionDraft;
+
+/** A limit typed in the box: a whole number from 1 to 100, or '' for none. */
+function attemptsOf(text: string): number | null | 'bad' {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  const value = Number(trimmed);
+  return /^\d+$/.test(trimmed) && value >= 1 && value <= 100 ? value : 'bad';
+}
 
 function blankQuestion(answerType: 'choice' | 'text'): QuestionDraft {
   return {
@@ -42,8 +51,8 @@ function blankQuestion(answerType: 'choice' | 'text'): QuestionDraft {
     options:
       answerType === 'choice'
         ? [
-            { text: '', is_correct: true },
-            { text: '', is_correct: false },
+            { text: '', is_correct: true, note: '' },
+            { text: '', is_correct: false, note: '' },
           ]
         : [],
   };
@@ -77,10 +86,16 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
   );
   const [availableFrom, setAvailableFrom] = useState('');
   const [dueAt, setDueAt] = useState('');
+  const [maxAttempts, setMaxAttempts] = useState('');
+  // Shown on closing unless the teacher picks otherwise: that needs a
+  // deadline, and the form says so rather than let the answers never come out.
+  const [resultsShown, setResultsShown] = useState<ResultsShown>('on_close');
   const [questions, setQuestions] = useState<QuestionDraft[]>([blankQuestion('choice')]);
 
   // The form as it was opened: leaving with anything else loses work.
-  const snapshot = JSON.stringify([title, description, selectedClasses, availableFrom, dueAt, questions]);
+  const snapshot = JSON.stringify([
+    title, description, selectedClasses, availableFrom, dueAt, maxAttempts, resultsShown, questions,
+  ]);
   const [opened, setOpened] = useState<string | null>(null);
   useEffect(() => {
     if (!loading && opened === null) setOpened(snapshot);
@@ -91,6 +106,10 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
   const draftFrom = useCallback((test: Test) => {
     setTitle(test.title);
     setDescription(test.description);
+    // How it may be sat comes across from a template too; when it opens and
+    // closes does not.
+    setMaxAttempts(test.max_attempts ? String(test.max_attempts) : '');
+    setResultsShown(test.results_shown ?? 'on_close');
     setQuestions(
       test.questions.map((question) => ({
         answer_type: question.answer_type,
@@ -105,6 +124,7 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
         options: question.options.map((option) => ({
           text: option.text,
           is_correct: Boolean(option.is_correct),
+          note: option.note ?? '',
         })),
       })),
     );
@@ -157,7 +177,7 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
   const patchOption = (
     questionIndex: number,
     optionIndex: number,
-    patch: Partial<{ text: string; is_correct: boolean }>,
+    patch: Partial<{ text: string; is_correct: boolean; note: string }>,
   ) =>
     setQuestions((current) =>
       current.map((question, position) => {
@@ -176,6 +196,22 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
       }),
     );
 
+  const savingAsTemplate = selectedClasses.length === 0;
+
+  /** Why the chosen time to show answers can never come, if it cannot. */
+  function releaseProblem(limit: number | null | 'bad'): string | null {
+    // A template is never sat; the copy made from it is checked when saved.
+    if (resultsShown === 'on_close' && !dueAt.trim() && !savingAsTemplate) {
+      return t('tests.resultsNeedDeadline');
+    }
+    if (resultsShown === 'after_last_attempt' && limit === null) {
+      return t('tests.resultsNeedLimit');
+    }
+    return null;
+  }
+  const limitNow = attemptsOf(maxAttempts);
+  const releaseWarning = releaseProblem(limitNow);
+
   const save = async () => {
     setError(null);
     if (!title.trim()) {
@@ -187,6 +223,17 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
       setError(t('tests.badTime'));
       return;
     }
+    const limit = attemptsOf(maxAttempts);
+    if (limit === 'bad') {
+      setError(t('tests.badAttempts'));
+      return;
+    }
+    // The server refuses these too; said here, in the teacher's language.
+    const problem = releaseProblem(limit);
+    if (problem) {
+      setError(problem);
+      return;
+    }
 
     setBusy(true);
     try {
@@ -196,6 +243,8 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
         classroom_ids: selectedClasses,
         available_from: parseWhen(availableFrom),
         due_at: parseWhen(dueAt),
+        max_attempts: limit,
+        results_shown: resultsShown,
         questions,
       };
       // A template is only ever read from; saving from one creates a new test.
@@ -217,8 +266,6 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
       </Screen>
     );
   }
-
-  const savingAsTemplate = selectedClasses.length === 0;
 
   return (
     <Screen>
@@ -298,6 +345,40 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
             editable={!busy}
           />
           <Text style={[styles.hint, { color: palette.textMuted }]}>{t('tests.dueAtHint')}</Text>
+
+          <TextField
+            label={t('tests.maxAttempts', { optional: t('common.optional') })}
+            value={maxAttempts}
+            onChangeText={setMaxAttempts}
+            placeholder={t('tests.maxAttemptsPlaceholder')}
+            keyboardType="number-pad"
+            errorText={limitNow === 'bad' ? t('tests.badAttempts') : null}
+            editable={!busy}
+          />
+          <Text style={[styles.hint, { color: palette.textMuted }]}>{t('tests.maxAttemptsHint')}</Text>
+
+          <View style={styles.field}>
+            <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>
+              {t('tests.resultsShown')}
+            </Text>
+            <OptionRow<ResultsShown>
+              choices={[
+                { value: 'on_close', label: t('tests.resultsOnClose') },
+                { value: 'after_last_attempt', label: t('tests.resultsAfterLast') },
+                { value: 'after_submit', label: t('tests.resultsAfterSubmit') },
+              ]}
+              selected={resultsShown}
+              onSelect={setResultsShown}
+            />
+            <Text style={[styles.hint, { color: palette.textMuted }]}>
+              {resultsShown === 'on_close'
+                ? t('tests.resultsOnCloseHint')
+                : resultsShown === 'after_last_attempt'
+                  ? t('tests.resultsAfterLastHint')
+                  : t('tests.resultsAfterSubmitHint')}
+            </Text>
+            {releaseWarning ? <Banner tone="info">{releaseWarning}</Banner> : null}
+          </View>
         </View>
       </Card>
 
@@ -359,35 +440,53 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
                     {t('tests.options')}
                   </Text>
                   {question.options.map((option, optionIndex) => (
-                    <View key={optionIndex} style={styles.optionRow}>
-                      <Pressable
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected: option.is_correct }}
-                        accessibilityLabel={t('tests.markCorrect')}
-                        onPress={() => patchOption(index, optionIndex, { is_correct: true })}
-                        style={styles.checkHit}
-                      >
-                        <Checkbox state={option.is_correct ? 'checked' : 'unchecked'} size={20} />
-                      </Pressable>
-                      <View style={styles.grow}>
-                        <TextField
-                          label=""
-                          value={option.text}
-                          onChangeText={(value) => patchOption(index, optionIndex, { text: value })}
-                          placeholder={t('tests.optionPlaceholder')}
-                          editable={!busy}
-                        />
+                    <View key={optionIndex} style={styles.optionBlock}>
+                      <View style={styles.optionRow}>
+                        <Pressable
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected: option.is_correct }}
+                          accessibilityLabel={t('tests.markCorrect')}
+                          onPress={() => patchOption(index, optionIndex, { is_correct: true })}
+                          style={styles.checkHit}
+                        >
+                          <Checkbox state={option.is_correct ? 'checked' : 'unchecked'} size={20} />
+                        </Pressable>
+                        <View style={styles.grow}>
+                          <TextField
+                            label=""
+                            value={option.text}
+                            onChangeText={(value) => patchOption(index, optionIndex, { text: value })}
+                            placeholder={t('tests.optionPlaceholder')}
+                            editable={!busy}
+                          />
+                        </View>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() =>
+                            patchQuestion(index, {
+                              options: question.options.filter((_, i) => i !== optionIndex),
+                            })
+                          }
+                        >
+                          <Text style={[styles.removeOption, { color: palette.danger }]}>×</Text>
+                        </Pressable>
                       </View>
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() =>
-                          patchQuestion(index, {
-                            options: question.options.filter((_, i) => i !== optionIndex),
-                          })
-                        }
-                      >
-                        <Text style={[styles.removeOption, { color: palette.danger }]}>×</Text>
-                      </Pressable>
+                      {/* Why a wrong option is wrong, for the student's results page.
+                          The right one needs none; a note typed before the option was
+                          marked right is kept, in case it is unmarked again. */}
+                      {option.is_correct ? null : (
+                        <View style={styles.optionNote}>
+                          <TextField
+                            label=""
+                            value={option.note}
+                            onChangeText={(value) => patchOption(index, optionIndex, { note: value })}
+                            placeholder={t('tests.optionNotePlaceholder')}
+                            accessibilityLabel={t('tests.optionNoteLabel')}
+                            maxLength={500}
+                            editable={!busy}
+                          />
+                        </View>
+                      )}
                     </View>
                   ))}
                   <Button
@@ -395,7 +494,7 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
                     variant="ghost"
                     onPress={() =>
                       patchQuestion(index, {
-                        options: [...question.options, { text: '', is_correct: false }],
+                        options: [...question.options, { text: '', is_correct: false, note: '' }],
                       })
                     }
                   />
@@ -418,6 +517,9 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
           />
         </View>
       </View>
+
+      {/* Again by the button: a refused save is seen without scrolling up. */}
+      {error ? <Banner tone="error">{error}</Banner> : null}
 
       <View style={styles.rowActions}>
         <Button
@@ -461,7 +563,10 @@ const styles = StyleSheet.create({
   questionTitle: { fontSize: 17, fontWeight: '700' },
   remove: { fontSize: 14, fontWeight: '600' },
   removeOption: { fontSize: 22, fontWeight: '700', paddingHorizontal: spacing.sm },
+  optionBlock: { gap: spacing.xs },
   optionRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  // Under the option's text: past the tick box, short of the remove button.
+  optionNote: { marginLeft: 20 + spacing.xs * 2 + spacing.sm, marginRight: 22 + spacing.sm * 3 },
   checkHit: { padding: spacing.xs },
   grow: { flexGrow: 1, flexShrink: 1 },
   hint: { fontSize: 13, lineHeight: 19 },

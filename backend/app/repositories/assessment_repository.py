@@ -16,6 +16,7 @@ from app.models.classroom import (
     Assignment,
     AttemptRecord,
     AssignmentKind,
+    ResultsRelease,
     SubmissionSummary,
     Test,
     TestOption,
@@ -23,6 +24,7 @@ from app.models.classroom import (
     TestResultSummary,
 )
 from app.repositories.classroom_repository import as_uuid
+from app.services.answer_release import rule_of
 
 
 class AssessmentRepository:
@@ -66,6 +68,8 @@ class AssessmentRepository:
         description: str,
         available_from: datetime | None,
         due_at: datetime | None = None,
+        max_attempts: int | None = None,
+        results_shown: str = "on_close",
     ) -> models.Test:
         # `questions=[]` and `classrooms=[]` are set while the object is still
         # transient, which marks both collections loaded; assigning them after
@@ -76,6 +80,8 @@ class AssessmentRepository:
             description=description,
             available_from=available_from,
             due_at=due_at,
+            max_attempts=max_attempts,
+            results_shown=results_shown,
             questions=[],
             classrooms=[],
         )
@@ -107,7 +113,13 @@ class AssessmentRepository:
         return list(await self._session.scalars(stmt))
 
     async def record_test_submission(
-        self, *, test_id: uuid.UUID, student_id: uuid.UUID, score: float, max_score: float
+        self,
+        *,
+        test_id: uuid.UUID,
+        student_id: uuid.UUID,
+        score: float,
+        max_score: float,
+        review: list[dict] | None = None,
     ) -> models.TestSubmission:
         row = models.TestSubmission(
             test_id=test_id,
@@ -115,10 +127,61 @@ class AssessmentRepository:
             score=score,
             max_score=max_score,
             submitted_at=datetime.now(timezone.utc),
+            review=review or [],
         )
         self._session.add(row)
         await self._session.flush()
         return row
+
+    async def test_attempt_count(self, test_id: uuid.UUID, student_id: uuid.UUID) -> int:
+        """How many times one student has handed in one test sat directly."""
+        stmt = (
+            select(func.count())
+            .select_from(models.TestSubmission)
+            .where(
+                models.TestSubmission.test_id == test_id,
+                models.TestSubmission.student_id == student_id,
+            )
+        )
+        return int(await self._session.scalar(stmt) or 0)
+
+    async def homework_without_deadline(self, test_id: uuid.UUID) -> list[str]:
+        """Titles of homework setting this test with no deadline: it never
+        closes, so answers shown on closing would never come out."""
+        stmt = (
+            select(models.Assignment.title)
+            .where(models.Assignment.test_id == test_id, models.Assignment.due_at.is_(None))
+            .order_by(models.Assignment.title)
+        )
+        return list(await self._session.scalars(stmt))
+
+    async def own_test_submissions(
+        self, test_id: uuid.UUID, student_id: uuid.UUID
+    ) -> list[models.TestSubmission]:
+        """One student's attempts at one test sat directly, newest first, papers included."""
+        stmt = (
+            select(models.TestSubmission)
+            .where(
+                models.TestSubmission.test_id == test_id,
+                models.TestSubmission.student_id == student_id,
+            )
+            .order_by(models.TestSubmission.submitted_at.desc())
+        )
+        return list(await self._session.scalars(stmt))
+
+    async def own_assignment_submissions(
+        self, assignment_id: uuid.UUID, student_id: uuid.UUID
+    ) -> list[models.AssignmentSubmission]:
+        """One student's attempts at one piece of homework, newest first, papers included."""
+        stmt = (
+            select(models.AssignmentSubmission)
+            .where(
+                models.AssignmentSubmission.assignment_id == assignment_id,
+                models.AssignmentSubmission.student_id == student_id,
+            )
+            .order_by(models.AssignmentSubmission.submitted_at.desc())
+        )
+        return list(await self._session.scalars(stmt))
 
     async def test_results_for(
         self, student_id: uuid.UUID, test_ids: list[uuid.UUID]
@@ -245,6 +308,7 @@ class AssessmentRepository:
                         position=option_position,
                         text=option["text"],
                         is_correct=bool(option.get("is_correct", False)),
+                        note=(option.get("note") or "").strip(),
                     )
                 )
         await self._session.flush()
@@ -286,6 +350,8 @@ class AssessmentRepository:
                         id=str(option.id),
                         text=option.text,
                         is_correct=option.is_correct if include_answers else None,
+                        # A note says which options are wrong, so it is part of the key.
+                        note=option.note if include_answers else None,
                     )
                     for option in question.options
                 ],
@@ -305,6 +371,8 @@ class AssessmentRepository:
             questions=questions,
             available_from=test.available_from,
             due_at=test.due_at,
+            max_attempts=test.max_attempts,
+            results_shown=rule_of(test.results_shown),
             created_at=test.created_at,
         )
 
@@ -377,6 +445,7 @@ class AssessmentRepository:
         submitted_at: datetime,
         completed_offline: bool = False,
         synced_at: datetime | None = None,
+        review: list[dict] | None = None,
     ) -> models.AssignmentSubmission:
         pass_rate = (score / max_score) if max_score > 0 else 0.0
         submission = models.AssignmentSubmission(
@@ -391,6 +460,7 @@ class AssessmentRepository:
             submitted_at=submitted_at,
             completed_offline=completed_offline,
             synced_at=synced_at,
+            review=review or [],
         )
         self._session.add(submission)
         await self._session.flush()
@@ -490,6 +560,7 @@ class AssessmentRepository:
         submissions: list[SubmissionSummary] | None = None,
         class_size: int | None = None,
         visible_classrooms: set[uuid.UUID] | None = None,
+        release: ResultsRelease | None = None,
     ) -> Assignment:
         rooms = _named(assignment.classrooms, visible_classrooms)
         return Assignment(
@@ -511,10 +582,13 @@ class AssessmentRepository:
             labels=list(assignment.labels) if assignment.labels else None,
             test_id=str(assignment.test_id) if assignment.test_id else None,
             test_title=assignment.test.title if assignment.test else None,
+            max_attempts=assignment.test.max_attempts if assignment.test else None,
+            results_shown=rule_of(assignment.test.results_shown) if assignment.test else None,
             due_at=assignment.due_at,
             min_pass_rate=assignment.min_pass_rate,
             created_at=assignment.created_at,
             my_submission=my_submission,
+            release=release,
             submissions=submissions,
             class_size=class_size,
             passed_count=(

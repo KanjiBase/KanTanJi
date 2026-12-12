@@ -19,6 +19,8 @@ from app.models.classroom import (
     Assignment,
     AssignmentKind,
     AttemptRecord,
+    MyResults,
+    ResultsShown,
     SubmissionSummary,
     Test,
     TestForStudent,
@@ -34,6 +36,7 @@ from app.schemas.classroom import (
     PatternProblem,
     SamplePreview,
 )
+from app.services.answer_release import Release, rule_of
 from app.services.answer_matching import (
     MAX_ACCEPTED_ANSWERS,
     AcceptedAnswer,
@@ -44,6 +47,7 @@ from app.services.answer_matching import (
 from app.services.deck_io import clean_labels
 from app.services.generators import get_generator
 from app.services.kana import contains_kanji, normalise_reading
+from app.services.test_review import attempt_of
 from app.services.text_analyzer import TextAnalyzer
 
 logger = logging.getLogger(__name__)
@@ -131,10 +135,13 @@ class AssessmentService:
         available_from: datetime | None,
         questions: list[dict],
         due_at: datetime | None = None,
+        max_attempts: int | None = None,
+        results_shown: ResultsShown = ResultsShown.on_close,
     ) -> Test:
         teacher_id = _require_uuid(teacher.id)
         rooms = await self._owned_classrooms(classroom_ids, teacher)
         _check_window(available_from, due_at, new_deadline=due_at is not None)
+        _check_release(results_shown, max_attempts, due_at, template=not rooms)
         validated = await self._validate_questions(questions)
 
         test = await self._assessments.create_test(
@@ -143,6 +150,8 @@ class AssessmentService:
             description=description.strip(),
             available_from=available_from,
             due_at=due_at,
+            max_attempts=max_attempts,
+            results_shown=results_shown.value,
         )
         await self._assessments.set_test_classrooms(test, rooms)
         test = await self._assessments.replace_questions(test, validated)
@@ -160,6 +169,9 @@ class AssessmentService:
         clear_available_from: bool = False,
         due_at: datetime | None = None,
         clear_due_at: bool = False,
+        max_attempts: int | None = None,
+        clear_max_attempts: bool = False,
+        results_shown: ResultsShown | None = None,
         questions: list[dict] | None = None,
     ) -> Test:
         test = await self._owned_test(test_id, teacher)
@@ -185,6 +197,23 @@ class AssessmentService:
         # A deadline left as it was may well be past by now; only a new one
         # has to be in the future.
         _check_window(test.available_from, test.due_at, new_deadline=moved)
+        if clear_max_attempts:
+            test.max_attempts = None
+        elif max_attempts is not None:
+            test.max_attempts = max_attempts
+        if results_shown is not None:
+            test.results_shown = results_shown.value
+        rule = rule_of(test.results_shown)
+        _check_release(rule, test.max_attempts, test.due_at, template=not test.classrooms)
+        if rule is ResultsShown.on_close:
+            # Homework closes at its own deadline: one without never would.
+            open_ended = await self._assessments.homework_without_deadline(test.id)
+            if open_ended:
+                raise AssessmentError(
+                    f"The homework “{open_ended[0]}” sets this test and has no deadline, "
+                    "so answers shown on closing would never come out. Give the homework "
+                    "a deadline, or choose another time to show answers."
+                )
         if questions is not None:
             test = await self._assessments.replace_questions(
                 test, await self._validate_questions(questions)
@@ -225,6 +254,7 @@ class AssessmentService:
                     is_closed=base.is_closed_at(now),
                     best_score=best,
                     attempts=attempts,
+                    release=_test_release(row, attempts).public(now),
                 )
             )
         return tests
@@ -247,6 +277,8 @@ class AssessmentService:
             raise AssessmentError("This test has closed.")
         if not row.questions:
             raise AssessmentError("That test is no longer available.")
+        used = await self._assessments.test_attempt_count(row.id, _require_uuid(student.id))
+        _check_attempts_left(_test_release(row, used), "test")
         return row
 
     async def test_attempts(
@@ -260,7 +292,13 @@ class AssessmentService:
         return await self._assessments.test_attempts(test.id, student)
 
     async def record_test_attempt(
-        self, test_id: str, student: User, *, score: float, max_score: float
+        self,
+        test_id: str,
+        student: User,
+        *,
+        score: float,
+        max_score: float,
+        review: list[dict] | None = None,
     ) -> None:
         parsed = as_uuid(test_id)
         if parsed is None:
@@ -270,7 +308,40 @@ class AssessmentService:
             student_id=_require_uuid(student.id),
             score=score,
             max_score=max_score,
+            review=review,
         )
+
+    async def my_test_results(self, test_id: str, student: User) -> MyResults:
+        """A student's own attempts at a test sat directly, with their papers.
+
+        Their own answers, so being in one of the test's classes is not asked
+        for once they have sat it: leaving the class does not take them away.
+        """
+        row = await self._assessments.get_test(test_id)
+        if row is None:
+            raise AssessmentError("Test was not found.")
+        rows = await self._assessments.own_test_submissions(row.id, _require_uuid(student.id))
+        if not rows and not await self._member_of(row.classrooms, student):
+            raise AssessmentError("Test was not found.")
+        return _my_results(row.title, rows, _test_release(row, len(rows)))
+
+    async def my_assignment_results(self, assignment_id: str, student: User) -> MyResults:
+        """A student's own attempts at a piece of homework, with their papers
+        (kept for homework that sets a test)."""
+        assignment = await self._assessments.get_assignment(assignment_id)
+        if assignment is None:
+            raise AssessmentError("Homework was not found.")
+        rows = await self._assessments.own_assignment_submissions(
+            assignment.id, _require_uuid(student.id)
+        )
+        if not rows and not await self._member_of(assignment.classrooms, student):
+            raise AssessmentError("Homework was not found.")
+        release = (
+            _homework_release(assignment, assignment.test, len(rows))
+            if assignment.test is not None
+            else None
+        )
+        return _my_results(assignment.title, rows, release)
 
     async def _validate_questions(self, questions: list[dict]) -> list[dict]:
         if not questions:
@@ -428,6 +499,7 @@ class AssessmentService:
                 test_id=test_id,
             )
         )
+        await self._check_homework_closes(fields.get("test_id"), due_at)
         assignment = await self._assessments.create_assignment(rooms, **fields)
         # Loaded explicitly: a lazy load is not allowed on the async session.
         await self._session.refresh(assignment, ["test"])
@@ -490,6 +562,7 @@ class AssessmentService:
         if min_pass_rate is not None:
             _check_pass_mark(min_pass_rate)
             assignment.min_pass_rate = min_pass_rate
+        await self._check_homework_closes(assignment.test_id, assignment.due_at)
         await self._session.flush()
         # The test is a relationship: re-read it, or a changed `test_id` would
         # still carry the old title.
@@ -553,6 +626,20 @@ class AssessmentService:
             "labels": None,
             "test_id": test.id,
         }
+
+    async def _check_homework_closes(
+        self, test_id: uuid.UUID | None, due_at: datetime | None
+    ) -> None:
+        """Homework setting a test that shows answers on closing needs a
+        deadline: that is when it closes."""
+        if test_id is None or due_at is not None:
+            return
+        test = await self._assessments.get_test(str(test_id))
+        if test is not None and rule_of(test.results_shown) is ResultsShown.on_close:
+            raise AssessmentError(
+                "This test shows students their answers when it closes, so the homework "
+                "needs a deadline. Set one, or change when the test shows answers."
+            )
 
     async def _homework_classrooms(
         self, classroom_ids: list[str], teacher: User
@@ -645,15 +732,22 @@ class AssessmentService:
         decks = await self._deck_names(assignments)
 
         result: list[Assignment] = []
+        now = datetime.now(timezone.utc)
         for item in assignments:
             rows = summaries.get(item.id, [])
             mine = next((r for r in rows if r.student_id == user.id), None)
+            release = (
+                _homework_release(item, item.test, mine.attempts if mine else 0).public(now)
+                if not is_teacher and item.test is not None
+                else None
+            )
             result.append(
                 AssessmentRepository.assignment_to_domain(
                     item,
                     deck_title=decks[item.deck_id][0] if item.deck_id in decks else None,
                     deck_public_id=decks[item.deck_id][1] if item.deck_id in decks else None,
                     my_submission=None if is_teacher else mine,
+                    release=release,
                     submissions=rows if is_teacher else None,
                     # Summed over the classes, as for tests: places, not people.
                     class_size=(
@@ -767,6 +861,64 @@ class AssessmentService:
             raise AssessmentError("The test this homework set was deleted, so it can no longer be done.")
         return assignment
 
+    async def assignment_for_start(
+        self, assignment_id: str, student: User
+    ) -> models.Assignment:
+        """Homework a student may begin an attempt at right now.
+
+        Homework that sets a test also follows the test's rules: its limit on
+        attempts, counted for this homework, and, when answers are shown on
+        closing, no starting after the homework's deadline. A late start
+        would come after the answers are out.
+        """
+        assignment = await self.assignment_for_attempt(assignment_id, student)
+        if assignment.kind is not models.AssignmentKind.test or assignment.test is None:
+            return assignment
+        used = await self._assessments.attempt_count(assignment.id, _require_uuid(student.id))
+        release = _homework_release(assignment, assignment.test, used)
+        _check_attempts_left(release, "homework")
+        now = datetime.now(timezone.utc)
+        if (
+            release.rule is ResultsShown.on_close
+            and assignment.due_at is not None
+            and now >= assignment.due_at
+        ):
+            raise AssessmentError(
+                "This homework has closed: its answers are shown after the deadline, "
+                "so it cannot be started late."
+            )
+        return assignment
+
+    async def hand_in_release(
+        self, *, student: User, test_id: str | None, assignment_id: str | None
+    ) -> Release | None:
+        """The rules a paper about to be handed in falls under, checked.
+
+        Refuses a paper over the limit (several started side by side, say)
+        and one handed in after the answers came out. ``None`` for a session
+        that is neither a test nor homework that sets one.
+        """
+        student_id = _require_uuid(student.id)
+        release: Release | None = None
+        if test_id:
+            test = await self._assessments.get_test(test_id)
+            if test is not None:
+                used = await self._assessments.test_attempt_count(test.id, student_id)
+                release = _test_release(test, used)
+        elif assignment_id:
+            assignment = await self._assessments.get_assignment(assignment_id)
+            if assignment is not None and assignment.test is not None:
+                used = await self._assessments.attempt_count(assignment.id, student_id)
+                release = _homework_release(assignment, assignment.test, used)
+        if release is None:
+            return None
+        _check_attempts_left(release, "test")
+        if release.hand_in_closed(datetime.now(timezone.utc)):
+            raise AssessmentError(
+                "This test has closed and its answers are out, so papers can no longer be handed in."
+            )
+        return release
+
     async def load_test_questions(self, test_id: uuid.UUID) -> models.Test:
         test = await self._assessments.get_test(str(test_id))
         if test is None or not test.questions:
@@ -781,6 +933,7 @@ class AssessmentService:
         score: float,
         max_score: float,
         completed_at: datetime | None = None,
+        review: list[dict] | None = None,
     ) -> SubmissionSummary:
         """File one attempt.
 
@@ -800,6 +953,7 @@ class AssessmentService:
             submitted_at=completed_at or now,
             completed_offline=completed_at is not None,
             synced_at=now if completed_at is not None else None,
+            review=review,
         )
         attempts = await self._assessments.attempt_count(
             assignment.id, _require_uuid(student.id)
@@ -816,6 +970,64 @@ class AssessmentService:
             late=submission.late,
             offline=submission.completed_offline,
         )
+
+
+def _check_release(
+    rule: ResultsShown, max_attempts: int | None, due_at: datetime | None, *, template: bool
+) -> None:
+    """When answers are shown has to be a time that comes.
+
+    A template is exempt from needing a deadline: nobody sits it, and the copy
+    made from it is checked when it is saved.
+    """
+    if rule is ResultsShown.after_last_attempt and max_attempts is None:
+        raise AssessmentError(
+            "Answers shown after the last attempt need a limit on attempts. Set one, "
+            "or choose another time to show answers."
+        )
+    if rule is ResultsShown.on_close and due_at is None and not template:
+        raise AssessmentError(
+            "Answers are shown when the test closes, but it has no deadline. Set a "
+            "deadline, or choose another time to show answers."
+        )
+
+
+def _test_release(test: models.Test, attempts: int) -> Release:
+    """A test sat on the Tests tab: it closes at its own deadline."""
+    return Release(rule_of(test.results_shown), test.max_attempts, attempts, test.due_at)
+
+
+def _homework_release(
+    assignment: models.Assignment, test: models.Test, attempts: int
+) -> Release:
+    """A test set as homework: the test's rules, the homework's attempts and deadline."""
+    return Release(rule_of(test.results_shown), test.max_attempts, attempts, assignment.due_at)
+
+
+def _check_attempts_left(release: Release, what: str) -> None:
+    if release.attempts_left == 0:
+        count = release.max_attempts
+        raise AssessmentError(
+            f"You have used all {count} attempt{'s' if count != 1 else ''} at this {what}."
+        )
+
+
+def _my_results(
+    title: str,
+    rows: list[models.TestSubmission] | list[models.AssignmentSubmission],
+    release: Release | None,
+) -> MyResults:
+    """Own attempts, with their papers only once the answers are out."""
+    now = datetime.now(timezone.utc)
+    shown = release is None or release.shown(now)
+    attempts = [attempt_of(item) for item in rows]
+    if not shown:
+        attempts = [attempt.model_copy(update={"questions": []}) for attempt in attempts]
+    return MyResults(
+        title=title,
+        attempts=attempts,
+        release=release.public(now) if release is not None else None,
+    )
 
 
 def _check_pass_mark(rate: float) -> None:

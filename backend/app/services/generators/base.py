@@ -50,6 +50,9 @@ class QuestionOption:
     #: Furigana for an option that is a Japanese word (meaning → word), shown
     #: once the question has been answered.
     segments: list[RubySegment] | None = None
+    #: A teacher's test: why this option is wrong. Server-side only until the
+    #: paper is in (``OptionPublic`` has no such field).
+    note: str = ""
 
 
 @dataclass

@@ -16,6 +16,7 @@ import HomeworkScreen from '../screens/HomeworkScreen';
 import LoginScreen from '../screens/LoginScreen';
 import QuizScreen from '../screens/QuizScreen';
 import ReaderScreen from '../screens/ReaderScreen';
+import ResultsScreen from '../screens/ResultsScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import StatsScreen from '../screens/StatsScreen';
 import TestEditorScreen from '../screens/TestEditorScreen';
@@ -63,6 +64,11 @@ export type RouteParamList = {
   homeworkEditor: { assignmentId?: string; classroomId?: string } | undefined;
   /** Homework and tests, on two tabs — for students and teachers alike. */
   homework: { tab?: 'homework' | 'tests' } | undefined;
+  /**
+   * Your answers to a test you handed in: `testId` for one sat from the Tests
+   * tab, `assignmentId` for homework that sets one.
+   */
+  results: { testId?: string; assignmentId?: string } | undefined;
   /**
    * Statistics. No params: your own (*My progress*). `classroomId`: a class,
    * for its teacher, and with `studentId` one student of it. `testId`: a
@@ -127,6 +133,8 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
     requiresOnline: true,
     roles: ['teacher', 'admin'],
   },
+  // Your handed-in papers, kept on the server; opened from the Homework page.
+  results: { component: ResultsScreen, requiresAuth: true, requiresOnline: true },
   testEditor: {
     component: TestEditorScreen,
     requiresAuth: true,
@@ -224,7 +232,7 @@ export function menuRouteOf(name: RouteName, params?: unknown): RouteName {
   const p = (params ?? {}) as { classroomId?: string; testId?: string };
   if (name === 'stats') return p.testId ? 'homework' : p.classroomId ? 'classes' : 'stats';
   if (name === 'classroom') return 'classes';
-  if (name === 'homeworkEditor' || name === 'testEditor') return 'homework';
+  if (name === 'homeworkEditor' || name === 'testEditor' || name === 'results') return 'homework';
   // New deck (and editing a deck built from others) lives under the deck builder.
   if (name === 'builder') return 'deckEditor';
   return name;

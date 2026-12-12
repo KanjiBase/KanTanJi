@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useI18n } from '../i18n';
@@ -51,11 +51,19 @@ export default function ReadingInput({
   const { t } = useI18n();
   const [raw, setRaw] = useState(value ?? '');
   const [focused, setFocused] = useState(false);
+  /** What this box last reported through `onChange`. */
+  const reported = useRef(value);
 
   // Controlled from outside while a test is being sat: moving between
-  // questions has to put the right text back in the box.
+  // questions has to put the right text back in the box. Only a value from
+  // outside replaces what was typed, though. The box reports the finished kana
+  // (a trailing n already ん), and that report comes straight back as `value`:
+  // taking it would turn the n of "na" into ん before the a is typed.
   useEffect(() => {
-    if (value !== undefined) setRaw(value);
+    if (value !== undefined && value !== reported.current) {
+      reported.current = value;
+      setRaw(value);
+    }
   }, [value]);
 
   const kana = convertRomaji ? romajiToKana(raw) : raw;
@@ -77,7 +85,10 @@ export default function ReadingInput({
           // The field shows kana, so anything the user appends is romaji to
           // convert on the next keystroke.
           setRaw(next);
-          onChange?.(convertRomaji ? romajiToKana(next, { final: true }) : next);
+          if (onChange) {
+            reported.current = convertRomaji ? romajiToKana(next, { final: true }) : next;
+            onChange(reported.current);
+          }
         }}
         onSubmitEditing={submit}
         onFocus={() => setFocused(true)}

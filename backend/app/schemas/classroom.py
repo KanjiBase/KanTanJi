@@ -4,7 +4,14 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
-from app.models.classroom import AnswerType, Assignment, AssignmentKind, Classroom, ClassroomDetail
+from app.models.classroom import (
+    AnswerType,
+    Assignment,
+    AssignmentKind,
+    Classroom,
+    ClassroomDetail,
+    ResultsShown,
+)
 
 
 # --------------------------------------------------------------------------
@@ -42,6 +49,8 @@ class ClassroomDetailResponse(ClassroomDetail):
 class TestOptionInput(BaseModel):
     text: str = Field(min_length=1)
     is_correct: bool = False
+    #: Optional: why this option is wrong, shown to students once they hand in.
+    note: str = Field(default="", max_length=500)
 
 
 class AcceptedAnswerInput(BaseModel):
@@ -122,6 +131,12 @@ class CreateTestRequest(BaseModel):
     available_from: datetime | None = None
     #: After this nobody can start it. ``None``: it never closes.
     due_at: datetime | None = None
+    #: How many times a student may hand it in. ``None``: no limit.
+    max_attempts: int | None = Field(default=None, ge=1, le=100)
+    #: When students may read their papers back. Shown on closing unless the
+    #: teacher says otherwise, which needs a deadline: forgetting one is
+    #: refused, so the teacher is told rather than the answers never coming out.
+    results_shown: ResultsShown = ResultsShown.on_close
     questions: list[TestQuestionInput]
 
 
@@ -143,6 +158,10 @@ class UpdateTestRequest(BaseModel):
     due_at: datetime | None = None
     #: The same for the deadline.
     clear_due_at: bool = False
+    max_attempts: int | None = Field(default=None, ge=1, le=100)
+    #: Set to remove the limit on attempts.
+    clear_max_attempts: bool = False
+    results_shown: ResultsShown | None = None
     questions: list[TestQuestionInput] | None = None
 
 

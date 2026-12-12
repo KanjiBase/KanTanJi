@@ -23,6 +23,8 @@ import type {
   DeckDetail,
   QuizQuestion,
   QuizSession,
+  ResultsRelease,
+  ReviewQuestion,
   SubmissionSummary,
 } from '../types';
 
@@ -131,6 +133,12 @@ export function useQuizSession({
   //-- accumulated one answer at a time.
   const [submissionOverride, setSubmissionOverride] = useState<SubmissionSummary | null>(null);
   const [bambooOverride, setBambooOverride] = useState<number | null>(null);
+  //-- A handed-in test: the paper as it was marked, for the results list.
+  const [review, setReview] = useState<ReviewQuestion[]>([]);
+  //-- Whether that paper may be read yet; when not, the marks come back
+  //-- without the questions, and the score as a total.
+  const [release, setRelease] = useState<ResultsRelease | null>(null);
+  const [scoreOverride, setScoreOverride] = useState<number | null>(null);
   //-- Practice stays on the last question after it is answered, so its right
   //-- answer can be seen; the results follow on "See results".
   const [resultsShown, setResultsShown] = useState(false);
@@ -147,6 +155,9 @@ export function useQuizSession({
     setIsSubmitted(false);
     setSubmissionOverride(null);
     setBambooOverride(null);
+    setReview([]);
+    setRelease(null);
+    setScoreOverride(null);
     setIsQueued(false);
     setResultsShown(false);
 
@@ -208,7 +219,7 @@ export function useQuizSession({
   const result = question ? (results[question.id] ?? null) : null;
 
   const answered = Object.values(results);
-  const score = answered.reduce((total, item) => total + item.score, 0);
+  const score = scoreOverride ?? answered.reduce((total, item) => total + item.score, 0);
   //-- Mistakes cost only what the session earned: the total never goes below 0.
   const totals = settle(answered.map((item) => item.bamboo_awarded));
   const bambooEarned = bambooOverride ?? totals.net;
@@ -293,9 +304,29 @@ export function useQuizSession({
       );
       // Fold the marks into the same shape the practice path produces, so the
       // results screen does not need to know which way the answers arrived.
+      // A test that holds its answers back sends no marks question by
+      // question: each question is then only "handed in", and the score is
+      // the total the server gives.
+      const held = marked.results.length === 0;
+      const marks = held
+        ? session.questions.map((question) => ({
+            question_id: question.id,
+            answer_type: question.answer_type,
+            score: 0,
+            points: question.points ?? 1,
+            is_correct: false,
+            selected_option_id: null,
+            correct_option_id: null,
+            submitted_text: null,
+            expected_text: null,
+            diff: [],
+          }))
+        : marked.results;
+      setScoreOverride(held ? marked.progress.score : null);
+      setRelease(marked.release ?? null);
       setResults(
         Object.fromEntries(
-          marked.results.map((item) => [
+          marks.map((item) => [
             item.question_id,
             {
               ...item,
@@ -309,6 +340,7 @@ export function useQuizSession({
       );
       setSubmissionOverride(marked.submission);
       setBambooOverride(marked.bamboo_awarded);
+      setReview(marked.review ?? []);
       setIsSubmitted(true);
       if (marked.bamboo_balance !== null) syncBalance(marked.bamboo_balance);
     } catch (err) {
@@ -371,6 +403,10 @@ export function useQuizSession({
     draftAnswer,
     submitPaper,
     isSubmitted,
+    /** A handed-in test, question by question, as it was marked. */
+    review,
+    /** Whether that paper may be read yet, and if not, when. */
+    release,
     goTo,
     canGoBack: index > 0,
   };

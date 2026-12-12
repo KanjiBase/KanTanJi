@@ -480,6 +480,44 @@ it exists and when, but cannot start it, and the same after it closes; both gate
 the server, so knowing a test's id is not enough to read the questions early or sit them late.
 Results are recorded against the test, separately from homework submissions.
 
+**After handing in, a student sees the paper**, once the test lets them (see *Attempts and when
+answers are shown* below). Under the score, the finished page lists every question:
+
+- the options as they were shown, which one was picked and which was right;
+- a typed answer compared with the key kana by kana, as practice shows it;
+- what went wrong, in the same mistake kinds as the statistics: a wrong option, voicing marks ゛゜,
+  a small っ, a long vowel, and so on.
+
+The **See your answers** button on the test's card, or on homework that is a test, opens the same
+list later on the **Results** page. It shows every attempt, newest first. Each paper is stored with
+its submission as it was sat, so editing the test afterwards does not change it. Attempts handed in
+before papers were kept show only their score.
+
+**A note on each wrong option.** In the editor, each wrong option of a multiple-choice question has
+an optional note saying why it is wrong (*That is 一日, いちにち.*). Notes are part of the answer key:
+students never see them before handing in, and afterwards they appear under the option in the paper.
+
+**Attempts and when answers are shown.** A test can limit how many times each student may hand it
+in (leave the box empty for no limit). It also chooses when students see their answers:
+
+- **When it closes**, the default. Answers come out 30 minutes after the deadline, so a paper still
+  under way can be handed in first; after those 30 minutes no paper is accepted. This needs a
+  deadline, and saving without one is refused, so a forgotten deadline is noticed instead of the
+  answers never coming out.
+- **After their last attempt.** This needs a limit on attempts.
+- **Right after handing in.** If retakes are allowed, a student can retake it knowing the answers.
+
+The score shows straight away whatever the choice; only the paper waits. The server holds it back
+(neither the marks question by question nor the paper is sent), not just the app.
+
+Homework that sets a test follows the same rules, but counts its own attempts and closes at its
+own deadline. Such homework, for a test that shows answers on closing, needs a deadline and cannot
+be started after it.
+
+Tests from before this keep showing answers straight away if they have no deadline, and show them
+on closing if they have one. A refused save is shown at the top of the editor and again next to
+the Save button.
+
 ### The garden
 
 Every point pays **10 bamboo** (so a half point pays 5). Spend it in the shop on plants, water,

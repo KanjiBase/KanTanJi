@@ -670,6 +670,7 @@ with TestClient(app) as client:
         json={
             "title": "Secret paper",
             "classroom_ids": [classroom["id"]],
+            "results_shown": "after_submit",
             "questions": [{"answer_type": "text", "prompt": "学生", "expected_text": "がくせい"}],
         },
         headers=teacher["auth"],

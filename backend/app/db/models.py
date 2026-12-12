@@ -488,6 +488,15 @@ class Test(Base, TimestampMixin):
     #: The deadline: after it nobody can start the test. An attempt already
     #: under way may still be handed in. NULL means it never closes.
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: How many times a student may hand it in: on the Tests tab, and in each
+    #: piece of homework that sets it, counted separately. NULL: no limit.
+    max_attempts: Mapped[int | None] = mapped_column(Integer)
+    #: When a student may read their paper back (``app.models.classroom.ResultsShown``):
+    #: ``on_close``, ``after_last_attempt`` or ``after_submit``. Plain text
+    #: rather than a database enum; the API accepts only those three.
+    results_shown: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="on_close", server_default="on_close"
+    )
 
     classrooms: Mapped[list["Classroom"]] = relationship(secondary=test_classrooms)
     questions: Mapped[list["TestQuestion"]] = relationship(
@@ -545,6 +554,9 @@ class TestOption(Base):
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     text: Mapped[str] = mapped_column(Text, nullable=False)
     is_correct: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    #: The teacher's note on why this option is wrong, shown to a student once
+    #: the paper is in. Empty when there is none.
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
 
     question: Mapped[TestQuestion] = relationship(back_populates="options")
 
@@ -572,6 +584,12 @@ class TestSubmission(Base):
     max_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     submitted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    #: The paper as it was sat and marked (``app.services.test_review``), so the
+    #: student can read it back. A copy, not a link: editing a test rewrites its
+    #: questions. Empty for attempts made before it was kept.
+    review: Mapped[list[dict]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
     )
 
     student: Mapped[User] = relationship(lazy="joined")
@@ -673,6 +691,11 @@ class AssignmentSubmission(Base):
     completed_offline: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     #: When the server actually received an offline attempt. Null for online ones.
     synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: Homework that sets a test: the paper as it was sat and marked, like
+    #: ``TestSubmission.review``. Empty for deck homework.
+    review: Mapped[list[dict]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
 
     assignment: Mapped[Assignment] = relationship(back_populates="submissions")
     student: Mapped[User] = relationship(lazy="joined")

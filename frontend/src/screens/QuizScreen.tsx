@@ -11,6 +11,8 @@ import KanaDiff from '../components/KanaDiff';
 import KanjiBaseLink from '../components/KanjiBaseLink';
 import ProgressBar from '../components/ProgressBar';
 import ReadingInput from '../components/ReadingInput';
+import { releaseNote } from '../components/TestCards';
+import TestReview from '../components/TestReview';
 import Ruby from '../components/Ruby';
 import Screen from '../components/Screen';
 import { chestName } from '../api/garden';
@@ -176,8 +178,13 @@ export default function QuizScreen({
     //-- this practice syncs, by the same rule.
     const practiceChest = isAuthenticated && quiz.isQueued && !quiz.isTest ? gardenRules.practice_chest : null;
     const earnedChest = practiceChest ? earnsPracticeChest(quiz.score, max, gardenRules) : false;
+    //-- A handed-in test: the paper follows the score on the same page, and
+    //-- the results page shows it again later. A test may hold it back (until
+    //-- it closes, or the last attempt): then this says when it will come.
+    const paper = quiz.isTest ? quiz.review : [];
+    const waiting = quiz.isTest ? releaseNote(quiz.release, t, language) : null;
     return (
-      <Screen centerContent>
+      <Screen centerContent={paper.length === 0}>
         <Card>
           <View style={styles.resultBody}>
             <Text style={[styles.eyebrow, { color: palette.primary }]}>{t('quiz.finished')}</Text>
@@ -321,6 +328,13 @@ export default function QuizScreen({
             </View>
           </View>
         </Card>
+        {waiting ? <Banner>{waiting}</Banner> : null}
+        {paper.length > 0 ? (
+          <View style={styles.paper}>
+            <Text style={[styles.paperTitle, { color: palette.text }]}>{t('results.listTitle')}</Text>
+            <TestReview questions={paper} />
+          </View>
+        ) : null}
       </Screen>
     );
   }
@@ -731,6 +745,8 @@ export default function QuizScreen({
 }
 
 const styles = StyleSheet.create({
+  paper: { gap: spacing.md },
+  paperTitle: { fontSize: 20, fontWeight: '700' },
   // Stands in for the page column, so the sections keep their spacing.
   tapArea: { gap: spacing.xl },
   centered: {
