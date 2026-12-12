@@ -43,6 +43,8 @@ export type RouteParamList = {
         maxLevel?: number;
         /** Only words with one of these tags (missing = any word). */
         labels?: string[];
+        /** Meaning → word, written: a word with kanji counts only typed with them. */
+        requireKanji?: boolean;
       }
     | undefined;
   reader: undefined;

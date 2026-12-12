@@ -66,8 +66,15 @@ export const en = {
   'home.pickWords': 'Pick the words',
   'home.writeWords': 'Write the words',
   'practice.modeWriteWord': 'Write the word',
-  'practice.modeWriteWordHint': 'See a meaning, type the word in kana. “a little” → ちょっと',
+  'practice.modeWriteWordHint': 'See a meaning, type the word: in kana, or with its kanji if you ask for them. “a little” → ちょっと',
+  'practice.kanaAccepted': 'Kana is fine',
+  'practice.kanjiRequired': 'Kanji required',
+  'practice.kanaAcceptedHint': 'A word with kanji counts typed in kana or with its kanji. 一年生 → いちねんせい or 一年生',
+  'practice.kanjiRequiredHint':
+    'A word with kanji counts only written with them, through a Japanese keyboard. Words written without kanji are typed in kana as usual. 一年生 → 一年生',
   'quiz.writeWord': 'Write the word for this',
+  'quiz.writeWordKanji': 'Write the word for this, with its kanji',
+  'quiz.kanjiPlaceholder': 'type the word with kanji…',
   'decks.kanaGroup': 'Words written without kanji',
   'home.readerTitle': 'Read anything',
   'home.readerBody':

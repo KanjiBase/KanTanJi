@@ -30,6 +30,8 @@ type Props = {
    * typed straight away without a tap or click first.
    */
   autoFocus?: boolean;
+  /** Replaces the usual "type the reading…" (meaning → word with kanji asked for). */
+  placeholder?: string;
 };
 
 /**
@@ -46,6 +48,7 @@ export default function ReadingInput({
   hideSubmit = false,
   convertRomaji = true,
   autoFocus = false,
+  placeholder,
 }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
@@ -100,7 +103,7 @@ export default function ReadingInput({
         autoComplete="off"
         spellCheck={false}
         returnKeyType="done"
-        placeholder={convertRomaji ? t('quiz.typePlaceholder') : t('quiz.answerPlaceholder')}
+        placeholder={placeholder ?? (convertRomaji ? t('quiz.typePlaceholder') : t('quiz.answerPlaceholder'))}
         placeholderTextColor={palette.textMuted}
         accessibilityLabel={convertRomaji ? 'Reading in hiragana' : 'Answer'}
         style={[

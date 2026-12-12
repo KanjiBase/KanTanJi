@@ -8,7 +8,7 @@ import {
   type AnswerKey,
   type PoolOptions,
 } from './generators';
-import { gradeAgainstForms, normaliseReading } from './kana';
+import { containsKanji, gradeAgainstForms, normaliseReading } from './kana';
 import { readingsShown } from './readings';
 import { settle, step, type PayoutRules, type PayoutState } from './payout';
 
@@ -46,6 +46,8 @@ type LocalState = {
   mode: string;
   assignmentId: string | null;
   pool: PoolOptions;
+  /** Meaning → word, written: a word with kanji counts only typed with them. */
+  requireKanji: boolean;
   /** What each answer pays, fixed when the session is built. */
   payout: PayoutRules | null;
   /** Right and wrong answers in a row so far. */
@@ -85,6 +87,11 @@ export type LocalSessionOptions = PoolOptions & {
    * out — a guest, who has no wallet — nothing is shown as paid or taken.
    */
   payout?: PayoutRules | null;
+  /**
+   * Meaning → word, written: a word written with kanji must be typed with
+   * them, its reading no longer counts. Words without kanji are unaffected.
+   */
+  requireKanji?: boolean;
 };
 
 export function buildOfflineSession(
@@ -100,13 +107,14 @@ export function buildOfflineSession(
     language: options.language ?? null,
     labels: options.labels && options.labels.length > 0 ? options.labels : null,
   };
+  const requireKanji = mode === 'imi_to_reading' && Boolean(options.requireKanji);
   const generated =
     mode === 'tango_to_reading'
       ? tangoToReading(deck, questionCount, pool)
       : mode === 'imi_to_tango'
         ? imiToTango(deck, questionCount, choiceCount, pool)
         : mode === 'imi_to_reading'
-          ? imiToReading(deck, questionCount, pool)
+          ? imiToReading(deck, questionCount, pool, requireKanji)
           : tangoToImi(deck, questionCount, choiceCount, pool);
 
   if (generated.questions.length === 0) {
@@ -132,6 +140,7 @@ export function buildOfflineSession(
       mode,
       assignmentId: options.assignmentId ?? null,
       pool,
+      requireKanji,
       payout: options.payout ?? null,
       run: { combo: 0, misses: 0 },
       paid: new Map(),
@@ -240,6 +249,15 @@ export function gradeOffline(
     // the empty string is "one edit away" and would otherwise earn half a
     // point. The server scores it 0, and the preview must agree.
     credit = typed ? graded.credit : 0;
+    // With kanji asked for, an answer with none is not "one character off"
+    // (め for 目): unless it is an accepted form outright, it earns nothing,
+    // and the answer shown is the word as written rather than a synonym.
+    if (key.kanjiOnly && credit < 1 && !containsKanji(typed)) {
+      credit = 0;
+      const model = gradeAgainstForms(raw, [key.expectedText ?? '']);
+      diff = model.cells;
+      expectedText = model.comparedWith;
+    }
     state.raw.set(questionId, { vocab_id: key.vocabId, text: 'text' in input ? input.text : '' });
   }
 
@@ -299,6 +317,8 @@ export function finishedOperation(sessionId: string): Record<string, unknown> | 
     max_level: state.pool.maxLevel,
     labels: state.pool.labels ?? null,
     meaning_language: state.pool.language,
+    // Only when asked for, so the server grades the same forms the device did.
+    ...(state.requireKanji ? { require_kanji: true } : {}),
     started_at: state.startedAt,
     completed_at: state.completedAt,
     // Minutes east of UTC when it was finished, so the streak counts the

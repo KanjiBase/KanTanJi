@@ -63,8 +63,15 @@ export const cs: Dictionary = {
   'home.pickWords': 'Vybírat slova',
   'home.writeWords': 'Psát slova',
   'practice.modeWriteWord': 'Napsat slovo',
-  'practice.modeWriteWordHint': 'Vidíte význam, napíšete slovo v kaně. „trochu“ → ちょっと',
+  'practice.modeWriteWordHint': 'Vidíte význam, napíšete slovo: v kaně, nebo s kandži, pokud si je vyžádáte. „trochu“ → ちょっと',
+  'practice.kanaAccepted': 'Stačí kana',
+  'practice.kanjiRequired': 'Vyžadovat kandži',
+  'practice.kanaAcceptedHint': 'Slovo s kandži se počítá napsané v kaně i s kandži. 一年生 → いちねんせい nebo 一年生',
+  'practice.kanjiRequiredHint':
+    'Slovo s kandži se počítá jen napsané s nimi, přes japonskou klávesnici. Slova psaná bez kandži píšete v kaně jako obvykle. 一年生 → 一年生',
   'quiz.writeWord': 'Napište slovo s tímto významem',
+  'quiz.writeWordKanji': 'Napište slovo s tímto významem i s kandži',
+  'quiz.kanjiPlaceholder': 'napište slovo s kandži…',
   'decks.kanaGroup': 'Slova psaná bez kandži',
   'home.readerTitle': 'Čtěte cokoliv',
   'home.readerBody':

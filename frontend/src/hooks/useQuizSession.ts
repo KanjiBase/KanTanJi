@@ -50,6 +50,8 @@ export type UseQuizSessionOptions = {
   maxLevel?: number;
   /** Only words with one of these tags (missing = any word). */
   labels?: string[];
+  /** Meaning → word, written: a word with kanji counts only typed with them. */
+  requireKanji?: boolean;
 };
 
 /**
@@ -100,6 +102,7 @@ export function useQuizSession({
   lessonKeys,
   maxLevel,
   labels,
+  requireKanji = false,
 }: UseQuizSessionOptions) {
   const { syncBalance, rules } = useGarden();
   const { isAuthenticated } = useAuth();
@@ -182,6 +185,7 @@ export function useQuizSession({
           maxLevel: maxLevel ?? null,
           labels: labelKey ? labelKey.split('\t') : null,
           language: meaningLanguage,
+          requireKanji,
         });
         setSession(built);
         setStatus('ready');
@@ -208,6 +212,7 @@ export function useQuizSession({
     lessonKey,
     maxLevel,
     labelKey,
+    requireKanji,
     meaningLanguage,
     attempt,
     isAuthenticated,

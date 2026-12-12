@@ -40,7 +40,7 @@ for now.
 | **Word → meaning** | 一年生 (with furigana) | pick 1 of 4 meanings | 1 point |
 | **Word → reading** | 一年生 (no furigana) | type いちねんせい — for 十分, either じゅっぷん or じゅうぶん | 1 point, or **½ point if you are one character off** |
 | **Meaning → word** (*Pick the word*) | “student prvního ročníku, prvák” | pick 1 of 4 words, without furigana until you answer (or switch it on) | 1 point |
-| **Meaning → word, written** (*Write the word*) | “trochu” | type ちょっと — or the kanji spelling, or a word meaning the same | 1 point, or **½ if one character off** |
+| **Meaning → word, written** (*Write the word*) | “trochu” | type ちょっと — or the kanji spelling, or a word meaning the same; with *Kanji required*, 学生 rather than がくせい | 1 point, or **½ if one character off** |
 
 **Typed answers tell the two scripts apart.** Hiragana typed for katakana, or the other way round,
 is a mistake (*wrong kana* in the statistics): てれび for テレビ scores nothing, and one kana in the
@@ -48,6 +48,14 @@ other script is one character off. The answer box turns romaji into hiragana, an
 capitals into katakana (`TEREBI` → テレビ), so no Japanese keyboard is needed. A word with an
 optional part, **(お)水**, is right both with it and without it (おみず or みず). After *Write the
 word*, the word asked for is always shown with its furigana.
+
+**Kanji required.** Under *Write the word* the Practise page has a switch: *Kana is fine* (the
+default) or *Kanji required*. With kanji required, a word that has kanji must be typed with them:
+学生, not がくせい. A synonym counts only in its kanji spelling, an answer typed without any kanji
+scores nothing even when it is one kana off (め for 目), and an answer one kanji off is still worth
+½. Words written without kanji (ちょっと, テレビ) are asked and graded exactly as before. The finished
+session tells the server (`require_kanji` in `practice.finished`), which grades it the same way.
+Homework does not offer the switch.
 
 **A word written the same as another entry** of the deck, such as 十分 (じゅっぷん “ten minutes”,
 じゅうぶん “enough”), is right read either way in *Word → reading*, where only the word is shown.
@@ -76,6 +84,14 @@ opens its record in KanjiBase in a new tab, to look at it or correct it.
 Typed answers are aligned against the correct reading, so the exact characters you got wrong are
 highlighted — and so are the ones you left out. You can type romaji (`ichinensei`) and it is
 transliterated to kana as you go, so no Japanese IME is needed.
+
+**The Practise page remembers your last choice, on this device only:** the exercise, the deck and
+where it came from, the kanji switch, and for each deck the lessons and tags you picked last (for
+the 40 decks used most recently). They are filled in the next time until you change them. The
+choice is kept per account, and once for the guest, in the device's storage
+(`@kantanji/practiceChoice/…`, see `src/lib/practiceChoice.ts`); nothing is sent to the server, so
+another device starts from the defaults. A remembered lesson or tag the deck no longer has is
+dropped, and a remembered deck that is gone falls back to the first deck that can be practised.
 
 ### Reader
 

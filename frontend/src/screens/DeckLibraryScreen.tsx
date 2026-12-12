@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../api/client';
@@ -19,6 +19,7 @@ import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n, type TranslationKey } from '../i18n';
+import { loadPracticeChoice, savePracticeChoice, type DeckChoice, type PracticeChoice } from '../lib/practiceChoice';
 import { countTags } from '../lib/tags';
 import { deckVocab } from '../offline/generators';
 import { cachedDeckList, downloadedDeckIds, getOfflineDeck } from '../offline/cache';
@@ -70,13 +71,18 @@ function sourceOf(deck: DeckMeta): Exclude<Source, 'all'> {
  * Pick an exercise, pick a deck, press start. The exercise comes first because
  * there are only a few of them, while the deck list can be long enough to need
  * its search box and filter.
+ *
+ * What was picked last — the exercise, the deck, the filter, each deck's
+ * lessons and tags, the kanji switch — is remembered on the device
+ * (`practiceChoice.ts`) and chosen again next time, until it is changed.
  */
 export default function DeckLibraryScreen() {
   const { palette } = useTheme();
   const { t, meaningLanguage } = useI18n();
   const { isWide } = useResponsive();
   const { navigate } = useNavigation();
-  const { isAuthenticated, isGuest } = useAuth();
+  const { isAuthenticated, isGuest, user, isRestoring } = useAuth();
+  const userId = user?.id ?? null;
   const { rules: gardenRules } = useGarden();
   //-- How practice pays, from the server's rules: shown to those it pays.
   const comboHint = (() => {
@@ -96,6 +102,9 @@ export default function DeckLibraryScreen() {
   const { version } = useSync();
 
   const [decks, setDecks] = useState<DeckMeta[] | null>(null);
+  //-- Whether the server has answered (or could not be reached): until then
+  //-- the list is the device's copy, which may not have the newest decks yet.
+  const [listAnswered, setListAnswered] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [selected, setSelected] = useState<string | null>(null);
@@ -112,6 +121,45 @@ export default function DeckLibraryScreen() {
   const [chosenTags, setChosenTags] = useState<string[]>([]);
   //-- `readable`: only words whose every kanji is already taught at that point.
   const [words, setWords] = useState<'all' | 'readable'>('all');
+  //-- Meaning → word, written: whether a word with kanji must be typed with them.
+  const [requireKanji, setRequireKanji] = useState(false);
+
+  //-- The last choice, as this device remembers it; nothing is chosen for the
+  //-- learner until it has been read. Changed only by the learner's own picks.
+  //-- Read once the saved session is restored: before that a signed-in learner
+  //-- looks like a guest, and the guest's choice would be applied instead.
+  const remembered = useRef<PracticeChoice>({});
+  const [choiceRead, setChoiceRead] = useState(false);
+  useEffect(() => {
+    if (isRestoring) return;
+    let cancelled = false;
+    setChoiceRead(false);
+    void loadPracticeChoice(userId).then((choice) => {
+      if (cancelled) return;
+      remembered.current = choice;
+      if (choice.mode && MODES.some((item) => item.key === choice.mode)) setMode(choice.mode);
+      if (choice.source && SOURCES.some((item) => item.value === choice.source)) {
+        setSource(choice.source as Source);
+      }
+      setRequireKanji(choice.requireKanji === true);
+      setChoiceRead(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, isRestoring]);
+  const remember = useCallback(
+    (patch: Partial<PracticeChoice>) => {
+      remembered.current = { ...remembered.current, ...patch };
+      savePracticeChoice(userId, remembered.current);
+    },
+    [userId],
+  );
+  const rememberDeck = (deckId: string | null, patch: Omit<DeckChoice, 'at'>) => {
+    if (!deckId) return;
+    const decks = remembered.current.decks ?? {};
+    remember({ decks: { ...decks, [deckId]: { ...decks[deckId], ...patch, at: Date.now() } } });
+  };
 
   //-- Which decks have a copy on this device. Every sync downloads every deck
   //-- in the list, so this is "all of them" once the first sync has run.
@@ -126,34 +174,50 @@ export default function DeckLibraryScreen() {
   }, [refreshSaved, version]);
 
   // The list on the device first, so the page renders at once, offline or not…
+  // Both wait for the saved session: before it is restored the device's copy
+  // and the server's answer would be a signed-out visitor's, without the
+  // learner's own decks.
   useEffect(() => {
+    if (isRestoring) return;
     void cachedDeckList().then((list) => {
       if (!list) return;
       setDecks((current) => current ?? list);
-      setSelected((current) => current ?? list[0]?.id ?? null);
     });
-  }, []);
+  }, [isRestoring, userId]);
 
   // …then the server's, which also writes it through for next time.
   useEffect(() => {
+    if (isRestoring) return;
     const controller = new AbortController();
     listDecks(controller.signal)
       .then((list) => {
         setDecks(list);
-        // Pre-select the first deck so a one-tap start is possible; offline that
-        // has to be a deck actually on the device.
-        setSelected((current) => current ?? list[0]?.id ?? null);
+        setListAnswered(true);
       })
       .catch((err) => {
         if (err?.name === 'AbortError') return;
+        setListAnswered(true);
         setError(err instanceof ApiError ? err.message : t('practice.loadFailed'));
       });
     return () => controller.abort();
-  }, [t, version]);
+  }, [t, version, isRestoring, userId]);
 
   // Offline, only decks saved to the device can be practised, so the pre-selected
   // deck may not be a usable one.
   const usable = (deckId: string) => isOnline || savedIds.has(deckId);
+  // Pre-select a deck so a one-tap start is possible: the one picked last, if
+  // it is still there, else the first. Offline it has to be one on the device.
+  // A deck the device's copy of the list does not have yet may be newer than
+  // it: the server's answer is waited for before falling back to the first.
+  useEffect(() => {
+    if (!choiceRead || !decks || selected !== null) return;
+    const last = remembered.current.deckId;
+    const lastDeck = decks.find((item) => item.id === last);
+    if (last && !lastDeck && !listAnswered) return;
+    const deck = (lastDeck && usable(lastDeck.id) ? lastDeck : null) ?? decks.find((item) => usable(item.id));
+    if (deck) setSelected(deck.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [choiceRead, decks, selected, isOnline, savedIds, listAnswered]);
   useEffect(() => {
     if (selected !== null && !usable(selected)) {
       setSelected(decks?.find((deck) => savedIds.has(deck.id))?.id ?? null);
@@ -186,11 +250,26 @@ export default function DeckLibraryScreen() {
   // ETag. A copy from before the deck was edited — lessons or tags added in
   // the deck editor, a KanjiBase release — would otherwise hide them until
   // the next full sync.
+  //
+  // The lessons and tags last picked in this deck come back with it, kept to
+  // those the copy at hand still has: the device's first, then the server's
+  // (which may have lessons or tags the device's copy does not yet).
   useEffect(() => {
-    setChosenLessons([]);
     setLessons([]);
-    setChosenTags([]);
     setDeckDetail(null);
+    const restore = (deck: DeckDetail | null) => {
+      const last = selected ? remembered.current.decks?.[selected] : undefined;
+      if (!deck) {
+        setChosenLessons(last?.lessons ?? []);
+        setChosenTags(last?.tags ?? []);
+        return;
+      }
+      const keys = new Set((deck.lessons ?? []).map((lesson) => lesson.key));
+      const labels = new Set(deck.entries.flatMap((entry) => entry.vocab.flatMap((item) => item.labels ?? [])));
+      setChosenLessons((last?.lessons ?? []).filter((key) => keys.has(key)));
+      setChosenTags((last?.tags ?? []).filter((tag) => labels.has(tag)));
+    };
+    restore(null);
     if (!selected) return;
     let cancelled = false;
     (async () => {
@@ -200,14 +279,13 @@ export default function DeckLibraryScreen() {
         if (local) {
           setLessons(local.lessons ?? []);
           setDeckDetail(local);
+          restore(local);
         }
         const deck = await fetchDeck(selected);
         if (cancelled || deck === local) return;
         setLessons(deck.lessons ?? []);
         setDeckDetail(deck);
-        // A lesson picked from the old copy that the deck no longer has.
-        const keys = new Set((deck.lessons ?? []).map((lesson) => lesson.key));
-        setChosenLessons((current) => current.filter((key) => keys.has(key)));
+        restore(deck);
       } catch {
         // No lessons or tags to offer; the whole deck can still be practised.
       }
@@ -230,6 +308,7 @@ export default function DeckLibraryScreen() {
       lessonKeys: chosenLessons.length > 0 ? chosenLessons : undefined,
       maxLevel: words === 'readable' && isCourse ? 0 : undefined,
       labels: chosenTags.length > 0 ? chosenTags : undefined,
+      requireKanji: mode === 'imi_to_reading' && requireKanji ? true : undefined,
     });
   };
 
@@ -277,7 +356,10 @@ export default function DeckLibraryScreen() {
                 key={item.key}
                 accessibilityRole="radio"
                 accessibilityState={{ selected: active }}
-                onPress={() => setMode(item.key)}
+                onPress={() => {
+                  setMode(item.key);
+                  remember({ mode: item.key });
+                }}
                 style={({ hovered }: any) => [
                   styles.modeRow,
                   {
@@ -301,6 +383,25 @@ export default function DeckLibraryScreen() {
             );
           })}
         </View>
+        {/* Meaning → word, written: kana, or the kanji a word is written with. */}
+        {mode === 'imi_to_reading' ? (
+          <View style={styles.writeChoice}>
+            <OptionRow<'kana' | 'kanji'>
+              selected={requireKanji ? 'kanji' : 'kana'}
+              onSelect={(value) => {
+                setRequireKanji(value === 'kanji');
+                remember({ requireKanji: value === 'kanji' });
+              }}
+              choices={[
+                { value: 'kana', label: t('practice.kanaAccepted') },
+                { value: 'kanji', label: t('practice.kanjiRequired') },
+              ]}
+            />
+            <Text style={[styles.deckMeta, { color: palette.textMuted }]}>
+              {requireKanji ? t('practice.kanjiRequiredHint') : t('practice.kanaAcceptedHint')}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
       {/* 2 — the deck */}
@@ -338,7 +439,10 @@ export default function DeckLibraryScreen() {
               <OptionRow<Source>
                 size="sm"
                 selected={inSource}
-                onSelect={setSource}
+                onSelect={(value) => {
+                  setSource(value);
+                  remember({ source: value });
+                }}
                 choices={sourceChoices.map((item) => ({
                   value: item.value,
                   label: `${t(item.labelKey)} · ${counts[item.value]}`,
@@ -379,7 +483,10 @@ export default function DeckLibraryScreen() {
                     accessibilityRole="radio"
                     accessibilityState={{ selected: active, disabled: !available }}
                     disabled={!available}
-                    onPress={() => setSelected(deck.id)}
+                    onPress={() => {
+                      setSelected(deck.id);
+                      remember({ deckId: deck.id });
+                    }}
                     style={styles.deckSelect}
                   >
                     <View style={styles.deckHead}>
@@ -447,7 +554,14 @@ export default function DeckLibraryScreen() {
           </Text>
           {/* Names only: a lesson can hold a hundred kanji, which come up
               in a tooltip on hover (or a long press). */}
-          <LessonPicker lessons={lessons} selected={chosenLessons} onChange={setChosenLessons} />
+          <LessonPicker
+            lessons={lessons}
+            selected={chosenLessons}
+            onChange={(next) => {
+              setChosenLessons(next);
+              rememberDeck(selected, { lessons: next });
+            }}
+          />
           {isCourse && SHOW_READABLE_CHOICE ? (
             <>
               <OptionRow<'all' | 'readable'>
@@ -470,7 +584,14 @@ export default function DeckLibraryScreen() {
       {hasTags ? (
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('tags.chooseTags')}</Text>
-          <TagPicker tags={tags} selected={chosenTags} onChange={setChosenTags} />
+          <TagPicker
+            tags={tags}
+            selected={chosenTags}
+            onChange={(next) => {
+              setChosenTags(next);
+              rememberDeck(selected, { tags: next });
+            }}
+          />
           <Text style={[styles.deckMeta, { color: palette.textMuted }]}>
             {chosenTags.length ? t('tags.someHint') : t('tags.anyHint')}
           </Text>
@@ -484,7 +605,10 @@ export default function DeckLibraryScreen() {
             {selectedDeck
               ? t('practice.startOn', {
                   deck: selectedDeck.title,
-                  mode: t(selectedMode.labelKey),
+                  mode:
+                    mode === 'imi_to_reading' && requireKanji
+                      ? `${t(selectedMode.labelKey)} · ${t('practice.kanjiRequired')}`
+                      : t(selectedMode.labelKey),
                 })
               : t('practice.pickFirst')}
           </Text>
@@ -527,6 +651,7 @@ function Tag({ label, tone }: { label: string; tone: 'primary' | 'success' | 'mu
 
 const styles = StyleSheet.create({
   section: { gap: spacing.md },
+  writeChoice: { gap: spacing.xs },
   sectionTitle: { fontSize: 20, fontWeight: '700' },
   sectionHead: {
     flexDirection: 'row',

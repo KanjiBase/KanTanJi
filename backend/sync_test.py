@@ -365,6 +365,26 @@ with TestClient(app) as client:
     assert result["status"] == "applied", result
     assert (result["score"], result["max_score"]) == (2.5, 5.0), result
 
+    # The same answers with kanji asked for: only the one typed with its kanji
+    # counts. The reading earns nothing, and neither does the reading one kana
+    # short, which would otherwise be half.
+    result = sync(
+        student,
+        [
+            op(
+                "practice.finished",
+                deck_id=DECK,
+                mode="imi_to_reading",
+                completed_at=now().isoformat(),
+                require_kanji=True,
+                answers=answers,
+            )
+        ],
+    )["results"][0]
+    assert result["status"] == "applied", result
+    assert (result["score"], result["max_score"]) == (1.0, 5.0), result
+    print("kanji asked for: only the answer typed with its kanji counts (1/5)")
+
     # Words with no kanji, in a deck of one's own: a synonym is right, and a
     # katakana word must be typed in katakana.
     kana_deck = client.post(
@@ -410,6 +430,26 @@ with TestClient(app) as client:
     )["results"][0]
     assert result["status"] == "applied" and (result["score"], result["max_score"]) == (1.5, 3.0), result
     print("kana words: a synonym is right; a katakana word in hiragana is wrong; one kana short is half")
+    # Asking for kanji changes nothing for words written without them.
+    result = sync(
+        student,
+        [
+            op(
+                "practice.finished",
+                deck_id=kana_deck["id"],
+                mode="imi_to_reading",
+                completed_at=now().isoformat(),
+                require_kanji=True,
+                answers=[
+                    {"vocab_id": kana_items["ちょっと"]["id"], "text": "すこし"},
+                    {"vocab_id": kana_items["テレビ"]["id"], "text": "てれび"},
+                    {"vocab_id": kana_items["すこし"]["id"], "text": "すこ"},
+                ],
+            )
+        ],
+    )["results"][0]
+    assert result["status"] == "applied" and (result["score"], result["max_score"]) == (1.5, 3.0), result
+    print("kana words with kanji asked for: graded the same")
     for mode, answer in [
         ("imi_to_tango", {"chosen_word": "ちょっと"}),
         ("tango_to_imi", {"chosen_meaning": "trochu, chvilku"}),

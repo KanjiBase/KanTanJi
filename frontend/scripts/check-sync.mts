@@ -42,6 +42,11 @@ function uuid(): string {
 }
 
 const MODES = ['tango_to_imi', 'tango_to_reading', 'imi_to_tango', 'imi_to_reading'];
+/** Every exercise, then meaning -> word, written, again with kanji asked for. */
+const PLAYS = [
+  ...MODES.map((mode) => ({ mode, requireKanji: false })),
+  { mode: 'imi_to_reading', requireKanji: true },
+];
 const isTyped = (mode: string) => mode === 'tango_to_reading' || mode === 'imi_to_reading';
 
 /**
@@ -73,11 +78,11 @@ async function main(): Promise<void> {
   let rounds = 0;
   const playRounds = async (playDeck: DeckDetail, label: string) => {
     const playVocab = new Map(playDeck.entries.flatMap((entry) => entry.vocab).map((item) => [item.id, item]));
-    for (const mode of MODES) {
-      console.log(`--- ${mode}${label} ---`);
+    for (const { mode, requireKanji } of PLAYS) {
+      console.log(`--- ${mode}${requireKanji ? ', kanji required' : ''}${label} ---`);
       // The fourth round is all right answers: a combo through every tier.
       for (let round = 0; round < 4; round += 1) {
-        const session = buildOfflineSession(playDeck, mode, 12, 4, { payout });
+        const session = buildOfflineSession(playDeck, mode, 12, 4, { payout, requireKanji });
         let shownBamboo = 0;
         let shownScore = 0;
 
@@ -87,7 +92,8 @@ async function main(): Promise<void> {
           // A spread of answers: right, wrong, and — when typing — one kana off,
           // in katakana, or left empty; writing a word, also its kanji. Varies
           // by round so the mix changes.
-          const pick = round === 3 ? 0 : (index + round) % 5;
+          // With kanji asked for, the all-right round types every word as written.
+          const pick = round === 3 ? (requireKanji ? 3 : 0) : (index + round) % 5;
           let result;
           if (!isTyped(mode)) {
             // Word -> meaning offers meanings; meaning -> word offers words.

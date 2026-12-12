@@ -52,6 +52,8 @@ type Props = {
   lessonKeys?: string[];
   maxLevel?: number;
   labels?: string[];
+  /** Meaning → word, written: a word with kanji counts only typed with them. */
+  requireKanji?: boolean;
 };
 
 export default function QuizScreen({
@@ -63,6 +65,7 @@ export default function QuizScreen({
   lessonKeys,
   maxLevel,
   labels,
+  requireKanji = false,
 }: Props) {
   const { palette } = useTheme();
   const { t, language } = useI18n();
@@ -93,6 +96,7 @@ export default function QuizScreen({
     lessonKeys,
     maxLevel,
     labels,
+    requireKanji,
   });
   const isHomework = Boolean(assignmentId ?? quiz.session?.assignment_id);
   const [confirmingSubmit, setConfirmingSubmit] = useState(false);
@@ -457,7 +461,9 @@ export default function QuizScreen({
                 isTest
                 ? t('quiz.typeAnswer')
                 : askedMeaning
-                  ? t('quiz.writeWord')
+                  ? requireKanji
+                    ? t('quiz.writeWordKanji')
+                    : t('quiz.writeWord')
                   : t('quiz.writeReading')
               : askedMeaning
                 ? t('quiz.whichWord')
@@ -510,6 +516,7 @@ export default function QuizScreen({
             onSubmit={isTest ? () => undefined : quiz.answerText}
             hideSubmit={isTest}
             convertRomaji={question.typed_input !== 'text'}
+            placeholder={requireKanji && askedMeaning ? t('quiz.kanjiPlaceholder') : undefined}
             submitting={quiz.isSubmitting}
           />
         )

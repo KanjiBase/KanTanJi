@@ -60,7 +60,7 @@ from app.services.garden_service import GardenError, GardenService
 from app.services.generators import FULL_CREDIT
 from app.services.practice_payout import session_payout
 from app.services.generators.base import GeneratorContext, usable_vocab
-from app.services.generators.imi_to_reading import accepted_forms, written_word_pool
+from app.services.generators.imi_to_reading import accepted_forms, written_model, written_word_pool
 from app.services.generators.imi_to_tango import meaning_to_word_pool
 from app.services.kana import contains_kanji, is_typable_reading, normalise_reading
 from app.services.stats_recorder import GradedAnswer, StatsRecorder
@@ -223,6 +223,7 @@ class SyncService:
                 chosen_word=answer.chosen_word,
                 pool=list(pool.values()),
                 vocab=deck.vocab,
+                require_kanji=op.require_kanji,
             )
             graded.append(GradedAnswer(answer, item, credit, compared_with))
         credits = [entry.credit for entry in graded]
@@ -363,26 +364,45 @@ def _grade(
     chosen_word: str | None = None,
     pool: list[VocabItem] | None = None,
     vocab: list[VocabItem] | None = None,
+    require_kanji: bool = False,
 ) -> tuple[float, str | None]:
     """The credit for one answer, and the form a typed answer was compared
     with (``None`` for a choice) — which the statistics need to tell what kind
     of mistake it was.
 
     ``pool`` is what the exercise could ask, ``vocab`` the whole deck: word →
-    reading accepts the reading of any entry written the same."""
+    reading accepts the reading of any entry written the same. ``require_kanji``
+    is meaning → word, written, with a word's kanji asked for."""
     # A reading with an optional part, (お)みず, is right with it and without;
     # the full form is the model.
     model, _ = reading_answers(item.reading)
     if mode == "imi_to_reading":
         # The word written in kana: its reading, its kanji, or a word meaning
-        # the same — the forms the generator accepted (``accepted_forms``).
+        # the same — the forms the generator accepted (``accepted_forms``). With
+        # kanji asked for, a word that has them counts only written with them.
+        model = written_model(item, require_kanji=require_kanji)
         if not normalise_reading(typed or ""):
             return 0.0, model
         grade = grade_typed(
             typed or "",
             model,
-            accepted=accepted_forms(item, pool or [item], lambda word: word.meaning_in(language)),
+            accepted=accepted_forms(
+                item,
+                pool or [item],
+                lambda word: word.meaning_in(language),
+                require_kanji=require_kanji,
+            ),
         )
+        # With kanji asked for, an answer with none is not "one character off"
+        # (め for 目): unless it is an accepted form outright, it earns nothing,
+        # compared with the word as written (as the device shows it).
+        if (
+            require_kanji
+            and contains_kanji(item.surface)
+            and grade.credit < FULL_CREDIT
+            and not contains_kanji(typed or "")
+        ):
+            return 0.0, model
         return grade.credit, grade.compared_with
     if mode == "imi_to_tango":
         # The options were words; the right one is written the same as the word

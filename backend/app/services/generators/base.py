@@ -135,6 +135,9 @@ class GeneratorContext:
     language: str | None = None
     #: Only words with at least one of these tags (``None`` = any word).
     labels: list[str] | None = None
+    #: Meaning → word, written: a word written with kanji must be typed with
+    #: them (its reading no longer counts). Words without kanji are unaffected.
+    require_kanji: bool = False
 
 
 @runtime_checkable
