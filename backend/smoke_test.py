@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import jwt
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from fastapi.testclient import TestClient
 
 from app.core.config import get_settings
@@ -1787,6 +1787,16 @@ with TestClient(app) as client:
     assert garden["care"]["health"] == 1.0 and garden["care"]["sessions_to_recover"] == 0
 
     cheapest, second = sorted(shop, key=lambda p: p["cost"])[:2]
+
+    # A new account's bamboo does not buy even the cheapest item, so this one
+    # is given exactly enough for the two it buys below, straight in the table.
+    async def fund(bamboo: int) -> None:
+        async with session_scope() as session:
+            user_id = select(models.User.id).where(models.User.username == account).scalar_subquery()
+            await session.execute(update(models.Garden).where(models.Garden.user_id == user_id).values(bamboo=bamboo))
+
+    client.portal.call(fund, cheapest["cost"] + second["cost"])
+    garden = client.get("/api/v1/garden", headers=auth).json()
 
     placed = client.post(
         "/api/v1/garden/items",

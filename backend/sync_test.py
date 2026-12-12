@@ -16,8 +16,11 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select, update
 
 from app.core.config import get_settings
+from app.db import models
+from app.db.session import session_scope
 from app.main import app
 from app.services import chest_catalogue
 
@@ -70,6 +73,17 @@ with TestClient(app) as client:
 
     def balance(user: dict) -> int:
         return client.get("/api/v1/garden", headers=user["auth"]).json()["bamboo"]
+
+    def fund(user: dict, bamboo: int) -> None:
+        """Set a balance straight in the table: a new account's buys nothing in the shop."""
+
+        async def write() -> None:
+            async with session_scope() as session:
+                user_id = select(models.User.id).where(models.User.username == user["name"]).scalar_subquery()
+                await session.execute(update(models.Garden).where(models.Garden.user_id == user_id).values(bamboo=bamboo))
+
+        balance(user)  # the garden row exists once it has been looked at
+        client.portal.call(write)
 
     student = register()
 
@@ -496,7 +510,8 @@ with TestClient(app) as client:
     print("\n--- garden ---")
     gardener = register()
     plants = sorted(shop["plants"], key=lambda plant: plant["cost"])
-    cheap = plants[0]
+    cheap, dearest = plants[0], plants[-1]
+    fund(gardener, cheap["cost"] + dearest["cost"])
     lantern_id = str(uuid.uuid4())
     body = sync(
         gardener,
@@ -529,7 +544,6 @@ with TestClient(app) as client:
     )
     body = sync(gardener, [earned])
     wallet = body["garden"]["bamboo"]
-    dearest = plants[-1]
     affordable = wallet // dearest["cost"]
     assert affordable >= 1, (wallet, dearest)
     spree = [

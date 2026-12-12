@@ -483,7 +483,8 @@ Results are recorded against the test, separately from homework submissions.
 ### The garden
 
 Every point pays **10 bamboo** (so a half point pays 5). Spend it in the shop on plants, water,
-decorations and animals. Removing something refunds half its price.
+decorations and animals, from 150 bamboo (a bamboo shoot) to 2250 (a panda). A new account starts
+with 500, enough for any one common item. Removing something refunds half its price.
 
 **Practice rewards a run and punishes guessing:**
 
@@ -596,8 +597,8 @@ and how it is had:
 | Chest | How | Drops |
 | --- | --- | --- |
 | Streak chest | earned by a 7-day streak (`"earned": true`) | 3 garden items + 10 cards |
-| Garden chest | bought for 50 bamboo (`"cost"`) | 1 garden item |
-| Card chest | **given for every finished practice** with at least 50% right (`"for_practice"`), or bought for 50 bamboo | 5 cards |
+| Garden chest | bought for 1000 bamboo (`"cost"`) | 1 garden item |
+| Card chest | **given for every finished practice** with at least 50% right (`"for_practice"`), or bought for 100 bamboo | 5 cards |
 
 - A chest may set its own `drop_rates`; otherwise it uses `plants.json`'s.
 - **A new chest is a new entry** in the file. The garden page and the collection page list
@@ -610,7 +611,7 @@ finished practice that counts:
   streak, and at least `min_ratio` of the points. `true` instead of an object means any score.
   Homework attempts are practice and count; teacher tests do not.
 - **Why a minimum score:** without one, tapping through five questions at random would give a chest
-  worth 50 bamboo in seconds, which would make bamboo pointless for buying cards.
+  worth 100 bamboo in seconds, which would make bamboo pointless for buying cards.
 - **Given when the practice syncs**, by the server, which grades it again. Each one is a row in
   `owned_chests` (per user and kind of chest) and waits there until it is opened. A replayed sync
   answers from its receipt, so a practice is never paid twice.
@@ -1177,7 +1178,7 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
 | `KANTANJI_DATA_DIR` | the repo's `data/` | The garden catalogue (`plants.json`) and the chests (`chests.json`) |
 | `KANTANJI_SEED_ON_STARTUP` | `true` | Seed the garden catalogue and the demo accounts when the app starts |
 | `KANTANJI_SEED_DEMO_USER` | `true` | Whether that seeding creates the three demo accounts |
-| `KANTANJI_GARDEN_STARTING_BAMBOO` | `60` | Bamboo a new account starts with |
+| `KANTANJI_GARDEN_STARTING_BAMBOO` | `500` | Bamboo a new account starts with |
 | `KANTANJI_GARDEN_REFUND_RATIO` | `0.5` | Share of the price returned when an item is removed |
 | `KANTANJI_BAMBOO_PER_POINT` | `10` | Reward rate |
 | `KANTANJI_COMBO_TIERS` | `[[3, 1.5], [6, 2], [10, 3]]` | Right answers in a row → multiplier (JSON); `[]` for none |

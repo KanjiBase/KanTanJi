@@ -93,7 +93,7 @@ class Settings(BaseSettings):
     max_question_count: int = 50
 
     # --- garden ----------------------------------------------------------
-    garden_starting_bamboo: int = 60
+    garden_starting_bamboo: int = 500
     #: Fraction of the price returned when a plant is dug up.
     garden_refund_ratio: float = 0.5
     #: Bamboo awarded per point scored in a practice exercise.

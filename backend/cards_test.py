@@ -146,7 +146,8 @@ with TestClient(app) as client:
     check(poor.status_code == 400 and "bamboo" in poor.json()["detail"], f"too little bamboo is refused ({poor.json()['detail']})")
     check(client.post("/api/v1/garden/chests/nope/open", headers=auth).status_code == 400, "an unknown chest is refused")
 
-    run(set_garden, 1000)
+    wallet = card_cost + garden_cost  # exactly enough for one of each
+    run(set_garden, wallet)
     opened = client.post("/api/v1/garden/chests/cards/open", headers=auth)
     check(opened.status_code == 200, opened.text)
     opened = opened.json()
@@ -154,7 +155,7 @@ with TestClient(app) as client:
     check(opened["chest"] == "cards" and opened["items"] == [] and opened["plant"] is None and len(opened["cards"]) == n_cards,
           f"the card chest gives {n_cards} card(s) and no item")
     check(drop["rarity"] in RARITIES and drop["new"] and drop["card"]["kind"] == "kanji", f"a new card: {drop['card']['face']} ({drop['rarity']})")
-    check(opened["garden"]["bamboo"] == 1000 - card_cost and opened["garden"]["inventory"] == {}, "paid for in bamboo; the shelf is untouched")
+    check(opened["garden"]["bamboo"] == wallet - card_cost and opened["garden"]["inventory"] == {}, "paid for in bamboo; the shelf is untouched")
     dropped = Counter((item["card"]["id"], item["rarity"]) for item in opened["cards"])
     check(all(owned(card)[rarity] == count for (card, rarity), count in dropped.items()), "every card is in the collection, at its rarity")
     first_cards = len({card for card, _ in dropped})
@@ -166,7 +167,7 @@ with TestClient(app) as client:
     check(len(garden_chest["items"]) == n_items and garden_chest["cards"] == [] and garden_chest["plant"]["id"] == item["id"],
           f"the garden chest gives {n_items} item(s): {item['name']}")
     check(sum(garden_chest["garden"]["inventory"].values()) == n_items
-          and garden_chest["garden"]["bamboo"] == 1000 - card_cost - garden_cost,
+          and garden_chest["garden"]["bamboo"] == wallet - card_cost - garden_cost,
           "they land on the shelf, paid for in bamboo")
 
     run(set_garden, 0, 1)
