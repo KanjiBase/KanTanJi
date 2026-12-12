@@ -105,7 +105,7 @@ export default function AppHeader({ sidebarOpen, onToggleSidebar, offlineHidden,
             <View style={styles.brand}>
               <BrandMark height={28} />
               {/* On a phone the mark alone: the bar has little room to spare. */}
-              {!isCompact ? <Text style={[styles.brandText, { color: palette.text }]}>Kantanji</Text> : null}
+              {!isCompact ? <Text style={[styles.brandText, { color: palette.text }]}>KanTanJi</Text> : null}
             </View>
           </Pressable>
         </View>
