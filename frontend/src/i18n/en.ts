@@ -171,6 +171,9 @@ export const en = {
   'quiz.correct': 'Correct',
   'quiz.halfPoint': 'One character off — half a point',
   'quiz.notQuite': 'Not quite',
+  // A word written the same as another (十分): the reading compared with, then the others.
+  'quiz.readingMeans': '{word} — {reading}: “{meaning}”',
+  'quiz.alsoRead': 'Also read {reading}: “{meaning}”',
   'quiz.correctFeedback': 'Correct — {word} ({reading})',
   'quiz.wrongFeedback': 'Not quite. {word} ({reading}) means “{meaning}”.',
   'quiz.wrongWordFeedback': 'Not quite. “{meaning}” is {word} ({reading}).',

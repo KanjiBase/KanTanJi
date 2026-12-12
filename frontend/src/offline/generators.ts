@@ -3,6 +3,7 @@ import { matchesTags } from '../lib/tags';
 import { meaningOf } from '../lib/meaning';
 import type { DeckDetail, QuizOption, QuizQuestion, RubySegment, VocabItem } from '../types';
 import { containsKanji, isTypableReading, isTypableWord, optionalForms } from './kana';
+import { wordReadingAnswers, wordReadings, type WordReading } from './readings';
 import { meaningsTooClose, pickDistractors, type LessonOf } from './similarity';
 
 /**
@@ -28,6 +29,13 @@ export type AnswerKey = {
    * its kanji and synonyms.
    */
   acceptedForms?: string[];
+  /**
+   * Word → reading, for a word written the same as another entry of the deck
+   * (十分: じゅっぷん, じゅうぶん): every reading, the word's own first. All are
+   * right (their forms are in `acceptedForms`), and all are shown once it is
+   * answered (`readings.ts`).
+   */
+  readings?: WordReading[];
   /** Meaning prompts: the word asked for, to show once it is answered. */
   word?: { surface: string; reading: string; segments: RubySegment[] };
   points: number;
@@ -307,17 +315,24 @@ export function tangoToReading(
   );
   const keys = new Map<string, AnswerKey>();
   if (pool.length === 0) return { questions: [], keys };
+  // Every entry of the deck, not only the pool: a word written the same as
+  // another (十分: じゅっぷん, じゅうぶん) is right read either way, whichever
+  // lesson teaches the other reading. Mirrors `tango_to_reading.py`.
+  const everyWord = deck.entries.flatMap((entry) => entry.vocab);
+  const meaning = (item: VocabItem) => meaningOf(item, options.language);
 
   const questions = sample(pool, questionCount).map((prompt, index) => {
     const id = newId();
-    const [model, ...shorter] = optionalForms(prompt.reading);
+    const readings = wordReadings(prompt, everyWord, meaning);
+    const { model, accepted } = wordReadingAnswers(readings);
     keys.set(id, {
       questionId: id,
       vocabId: prompt.id,
       answerType: 'text',
       correctOptionId: null,
       expectedText: model,
-      acceptedForms: shorter,
+      acceptedForms: accepted,
+      readings: readings.length > 1 ? readings : undefined,
       points: 1,
     });
 

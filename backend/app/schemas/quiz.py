@@ -246,6 +246,25 @@ class AnswerWord(BaseModel):
         return cls(surface=item.surface, reading=item.reading, segments=item.segments)
 
 
+class WordReadingPublic(BaseModel):
+    """One reading of a word written the same as another, and its meaning."""
+
+    reading: str
+    meaning: str
+
+    @classmethod
+    def all_of(cls, question: GeneratedQuestion) -> "list[WordReadingPublic] | None":
+        """Every reading, the one the answer was compared with first; ``None``
+        for a word with one."""
+        # answer_matching imports the generators package, as this module does.
+        from app.services.answer_matching import readings_shown
+
+        if not question.readings:
+            return None
+        shown = readings_shown(question.readings, question.shown_answer or question.expected_text)
+        return [cls(reading=item.reading, meaning=item.meaning) for item in shown]
+
+
 class AnswerResponse(BaseModel):
     question_id: str
     answer_type: AnswerType
@@ -266,6 +285,10 @@ class AnswerResponse(BaseModel):
     #: Meaning prompts: the word that was asked for (its surface is hidden
     #: from the prompt), so the feedback can show it with its furigana.
     answer_word: AnswerWord | None = None
+    #: Word → reading, for a word written the same as another in the deck
+    #: (十分: じゅっぷん, じゅうぶん): every reading with its meaning, the one
+    #: ``expected_text`` is a form of first. Any of them was right.
+    readings: list[WordReadingPublic] | None = None
 
     progress: SessionProgress
     #: Bamboo credited for this answer (0 for guests, who have no wallet).

@@ -347,6 +347,83 @@ async function main(): Promise<void> {
     check(true, 'no one-kana word in this deck to test the empty answer on');
   }
 
+  // A word written the same as another entry (十分: じゅっぷん, じゅうぶん). Word →
+  // reading shows only the word, so each is right read the other way too, and
+  // the result names both readings, the one compared with first.
+  const sameSurface = new Map<string, VocabItem[]>();
+  for (const item of deck.entries.flatMap((entry) => entry.vocab)) {
+    if (!/[一-鿿]/.test(item.surface) || !/^[ぁ-ゖー]+$/.test(item.reading) || !item.imi) continue;
+    sameSurface.set(item.surface, [...(sameSurface.get(item.surface) ?? []), item]);
+  }
+  const homographs = [...sameSurface.values()].filter(
+    (items) => new Set(items.map((item) => item.reading)).size > 1,
+  );
+  const pair = homographs.find((items) => items[0].surface === '十分') ?? homographs[0];
+  if (pair) {
+    const [one] = pair;
+    const two = pair.find((item) => item.reading !== one.reading)!;
+    const both: DeckDetail = { ...deck, entries: [{ ...deck.entries[0], vocab: [one, two] }] };
+    const asked = buildOfflineSession(both, 'tango_to_reading', 2, 4);
+    let right = 0;
+    let named = 0;
+    for (const question of asked.questions) {
+      const own = question.prompt.vocab_id === one.id ? one : two;
+      const other = own === one ? two : one;
+      const result = gradeOffline(asked.id, question.id, { text: other.reading });
+      if (result.score === 1 && result.expected_text === other.reading) right += 1;
+      const readings = result.readings ?? [];
+      if (
+        readings.length === 2 &&
+        readings[0].reading === other.reading &&
+        readings[0].meaning === other.imi &&
+        readings[1].reading === own.reading
+      ) {
+        named += 1;
+      }
+    }
+    check(
+      right === 2,
+      `${one.surface}: ${one.reading} and ${two.reading} are each right for the other (${right}/2)`,
+    );
+    check(named === 2, 'the result names both readings, the one compared with first, with its meaning');
+    const alone = buildOfflineSession(
+      { ...deck, entries: [{ ...deck.entries[0], vocab: [one] }] },
+      'tango_to_reading',
+      1,
+      4,
+    );
+    const single = gradeOffline(alone.id, alone.questions[0].id, { text: 'ぬ' });
+    check(!single.readings, 'a word with one reading in the deck lists none');
+
+    // Multiple choice: the other word written the same is never a wrong option
+    // (its meaning would be right too), for every such word in the deck.
+    const allWords = deck.entries.flatMap((entry) => entry.vocab).filter((item) => item.imi && item.surface);
+    let clean = 0;
+    for (const items of homographs) {
+      for (const prompt of items) {
+        const picked = pickDistractors(prompt, allWords, 3, (item) => item.imi);
+        const answers = items.map((item) => item.imi);
+        if (
+          picked.every(
+            (item) =>
+              item.surface !== prompt.surface &&
+              answers.every((answer) => !meaningsTooClose(item.imi, answer)),
+          )
+        ) {
+          clean += 1;
+        }
+      }
+    }
+    const askedWords = homographs.reduce((total, items) => total + items.length, 0);
+    check(
+      clean === askedWords,
+      `multiple choice never offers the other word written the same (${clean}/${askedWords}: ` +
+        `${homographs.map((items) => items[0].surface).join(', ')})`,
+    );
+  } else {
+    check(true, 'no word written the same as another in this deck');
+  }
+
   // ------------------------------------------------------ meaning -> word --
   console.log('\n--- imi_to_tango ---');
   const words = buildOfflineSession(deck, 'imi_to_tango', 10, 4);

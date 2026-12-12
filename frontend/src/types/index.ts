@@ -261,6 +261,12 @@ export type AnswerResult = {
   /** Meaning prompts: the word asked for, revealed once answered. */
   answer_word?: { surface: string; reading: string; segments: RubySegment[] } | null;
   /**
+   * Word → reading, for a word written the same as another entry of the deck
+   * (十分: じゅっぷん, じゅうぶん): every reading with its meaning, the one
+   * `expected_text` is a form of first. Any of them was right.
+   */
+  readings?: { reading: string; meaning: string }[] | null;
+  /**
    * The KanjiBase word asked about, revealed once answered, for a link to it
    * there. Set by practice on the device; missing for a word not from
    * KanjiBase and for a teacher's test.

@@ -24,7 +24,7 @@ from app.models.deck import Deck, RubySegment, VocabItem
 from app.services.kana import DiffCell
 
 if TYPE_CHECKING:  # answer_matching imports this module
-    from app.services.answer_matching import AcceptedAnswer
+    from app.services.answer_matching import AcceptedAnswer, WordReading
 
 AnswerType = Literal["choice", "text"]
 
@@ -79,6 +79,10 @@ class GeneratedQuestion:
     #: How the answer is typed: ``kana`` turns romaji into kana as you type;
     #: ``text`` is a plain box, for answers in Latin letters.
     typed_input: Literal["kana", "text"] = "kana"
+    #: Word → reading, for a word written the same as another in the deck:
+    #: every reading, the word's own first (十分: じゅっぷん, じゅうぶん). All
+    #: are right, and all are shown once it is answered. Empty otherwise.
+    readings: list[WordReading] = field(default_factory=list)
 
     #: What the question is worth. Generated exercises use 1; a teacher can
     #: weight the questions in a hand-written test.

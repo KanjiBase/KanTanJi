@@ -175,6 +175,42 @@ with TestClient(app) as client:
     assert result["bamboo_awarded"] == 5, result
     assert balance(student) == before + result["bamboo_awarded"]
 
+    # A word written the same as another (十分: じゅっぷん, じゅうぶん): only the
+    # word is shown, so each entry is right read the other way too.
+    by_surface: dict[str, list[dict]] = {}
+    for item in vocab:
+        by_surface.setdefault(item["surface"], []).append(item)
+    pair = next(
+        items
+        for items in by_surface.values()
+        if len({item["reading"] for item in items}) == 2
+        and all(item["reading"] and all("ぁ" <= ch <= "ゖ" for ch in item["reading"]) for item in items)
+        and any("一" <= ch <= "鿿" for ch in items[0]["surface"])
+    )
+    first_word = pair[0]
+    second_word = next(item for item in pair if item["reading"] != first_word["reading"])
+    result = sync(
+        student,
+        [
+            op(
+                "practice.finished",
+                deck_id=DECK,
+                mode="tango_to_reading",
+                completed_at=(now() - timedelta(seconds=50)).isoformat(),
+                answers=[
+                    {"vocab_id": first_word["id"], "text": second_word["reading"]},
+                    {"vocab_id": second_word["id"], "text": first_word["reading"]},
+                ],
+            )
+        ],
+    )["results"][0]
+    assert result["status"] == "applied", result
+    assert (result["score"], result["max_score"]) == (2.0, 2.0), result
+    print(
+        f"{first_word['surface']} read {second_word['reading']} and {first_word['reading']}, "
+        f"each asked as the other: {result['score']}/{result['max_score']}"
+    )
+
     # ----------------------------------------------- practice: meaning -> word --
     print("\n--- practice, meaning -> word ---")
     with_kanji = [item for item in vocab if any("一" <= ch <= "鿿" for ch in item["surface"])]

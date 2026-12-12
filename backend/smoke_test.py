@@ -55,6 +55,8 @@ from app.services.kana import (
     optional_forms,
 )
 from app.services.sync_service import _eligible, _grade as sync_grade
+from app.services.stats_recorder import _segments_read
+from app.schemas.quiz import QuestionPublic
 from app.services.quiz_service import QuizService
 # Only to check the CSV reader against KanjiBase's reading of the same sheets.
 from kanjibase.importers.sheet_rows import parse_sheets
@@ -120,6 +122,38 @@ for case in GRADING["optional_grading"]:
     grade = answer_matching.grade_reading(case["typed"], case["reading"])
     print(f"{case['typed']:<8} for {case['reading']:<10} credit={grade.credit} shown={grade.compared_with}")
     assert (grade.credit, grade.compared_with) == (case["credit"], case["compared"]), (case, grade)
+
+# A word written the same as another entry (十分: じゅっぷん, じゅうぶん): right
+# read either way, compared with the nearer reading. Shared with
+# check-grading.mts like the cases above.
+HOMOGRAPH_WORDS = [
+    VocabItem(
+        id=word["id"],
+        deck_id="",
+        kanji="",
+        tango_raw=word["surface"],
+        surface=word["surface"],
+        reading=word["reading"],
+        segments=[],
+        imi=word["meaning"],
+    )
+    for word in GRADING["homograph_words"]
+]
+HOMOGRAPH_BY_ID = {word.id: word for word in HOMOGRAPH_WORDS}
+print(f"\n--- words written the same ({len(GRADING['homographs'])} answers, shared fixtures) ---")
+for case in GRADING["homographs"]:
+    prompt = HOMOGRAPH_BY_ID[case["prompt"]]
+    every = answer_matching.word_readings(prompt, HOMOGRAPH_WORDS, lambda word: word.imi)
+    model, accepted = answer_matching.word_reading_answers(every)
+    grade = answer_matching.grade_word_reading(case["typed"], every)
+    shown = [item.reading for item in answer_matching.readings_shown(every, grade.compared_with)]
+    print(
+        f"{case['typed']:<8} for {prompt.surface} {prompt.reading:<8} credit={grade.credit} "
+        f"compared={grade.compared_with} shown={' / '.join(shown)}"
+    )
+    assert (model, [item.text for item in accepted]) == (case["model"], case["accepted"]), (case, model, accepted)
+    assert (grade.credit, grade.compared_with) == (case["credit"], case["compared"]), (case, grade)
+    assert shown == case["shown"], (case, shown)
 
 # ---------------------------------------------------------- distractors ----
 # The rule that picks look-alike wrong options, checked against the same cases
@@ -593,6 +627,48 @@ async def _check_grading() -> None:
             assert sync_grade(omizu, mode, None, "", pool=[omizu]) == (0.0, "おみず"), mode
         assert sync_grade(omizu, "tango_to_reading", None, "みず")[1] == "みず", "the form typed is shown"
         print("(お)水: asked in both written exercises; おみず and みず both right, here and on sync")
+
+        # 十分 is two words, じゅっぷん and じゅうぶん. Word → reading shows only
+        # 十分, so either reading is right, live and when a session syncs.
+        def juubun(id_: str, reading: str, ruby: tuple[str, str], meaning: str) -> VocabItem:
+            return VocabItem(
+                id=id_,
+                deck_id=deck.id,
+                kanji="十",
+                tango_raw=f"十＜{ruby[0]}＞分＜{ruby[1]}＞",
+                surface="十分",
+                reading=reading,
+                segments=[RubySegment(text="十", ruby=ruby[0]), RubySegment(text="分", ruby=ruby[1])],
+                imi=meaning,
+            )
+
+        minutes = juubun("hg-minutes", "じゅっぷん", ("じゅっ", "ぷん"), "deset minut")
+        enough = juubun("hg-enough", "じゅうぶん", ("じゅう", "ぶん"), "dostatek, dost")
+        both = [minutes, enough]
+        ten = deck.model_copy(update={"entries": [KanjiEntry(kanji="十", vocab=both)]})
+        two = GeneratorContext(question_count=2, choice_count=4, rng=random.Random(2))
+        read = TangoToReadingGenerator().generate(ten, two)
+        assert len(read) == 2, read
+        for question in read:
+            readings = [item.reading for item in question.readings]
+            assert readings[0] == question.prompt.reading, "the word's own reading first"
+            assert sorted(readings) == ["じゅうぶん", "じゅっぷん"], readings
+            for typed in ("じゅっぷん", "じゅうぶん"):
+                assert credit_for_question(question, typed) == FULL_CREDIT, (question.prompt.reading, typed)
+            public = QuestionPublic.from_question(question, 0).model_dump_json()
+            assert "じゅうぶん" not in public and "じゅっぷん" not in public, "no reading ships with the question"
+        for item in both:
+            for typed in ("じゅっぷん", "じゅうぶん"):
+                got = sync_grade(item, "tango_to_reading", None, typed, pool=both, vocab=both)
+                assert got == (FULL_CREDIT, typed), (item.reading, typed, got)
+        # Meaning → word, written, shows the meaning: じゅうぶん is not "deset minut".
+        assert sync_grade(minutes, "imi_to_reading", None, "じゅうぶん", pool=both, vocab=both)[0] == 0.0
+        # A mistake against the other reading is pinned with that entry's furigana:
+        # じゅぶん, one off じゅうぶん, is the 十's long vowel, not the 分's.
+        assert _segments_read(minutes, "じゅうぶん", both) is enough.segments
+        assert _segments_read(minutes, "じゅっぷん", both) is minutes.segments
+        assert _segments_read(minutes, None, both) is minutes.segments
+        print("十分: じゅっぷん and じゅうぶん both right in word → reading, here and on sync")
 
 
 asyncio.run(check_grading())

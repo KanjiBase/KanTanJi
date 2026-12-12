@@ -26,6 +26,7 @@ from app.schemas.quiz import (
     SessionProgress,
     SubmitTestRequest,
     TestResultResponse,
+    WordReadingPublic,
 )
 from app.services.assessment_service import AssessmentError
 from app.services.generators import available_generators
@@ -138,6 +139,7 @@ async def answer_question(
         expected_text=question.shown_answer or question.expected_text,
         diff=[DiffCellPublic.from_cell(cell) for cell in question.diff],
         answer_word=AnswerWord.of(question),
+        readings=WordReadingPublic.all_of(question),
         progress=SessionProgress.from_session(session),
         bamboo_awarded=awarded,
         bamboo_balance=balance,

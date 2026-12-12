@@ -9,6 +9,7 @@ import {
   type PoolOptions,
 } from './generators';
 import { gradeAgainstForms, normaliseReading } from './kana';
+import { readingsShown } from './readings';
 import { settle, step, type PayoutRules, type PayoutState } from './payout';
 
 /**
@@ -208,6 +209,7 @@ export function gradeOffline(
   let submittedText: string | null = null;
   let expectedText = key.expectedText;
   let diff: AnswerResult['diff'] = [];
+  let readings: AnswerResult['readings'] = null;
 
   if (key.answerType === 'choice') {
     if (!('optionId' in input)) throw new OfflineQuizError('offline.sessionExpired');
@@ -231,6 +233,9 @@ export function gradeOffline(
     const graded = gradeAgainstForms(raw, [key.expectedText ?? '', ...(key.acceptedForms ?? [])]);
     diff = graded.cells;
     expectedText = graded.comparedWith;
+    // A word written the same as another (十分): every reading, the one
+    // compared with first, so the screen pairs it with its meaning.
+    if (key.readings) readings = readingsShown(key.readings, graded.comparedWith);
     // Nothing typed is no answer, whatever the distance: for a one-kana word
     // the empty string is "one edit away" and would otherwise earn half a
     // point. The server scores it 0, and the preview must agree.
@@ -258,6 +263,7 @@ export function gradeOffline(
     expected_text: expectedText,
     diff,
     answer_word: key.word ?? null,
+    readings,
     kb_entity_id: state.kanjibase.get(questionId) ?? null,
     progress: progressOf(state),
     // A preview of what the server will pay (or take) when this syncs.

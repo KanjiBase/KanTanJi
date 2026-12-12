@@ -21,7 +21,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
-from app.models.deck import Deck, VocabItem
+from app.models.deck import Deck, RubySegment, VocabItem
+from app.services.kana import normalise_reading, optional_forms
 from app.services.mistakes import Classified, classify_choice, classify_typed, kanji_of
 
 if TYPE_CHECKING:
@@ -95,7 +96,7 @@ class StatsRecorder:
                     entry.compared_with or item.reading,
                     entry.credit,
                     word=item.surface,
-                    segments=item.segments,
+                    segments=_segments_read(item, entry.compared_with, deck.vocab),
                     readings=readings,
                 )
             self._add(
@@ -261,6 +262,25 @@ class StatsRecorder:
                 confused_with=classified.confused_with,
             )
         )
+
+
+def _segments_read(
+    item: VocabItem, compared_with: str | None, vocab: list[VocabItem]
+) -> list[RubySegment]:
+    """The furigana of the reading a typed answer was compared with.
+
+    The word's own, or, when the answer was compared with the reading of
+    another entry written the same (十分 asked as じゅっぷん, answered near
+    じゅうぶん), that entry's: so the mistake is still pinned on one kanji.
+    """
+    if compared_with:
+        target = normalise_reading(compared_with)
+        for word in (item, *vocab):
+            if word.surface == item.surface and any(
+                normalise_reading(form) == target for form in optional_forms(word.reading)
+            ):
+                return word.segments
+    return item.segments
 
 
 def _meaning(value: str) -> str:

@@ -38,7 +38,7 @@ for now.
 | Mode | You see | You answer | Scoring |
 | ---- | ------- | ---------- | ------- |
 | **Word → meaning** | 一年生 (with furigana) | pick 1 of 4 meanings | 1 point |
-| **Word → reading** | 一年生 (no furigana) | type いちねんせい | 1 point, or **½ point if you are one character off** |
+| **Word → reading** | 一年生 (no furigana) | type いちねんせい — for 十分, either じゅっぷん or じゅうぶん | 1 point, or **½ point if you are one character off** |
 | **Meaning → word** (*Pick the word*) | “student prvního ročníku, prvák” | pick 1 of 4 words, without furigana until you answer (or switch it on) | 1 point |
 | **Meaning → word, written** (*Write the word*) | “trochu” | type ちょっと — or the kanji spelling, or a word meaning the same | 1 point, or **½ if one character off** |
 
@@ -48,6 +48,12 @@ other script is one character off. The answer box turns romaji into hiragana, an
 capitals into katakana (`TEREBI` → テレビ), so no Japanese keyboard is needed. A word with an
 optional part, **(お)水**, is right both with it and without it (おみず or みず). After *Write the
 word*, the word asked for is always shown with its furigana.
+
+**A word written the same as another entry** of the deck, such as 十分 (じゅっぷん “ten minutes”,
+じゅうぶん “enough”), is right read either way in *Word → reading*, where only the word is shown.
+The answer is compared with the nearer reading, and the result names the other one with its
+meaning. Multiple choice never offers the other entry as a wrong option, since its meaning is right
+too.
 
 **Words written without kanji** (ちょっと, テレビ) are asked in every exercise except *Word → reading*,
 where the answer would be on screen. Their wrong options are written the same way: kana among kana,

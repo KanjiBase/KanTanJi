@@ -170,6 +170,8 @@ export const cs: Dictionary = {
   'quiz.correct': 'Správně',
   'quiz.halfPoint': 'O jeden znak vedle — půl bodu',
   'quiz.notQuite': 'Ne tak úplně',
+  'quiz.readingMeans': '{word} — {reading}: „{meaning}“',
+  'quiz.alsoRead': 'Čte se také {reading}: „{meaning}“',
   'quiz.correctFeedback': 'Správně — {word} ({reading})',
   'quiz.wrongWordFeedback': 'Ne tak úplně. „{meaning}“ je {word} ({reading}).',
   'quiz.wrongFeedback': 'Ne tak úplně. {word} ({reading}) znamená „{meaning}“.',

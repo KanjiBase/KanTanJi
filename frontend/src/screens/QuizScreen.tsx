@@ -589,6 +589,27 @@ export default function QuizScreen({
                       {askedMeaning}
                     </Text>
                   </View>
+                ) : result.readings && result.readings.length > 1 ? (
+                  // A word written the same as another (十分: じゅっぷん,
+                  // じゅうぶん): the reading the answer was compared with and
+                  // what it means, then each other reading. Any was right.
+                  <View style={styles.answerWord}>
+                    <Text style={[styles.mutedLeft, { color: palette.textMuted }]}>
+                      {t('quiz.readingMeans', {
+                        word: question.prompt.surface,
+                        reading: result.expected_text ?? '',
+                        meaning: result.readings[0].meaning,
+                      })}
+                    </Text>
+                    {result.readings.slice(1).map((other) => (
+                      <Text
+                        key={other.reading}
+                        style={[styles.mutedLeft, { color: palette.textMuted }]}
+                      >
+                        {t('quiz.alsoRead', { reading: other.reading, meaning: other.meaning })}
+                      </Text>
+                    ))}
+                  </View>
                 ) : (
                   <Text style={[styles.mutedLeft, { color: palette.textMuted }]}>
                     {question.prompt.surface} — {result.expected_text}

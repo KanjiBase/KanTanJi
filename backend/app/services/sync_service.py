@@ -48,7 +48,12 @@ from app.models.sync import (
 )
 from app.models.user import User
 from app.repositories.sync_repository import SyncRepository
-from app.services.answer_matching import grade_reading, grade_typed, reading_answers
+from app.services.answer_matching import (
+    grade_typed,
+    grade_word_reading,
+    reading_answers,
+    word_readings,
+)
 from app.services.assessment_service import AssessmentError, AssessmentService
 from app.services.deck_catalog import DeckCatalog
 from app.services.garden_service import GardenError, GardenService
@@ -217,6 +222,7 @@ class SyncService:
                 op.meaning_language,
                 chosen_word=answer.chosen_word,
                 pool=list(pool.values()),
+                vocab=deck.vocab,
             )
             graded.append(GradedAnswer(answer, item, credit, compared_with))
         credits = [entry.credit for entry in graded]
@@ -356,10 +362,14 @@ def _grade(
     *,
     chosen_word: str | None = None,
     pool: list[VocabItem] | None = None,
+    vocab: list[VocabItem] | None = None,
 ) -> tuple[float, str | None]:
     """The credit for one answer, and the form a typed answer was compared
     with (``None`` for a choice) — which the statistics need to tell what kind
-    of mistake it was."""
+    of mistake it was.
+
+    ``pool`` is what the exercise could ask, ``vocab`` the whole deck: word →
+    reading accepts the reading of any entry written the same."""
     # A reading with an optional part, (お)みず, is right with it and without;
     # the full form is the model.
     model, _ = reading_answers(item.reading)
@@ -388,7 +398,10 @@ def _grade(
 
     if not normalise_reading(typed or ""):
         return 0.0, model
-    grade = grade_reading(typed or "", item.reading)
+    # Word → reading: only the word was shown, so the reading of another entry
+    # written the same (十分: じゅっぷん, じゅうぶん) is right too.
+    readings = word_readings(item, vocab or [item], lambda word: word.meaning_in(language))
+    grade = grade_word_reading(typed or "", readings)
     return grade.credit, grade.compared_with
 
 
