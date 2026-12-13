@@ -61,4 +61,9 @@ export const en: Record<string, string> = {
   "suru.detail": "Irregular verbs conjugate similarly to する.",
   "fukisokuna.detail": "Reading cannot be derived from the kanji spelling.",
   "meishi.detail": "Nouns dominate Japanese; this label appears only where the part of speech may not be obvious.",
+  "gaps.incomplete": "to do",
+  "gaps.missing": "missing",
+  "gaps.outdated": "outdated",
+  "gaps.orphans": "with left-over texts",
+  "gaps.all": "all",
 };

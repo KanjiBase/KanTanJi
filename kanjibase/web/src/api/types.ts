@@ -1,6 +1,8 @@
 // Shapes returned by the KanjiBase API (see backend/kanjibase/api).
 
-export type EntityType = "kanji" | "vocab" | "collection" | "asset";
+export type ContentType = "kanji" | "vocab" | "collection" | "asset";
+/** A translation is one entry's text in one language, proposed and reviewed like an entry. */
+export type EntityType = ContentType | "translation";
 export type Severity = "error" | "warning" | "info";
 export type Role = "contributor" | "reviewer" | "admin";
 
@@ -203,6 +205,8 @@ export interface ProposalChange {
   result: Record<string, unknown> | null;
   diff: FieldChange[];
   diff_from_head: FieldChange[] | null;
+  /** Translations: the entry and language the text belongs to. */
+  target?: { id: string; type: ContentType; lang: string } | null;
 }
 
 export type ProposalStatus = "open" | "changes_requested" | "merged" | "rejected" | "withdrawn";
@@ -272,6 +276,8 @@ export interface User {
   email: string | null;
   role: Role;
   active: boolean;
+  /** Languages whose texts this person may review without the reviewer role. */
+  review_languages: string[];
 }
 
 export interface Page<T> {
@@ -420,3 +426,83 @@ export interface ChangeInput {
   entity_id?: string | null;
   data?: Record<string, unknown> | null;
 }
+
+// -- translations -------------------------------------------------------------
+
+export interface NoteText {
+  label: string;
+  text: string;
+}
+
+export interface ExampleText {
+  /** The Japanese sentence it translates. */
+  text: string;
+  translation: string;
+}
+
+export interface LessonText {
+  key: string;
+  name: string;
+}
+
+/** One entry's text in one language. */
+export interface TranslationDoc {
+  target_type: ContentType;
+  target_id: string;
+  lang: string;
+  meaning: string;
+  notes: NoteText[];
+  examples: ExampleText[];
+  description: string;
+  name: string;
+  lessons: LessonText[];
+  title: string;
+  attribution: string;
+  /** Set by the server: what the entry looked like when this text was written. */
+  source?: string;
+}
+
+export interface LanguageText {
+  /** Id of the translation entity (whether it exists yet or not). */
+  id: string;
+  data: TranslationDoc | null;
+  /** The essential text is there: the entry exists in this language. */
+  exists: boolean;
+  /** Parts other languages have and this one lacks: meaning, notes.0, examples.2, lessons.<key>, name, … */
+  missing: string[];
+  /** The entry changed since this text was written. */
+  outdated: boolean;
+  /** Texts of parts the entry no longer has: examples:<sentence>, lessons:<key>, notes.3. */
+  orphans: string[];
+  complete: boolean;
+}
+
+export interface EntryText {
+  id: string;
+  type: ContentType;
+  key: string;
+  revision_id: number;
+  /** The entry without its texts (readings, sentences, lesson structure). */
+  entry: Record<string, unknown>;
+  translations: Record<string, LanguageText>;
+}
+
+export interface CoverageCounts {
+  exists: number;
+  complete: number;
+  missing: number;
+  outdated: number;
+  orphans: number;
+}
+
+export interface Coverage {
+  languages: string[];
+  primary_language: string;
+  collection_id: string | null;
+  /** Kanji and words in scope. */
+  total: number;
+  overall: Record<string, CoverageCounts & { percent: number }>;
+  types: Record<string, { total: number; languages: Record<string, CoverageCounts> }>;
+}
+
+export type GapStatus = "incomplete" | "missing" | "outdated" | "orphans" | "all";

@@ -6,6 +6,7 @@ import { useI18n } from "./i18n";
 import { useAuth } from "./lib/auth";
 import { Cell } from "./components/ui";
 import { LanguageMenu } from "./components/language";
+import { languageName } from "./lib/languages";
 import { PasswordDialog } from "./components/password";
 import { BrowsePage } from "./pages/Browse";
 import { KanjiPage, EntityRedirect } from "./pages/Kanji";
@@ -23,6 +24,7 @@ import { LoginPage } from "./pages/Login";
 import { UsersPage } from "./pages/Users";
 import { OrderingsPage, OrderingPage } from "./pages/Orderings";
 import { NewKanjiPage } from "./pages/NewKanji";
+import { TranslationsPage } from "./pages/Translations";
 
 interface Stats {
   counts: Record<string, number>;
@@ -31,7 +33,7 @@ interface Stats {
 }
 
 function Shell() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { user, isReviewer, isAdmin, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
@@ -69,6 +71,7 @@ function Shell() {
         {item("/orderings", t("Orderings"))}
         {item("/catalog", t("Downloads"))}
         {item("/build", t("Build a pack"))}
+        {item("/translations", t("Translations"))}
         {item("/proposals/mine", t("My proposals"))}
         {user && (
           <>
@@ -105,6 +108,11 @@ function Shell() {
             <LanguageMenu />
           </div>
           {isReviewer && <div className="faint" style={{ marginTop: 6 }}>{t("You can merge proposals.")}</div>}
+          {!isReviewer && !!user?.review_languages?.length && (
+            <div className="faint" style={{ marginTop: 6 }}>
+              {t("You can merge texts in {languages}.", { languages: user.review_languages.map((l) => languageName(l, lang)).join(", ") })}
+            </div>
+          )}
         </div>
       </nav>
       <main className="main">
@@ -143,6 +151,7 @@ export default function App() {
         <Route path="health/edit" element={<SignedIn><FixFindingsPage /></SignedIn>} />
         <Route path="import" element={<SignedIn><ImportPage /></SignedIn>} />
         <Route path="build" element={<BuildPage />} />
+        <Route path="translations" element={<TranslationsPage />} />
         <Route path="catalog" element={<CatalogPage />} />
         <Route path="history" element={<SignedIn><HistoryPage /></SignedIn>} />
         <Route path="history/:id" element={<SignedIn><RevisionPage /></SignedIn>} />

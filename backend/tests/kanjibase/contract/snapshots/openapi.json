@@ -240,7 +240,8 @@
           "kanji",
           "vocab",
           "collection",
-          "asset"
+          "asset",
+          "translation"
         ],
         "title": "EntityType",
         "type": "string"
@@ -795,6 +796,13 @@
             "title": "Password",
             "type": "string"
           },
+          "review_languages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Review Languages",
+            "type": "array"
+          },
           "role": {
             "$ref": "#/components/schemas/UserRole",
             "default": "contributor"
@@ -837,6 +845,13 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "review_languages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Review Languages",
+            "type": "array"
           },
           "role": {
             "$ref": "#/components/schemas/UserRole"
@@ -893,6 +908,20 @@
               }
             ],
             "title": "Password"
+          },
+          "review_languages": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Languages"
           },
           "role": {
             "anyOf": [
@@ -2770,6 +2799,7 @@
     },
     "/api/v1/proposals/bulk": {
       "post": {
+        "description": "Reviewers, and reviewers of a language for proposals that only change its texts.",
         "operationId": "bulk_api_v1_proposals_bulk_post",
         "parameters": [
           {
@@ -4109,6 +4139,231 @@
         "summary": "Stats",
         "tags": [
           "content"
+        ]
+      }
+    },
+    "/api/v1/translations/coverage": {
+      "get": {
+        "description": "How many entries exist, are complete or outdated in each language — of a collection, or of everything.",
+        "operationId": "coverage_api_v1_translations_coverage_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "collection",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Collection"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Coverage Api V1 Translations Coverage Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Coverage",
+        "tags": [
+          "translations"
+        ]
+      }
+    },
+    "/api/v1/translations/entries/{entity_id}": {
+      "get": {
+        "description": "One entry's text in every language, with what each lacks.",
+        "operationId": "entry_api_v1_translations_entries__entity_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "title": "Entity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Entry Api V1 Translations Entries  Entity Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Entry",
+        "tags": [
+          "translations"
+        ]
+      }
+    },
+    "/api/v1/translations/gaps": {
+      "get": {
+        "description": "Entries whose ``lang`` text is missing, incomplete, outdated or has left-over parts, with every language's text.",
+        "operationId": "gaps_api_v1_translations_gaps_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "lang",
+            "required": true,
+            "schema": {
+              "title": "Lang",
+              "type": "string"
+            }
+          },
+          {
+            "description": "One of incomplete, missing, outdated, orphans, all.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "incomplete",
+              "description": "One of incomplete, missing, outdated, orphans, all.",
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "collection",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Collection"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/EntityType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Gaps Api V1 Translations Gaps Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Gaps",
+        "tags": [
+          "translations"
         ]
       }
     },

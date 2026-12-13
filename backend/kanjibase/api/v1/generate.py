@@ -19,7 +19,7 @@ from kanjibase.api.deps import (
 )
 from kanjibase.core.errors import InvalidData, NotFound
 from kanjibase.db.models import JobStatus
-from kanjibase.domain.documents import EntityType
+from kanjibase.domain.documents import CONTENT_TYPES, EntityType
 from kanjibase.external.reference import ATTRIBUTION
 from kanjibase.generators.json_deck import app_library_document, deck_document
 from kanjibase.generators.material import Format, GenerateOptions, Selection, build_material
@@ -278,7 +278,7 @@ async def export(content: ContentRepositoryDep) -> dict[str, Any]:
     """Canonical, stably ordered dump of all content — for backups and the git mirror."""
     state, revision = await state_for(content, None)
     by_type: dict[str, list[dict[str, Any]]] = {}
-    for entity_type in EntityType:
+    for entity_type in CONTENT_TYPES:
         items = sorted(state.of_type(entity_type), key=lambda i: i.id)
         by_type[entity_type.value] = [{"id": i.id, **i.data} for i in items]
     return {"revision_id": revision, "attribution": ATTRIBUTION, **by_type}

@@ -30,7 +30,7 @@ from kanjibase.db.models import (
 )
 from kanjibase.core.config import get_settings
 from kanjibase.core.errors import Conflict, InvalidData
-from kanjibase.domain.documents import EntityType
+from kanjibase.domain.documents import CONTENT_TYPES, EntityType
 from kanjibase.domain.search import SearchIndex
 from kanjibase.domain.state import ContentState, Item
 from kanjibase.domain.translations import (
@@ -39,6 +39,7 @@ from kanjibase.domain.translations import (
     is_translatable,
     is_translation_id,
     join,
+    source_digest,
     split,
     translation_id,
     translation_key,
@@ -280,6 +281,130 @@ class ContentRepository:
         """Entries whose stored document still holds its own text (not split yet)."""
         rows = (await self.session.execute(select(Entity).where(Entity.type != TRANSLATION))).scalars().all()
         return await self._heads([r for r in rows if is_combined(r.type, r.data)])
+
+    # -- translations ----------------------------------------------------
+    def _parts(self, row: Entity, stored: dict[str, Entity]) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+        """(base, lang -> translation) of an entry; one not split yet is split in memory."""
+        if is_combined(row.type, row.data):
+            base, docs = split(EntityType(row.type), row.data, row.id, {}, self.primary)
+            return base, {lang: doc for lang, doc in docs.items() if doc is not None}
+        return row.data, {lang: t.data for lang, t in stored.items()}
+
+    async def translation_heads(self, ids: Iterable[str]) -> dict[str, Head]:
+        """Stored translation documents by their own ids."""
+        ids = list(set(ids))
+        out: dict[str, Head] = {}
+        for chunk in _chunks(ids):
+            rows = await self.session.execute(select(Entity).where(Entity.id.in_(chunk), Entity.type == TRANSLATION))
+            for r in rows.scalars().all():
+                out[r.id] = Head(r.id, r.type, r.key, r.parent, r.data, r.revision_id, r.created_revision_id)
+        return out
+
+    async def entry_parts(self, target_ids: Iterable[str]) -> dict[str, tuple[Head, dict[str, Any], dict[str, dict[str, Any]]]]:
+        """target id -> (its stored row, its language-free document, lang -> translation)."""
+        target_ids = list(set(target_ids))
+        rows: list[Entity] = []
+        for chunk in _chunks(target_ids):
+            result = await self.session.execute(
+                select(Entity).where(Entity.id.in_(chunk), Entity.type.in_([t.value for t in CONTENT_TYPES]))
+            )
+            rows.extend(result.scalars().all())
+        stored = await self._translation_rows(r.id for r in rows)
+        out = {}
+        for r in rows:
+            base, translations = self._parts(r, stored.get(r.id, {}))
+            out[r.id] = (Head(r.id, r.type, r.key, r.parent, r.data, r.revision_id, r.created_revision_id), base, translations)
+        return out
+
+    async def all_entry_parts(
+        self, entity_types: Iterable[EntityType] = CONTENT_TYPES
+    ) -> list[tuple[Head, dict[str, Any], dict[str, dict[str, Any]]]]:
+        """:meth:`entry_parts` of every entry of the given types, in two queries."""
+        types = [t.value for t in entity_types]
+        rows = (await self.session.execute(select(Entity).where(Entity.type.in_([*types, TRANSLATION])))).scalars().all()
+        translations: dict[str, dict[str, Entity]] = {}
+        for r in rows:
+            if r.type == TRANSLATION and r.data.get("lang") in self.languages:
+                translations.setdefault(r.data["target_id"], {})[r.data["lang"]] = r
+        out = []
+        for r in rows:
+            if r.type != TRANSLATION:
+                base, docs = self._parts(r, translations.get(r.id, {}))
+                out.append((Head(r.id, r.type, r.key, r.parent, r.data, r.revision_id, r.created_revision_id), base, docs))
+        return out
+
+    async def source_digest_of(self, target_id: str) -> str | None:
+        """:func:`source_digest` of an entry as it is now; ``None`` when there is no such entry."""
+        parts = (await self.entry_parts([target_id])).get(target_id)
+        if parts is None:
+            return None
+        head, base, _ = parts
+        return source_digest(head.type, base)
+
+    async def compose_with(self, edits: dict[str, dict[str, dict[str, Any] | None]]) -> dict[str, dict[str, Any] | None]:
+        """Composed documents of entries with some translations replaced
+        (target id -> lang -> document, ``None`` to remove); ``None`` for an entry that is gone."""
+        parts = await self.entry_parts(edits)
+        out: dict[str, dict[str, Any] | None] = {}
+        for target_id, langs in edits.items():
+            if target_id not in parts:
+                out[target_id] = None
+                continue
+            head, base, translations = parts[target_id]
+            translations = dict(translations)
+            for lang, doc in langs.items():
+                if doc is None:
+                    translations.pop(lang, None)
+                else:
+                    translations[lang] = doc
+            out[target_id] = join(EntityType(head.type), base, translations, self.primary, self.languages)
+        return out
+
+    async def write_translation(
+        self, *, revision_id: int, entity_id: str, op: ChangeOp, data: dict[str, Any] | None, target_id: str, lang: str
+    ) -> None:
+        """Create, update or delete one translation, recorded like any entry."""
+        if lang not in self.languages:
+            raise InvalidData(f"{lang} is not a configured language.")
+        target = await self.session.get(Entity, target_id)
+        if target is None or target.type == TRANSLATION:
+            raise Conflict(f"Entry {target_id} no longer exists.")
+        if is_combined(target.type, target.data):
+            # Its text still lives in its own document: store it as translations first.
+            composed = (await self._heads([target]))[0].data
+            await self.write(
+                revision_id=revision_id,
+                entity_id=target.id,
+                entity_type=EntityType(target.type),
+                op=ChangeOp.update,
+                data=composed,
+                key=target.key,
+                parent=target.parent,
+            )
+            await self.session.flush()
+        row = await self.session.get(Entity, entity_id)
+        if op is ChangeOp.create:
+            if row is not None:
+                raise Conflict(f"The {lang} text of {target.key} already exists.")
+            row = Entity(
+                id=entity_id,
+                type=TRANSLATION,
+                key=translation_key(target_id, lang),
+                parent=lang,
+                data=data,
+                revision_id=revision_id,
+                created_revision_id=revision_id,
+            )
+            self.session.add(row)
+            self._version(revision_id, row, op)
+            return
+        if row is None or row.type != TRANSLATION:
+            raise Conflict(f"The {lang} text of {target.key} no longer exists.")
+        if op is ChangeOp.delete:
+            await self.session.delete(row)
+        else:
+            row.data, row.revision_id = data, revision_id
+        self._version(revision_id, row, op)
 
     # -- writes ----------------------------------------------------------
     async def add_revision(self, revision: Revision) -> Revision:

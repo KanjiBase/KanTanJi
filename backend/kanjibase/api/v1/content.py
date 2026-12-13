@@ -18,7 +18,7 @@ from kanjibase.core.errors import Conflict, InvalidData, NotFound
 from kanjibase.db.models import OPEN_STATUSES, Release
 from kanjibase.domain import furigana
 from kanjibase.domain.diff import diff
-from kanjibase.domain.documents import VOCAB_LABELS, EntityType, License
+from kanjibase.domain.documents import CONTENT_TYPES, VOCAB_LABELS, EntityType, License
 from kanjibase.external.reference import ATTRIBUTION
 from kanjibase.repositories import ProposalRepository
 from kanjibase.services.content import entity_out
@@ -44,7 +44,7 @@ async def meta(reference: ReferenceDep, settings: SettingsDep) -> dict[str, Any]
     return {
         "labels": list(VOCAB_LABELS),
         "licenses": [license.value for license in License],
-        "entity_types": [t.value for t in EntityType],
+        "entity_types": [t.value for t in CONTENT_TYPES],
         "languages": list(dict.fromkeys([settings.primary_language, *settings.languages])),
         "primary_language": settings.primary_language,
         "attribution": ATTRIBUTION,
@@ -73,6 +73,8 @@ async def list_entities(
         pending = {c.entity_id: c.proposal_id for c in await ProposalRepository(session).open_for_entities(found)}
         items = [{**entity_out(found[i]), "proposal": pending.get(i)} for i in wanted if i in found]
         return {"total": len(items), "items": items}
+    if type not in CONTENT_TYPES:
+        raise InvalidData("Translations are listed per entry: see /translations.")
     rows, total = await content.search(type, query=q, keys=keys, tag=tag, offset=offset, limit=limit)
     return {"total": total, "items": [entity_out(r) for r in rows]}
 

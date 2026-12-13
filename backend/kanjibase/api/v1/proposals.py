@@ -7,7 +7,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
-from kanjibase.api.deps import AuthorDep, ProposalServiceDep, ReviewerDep
+from kanjibase.api.deps import AuthorDep, CurrentUserDep, ProposalServiceDep
 from kanjibase.db.models import OPEN_STATUSES, ChangeOp, ProposalSource, ProposalStatus
 from kanjibase.domain.documents import EntityType
 from kanjibase.services.proposals import ChangeInput, proposal_summary
@@ -128,7 +128,8 @@ async def authors(service: ProposalServiceDep) -> list[dict[str, Any]]:
 
 
 @router.post("/bulk")
-async def bulk(body: BulkIn, _: ReviewerDep, author: AuthorDep, service: ProposalServiceDep) -> list[dict[str, Any]]:
+async def bulk(body: BulkIn, _: CurrentUserDep, author: AuthorDep, service: ProposalServiceDep) -> list[dict[str, Any]]:
+    """Reviewers, and reviewers of a language for proposals that only change its texts."""
     return await service.bulk(body.ids, body.action, author, body.reason)
 
 

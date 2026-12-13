@@ -107,6 +107,24 @@ All data-server settings use the `KANJIBASE_` prefix; see `backend/kanjibase/cor
   entity of its own, with its own history. The API, checks and generators see
   the entry composed of both (`kanjibase/domain/translations.py`), so the
   format clients read is unchanged.
+* **Filling gaps per language.** An entry exists in a language only once its
+  essential text is there (a kanji's or word's meaning, an ordering's name, a
+  file's title). The **Translations** page (`/db/translations`) shows how
+  complete each language is (all entries, or one ordering) and lists entries
+  whose text in the chosen language is *missing* (another language has text for
+  a part this one lacks; no language is the reference), *outdated* (the entry's
+  Japanese side — word, readings, example sentences, notes, lessons — changed
+  after the text was written), or has *left-over* texts (an example sentence
+  the entry no longer has). Anyone can type the missing texts, no account
+  needed; they go out as one proposal of `entity_type: "translation"` changes,
+  one per entry and language. Ticking "still correct" re-confirms an outdated
+  text. API: `GET /translations/coverage`, `GET /translations/gaps?lang=…`,
+  `GET /translations/entries/{id}`.
+* **Reviewers per language.** An admin can give a contributor review languages
+  (People page, or `PATCH /users/{id}` with `review_languages`). They may merge,
+  reject or send back proposals that change nothing but texts in those languages
+  — translation changes, or entry edits that only touch those meanings. Anything
+  else still needs a reviewer.
 * **Mirror to git.** `python -m kanjibase.cli export ./mirror` writes one JSON
   file per entry, which gives diff-friendly backups to commit on a schedule.
   `GET /db/api/v1/export` returns the same data as a single document.

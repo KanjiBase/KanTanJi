@@ -1,4 +1,4 @@
-"""Moving entries written before translations existed to the split storage.
+"""Entry texts per language: moving older entries to split storage, and finding gaps.
 
 Such an entry still holds its text in its own document (see
 :func:`kanjibase.domain.translations.is_combined`). It reads the same either
@@ -13,11 +13,12 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from kanjibase.core.errors import InvalidData, NotFound
 from kanjibase.db.models import ChangeOp, Revision
 from kanjibase.domain.diff import diff
-from kanjibase.domain.documents import EntityType, validate_document
-from kanjibase.domain.translations import join, split
-from kanjibase.repositories import Head
+from kanjibase.domain.documents import CONTENT_TYPES, EntityType, validate_document
+from kanjibase.domain.translations import LanguageGaps, gaps, join, split, translation_id
+from kanjibase.repositories import ContentRepository, Head
 from kanjibase.services.content import ContentService, PlannedChange
 
 MESSAGE = "Store entry texts as translations"
@@ -89,3 +90,163 @@ async def apply_split(plan: SplitPlan, service: ContentService) -> Revision | No
         proposer="split-translations",
     )
 
+
+
+# -- gaps and coverage ------------------------------------------------------------
+_TYPE_ORDER = {t: n for n, t in enumerate(CONTENT_TYPES)}
+#: ``status`` filters of :meth:`TranslationGapService.gaps`.
+GAP_STATUSES = ("incomplete", "missing", "outdated", "orphans", "all")
+
+
+@dataclass
+class EntryText:
+    """One entry with its text in every configured language."""
+
+    head: Head
+    #: The entry's language-free document.
+    base: dict[str, Any]
+    translations: dict[str, dict[str, Any]]
+    gaps: dict[str, LanguageGaps]
+
+
+class TranslationGapService:
+    """Where translations are missing, outdated or left over, and how complete each language is."""
+
+    def __init__(self, content: ContentRepository) -> None:
+        self.content = content
+
+    @property
+    def languages(self) -> list[str]:
+        return self.content.languages
+
+    def check_language(self, lang: str) -> None:
+        if lang not in self.languages:
+            raise InvalidData(f"{lang} is not a language of this database (it has {', '.join(self.languages)}).")
+
+    def _entry(self, head: Head, base: dict[str, Any], translations: dict[str, dict[str, Any]]) -> EntryText:
+        return EntryText(head, base, translations, gaps(head.type, base, translations, self.languages))
+
+    async def entries(self, *, collection_id: str | None = None, entity_type: EntityType | None = None) -> list[EntryText]:
+        if entity_type is not None and entity_type not in CONTENT_TYPES:
+            raise InvalidData("Translations have no translations of their own.")
+        types = [entity_type] if entity_type else list(CONTENT_TYPES)
+        if collection_id is not None:
+            collection = (await self.content.entry_parts([collection_id])).get(collection_id)
+            if collection is None or collection[0].type != EntityType.collection.value:
+                raise NotFound("Collection not found.")
+            chars = {char for lesson in collection[1].get("lessons") or [] for char in lesson.get("kanji") or []}
+        parts = await self.content.all_entry_parts(types)
+        out = []
+        for head, base, translations in parts:
+            if collection_id is not None and not (
+                head.id == collection_id
+                or (head.type == EntityType.kanji.value and head.key in chars)
+                or (head.type == EntityType.vocab.value and head.parent in chars)
+            ):
+                continue
+            out.append(self._entry(head, base, translations))
+        out.sort(key=lambda e: (_TYPE_ORDER[EntityType(e.head.type)], e.head.created_revision_id, e.head.key))
+        return out
+
+    async def entry(self, entity_id: str) -> EntryText:
+        found = (await self.content.entry_parts([entity_id])).get(entity_id)
+        if found is None:
+            raise NotFound("Entry not found.")
+        return self._entry(*found)
+
+    async def coverage(self, *, collection_id: str | None = None) -> dict[str, Any]:
+        entries = await self.entries(collection_id=collection_id)
+        by_type: dict[str, dict[str, Any]] = {}
+        for entry in entries:
+            counts = by_type.setdefault(
+                entry.head.type,
+                {"total": 0, "languages": {lang: _zero() for lang in self.languages}},
+            )
+            counts["total"] += 1
+            for lang, gap in entry.gaps.items():
+                _count(counts["languages"][lang], gap)
+        # Kanji and words are what a learner studies: the headline number.
+        studied = [e for e in entries if e.head.type in (EntityType.kanji.value, EntityType.vocab.value)]
+        overall = {lang: _zero() for lang in self.languages}
+        for entry in studied:
+            for lang, gap in entry.gaps.items():
+                _count(overall[lang], gap)
+        return {
+            "languages": self.languages,
+            "primary_language": self.content.primary,
+            "collection_id": collection_id,
+            "total": len(studied),
+            "overall": {
+                lang: {**c, "percent": round(100 * c["exists"] / len(studied), 1) if studied else 0.0}
+                for lang, c in overall.items()
+            },
+            "types": by_type,
+        }
+
+    async def gaps(
+        self,
+        lang: str,
+        *,
+        status: str = "incomplete",
+        collection_id: str | None = None,
+        entity_type: EntityType | None = None,
+        query: str | None = None,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> tuple[list[EntryText], int]:
+        self.check_language(lang)
+        if status not in GAP_STATUSES:
+            raise InvalidData(f"Unknown status {status!r}; use one of {', '.join(GAP_STATUSES)}.")
+        matching = [
+            e
+            for e in await self.entries(collection_id=collection_id, entity_type=entity_type)
+            if _has_status(e.gaps[lang], status) and (not query or query in e.head.key)
+        ]
+        return matching[offset : offset + limit], len(matching)
+
+
+def _zero() -> dict[str, int]:
+    return {"exists": 0, "complete": 0, "missing": 0, "outdated": 0, "orphans": 0}
+
+
+def _count(counts: dict[str, int], gap: LanguageGaps) -> None:
+    counts["exists"] += gap.exists
+    counts["complete"] += gap.complete
+    counts["missing"] += bool(not gap.exists or gap.missing)
+    counts["outdated"] += gap.outdated
+    counts["orphans"] += bool(gap.orphans)
+
+
+def _has_status(gap: LanguageGaps, status: str) -> bool:
+    match status:
+        case "missing":
+            return not gap.exists or bool(gap.missing)
+        case "outdated":
+            return gap.outdated
+        case "orphans":
+            return bool(gap.orphans)
+        case "incomplete":
+            return not gap.complete or bool(gap.orphans)
+    return True
+
+
+def entry_text_out(entry: EntryText) -> dict[str, Any]:
+    return {
+        "id": entry.head.id,
+        "type": entry.head.type,
+        "key": entry.head.key,
+        "revision_id": entry.head.revision_id,
+        "entry": entry.base,
+        "translations": {
+            lang: {
+                "id": translation_id(entry.head.id, lang),
+                "data": entry.translations.get(lang),
+                "exists": gap.exists,
+                "missing": gap.missing,
+                "outdated": gap.outdated,
+                "orphans": gap.orphans,
+                "complete": gap.complete,
+            }
+            for lang, gap in entry.gaps.items()
+        },
+    }

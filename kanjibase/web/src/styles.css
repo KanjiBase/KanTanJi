@@ -344,3 +344,15 @@ ins.d { background: var(--add-bg); color: var(--add); }
   .catalog-lessons tr:last-child { border-bottom: 0; }
   .catalog-lessons td { display: block; width: auto; padding: 0; border: 0; }
 }
+
+/* Translations page: label | source language | language written in */
+.translation-grid { display: grid; gap: 6px; }
+.translation-row { display: grid; grid-template-columns: minmax(90px, 170px) minmax(0, 1fr) minmax(0, 1.2fr); gap: 10px; align-items: start; }
+.translation-label { font-size: 14px; color: var(--ink-soft); padding-top: 6px; }
+.translation-source { white-space: pre-wrap; padding-top: 6px; }
+.translation-missing .input, .translation-missing .textarea { border-color: var(--warn); }
+.submit-bar { box-shadow: 0 -4px 12px rgb(0 0 0 / 0.06); z-index: 2; }
+@media (max-width: 720px) {
+  .translation-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .translation-row.faint { display: none; }
+}

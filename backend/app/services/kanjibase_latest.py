@@ -22,14 +22,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from kanjibase.domain.documents import EntityType
+from kanjibase.domain.documents import CONTENT_TYPES, EntityType
 from kanjibase.domain.state import ContentState, Item
 from kanjibase.generators.json_deck import app_library_document
 from kanjibase.generators.material import Format, GenerateOptions, Selection, build_material
 
 from app.services.library_sync import KanjiBaseClient, LibrarySyncError
 
-_TYPES = {entity_type.value for entity_type in EntityType}
+_TYPES = {entity_type.value for entity_type in CONTENT_TYPES}
 
 
 def state_from_export(export: dict[str, Any]) -> ContentState:

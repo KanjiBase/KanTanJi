@@ -168,7 +168,9 @@ function ChangeCard({
   // Saved edits come back from the server as the new diff. An entry that is gone
   // or already exists cannot be rebased on: only the merge can apply that edit.
   const mergeOnly = change.state === "gone" || change.state === "exists";
-  const link = entityLink({ entity_type: change.entity_type, key: change.key, entity_id: change.entity_id });
+  const link = change.target
+    ? `/entity/${change.target.id}`
+    : entityLink({ entity_type: change.entity_type, key: change.key, entity_id: change.entity_id });
   const opLabel = { create: t("Added"), update: t("Edited"), delete: t("Removed") }[change.op];
   const diff = compareHead && change.diff_from_head ? change.diff_from_head : change.diff;
 

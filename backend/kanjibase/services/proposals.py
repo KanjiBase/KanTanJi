@@ -32,7 +32,17 @@ from kanjibase.db.models import (
 from kanjibase.domain.diff import diff, merge3
 from kanjibase.domain.documents import EntityType, entity_key
 from kanjibase.domain.state import Overlay
-from kanjibase.domain.translations import is_translation_id, unknown_languages
+from kanjibase.domain.translations import (
+    TRANSLATION,
+    changed_languages,
+    has_text,
+    is_translation_id,
+    misplaced_text,
+    source_digest,
+    translation_id,
+    translation_key,
+    unknown_languages,
+)
 from kanjibase.repositories import ContentRepository, Head, ProposalRepository
 from kanjibase.services.checks import CheckService, delta_out
 from kanjibase.services.content import ContentService, PlannedChange, moved_home, validated
@@ -54,6 +64,13 @@ class Author:
         return self.user is not None and self.user.role in REVIEW_ROLES
 
     @property
+    def review_languages(self) -> frozenset[str]:
+        """Languages whose texts this person may review without being a reviewer."""
+        if self.user is None or self.is_reviewer:
+            return frozenset()
+        return frozenset(self.user.review_languages or [])
+
+    @property
     def label(self) -> str:
         if self.user:
             return self.user.display_name or self.user.username
@@ -66,6 +83,12 @@ class ChangeInput:
     entity_type: EntityType
     entity_id: str | None = None
     data: dict[str, Any] | None = None
+
+
+def translation_target(change: ProposalChange) -> tuple[str, str]:
+    """(entry id, language) of a translation change."""
+    doc = change.data or change.base or {}
+    return doc["target_id"], doc["lang"]
 
 
 class ChangeState:
@@ -138,11 +161,6 @@ class ProposalService:
         client = self.client_fingerprint(author)
         return proposal.author_id is None and client is not None and proposal.client_fingerprint == client
 
-    def _require_reviewer(self, author: Author) -> User:
-        if not author.is_reviewer:
-            raise Forbidden("Only reviewers can do this.")
-        return author.user  # type: ignore[return-value]
-
     async def get(self, proposal_id: int) -> Proposal:
         proposal = await self.proposals.get(proposal_id)
         if proposal is None:
@@ -170,11 +188,15 @@ class ProposalService:
     ) -> list[ProposalChange]:
         if not inputs:
             raise InvalidData("A proposal needs at least one change.")
-        heads = await self.content.get_many(i.entity_id for i in inputs if i.entity_id)
-        taken = await self.content.taken_ids(i.entity_id for i in inputs if i.entity_id and i.op is ChangeOp.create)
-        changes: list[ProposalChange] = []
-        seen: set[str] = set()
+        texts = [(n, i) for n, i in enumerate(inputs) if i.entity_type is EntityType.translation]
+        entries = [i for i in inputs if i.entity_type is not EntityType.translation]
+        heads = await self.content.get_many(i.entity_id for i in entries if i.entity_id)
+        taken = await self.content.taken_ids(i.entity_id for i in entries if i.entity_id and i.op is ChangeOp.create)
+        changes: list[ProposalChange] = await self._prepare_translations(texts)
+        seen: set[str] = {c.entity_id for c in changes}
         for index, item in enumerate(inputs):
+            if item.entity_type is EntityType.translation:
+                continue
             entity_id = item.entity_id or str(uuid.uuid4())
             if entity_id in seen:
                 raise InvalidData(f"Entry {entity_id} is changed twice in one proposal.")
@@ -208,8 +230,162 @@ class ProposalService:
             )
         if not changes:
             raise InvalidData("The proposal does not change anything.")
+        changes.sort(key=lambda c: c.position)
+        self._check_text_apart([*context, *changes])
         await self._check_moves([*context, *changes])
         return changes
+
+    async def _prepare_translations(
+        self, texts: Sequence[tuple[int, ChangeInput]]
+    ) -> list[ProposalChange]:
+        """Changes to one entry's text in one language."""
+        if not texts:
+            return []
+        stored = await self.content.translation_heads(i.entity_id for _, i in texts if i.entity_id)
+        wanted: list[tuple[int, ChangeInput, dict[str, Any] | None, str, str]] = []
+        seen: set[tuple[str, str]] = set()
+        for index, item in texts:
+            data = None
+            if item.op is ChangeOp.delete:
+                doc = item.data or (stored[item.entity_id].data if item.entity_id in stored else None)
+                if not doc or "target_id" not in doc or "lang" not in doc:
+                    raise NotFound(f"Translation {item.entity_id} not found.")
+            else:
+                data = validated(EntityType.translation, item.data)
+                doc = data
+                misplaced = misplaced_text(data)
+                if misplaced:
+                    raise InvalidData(f"A {data['target_type']} has no {', '.join(misplaced)} to translate.")
+                if not has_text(data):
+                    raise InvalidData("The translation is empty — delete it instead.")
+            target_id, lang = doc["target_id"], doc["lang"]
+            if lang not in self.content.languages:
+                raise InvalidData(f"{lang} is not a language of this database (it has {', '.join(self.content.languages)}).")
+            if item.entity_id and item.entity_id != translation_id(target_id, lang):
+                raise InvalidData(f"Translation {item.entity_id} is not the {lang} text of {target_id}.")
+            if (target_id, lang) in seen:
+                raise InvalidData(f"The {lang} text of {target_id} is changed twice in one proposal.")
+            seen.add((target_id, lang))
+            wanted.append((index, item, data, target_id, lang))
+
+        parts = await self.content.entry_parts(target_id for _, _, _, target_id, _ in wanted)
+        changes = []
+        for index, item, data, target_id, lang in wanted:
+            entity_id = translation_id(target_id, lang)
+            if target_id not in parts:
+                raise NotFound(f"Entry {target_id} not found.")
+            head, base_doc, translations = parts[target_id]
+            if data is not None and data["target_type"] != head.type:
+                raise InvalidData(f"Entry {target_id} is a {head.type}, not a {data['target_type']}.")
+            current = translations.get(lang)
+            if item.op is ChangeOp.create and current is not None:
+                raise Conflict(f"{head.key} already has a {lang} text; edit it instead.")
+            if item.op is not ChangeOp.create and current is None:
+                raise NotFound(f"{head.key} has no {lang} text yet.")
+            if data is not None:
+                # Written against the entry as the translator sees it now.
+                data["source"] = source_digest(head.type, base_doc)
+                if item.op is ChangeOp.update and data == current:
+                    continue
+            changes.append(
+                ProposalChange(
+                    position=index,
+                    entity_type=EntityType.translation.value,
+                    entity_id=entity_id,
+                    op=item.op,
+                    base=current,
+                    data=data,
+                )
+            )
+        return changes
+
+    @staticmethod
+    def _check_text_apart(changes: Sequence[ProposalChange]) -> None:
+        """An entry and its own translations are not changed in one proposal:
+        the entry's document carries its text too, so the two would overwrite each other."""
+        entries = {c.entity_id for c in changes if c.entity_type != TRANSLATION}
+        clash = sorted({translation_target(c)[0] for c in changes if c.entity_type == TRANSLATION} & entries)
+        if clash:
+            raise InvalidData(
+                f"Entry {', '.join(clash)} is edited along with its translations; propose them separately."
+            )
+
+    async def heads_of(self, changes: Sequence[ProposalChange]) -> dict[str, Head]:
+        """Current documents the changes apply to: entries composed, translations as stored."""
+        heads = await self.content.get_many(c.entity_id for c in changes if c.entity_type != TRANSLATION)
+        texts = [c for c in changes if c.entity_type == TRANSLATION]
+        if texts:
+            parts = await self.content.entry_parts(translation_target(c)[0] for c in texts)
+            for change in texts:
+                target_id, lang = translation_target(change)
+                found = parts.get(target_id)
+                doc = found[2].get(lang) if found else None
+                if found and doc is not None:
+                    entry = found[0]
+                    heads[change.entity_id] = Head(
+                        change.entity_id, TRANSLATION, translation_key(target_id, lang), lang, doc,
+                        entry.revision_id, entry.created_revision_id,
+                    )
+        return heads
+
+    async def keys_of(self, changes: Sequence[ProposalChange]) -> dict[str, str]:
+        """Display key per changed id; a translation reads as its entry's key and language."""
+        texts = [c for c in changes if c.entity_type == TRANSLATION]
+        targets = await self.content.get_many(translation_target(c)[0] for c in texts)
+        out = {}
+        for change in changes:
+            if change.entity_type == TRANSLATION:
+                target_id, lang = translation_target(change)
+                target = targets.get(target_id)
+                out[change.entity_id] = f"{target.key if target else target_id} ({lang})"
+        return out
+
+    def scope_of(self, change: ProposalChange, override: tuple[dict[str, Any] | None, dict[str, Any]] | None = None) -> set[str] | None:
+        """Languages a change only alters text in; ``None`` when it alters more than text.
+
+        ``override`` is (current document, reviewer's document): an override
+        replaces the current document, not the one the proposer saw, so that
+        is what it is measured against.
+        """
+        if change.entity_type == TRANSLATION:
+            return {translation_target(change)[1]}
+        before, after = (change.base, change.data) if override is None else override
+        if change.op is not ChangeOp.update or before is None or after is None:
+            return None
+        return changed_languages(EntityType(change.entity_type), before, after, self.content.primary)
+
+    def may_review(
+        self,
+        author: Author,
+        changes: Sequence[ProposalChange],
+        overrides: dict[int, tuple[dict[str, Any] | None, dict[str, Any]]] | None = None,
+    ) -> bool:
+        if author.is_reviewer:
+            return True
+        languages = author.review_languages
+        if not languages or not changes:
+            return False
+        overrides = overrides or {}
+        for change in changes:
+            scope = self.scope_of(change, overrides.get(change.id))
+            if scope is None or not scope <= languages:
+                return False
+        return True
+
+    def _require_review(
+        self,
+        author: Author,
+        changes: Sequence[ProposalChange],
+        overrides: dict[int, tuple[dict[str, Any] | None, dict[str, Any]]] | None = None,
+    ) -> User:
+        if not self.may_review(author, changes, overrides):
+            if author.review_languages:
+                raise Forbidden(
+                    f"You review texts in {', '.join(sorted(author.review_languages))}; "
+                    "these changes need a reviewer."
+                )
+            raise Forbidden("Only reviewers can do this.")
+        return author.user  # type: ignore[return-value]
 
     def _check_languages(self, entity_type: EntityType, data: dict[str, Any] | None) -> None:
         unknown = unknown_languages(entity_type, data or {}, self.content.languages)
@@ -292,16 +468,39 @@ class ProposalService:
             raise NotFound("Pending change not found.")
         if change.op is ChangeOp.delete:
             raise InvalidData("A deletion has no document to edit.")
-        head = await self.content.get(change.entity_id) if change.op is ChangeOp.update else None
-        change.data = validated(EntityType(change.entity_type), data, head.data if head else change.base)
-        self._check_languages(EntityType(change.entity_type), change.data)
-        if head is not None:
-            # Re-based on the current head: the editor saw the latest version.
-            change.base = head.data
+        if change.entity_type == TRANSLATION:
+            await self._edit_translation(change, data)
+        else:
+            head = await self.content.get(change.entity_id) if change.op is ChangeOp.update else None
+            change.data = validated(EntityType(change.entity_type), data, head.data if head else change.base)
+            self._check_languages(EntityType(change.entity_type), change.data)
+            if head is not None:
+                # Re-based on the current head: the editor saw the latest version.
+                change.base = head.data
         await self._check_moves([c for c in proposal.changes if c.status is ChangeStatus.pending])
         proposal.status = ProposalStatus.open
         proposal.updated_at = datetime.now(timezone.utc)
         await self._refresh_summary(proposal)
+
+    async def _edit_translation(self, change: ProposalChange, data: dict[str, Any] | None) -> None:
+        target = translation_target(change)
+        doc = validated(EntityType.translation, data)
+        if (doc["target_id"], doc["lang"]) != target:
+            raise InvalidData("A translation change stays with its entry and language.")
+        misplaced = misplaced_text(doc)
+        if misplaced:
+            raise InvalidData(f"A {doc['target_type']} has no {', '.join(misplaced)} to translate.")
+        if not has_text(doc):
+            raise InvalidData("The translation is empty — delete it instead.")
+        digest = await self.content.source_digest_of(target[0])
+        if digest is None:
+            raise Conflict(f"Entry {target[0]} no longer exists.")
+        doc["source"] = digest
+        change.data = doc
+        if change.op is ChangeOp.update:
+            head = (await self.heads_of([change])).get(change.entity_id)
+            if head is not None:
+                change.base = head.data
 
     async def add_changes(self, proposal: Proposal, inputs: Sequence[ChangeInput], author: Author) -> None:
         self._require_editable(proposal, author)
@@ -356,7 +555,7 @@ class ProposalService:
 
     # -- reviewing -------------------------------------------------------
     async def _resolutions(self, changes: Sequence[ProposalChange]) -> dict[int, Resolution]:
-        heads = await self.content.get_many(c.entity_id for c in changes)
+        heads = await self.heads_of(changes)
         new_kanji = [
             c for c in changes if c.op is ChangeOp.create and c.entity_type == EntityType.kanji.value and c.data
         ]
@@ -400,38 +599,52 @@ class ProposalService:
         ``overrides`` replaces a change's document — how a reviewer resolves a
         conflict or tweaks a contribution while merging it.
         """
-        reviewer = self._require_reviewer(author)
         if proposal.status not in OPEN_STATUSES:
             raise Conflict(f"Proposal #{proposal.id} is {proposal.status.value}.")
         selected = self._selected(proposal, change_ids)
         if not selected:
             raise InvalidData("No pending changes to merge.")
         overrides = overrides or {}
+        heads = await self.heads_of([c for c in selected if c.id in overrides])
+        reviewer = self._require_review(
+            author,
+            selected,
+            {
+                change.id: (heads[change.entity_id].data if change.entity_id in heads else None, overrides[change.id])
+                for change in selected
+                if change.id in overrides
+            },
+        )
         resolutions = await self._resolutions(selected)
-        heads = await self.content.get_many(c.entity_id for c in selected if c.id in overrides)
+        keys = await self.keys_of(selected)
 
         planned: list[PlannedChange] = []
         blocked = []
         for change in selected:
             resolution = resolutions[change.id]
             entity_type = EntityType(change.entity_type)
+            target = translation_target(change) if entity_type is EntityType.translation else None
             if change.id in overrides:
                 head = heads.get(change.entity_id)
                 data = validated(entity_type, overrides[change.id], head.data if head else change.base)
+                if target is not None:
+                    if (data["target_id"], data["lang"]) != target:
+                        raise InvalidData("A translation change stays with its entry and language.")
+                    data["source"] = await self.content.source_digest_of(target[0]) or ""
                 op = ChangeOp.create if change.op is ChangeOp.create and resolution.state != ChangeState.exists else ChangeOp.update
                 if resolution.state == ChangeState.gone:
                     op = ChangeOp.create
-                planned.append(PlannedChange(change.entity_id, entity_type, op, data))
+                planned.append(PlannedChange(change.entity_id, entity_type, op, data, target))
                 continue
             if resolution.state in (ChangeState.clean, ChangeState.rebased):
-                planned.append(PlannedChange(change.entity_id, entity_type, change.op, resolution.data))
+                planned.append(PlannedChange(change.entity_id, entity_type, change.op, resolution.data, target))
             elif resolution.state == ChangeState.gone and change.op is ChangeOp.delete:
                 continue  # already gone: nothing to do, still counts as accepted
             else:
                 blocked.append(
                     {
                         "change_id": change.id,
-                        "key": entity_key(entity_type, change.data or change.base or {}),
+                        "key": keys.get(change.entity_id) or entity_key(entity_type, change.data or change.base or {}),
                         "state": resolution.state,
                         "fields": resolution.conflicts,
                     }
@@ -464,10 +677,11 @@ class ProposalService:
         change_ids: Sequence[int] | None = None,
         reason: str = "",
     ) -> None:
-        reviewer = self._require_reviewer(author)
         if proposal.status not in OPEN_STATUSES:
             raise Conflict(f"Proposal #{proposal.id} is {proposal.status.value}.")
-        for change in self._selected(proposal, change_ids):
+        selected = self._selected(proposal, change_ids)
+        reviewer = self._require_review(author, selected)
+        for change in selected:
             change.status = ChangeStatus.rejected
         if reason.strip():
             await self.comment(proposal, reason, author)
@@ -476,14 +690,15 @@ class ProposalService:
         await self.proposals.session.flush()
 
     async def request_changes(self, proposal: Proposal, author: Author, reason: str) -> None:
-        self._require_reviewer(author)
         if proposal.status not in OPEN_STATUSES:
             raise Conflict(f"Proposal #{proposal.id} is {proposal.status.value}.")
+        self._require_review(author, self._selected(proposal, None))
         proposal.status = ProposalStatus.changes_requested
         await self.comment(proposal, reason or "Changes requested.", author)
 
     async def bulk(self, ids: Sequence[int], action: str, author: Author, reason: str = "") -> list[dict[str, Any]]:
-        self._require_reviewer(author)
+        if not (author.is_reviewer or author.review_languages):
+            raise Forbidden("Only reviewers can do this.")
         results = []
         for proposal_id in ids:
             try:
@@ -507,7 +722,22 @@ class ProposalService:
         overlay = [
             Overlay(c.entity_id, EntityType(c.entity_type), None if c.op is ChangeOp.delete else resolutions[c.id].data)
             for c in pending
+            if c.entity_type != TRANSLATION
         ]
+        # A translation shows in the checks as the entry it belongs to, with that text in place.
+        edits: dict[str, dict[str, dict[str, Any] | None]] = {}
+        for change in pending:
+            if change.entity_type == TRANSLATION:
+                target_id, lang = translation_target(change)
+                edits.setdefault(target_id, {})[lang] = None if change.op is ChangeOp.delete else resolutions[change.id].data
+        if edits:
+            composed = await self.content.compose_with(edits)
+            types = {h.id: h.type for h in (await self.content.get_many(edits)).values()}
+            overlay += [
+                Overlay(target_id, EntityType(types[target_id]), doc)
+                for target_id, doc in composed.items()
+                if doc is not None
+            ]
         return overlay, resolutions
 
     async def _refresh_summary(self, proposal: Proposal) -> None:
@@ -530,7 +760,8 @@ class ProposalService:
         """Full review view. Large (import) proposals page their changes; the
         checks always cover the whole proposal."""
         overlay, resolutions = await self._overlay(proposal)
-        heads = await self.content.get_many(c.entity_id for c in proposal.changes)
+        heads = await self.heads_of(proposal.changes)
+        keys = await self.keys_of(proposal.changes)
         delta_data = None
         if overlay:
             delta, _ = await self.checks.delta(overlay)
@@ -542,7 +773,7 @@ class ProposalService:
         listed = []
         for change in proposal.changes:
             entity_type = EntityType(change.entity_type)
-            key = entity_key(entity_type, change.data or change.base or {})
+            key = keys.get(change.entity_id) or entity_key(entity_type, change.data or change.base or {})
             resolution = resolutions.get(change.id)
             if query and query not in key and query != change.entity_id:
                 continue
@@ -563,7 +794,9 @@ class ProposalService:
                     "op": change.op.value,
                     "entity_type": change.entity_type,
                     "entity_id": change.entity_id,
-                    "key": entity_key(entity_type, change.data or change.base or (head.data if head else {})),
+                    "key": keys.get(change.entity_id)
+                    or entity_key(entity_type, change.data or change.base or (head.data if head else {})),
+                    "target": _target_out(change),
                     "status": change.status.value,
                     "state": resolution.state if resolution else None,
                     "conflicts": resolution.conflicts if resolution else [],
@@ -598,10 +831,19 @@ class ProposalService:
             "overlapping_proposals": overlapping,
             "permissions": {
                 "edit": proposal.status in OPEN_STATUSES and (self.is_author(proposal, author) or author.is_reviewer),
-                "review": proposal.status in OPEN_STATUSES and author.is_reviewer,
+                "review": proposal.status in OPEN_STATUSES
+                and self.may_review(author, [c for c in proposal.changes if c.status is ChangeStatus.pending]),
                 "withdraw": proposal.status in OPEN_STATUSES and self.is_author(proposal, author),
             },
         }
+
+
+def _target_out(change: ProposalChange) -> dict[str, str] | None:
+    """The entry and language a translation change belongs to."""
+    if change.entity_type != TRANSLATION:
+        return None
+    doc = change.data or change.base or {}
+    return {"id": doc["target_id"], "type": doc["target_type"], "lang": doc["lang"]}
 
 
 def _count_states(proposal: Proposal, resolutions: dict[int, Resolution]) -> dict[str, int]:

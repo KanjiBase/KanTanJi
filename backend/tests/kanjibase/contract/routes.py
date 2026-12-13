@@ -171,6 +171,10 @@ ROUTES: list[Route] = [
     # -- publishing ----------------------------------------------------------------------
     Route("GET", f"{API}/publishing", EVERYONE),
     Route("POST", f"{API}/publishing/build", REVIEWERS, body({})),
+    # -- translations --------------------------------------------------------------------
+    Route("GET", f"{API}/translations/coverage", EVERYONE),
+    Route("GET", f"{API}/translations/gaps", EVERYONE, lambda ctx, role: {"params": {"lang": "en"}}),
+    Route("GET", f"{API}/translations/entries/{{kanji_id}}", EVERYONE),
     # -- public downloads ----------------------------------------------------------------
     Route("GET", f"{DOWNLOADS}/japonsky-kurz", EVERYONE),
     Route("HEAD", f"{DOWNLOADS}/japonsky-kurz", EVERYONE),
@@ -184,6 +188,7 @@ ROUTE_TEMPLATES: dict[str, str] = {
     f"GET {API}/entities/{{kanji_id}}": f"GET {API}/entities/{{entity_id}}",
     f"GET {API}/entities/{{kanji_id}}/history": f"GET {API}/entities/{{entity_id}}/history",
     f"GET {API}/kanji/一": f"GET {API}/kanji/{{char}}",
+    f"GET {API}/translations/entries/{{kanji_id}}": f"GET {API}/translations/entries/{{entity_id}}",
     f"GET {API}/revisions/1": f"GET {API}/revisions/{{revision_id}}",
     f"GET {API}/reference/kanji/一": f"GET {API}/reference/kanji/{{char}}",
     f"GET {API}/files/{{file_digest}}": f"GET {API}/files/{{digest}}",

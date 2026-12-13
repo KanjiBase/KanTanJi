@@ -32,6 +32,8 @@ class PlannedChange:
     entity_type: EntityType
     op: ChangeOp
     data: dict[str, Any] | None
+    #: Translations: (entry id, language) it is the text of.
+    target: tuple[str, str] | None = None
 
 
 def validated(
@@ -95,6 +97,18 @@ class ContentService:
         )
         for change in changes:
             entity = existing.get(change.entity_id)
+            if change.entity_type is EntityType.translation:
+                if change.target is None:
+                    raise InvalidData("A translation needs the entry and language it belongs to.")
+                await self.content.write_translation(
+                    revision_id=revision.id,
+                    entity_id=change.entity_id,
+                    op=change.op,
+                    data=None if change.op is ChangeOp.delete else validated(change.entity_type, change.data),
+                    target_id=change.target[0],
+                    lang=change.target[1],
+                )
+                continue
             if change.op is ChangeOp.delete:
                 if not await self.content.delete(revision_id=revision.id, entity_id=change.entity_id):
                     raise Conflict(f"{change.entity_type.value} {change.entity_id} no longer exists.")
