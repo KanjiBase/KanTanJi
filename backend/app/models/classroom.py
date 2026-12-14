@@ -18,6 +18,33 @@ class AssignmentKind(str, enum.Enum):
     test = "test"
 
 
+class ResultsShown(str, enum.Enum):
+    """When a student may read a handed-in test paper back: the right answers,
+    the teacher's notes, what went wrong. The score is shown either way."""
+
+    #: Once the test has closed: its deadline, or the homework's. Needs one.
+    on_close = "on_close"
+    #: Once the student has used every attempt. Needs a limit on attempts.
+    after_last_attempt = "after_last_attempt"
+    #: As soon as it is handed in.
+    after_submit = "after_submit"
+
+
+class ResultsRelease(BaseModel):
+    """Whether one student may read their papers at one test, in one place
+    (the Tests tab, or one piece of homework), and if not, when they will."""
+
+    rule: ResultsShown
+    #: The papers can be read now.
+    shown: bool
+    #: ``on_close``: when the answers come out — the closing time plus the
+    #: time a paper started before it has to be handed in.
+    shown_at: datetime | None = None
+    #: ``None``: no limit.
+    max_attempts: int | None = None
+    attempts_used: int = 0
+
+
 class ClassroomMember(BaseModel):
     student_id: str
     username: str
@@ -53,6 +80,8 @@ class TestOption(BaseModel):
     text: str
     #: Withheld from students until they have answered.
     is_correct: bool | None = None
+    #: Why this option is wrong, if the teacher said. Withheld like the above.
+    note: str | None = None
 
 
 class AcceptedAnswer(BaseModel):
@@ -94,6 +123,10 @@ class Test(BaseModel):
     available_from: datetime | None = None
     #: After this nobody can start it. ``None`` means it never closes.
     due_at: datetime | None = None
+    #: How many times a student may hand it in, per place it is sat. ``None``: no limit.
+    max_attempts: int | None = None
+    #: When a student may read their paper back.
+    results_shown: ResultsShown = ResultsShown.on_close
     created_at: datetime
 
     @property
@@ -144,6 +177,79 @@ class TestForStudent(Test):
     #: The student's best score so far, if they have sat it.
     best_score: float | None = None
     attempts: int = 0
+    #: When this student may read their papers back.
+    release: ResultsRelease | None = None
+
+
+# --------------------------------------------------------------------------
+# A paper read back: what was asked, what was answered, how it was marked
+# --------------------------------------------------------------------------
+class ReviewDiffCell(BaseModel):
+    """One aligned character of a typed answer against the form it was compared with."""
+
+    status: str
+    expected: str | None = None
+    actual: str | None = None
+
+
+class ReviewOption(BaseModel):
+    id: str
+    text: str
+    is_correct: bool
+    #: The teacher's note on why it is wrong ("" when there is none).
+    note: str = ""
+
+
+class ReviewQuestion(BaseModel):
+    """One question of a handed-in paper, as it was sat and marked.
+
+    Built by ``app.services.test_review`` when the paper is handed in and kept
+    with the attempt as it was: editing the test later rewrites its questions,
+    and must not change what the student answered.
+    """
+
+    position: int
+    answer_type: AnswerType
+    prompt: str
+    prompt_note: str = ""
+    points: float
+    score: float
+    is_correct: bool
+    #: The options in the order the student saw them.
+    options: list[ReviewOption] = []
+    #: The option picked, if any.
+    picked_option_id: str | None = None
+    #: What was typed ("" for nothing).
+    typed: str | None = None
+    #: The accepted answer the typed one was compared with.
+    expected_text: str | None = None
+    #: The teacher's model answer, when it differs from the one compared with.
+    model_answer: str | None = None
+    diff: list[ReviewDiffCell] = []
+    #: Kinds of mistake (``app.services.mistakes``), the same the statistics count.
+    mistakes: list[str] = []
+
+
+class AttemptReview(BaseModel):
+    """One attempt with its paper; ``questions`` is empty for one never kept."""
+
+    id: str
+    submitted_at: datetime
+    score: float
+    max_score: float
+    questions: list[ReviewQuestion] = []
+
+
+class MyResults(BaseModel):
+    """A student's own attempts at one test (sat directly or as homework), newest first.
+
+    While ``release.shown`` is false the attempts carry their scores only: the
+    papers stay on the server until the answers come out.
+    """
+
+    title: str
+    attempts: list[AttemptReview] = []
+    release: ResultsRelease | None = None
 
 
 # --------------------------------------------------------------------------
@@ -206,8 +312,15 @@ class Assignment(BaseModel):
     min_pass_rate: float = Field(default=0.6, ge=0.0, le=1.0)
     created_at: datetime
 
+    #: Homework that sets a test: the test's limit on attempts and when its
+    #: answers are shown (homework counts its own attempts, and closes at its
+    #: own deadline).
+    max_attempts: int | None = None
+    results_shown: ResultsShown | None = None
     #: Filled in for a student looking at their own homework.
     my_submission: SubmissionSummary | None = None
+    #: The same, for a student: whether they may read their papers yet.
+    release: ResultsRelease | None = None
     #: Filled in for the teacher: how the class is doing.
     submissions: list[SubmissionSummary] | None = None
     class_size: int | None = None

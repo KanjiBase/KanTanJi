@@ -3,6 +3,7 @@ import { matchesTags } from '../lib/tags';
 import { meaningOf } from '../lib/meaning';
 import type { DeckDetail, QuizOption, QuizQuestion, RubySegment, VocabItem } from '../types';
 import { containsKanji, isTypableReading, isTypableWord, optionalForms } from './kana';
+import { wordReadingAnswers, wordReadings, type WordReading } from './readings';
 import { meaningsTooClose, pickDistractors, type LessonOf } from './similarity';
 
 /**
@@ -28,8 +29,20 @@ export type AnswerKey = {
    * its kanji and synonyms.
    */
   acceptedForms?: string[];
+  /**
+   * Word → reading, for a word written the same as another entry of the deck
+   * (十分: じゅっぷん, じゅうぶん): every reading, the word's own first. All are
+   * right (their forms are in `acceptedForms`), and all are shown once it is
+   * answered (`readings.ts`).
+   */
+  readings?: WordReading[];
   /** Meaning prompts: the word asked for, to show once it is answered. */
   word?: { surface: string; reading: string; segments: RubySegment[] };
+  /**
+   * Meaning → word, written, with kanji asked for and a word that has them:
+   * an answer typed without kanji earns nothing unless it is an accepted form.
+   */
+  kanjiOnly?: boolean;
   points: number;
 };
 
@@ -230,32 +243,55 @@ export function writtenWordPool(deck: DeckDetail, pool: PoolOptions = {}): Vocab
   return deckVocab(deck, pool).filter((item) => isTypableWord(item.reading));
 }
 
+/** How a word is written: its kanji spelling, or its kana for a word without. */
+function writtenForms(item: VocabItem): string[] {
+  return optionalForms(containsKanji(item.surface) ? item.surface : item.reading);
+}
+
 /**
- * Every answer that is right besides the prompt's reading: that reading
+ * The answer shown as the model: the reading, or with `requireKanji` the word
+ * as it is written. `(お)みず` gives the full form. Mirrors `written_model`.
+ */
+export function writtenModel(prompt: VocabItem, requireKanji = false): string {
+  return (requireKanji ? writtenForms(prompt) : optionalForms(prompt.reading))[0];
+}
+
+/**
+ * Every answer that is right besides the model (`writtenModel`): the reading
  * without an optional part (`みず` for `(お)みず`), its kanji spelling, then
  * each word of the pool meaning (nearly) the same, by reading and by spelling
- * — each both ways when it has an optional part. Mirrors `accepted_forms` in
- * `imi_to_reading.py`, in the same order.
+ * — each both ways when it has an optional part. With `requireKanji`, only
+ * kanji spellings: the word's, and each synonym's that has kanji (a synonym
+ * written in kana, がくせい beside 学生, would let the reading in); a word itself
+ * written without kanji is asked in kana either way. Mirrors `accepted_forms`
+ * in `imi_to_reading.py`, in the same order.
  */
 export function acceptedForms(
   prompt: VocabItem,
   pool: VocabItem[],
   meaning: (item: VocabItem) => string,
+  requireKanji = false,
 ): string[] {
-  const [model, ...shorter] = optionalForms(prompt.reading);
-  const forms: string[] = [...shorter];
-  if (containsKanji(prompt.surface)) forms.push(...optionalForms(prompt.surface));
+  const kanji = requireKanji && containsKanji(prompt.surface);
+  const formsOf = (item: VocabItem): string[] =>
+    kanji
+      ? containsKanji(item.surface)
+        ? optionalForms(item.surface)
+        : []
+      : [...optionalForms(item.reading), ...(containsKanji(item.surface) ? optionalForms(item.surface) : [])];
+  const model = writtenModel(prompt, kanji);
+  const forms: string[] = formsOf(prompt);
   const asked = meaning(prompt);
   for (const item of pool) {
     if (item.id === prompt.id || !meaningsTooClose(meaning(item), asked)) continue;
-    forms.push(...optionalForms(item.reading));
-    if (containsKanji(item.surface)) forms.push(...optionalForms(item.surface));
+    forms.push(...formsOf(item));
   }
   return [...new Set(forms)].filter((form) => form !== model);
 }
 
 /**
- * Meaning → word, written: the meaning is shown, the word is typed in kana.
+ * Meaning → word, written: the meaning is shown, the word is typed in kana —
+ * or, with `requireKanji`, a word that has kanji is typed with them.
  * Mirrors `imi_to_reading.py`. The way to practise writing a word with no
  * kanji, which word → reading cannot ask (the answer would be on screen).
  */
@@ -263,6 +299,7 @@ export function imiToReading(
   deck: DeckDetail,
   questionCount: number,
   poolOptions: PoolOptions = {},
+  requireKanji = false,
 ): GeneratedOffline {
   const pool = writtenWordPool(deck, poolOptions);
   const keys = new Map<string, AnswerKey>();
@@ -277,8 +314,9 @@ export function imiToReading(
       answerType: 'text',
       correctOptionId: null,
       // (お)みず: the full form; みず is among the accepted ones.
-      expectedText: optionalForms(prompt.reading)[0],
-      acceptedForms: acceptedForms(prompt, pool, meaning),
+      expectedText: writtenModel(prompt, requireKanji),
+      acceptedForms: acceptedForms(prompt, pool, meaning, requireKanji),
+      kanjiOnly: requireKanji && containsKanji(prompt.surface),
       word: { surface: prompt.surface, reading: prompt.reading, segments: prompt.segments },
       points: 1,
     });
@@ -307,17 +345,24 @@ export function tangoToReading(
   );
   const keys = new Map<string, AnswerKey>();
   if (pool.length === 0) return { questions: [], keys };
+  // Every entry of the deck, not only the pool: a word written the same as
+  // another (十分: じゅっぷん, じゅうぶん) is right read either way, whichever
+  // lesson teaches the other reading. Mirrors `tango_to_reading.py`.
+  const everyWord = deck.entries.flatMap((entry) => entry.vocab);
+  const meaning = (item: VocabItem) => meaningOf(item, options.language);
 
   const questions = sample(pool, questionCount).map((prompt, index) => {
     const id = newId();
-    const [model, ...shorter] = optionalForms(prompt.reading);
+    const readings = wordReadings(prompt, everyWord, meaning);
+    const { model, accepted } = wordReadingAnswers(readings);
     keys.set(id, {
       questionId: id,
       vocabId: prompt.id,
       answerType: 'text',
       correctOptionId: null,
       expectedText: model,
-      acceptedForms: shorter,
+      acceptedForms: accepted,
+      readings: readings.length > 1 ? readings : undefined,
       points: 1,
     });
 

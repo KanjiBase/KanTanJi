@@ -29,6 +29,8 @@ import {
   optionalForms,
 } from '../src/offline/kana.ts';
 import { romajiToKana } from '../src/lib/romaji.ts';
+import { readingsShown, wordReadingAnswers, wordReadings } from '../src/offline/readings.ts';
+import type { VocabItem } from '../src/types/index.ts';
 
 type Fixture = {
   typed: string;
@@ -40,10 +42,27 @@ type Fixture = {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixturePath = join(here, '..', '..', 'data', 'grading-fixtures.json');
-const { cases, optional, optional_grading: optionalGrading } = JSON.parse(readFileSync(fixturePath, 'utf8')) as {
+const {
+  cases,
+  optional,
+  optional_grading: optionalGrading,
+  homograph_words: homographWords,
+  homographs,
+} = JSON.parse(readFileSync(fixturePath, 'utf8')) as {
   cases: Fixture[];
   optional: { text: string; forms: string[]; typable: boolean; why: string }[];
   optional_grading: { typed: string; reading: string; credit: number; compared: string; why: string }[];
+  homograph_words: { id: string; surface: string; reading: string; meaning: string }[];
+  homographs: {
+    prompt: string;
+    typed: string;
+    model: string;
+    accepted: string[];
+    credit: number;
+    compared: string;
+    shown: string[];
+    why: string;
+  }[];
 };
 
 let failures = 0;
@@ -102,6 +121,42 @@ for (const fixture of optionalGrading) {
     `${ok ? '  ok  ' : '  FAIL'} ${fixture.typed.padEnd(8)} for ${fixture.reading.padEnd(10)} ` +
       `credit=${graded.credit} shown=${graded.comparedWith}   (${fixture.why})`,
   );
+}
+
+// A word written the same as another entry (十分: じゅっぷん, じゅうぶん): right
+// read either way in word → reading. The device grades it exactly as
+// `[expectedText, ...acceptedForms]`, which `tangoToReading` builds with
+// `wordReadingAnswers` — the same calls as here.
+const deckWords: VocabItem[] = homographWords.map((word) => ({
+  id: word.id,
+  deck_id: '',
+  kanji: '',
+  tango_raw: word.surface,
+  surface: word.surface,
+  reading: word.reading,
+  segments: [],
+  imi: word.meaning,
+  labels: [],
+}));
+console.log(`\n--- words written the same: ${homographs.length} answers ---`);
+for (const fixture of homographs) {
+  const prompt = deckWords.find((word) => word.id === fixture.prompt)!;
+  const readings = wordReadings(prompt, deckWords, (word) => word.imi);
+  const { model, accepted } = wordReadingAnswers(readings);
+  const graded = gradeAgainstForms(fixture.typed, [model, ...accepted]);
+  const shown = readingsShown(readings, graded.comparedWith).map((item) => item.reading);
+  const ok =
+    model === fixture.model &&
+    JSON.stringify(accepted) === JSON.stringify(fixture.accepted) &&
+    graded.credit === fixture.credit &&
+    graded.comparedWith === fixture.compared &&
+    JSON.stringify(shown) === JSON.stringify(fixture.shown);
+  if (!ok) failures += 1;
+  console.log(
+    `${ok ? '  ok  ' : '  FAIL'} ${fixture.typed.padEnd(8)} for ${prompt.surface} ${prompt.reading.padEnd(8)} ` +
+      `credit=${graded.credit} compared=${graded.comparedWith} shown=${shown.join(' / ')}   (${fixture.why})`,
+  );
+  if (!ok) console.log(`        model=${model} accepted=${accepted.join(',')}`);
 }
 
 // The answer box: grading tells katakana from hiragana, so a learner without a

@@ -11,6 +11,8 @@ import KanaDiff from '../components/KanaDiff';
 import KanjiBaseLink from '../components/KanjiBaseLink';
 import ProgressBar from '../components/ProgressBar';
 import ReadingInput from '../components/ReadingInput';
+import { releaseNote } from '../components/TestCards';
+import TestReview from '../components/TestReview';
 import Ruby from '../components/Ruby';
 import Screen from '../components/Screen';
 import { chestName } from '../api/garden';
@@ -50,6 +52,8 @@ type Props = {
   lessonKeys?: string[];
   maxLevel?: number;
   labels?: string[];
+  /** Meaning → word, written: a word with kanji counts only typed with them. */
+  requireKanji?: boolean;
 };
 
 export default function QuizScreen({
@@ -61,6 +65,7 @@ export default function QuizScreen({
   lessonKeys,
   maxLevel,
   labels,
+  requireKanji = false,
 }: Props) {
   const { palette } = useTheme();
   const { t, language } = useI18n();
@@ -91,6 +96,7 @@ export default function QuizScreen({
     lessonKeys,
     maxLevel,
     labels,
+    requireKanji,
   });
   const isHomework = Boolean(assignmentId ?? quiz.session?.assignment_id);
   const [confirmingSubmit, setConfirmingSubmit] = useState(false);
@@ -176,8 +182,13 @@ export default function QuizScreen({
     //-- this practice syncs, by the same rule.
     const practiceChest = isAuthenticated && quiz.isQueued && !quiz.isTest ? gardenRules.practice_chest : null;
     const earnedChest = practiceChest ? earnsPracticeChest(quiz.score, max, gardenRules) : false;
+    //-- A handed-in test: the paper follows the score on the same page, and
+    //-- the results page shows it again later. A test may hold it back (until
+    //-- it closes, or the last attempt): then this says when it will come.
+    const paper = quiz.isTest ? quiz.review : [];
+    const waiting = quiz.isTest ? releaseNote(quiz.release, t, language) : null;
     return (
-      <Screen centerContent>
+      <Screen centerContent={paper.length === 0}>
         <Card>
           <View style={styles.resultBody}>
             <Text style={[styles.eyebrow, { color: palette.primary }]}>{t('quiz.finished')}</Text>
@@ -321,6 +332,13 @@ export default function QuizScreen({
             </View>
           </View>
         </Card>
+        {waiting ? <Banner>{waiting}</Banner> : null}
+        {paper.length > 0 ? (
+          <View style={styles.paper}>
+            <Text style={[styles.paperTitle, { color: palette.text }]}>{t('results.listTitle')}</Text>
+            <TestReview questions={paper} />
+          </View>
+        ) : null}
       </Screen>
     );
   }
@@ -443,7 +461,9 @@ export default function QuizScreen({
                 isTest
                 ? t('quiz.typeAnswer')
                 : askedMeaning
-                  ? t('quiz.writeWord')
+                  ? requireKanji
+                    ? t('quiz.writeWordKanji')
+                    : t('quiz.writeWord')
                   : t('quiz.writeReading')
               : askedMeaning
                 ? t('quiz.whichWord')
@@ -482,6 +502,12 @@ export default function QuizScreen({
       {isTyped ? (
         answered ? null : (
           <ReadingInput
+            // A fresh box for every question, with the cursor already in it:
+            // practice can be typed answer after answer without reaching for
+            // the mouse. Keyed by question so a test, which keeps the box
+            // between typed questions, focuses it on each one as well.
+            key={question.id}
+            autoFocus
             // In a test the box is a draft: it keeps what was typed so coming
             // back to a question shows your answer, and there is no per-question
             // submit — the whole paper goes in at the end.
@@ -490,6 +516,7 @@ export default function QuizScreen({
             onSubmit={isTest ? () => undefined : quiz.answerText}
             hideSubmit={isTest}
             convertRomaji={question.typed_input !== 'text'}
+            placeholder={requireKanji && askedMeaning ? t('quiz.kanjiPlaceholder') : undefined}
             submitting={quiz.isSubmitting}
           />
         )
@@ -582,6 +609,27 @@ export default function QuizScreen({
                     <Text style={[styles.mutedLeft, { color: palette.textMuted }]}>
                       {askedMeaning}
                     </Text>
+                  </View>
+                ) : result.readings && result.readings.length > 1 ? (
+                  // A word written the same as another (十分: じゅっぷん,
+                  // じゅうぶん): the reading the answer was compared with and
+                  // what it means, then each other reading. Any was right.
+                  <View style={styles.answerWord}>
+                    <Text style={[styles.mutedLeft, { color: palette.textMuted }]}>
+                      {t('quiz.readingMeans', {
+                        word: question.prompt.surface,
+                        reading: result.expected_text ?? '',
+                        meaning: result.readings[0].meaning,
+                      })}
+                    </Text>
+                    {result.readings.slice(1).map((other) => (
+                      <Text
+                        key={other.reading}
+                        style={[styles.mutedLeft, { color: palette.textMuted }]}
+                      >
+                        {t('quiz.alsoRead', { reading: other.reading, meaning: other.meaning })}
+                      </Text>
+                    ))}
                   </View>
                 ) : (
                   <Text style={[styles.mutedLeft, { color: palette.textMuted }]}>
@@ -704,6 +752,8 @@ export default function QuizScreen({
 }
 
 const styles = StyleSheet.create({
+  paper: { gap: spacing.md },
+  paperTitle: { fontSize: 20, fontWeight: '700' },
   // Stands in for the page column, so the sections keep their spacing.
   tapArea: { gap: spacing.xl },
   centered: {

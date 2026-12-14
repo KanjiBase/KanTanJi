@@ -16,6 +16,7 @@ import HomeworkScreen from '../screens/HomeworkScreen';
 import LoginScreen from '../screens/LoginScreen';
 import QuizScreen from '../screens/QuizScreen';
 import ReaderScreen from '../screens/ReaderScreen';
+import ResultsScreen from '../screens/ResultsScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import StatsScreen from '../screens/StatsScreen';
 import TestEditorScreen from '../screens/TestEditorScreen';
@@ -42,6 +43,8 @@ export type RouteParamList = {
         maxLevel?: number;
         /** Only words with one of these tags (missing = any word). */
         labels?: string[];
+        /** Meaning → word, written: a word with kanji counts only typed with them. */
+        requireKanji?: boolean;
       }
     | undefined;
   reader: undefined;
@@ -64,6 +67,11 @@ export type RouteParamList = {
   /** Homework and tests, on two tabs — for students and teachers alike. */
   homework: { tab?: 'homework' | 'tests' } | undefined;
   /**
+   * Your answers to a test you handed in: `testId` for one sat from the Tests
+   * tab, `assignmentId` for homework that sets one.
+   */
+  results: { testId?: string; assignmentId?: string } | undefined;
+  /**
    * Statistics. No params: your own (*My progress*). `classroomId`: a class,
    * for its teacher, and with `studentId` one student of it. `testId`: a
    * test's question analysis, for its author.
@@ -85,8 +93,12 @@ export type RouteDefinition = {
    * practice, homework, the garden and the Reader all work from the device —
    * so this is left on the screens that edit shared server state as you go:
    * the deck builder, imports, classes and the teacher's tests.
+   *
+   * A function decides by the route's params, for a route that is several
+   * pages; it is called without params for the menu entry. Ask through
+   * `needsConnection`, which handles both forms.
    */
-  requiresOnline?: boolean;
+  requiresOnline?: boolean | ((params: any) => boolean);
 };
 
 export const ROUTES: Record<RouteName, RouteDefinition> = {
@@ -106,8 +118,14 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
   // Rolled and combined on the server.
   // Offline it shows the copy the last sync kept; combining and chests wait for a connection.
   cards: { component: CardCollectionScreen, requiresAuth: true },
-  // Worked out on the server from every graded answer.
-  stats: { component: StatsScreen, requiresAuth: true, requiresOnline: true },
+  // Worked out on the server from every graded answer. Your own (no params)
+  // opens offline on the copy the last sync saved; a class's, a student's and
+  // a test's need the server.
+  stats: {
+    component: StatsScreen,
+    requiresAuth: true,
+    requiresOnline: (params?: RouteParamList['stats']) => Boolean(params?.classroomId || params?.testId),
+  },
   classroom: { component: ClassroomScreen, requiresAuth: true, requiresOnline: true },
   // The editors are reached from the Homework page rather than the menu: you
   // always arrive knowing whether you are creating or editing.
@@ -117,6 +135,8 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
     requiresOnline: true,
     roles: ['teacher', 'admin'],
   },
+  // Your handed-in papers, kept on the server; opened from the Homework page.
+  results: { component: ResultsScreen, requiresAuth: true, requiresOnline: true },
   testEditor: {
     component: TestEditorScreen,
     requiresAuth: true,
@@ -127,6 +147,12 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
 };
 
 export const INITIAL_ROUTE: RouteName = 'home';
+
+/** Whether this page needs the backend; without params, whether its menu entry does. */
+export function needsConnection(name: RouteName, params?: unknown): boolean {
+  const rule = ROUTES[name].requiresOnline;
+  return typeof rule === 'function' ? rule(params) : Boolean(rule);
+}
 
 export type MenuItem = {
   route: RouteName;
@@ -208,7 +234,7 @@ export function menuRouteOf(name: RouteName, params?: unknown): RouteName {
   const p = (params ?? {}) as { classroomId?: string; testId?: string };
   if (name === 'stats') return p.testId ? 'homework' : p.classroomId ? 'classes' : 'stats';
   if (name === 'classroom') return 'classes';
-  if (name === 'homeworkEditor' || name === 'testEditor') return 'homework';
+  if (name === 'homeworkEditor' || name === 'testEditor' || name === 'results') return 'homework';
   // New deck (and editing a deck built from others) lives under the deck builder.
   if (name === 'builder') return 'deckEditor';
   return name;

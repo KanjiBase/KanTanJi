@@ -28,6 +28,7 @@ from app.services.auth_service import AuthService
 from app.services.classroom_service import ClassroomService
 from app.services.deck_catalog import DeckCatalog
 from app.services.card_service import CardService
+from app.services.practice_cards import PracticeCards
 from app.services.chest_service import ChestService
 from app.services.garden_service import GardenService
 from app.services.quiz_service import QuizService
@@ -114,6 +115,13 @@ def get_card_service(session: SessionDep, settings: SettingsDep) -> CardService:
 
 
 CardServiceDep = Annotated[CardService, Depends(get_card_service)]
+
+
+def get_practice_cards(session: SessionDep, cards: CardServiceDep, settings: SettingsDep) -> PracticeCards:
+    return PracticeCards(session, cards, settings)
+
+
+PracticeCardsDep = Annotated[PracticeCards, Depends(get_practice_cards)]
 
 
 def get_chest_service(

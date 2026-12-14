@@ -11,7 +11,7 @@
       "name": "Bamboo shoot",
       "name_ja": "竹の子",
       "emoji": "🎋",
-      "cost": 10,
+      "cost": 150,
       "rarity": "common",
       "category": "plants",
       "description": "Where every garden starts."
@@ -21,7 +21,7 @@
       "name": "Bamboo",
       "name_ja": "竹",
       "emoji": "🎋",
-      "cost": 50,
+      "cost": 750,
       "rarity": "rare",
       "category": "plants",
       "description": "What the shoot becomes: a grove of tall culms."
@@ -31,7 +31,7 @@
       "name": "Moss patch",
       "name_ja": "苔",
       "emoji": "🌿",
-      "cost": 15,
+      "cost": 225,
       "rarity": "common",
       "category": "plants",
       "description": "Soft green ground cover."
@@ -41,7 +41,7 @@
       "name": "Iris",
       "name_ja": "菖蒲",
       "emoji": "🌷",
-      "cost": 30,
+      "cost": 450,
       "rarity": "common",
       "category": "plants",
       "description": "Blooms at the start of summer."
@@ -51,7 +51,7 @@
       "name": "Pine",
       "name_ja": "松",
       "emoji": "🌲",
-      "cost": 45,
+      "cost": 675,
       "rarity": "rare",
       "category": "plants",
       "description": "Evergreen and formal."
@@ -61,7 +61,7 @@
       "name": "Maple",
       "name_ja": "紅葉",
       "emoji": "🍁",
-      "cost": 55,
+      "cost": 825,
       "rarity": "rare",
       "category": "plants",
       "description": "Autumn colour in one tree."
@@ -71,7 +71,7 @@
       "name": "Cherry tree",
       "name_ja": "桜",
       "emoji": "🌸",
-      "cost": 80,
+      "cost": 1200,
       "rarity": "epic",
       "category": "plants",
       "description": "Blossoms worth a hanami party."
@@ -81,7 +81,7 @@
       "name": "Pond",
       "name_ja": "池",
       "emoji": "🌊",
-      "cost": 35,
+      "cost": 525,
       "rarity": "rare",
       "category": "water",
       "description": "A patch of still water. Put things on top of it."
@@ -91,7 +91,7 @@
       "name": "Lotus",
       "name_ja": "蓮",
       "emoji": "🪷",
-      "cost": 40,
+      "cost": 600,
       "rarity": "rare",
       "category": "water",
       "description": "Pads and a bloom. Floats best on a pond."
@@ -101,7 +101,7 @@
       "name": "Waterfall",
       "name_ja": "滝",
       "emoji": "🏞️",
-      "cost": 95,
+      "cost": 1425,
       "rarity": "epic",
       "category": "water",
       "description": "Water pouring through the rocks into a pool of its own."
@@ -111,7 +111,7 @@
       "name": "Stone",
       "name_ja": "石",
       "emoji": "🪨",
-      "cost": 12,
+      "cost": 180,
       "rarity": "common",
       "category": "decor",
       "description": "The essential rock garden element."
@@ -121,7 +121,7 @@
       "name": "Stone lantern",
       "name_ja": "灯籠",
       "emoji": "🏮",
-      "cost": 50,
+      "cost": 750,
       "rarity": "rare",
       "category": "decor",
       "description": "Lights the path at dusk."
@@ -131,7 +131,7 @@
       "name": "Kadomatsu",
       "name_ja": "門松",
       "emoji": "🎍",
-      "cost": 90,
+      "cost": 1350,
       "rarity": "epic",
       "category": "decor",
       "description": "New Year decoration of pine and bamboo."
@@ -141,7 +141,7 @@
       "name": "Torii gate",
       "name_ja": "鳥居",
       "emoji": "⛩️",
-      "cost": 140,
+      "cost": 2100,
       "rarity": "legendary",
       "category": "decor",
       "description": "Marks the entrance to sacred ground."
@@ -151,7 +151,7 @@
       "name": "Sparrow",
       "name_ja": "雀",
       "emoji": "🐦",
-      "cost": 25,
+      "cost": 375,
       "rarity": "common",
       "category": "animals",
       "description": "Hops about and never sits still for long."
@@ -161,7 +161,7 @@
       "name": "Frog",
       "name_ja": "蛙",
       "emoji": "🐸",
-      "cost": 30,
+      "cost": 450,
       "rarity": "common",
       "category": "animals",
       "description": "Happiest on a lily pad."
@@ -171,7 +171,7 @@
       "name": "Dragonfly",
       "name_ja": "蜻蛉",
       "emoji": "🪰",
-      "cost": 35,
+      "cost": 525,
       "rarity": "rare",
       "category": "animals",
       "description": "Hovers over the water all summer."
@@ -181,7 +181,7 @@
       "name": "Koi",
       "name_ja": "鯉",
       "emoji": "🐟",
-      "cost": 70,
+      "cost": 1050,
       "rarity": "epic",
       "category": "animals",
       "description": "Carp for your pond. Place one on the water."
@@ -191,7 +191,7 @@
       "name": "Cat",
       "name_ja": "猫",
       "emoji": "🐈",
-      "cost": 85,
+      "cost": 1275,
       "rarity": "epic",
       "category": "animals",
       "description": "Will sit exactly where you did not plan."
@@ -201,7 +201,7 @@
       "name": "Dog",
       "name_ja": "犬",
       "emoji": "🐕",
-      "cost": 80,
+      "cost": 1200,
       "rarity": "epic",
       "category": "animals",
       "description": "A shiba, sitting very straight and very pleased with itself."
@@ -211,7 +211,7 @@
       "name": "Sika deer",
       "name_ja": "鹿",
       "emoji": "🦌",
-      "cost": 120,
+      "cost": 1800,
       "rarity": "legendary",
       "category": "animals",
       "description": "Wandered in from Nara and stayed."
@@ -221,7 +221,7 @@
       "name": "Panda",
       "name_ja": "パンダ",
       "emoji": "🐼",
-      "cost": 150,
+      "cost": 2250,
       "rarity": "legendary",
       "category": "animals",
       "description": "Came for the bamboo. Stayed for the bamboo."

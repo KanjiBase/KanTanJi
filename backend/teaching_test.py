@@ -15,7 +15,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.core.security import hash_password
 from app.db import models
@@ -353,6 +353,8 @@ with TestClient(app) as client:
         "title": "Week 1 check",
         "description": "Numbers and days",
         "classroom_ids": [classroom["id"]],
+        # No deadline, so answers shown on closing would be refused (checked below).
+        "results_shown": "after_submit",
         "questions": [
             {
                 "answer_type": "choice",
@@ -591,12 +593,280 @@ with TestClient(app) as client:
     # A student must never see the results sheet.
     assert client.get("/api/v1/tests", headers=student["auth"]).status_code == 403
 
+    # ------------------------------------------------ the paper read back --
+    print()
+    print("--- notes on wrong options, and the paper read back ---")
+    noted = client.post(
+        "/api/v1/tests",
+        json={
+            "title": "Notes",
+            "classroom_ids": [classroom["id"]],
+            "results_shown": "after_submit",
+            "questions": [
+                {
+                    "answer_type": "choice",
+                    "prompt": "一年生",
+                    "options": [
+                        {"text": "first-year student", "is_correct": True},
+                        {"text": "one day", "note": "  That is 一日, いちにち.  "},
+                        {"text": "January"},
+                    ],
+                },
+                {"answer_type": "text", "prompt": "学生", "expected_text": "がくせい"},
+            ],
+        },
+        headers=teacher["auth"],
+    )
+    assert noted.status_code == 201, noted.text
+    noted = noted.json()
+    notes = [o["note"] for o in noted["questions"][0]["options"]]
+    assert notes == ["", "That is 一日, いちにち.", ""], notes
+    # A note says which options are wrong: part of the key, kept from students.
+    hidden = client.get(f"/api/v1/tests/{noted['id']}", headers=student["auth"]).json()
+    assert all(o["note"] is None for q in hidden["questions"] for o in q["options"]), hidden
+    print(f"the teacher's note is kept ({notes[1]!r}), and hidden from a student before they hand in")
+
+    paper = client.post(f"/api/v1/tests/{noted['id']}/attempts", headers=student["auth"]).json()
+    assert all("note" not in o for q in paper["questions"] for o in q["options"]), "nor while sitting it"
+    choice, typed = paper["questions"]
+    one_day = next(o for o in choice["options"] if o["text"] == "one day")
+    handed = client.post(
+        f"/api/v1/quiz/sessions/{paper['id']}/submit",
+        json={"answers": [
+            {"question_id": choice["id"], "option_id": one_day["id"]},
+            {"question_id": typed["id"], "text": "かくせい"},  # the ゛ left out
+        ]},
+        headers=student["auth"],
+    ).json()
+    review = handed["review"]
+    assert [q["prompt"] for q in review] == ["一年生", "学生"], review
+    picked = review[0]
+    assert picked["picked_option_id"] == one_day["id"] and picked["score"] == 0 and not picked["is_correct"]
+    assert [o["text"] for o in picked["options"]] == [o["text"] for o in choice["options"]], "as the student saw them"
+    by_text = {o["text"]: o for o in picked["options"]}
+    assert by_text["first-year student"]["is_correct"] and by_text["one day"]["note"] == notes[1]
+    assert picked["mistakes"] == ["other_choice"], picked
+    written = review[1]
+    assert written["typed"] == "かくせい" and written["expected_text"] == "がくせい" and written["score"] == 0.5
+    assert written["mistakes"] == ["dakuten"], written
+    assert any(cell["status"] != "match" for cell in written["diff"]), written["diff"]
+    print(f"handed in: the paper comes back with the answers, the right ones and the note; "
+          f"mistakes {picked['mistakes']} and {written['mistakes']} (the statistics' kinds)")
+
+    # The same paper, later, from the results page, newest first.
+    mine = client.get(f"/api/v1/tests/{noted['id']}/my-results", headers=student["auth"])
+    assert mine.status_code == 200, mine.text
+    mine = mine.json()
+    assert mine["title"] == "Notes" and len(mine["attempts"]) == 1
+    assert mine["attempts"][0]["questions"] == review
+    assert mine["attempts"][0]["score"] == handed["progress"]["score"]
+
+    # Editing the test rewrites its questions; the paper as sat stays.
+    client.patch(
+        f"/api/v1/tests/{noted['id']}",
+        json={"questions": [{"answer_type": "text", "prompt": "先生", "expected_text": "せんせい"}]},
+        headers=teacher["auth"],
+    )
+    kept = client.get(f"/api/v1/tests/{noted['id']}/my-results", headers=student["auth"]).json()
+    assert kept["attempts"][0]["questions"] == review, "an edit must not change what was sat"
+    print("read back later from /my-results, unchanged after the teacher rewrote the test")
+
+    # Only your own: outside the class there is nothing to see.
+    assert client.get(f"/api/v1/tests/{noted['id']}/my-results", headers=classmate["auth"]).status_code == 404
+    assert client.get(f"/api/v1/tests/{uuid.uuid4()}/my-results", headers=student["auth"]).status_code == 404
+    print("someone outside the class gets a 404")
+
+    # ------------------------------- a limit on attempts, answers released --
+    print()
+    print("--- a limit on attempts, and when answers are shown ---")
+
+    def backdate(model, row_id: str, minutes: int) -> None:
+        """Put a deadline this many minutes in the past, straight in the table:
+        the API refuses a deadline that has already gone."""
+
+        async def write() -> None:
+            async with session_scope() as session:
+                await session.execute(
+                    update(model)
+                    .where(model.id == uuid.UUID(row_id))
+                    .values(due_at=datetime.now(timezone.utc) - timedelta(minutes=minutes))
+                )
+
+        client.portal.call(write)
+
+    one_question = [{"answer_type": "text", "prompt": "学生", "expected_text": "がくせい"}]
+
+    def new_test(**fields):
+        return client.post(
+            "/api/v1/tests",
+            json={"title": "Release", "classroom_ids": [classroom["id"]], "questions": one_question, **fields},
+            headers=teacher["auth"],
+        )
+
+    def start(path: str) -> dict:
+        paper = client.post(path, headers=student["auth"])
+        assert paper.status_code == 201, paper.text
+        return paper.json()
+
+    def hand_in(paper: dict, answer: str = "がくせい"):
+        return client.post(
+            f"/api/v1/quiz/sessions/{paper['id']}/submit",
+            json={"answers": [{"question_id": paper["questions"][0]["id"], "text": answer}]},
+            headers=student["auth"],
+        )
+
+    def listed_test(test_id: str) -> dict:
+        tests = client.get("/api/v1/tests/available", headers=student["auth"]).json()
+        return next(item for item in tests if item["id"] == test_id)
+
+    # Answers shown on closing is the default, and it needs a deadline: one
+    # forgotten is refused, so the teacher is told rather than the answers
+    # never coming out.
+    forgot = new_test()
+    assert forgot.status_code == 400 and "deadline" in forgot.json()["detail"], forgot.text
+    print(f"the default, on closing, with no deadline: refused ({forgot.json()['detail']})")
+    no_limit = new_test(results_shown="after_last_attempt")
+    assert no_limit.status_code == 400 and "limit" in no_limit.json()["detail"], no_limit.text
+    print(f"after the last attempt, with no limit: refused ({no_limit.json()['detail']})")
+    assert new_test(results_shown="after_submit", max_attempts=0).status_code == 422
+    kept = client.post(
+        "/api/v1/tests",
+        json={"title": "Release template", "classroom_ids": [], "questions": one_question},
+        headers=teacher["auth"],
+    )
+    assert kept.status_code == 201 and kept.json()["results_shown"] == "on_close", kept.text
+    print("a template needs no deadline: nobody sits it, and its copies are checked")
+
+    # After the last attempt, two allowed.
+    two = new_test(results_shown="after_last_attempt", max_attempts=2)
+    assert two.status_code == 201, two.text
+    two = two.json()
+    assert two["max_attempts"] == 2 and two["results_shown"] == "after_last_attempt"
+    assert listed_test(two["id"])["release"] == {
+        "rule": "after_last_attempt", "shown": False, "shown_at": None,
+        "max_attempts": 2, "attempts_used": 0,
+    }
+    first = hand_in(start(f"/api/v1/tests/{two['id']}/attempts"), "かくせい").json()
+    assert first["results"] == [] and first["review"] == [], "nothing question by question"
+    assert first["progress"]["score"] == 0.5, "the score is given"
+    assert first["release"]["shown"] is False and first["release"]["attempts_used"] == 1
+    mine = client.get(f"/api/v1/tests/{two['id']}/my-results", headers=student["auth"]).json()
+    assert mine["attempts"][0]["questions"] == [] and mine["attempts"][0]["score"] == 0.5
+    assert mine["release"]["shown"] is False
+    print("first of two attempts: the score, and no paper in the marks or on the results page")
+    last = hand_in(start(f"/api/v1/tests/{two['id']}/attempts")).json()
+    assert last["release"]["shown"] is True and last["review"] and last["results"], last
+    mine = client.get(f"/api/v1/tests/{two['id']}/my-results", headers=student["auth"]).json()
+    assert [len(item["questions"]) for item in mine["attempts"]] == [1, 1], mine
+    print("the last attempt brings both papers out")
+    over = client.post(f"/api/v1/tests/{two['id']}/attempts", headers=student["auth"])
+    assert over.status_code == 400 and "all 2 attempts" in over.json()["detail"], over.text
+    assert listed_test(two["id"])["release"]["attempts_used"] == 2
+    print(f"a third is refused ({over.json()['detail']})")
+
+    # Papers started side by side cannot get past the limit either.
+    once = new_test(results_shown="after_submit", max_attempts=1).json()
+    side_a = start(f"/api/v1/tests/{once['id']}/attempts")
+    side_b = start(f"/api/v1/tests/{once['id']}/attempts")
+    assert hand_in(side_a).status_code == 200
+    beyond = hand_in(side_b)
+    assert beyond.status_code == 400 and "all 1 attempt " in beyond.json()["detail"], beyond.text
+    print("two papers started at once, one attempt allowed: the second is refused at hand-in")
+
+    # On closing: the answers come out at the deadline plus the time a paper
+    # already under way has to be handed in, and no paper comes in after that.
+    due = datetime.now(timezone.utc) + timedelta(days=1)
+    closing = new_test(due_at=due.isoformat()).json()
+    assert closing["results_shown"] == "on_close"
+    sat = hand_in(start(f"/api/v1/tests/{closing['id']}/attempts")).json()
+    assert sat["review"] == [] and sat["release"]["shown"] is False
+    shown_at = datetime.fromisoformat(sat["release"]["shown_at"])
+    assert abs(shown_at - due - timedelta(minutes=30)) < timedelta(seconds=1), (shown_at, due)
+    under_way = [start(f"/api/v1/tests/{closing['id']}/attempts") for _ in range(2)]
+    backdate(models.Test, closing["id"], 10)
+    assert hand_in(under_way[0]).status_code == 200, "ten minutes after closing: still handed in"
+    mine = client.get(f"/api/v1/tests/{closing['id']}/my-results", headers=student["auth"]).json()
+    assert mine["release"]["shown"] is False and all(not item["questions"] for item in mine["attempts"])
+    backdate(models.Test, closing["id"], 31)
+    mine = client.get(f"/api/v1/tests/{closing['id']}/my-results", headers=student["auth"]).json()
+    assert mine["release"]["shown"] is True and all(item["questions"] for item in mine["attempts"])
+    too_late = hand_in(under_way[1])
+    assert too_late.status_code == 400 and "answers are out" in too_late.json()["detail"], too_late.text
+    print("on closing: hidden until 30 minutes after the deadline, a paper under way handed in "
+          "inside them, refused after; then both papers come out")
+
+    # Homework closes at its own deadline, so one setting such a test needs one.
+    homework_path = f"/api/v1/classrooms/{classroom['id']}/assignments"
+    hw_test = new_test(due_at=due.isoformat()).json()
+    undated = client.post(
+        homework_path, json={"title": "Release homework", "kind": "test", "test_id": hw_test["id"]},
+        headers=teacher["auth"],
+    )
+    assert undated.status_code == 400 and "needs a deadline" in undated.json()["detail"], undated.text
+    hw_due = datetime.now(timezone.utc) + timedelta(days=2)
+    homework = client.post(
+        homework_path,
+        json={"title": "Release homework", "kind": "test", "test_id": hw_test["id"], "due_at": hw_due.isoformat()},
+        headers=teacher["auth"],
+    )
+    assert homework.status_code == 201, homework.text
+    homework = homework.json()
+    assert homework["results_shown"] == "on_close" and homework["max_attempts"] is None
+    cleared = client.patch(
+        f"/api/v1/assignments/{homework['id']}", json={"clear_due_at": True}, headers=teacher["auth"]
+    )
+    assert cleared.status_code == 400, cleared.text
+    print(f"homework setting it needs a deadline of its own ({undated.json()['detail']})")
+
+    mine = next(
+        item for item in client.get("/api/v1/assignments", headers=student["auth"]).json()["assignments"]
+        if item["id"] == homework["id"]
+    )
+    assert mine["release"]["shown"] is False
+    assert abs(datetime.fromisoformat(mine["release"]["shown_at"]) - hw_due - timedelta(minutes=30)) < timedelta(seconds=1)
+    done = hand_in(start(f"/api/v1/assignments/{homework['id']}/attempts")).json()
+    assert done["review"] == [] and done["release"]["shown"] is False
+    backdate(models.Assignment, homework["id"], 31)
+    papers = client.get(f"/api/v1/assignments/{homework['id']}/my-results", headers=student["auth"]).json()
+    assert papers["release"]["shown"] is True and papers["attempts"][0]["questions"], papers
+    late = client.post(f"/api/v1/assignments/{homework['id']}/attempts", headers=student["auth"])
+    assert late.status_code == 400 and "started late" in late.json()["detail"], late.text
+    print("homework: hidden until its own deadline (and the 30 minutes), then shown; "
+          "no late start once answers are shown")
+
+    # The limit counts each homework's attempts; a test may not switch to
+    # "on closing" while homework with no deadline sets it.
+    loose = new_test(results_shown="after_submit", max_attempts=1).json()
+    open_ended = client.post(
+        homework_path, json={"title": "Open-ended", "kind": "test", "test_id": loose["id"]},
+        headers=teacher["auth"],
+    )
+    assert open_ended.status_code == 201, open_ended.text
+    open_ended = open_ended.json()
+    switched = client.patch(
+        f"/api/v1/tests/{loose['id']}",
+        json={"results_shown": "on_close", "due_at": due.isoformat()},
+        headers=teacher["auth"],
+    )
+    assert switched.status_code == 400 and "Open-ended" in switched.json()["detail"], switched.text
+    assert hand_in(start(f"/api/v1/assignments/{open_ended['id']}/attempts")).json()["release"]["shown"] is True
+    again = client.post(f"/api/v1/assignments/{open_ended['id']}/attempts", headers=student["auth"])
+    assert again.status_code == 400 and "all 1 attempt at this homework" in again.json()["detail"], again.text
+    print("homework counts its own attempts against the test's limit; switching the test to "
+          "'on closing' is refused while that homework has no deadline")
+
+    for row in (two, once, closing, hw_test, loose, kept.json()):
+        client.delete(f"/api/v1/tests/{row['id']}", headers=teacher["auth"])
+    for row in (homework, open_ended):
+        client.delete(f"/api/v1/assignments/{row['id']}", headers=teacher["auth"])
+
     # ------------------------------------- typed answers, several right --
     print()
     print("--- typed answers that accept more than one form ---")
     several = {
         "title": "Several right answers",
         "classroom_ids": [classroom["id"]],
+        "results_shown": "after_submit",
         "questions": [
             {
                 "answer_type": "text",
@@ -895,6 +1165,20 @@ with TestClient(app) as client:
     standing = after["submissions"][0]
     print(f"after a worse retry: {standing['attempts']} attempts, best {standing['best_score']}, passed={standing['passed']}")
     assert standing["attempts"] == 2 and standing["best_score"] == 3.0 and standing["passed"] is True
+
+    # Homework that sets a test keeps each paper too, newest first.
+    papers = client.get(f"/api/v1/assignments/{assignment['id']}/my-results", headers=student["auth"])
+    assert papers.status_code == 200, papers.text
+    worse, best = papers.json()["attempts"]
+    assert worse["score"] < best["score"] == 3.0
+    assert all(q["is_correct"] and q["mistakes"] == [] for q in best["questions"]), best
+    wrong_typed = next(q for q in worse["questions"] if q["answer_type"] == "text")
+    assert wrong_typed["typed"] == "まちがい" and wrong_typed["mistakes"], wrong_typed
+    assert client.get(
+        f"/api/v1/assignments/{assignment['id']}/my-results", headers=classmate["auth"]
+    ).status_code == 404
+    print(f"homework set to a test: both papers read back ({best['score']} and {worse['score']}); "
+          f"a wrong typed answer: {wrong_typed['mistakes']}")
 
     # An outsider cannot sit it.
     assert client.post(

@@ -2,8 +2,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { NativeModules, Platform } from 'react-native';
 
+import { setErrorTranslator } from '../api/client';
 import { cs } from './cs';
 import { en, type Dictionary, type TranslationKey } from './en';
+import { formatMessage as format, type TranslateVars } from './format';
 
 const STORAGE_KEY = '@kantanji/language';
 const MEANING_KEY = '@kantanji/meaningLanguage';
@@ -25,7 +27,7 @@ export const LANGUAGES: { code: Language; labelKey: TranslationKey }[] = [
 
 const DICTIONARIES: Record<Language, Dictionary> = { en, cs };
 
-export type TranslateVars = Record<string, string | number>;
+export type { TranslateVars };
 
 export type I18nValue = {
   language: Language;
@@ -58,13 +60,6 @@ function detectLanguage(): Language {
     // Locale detection is a nicety; English is a safe default.
   }
   return 'en';
-}
-
-function format(template: string, vars?: TranslateVars): string {
-  if (!vars) return template;
-  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
-    name in vars ? String(vars[name]) : match,
-  );
 }
 
 export function I18nProvider({ children }: { children: React.ReactNode }) {
@@ -112,6 +107,12 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
       setMeaningPreference,
     };
   }, [language, setLanguage, meaningPreference, setMeaningPreference]);
+
+  // The API client words a server's refusal in the app's language. An error
+  // is worded when its response arrives, after this has run.
+  useEffect(() => {
+    setErrorTranslator(value.t);
+  }, [value]);
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }

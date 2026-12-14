@@ -6,6 +6,7 @@ import { shortTagName, sortTags } from '../lib/tags';
 import { radius, spacing, useTheme } from '../theme';
 import type { KanjiEntry } from '../types';
 import Checkbox, { type CheckState } from './Checkbox';
+import LessonMenu from './LessonMenu';
 
 type Props = {
   entry: KanjiEntry;
@@ -15,6 +16,8 @@ type Props = {
   onToggle: () => void;
   /** Open its words, to pick them one by one. */
   onOpenWords: () => void;
+  /** The lesson of the deck being built it is in, once that deck has lessons. */
+  lesson?: Omit<React.ComponentProps<typeof LessonMenu>, 'label' | 'variant'>;
 };
 
 /** The tile's size: small enough for six to eight across a desktop column. */
@@ -22,9 +25,10 @@ export const TILE_WIDTH = 104;
 
 /**
  * One kanji in the deck builder's grid. Tapping the tile takes all of its
- * words (or drops them); "Words" opens them to pick one by one.
+ * words (or drops them); "Words" opens them to pick one by one. Once the deck
+ * has lessons, a menu above "Words" puts the kanji in one.
  */
-export default function KanjiTile({ entry, picked, onToggle, onOpenWords }: Props) {
+export default function KanjiTile({ entry, picked, onToggle, onOpenWords, lesson }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
   const total = entry.vocab.length;
@@ -66,6 +70,9 @@ export default function KanjiTile({ entry, picked, onToggle, onOpenWords }: Prop
           </Text>
         ) : null}
       </Pressable>
+      {lesson ? (
+        <LessonMenu {...lesson} label={t('lessons.lessonOf', { what: entry.kanji })} variant="row" />
+      ) : null}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t('decks.openWordsOf', { kanji: entry.kanji })}
@@ -92,7 +99,10 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     overflow: 'hidden',
   },
+  // Grows to fill a tile stretched to the tallest in its row (one with
+  // tags), so the space goes here rather than under "Words".
   face: {
+    flexGrow: 1,
     alignItems: 'center',
     paddingTop: spacing.md,
     paddingBottom: spacing.sm,

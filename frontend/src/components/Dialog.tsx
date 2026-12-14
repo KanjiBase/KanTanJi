@@ -1,7 +1,8 @@
 import React from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { radius, spacing, useTheme } from '../theme';
+import PopupBackdrop from './PopupBackdrop';
 
 type Props = {
   visible: boolean;
@@ -27,17 +28,20 @@ type Props = {
  *
  * The body scrolls, because a form in here can be taller than a phone once the
  * keyboard is up.
+ *
+ * The panel comes before the backdrop and can hold the focus, so a key pressed
+ * as the dialog opens lands on the panel and does nothing. See PopupBackdrop.
  */
 export default function Dialog({ visible, title, subtitle, onClose, children, footer, headerAction }: Props) {
   const { palette } = useTheme();
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      {/* Tapping outside closes, which is what every dialog on every platform
-          does; the panel swallows the press so a tap inside does nothing. */}
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button">
-        <Pressable
-          onPress={() => undefined}
+      <View style={styles.backdrop}>
+        {/* Focusable by script only (tabIndex -1): it is where the focus
+            starts, not a stop on the way through with Tab. */}
+        <View
+          tabIndex={-1}
           style={[styles.panel, { backgroundColor: palette.surface, borderColor: palette.border }]}
         >
           <View style={styles.headerRow}>
@@ -61,8 +65,12 @@ export default function Dialog({ visible, title, subtitle, onClose, children, fo
           ) : null}
 
           {footer ? <View style={styles.footer}>{footer}</View> : null}
-        </Pressable>
-      </Pressable>
+        </View>
+        {/* Tapping outside closes, which is what every dialog on every
+            platform does. It lies under the panel, so a tap on the panel
+            never reaches it. */}
+        <PopupBackdrop onClose={onClose} />
+      </View>
     </Modal>
   );
 }
@@ -83,6 +91,11 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     padding: spacing.xl,
     gap: spacing.md,
+    // Above the backdrop, which comes after it.
+    zIndex: 1,
+    // The focus starts here on the web; no ring around the whole dialog. Web
+    // only: on a View, native React Native rejects `none` and logs an error.
+    ...Platform.select({ web: { outlineStyle: 'none' } as object }),
   },
   // Above the body, so a tooltip of the header's button can hang over it.
   headerRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, zIndex: 1 },

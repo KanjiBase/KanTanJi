@@ -3,7 +3,7 @@ import React, { useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useNavigation } from './NavigationContext';
-import { ROUTES } from './routes';
+import { needsConnection, ROUTES } from './routes';
 
 /** Renders the active route and enforces its auth, role and network needs. */
 export default function Navigator() {
@@ -19,7 +19,7 @@ export default function Navigator() {
     settled &&
     definition.roles !== undefined &&
     (user === null || !definition.roles.includes(user.role));
-  const needsNetwork = Boolean(definition.requiresOnline) && !isOnline;
+  const needsNetwork = needsConnection(route.name, route.params) && !isOnline;
 
   useEffect(() => {
     if (needsLogin) replace('login', { redirectTo: route.name });

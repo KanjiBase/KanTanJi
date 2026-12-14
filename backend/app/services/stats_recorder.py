@@ -21,11 +21,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
-from app.models.deck import Deck, VocabItem
+from app.models.deck import Deck, RubySegment, VocabItem
+from app.services.kana import normalise_reading, optional_forms
 from app.services.mistakes import Classified, classify_choice, classify_typed, kanji_of
 
 if TYPE_CHECKING:
     from app.models.sync import PracticeAnswer
+    from app.services.generators.base import GeneratedQuestion
     from app.services.quiz_service import QuizSession
 
 #: The longest answer kept; the sync accepts no longer one anyway.
@@ -95,7 +97,7 @@ class StatsRecorder:
                     entry.compared_with or item.reading,
                     entry.credit,
                     word=item.surface,
-                    segments=item.segments,
+                    segments=_segments_read(item, entry.compared_with, deck.vocab),
                     readings=readings,
                 )
             self._add(
@@ -145,35 +147,7 @@ class StatsRecorder:
             right = next(
                 (o.text for o in question.options if o.id == question.correct_option_id), ""
             )
-            if question.answer_type == "choice":
-                given = next(
-                    (o.text for o in question.options if o.id == question.answered_option_id), ""
-                )
-                if is_test:
-                    # The options are just text, so there is no word to name.
-                    classified = (
-                        Classified()
-                        if question.credit >= 1
-                        else Classified(["other_choice"], kanji_of(prompt.surface, right))
-                    )
-                else:
-                    classified = classify_choice(
-                        question.credit,
-                        word=prompt.surface,
-                        reading=prompt.reading,
-                        picked_word=given if session.mode == "imi_to_tango" else None,
-                    )
-            else:
-                given = question.answered_text or ""
-                compared = question.shown_answer or question.expected_text or ""
-                classified = classify_typed(
-                    given,
-                    compared,
-                    question.credit,
-                    word=prompt.surface,
-                    segments=None if is_test else prompt.segments,
-                    extra_kanji=f"{question.expected_text or ''}{right}" if is_test else "",
-                )
+            given, classified = classify_question(question, mode=session.mode, is_test=is_test)
             self._add(
                 user_id=user_id,
                 answered_at=answered_at,
@@ -261,6 +235,66 @@ class StatsRecorder:
                 confused_with=classified.confused_with,
             )
         )
+
+
+def classify_question(
+    question: "GeneratedQuestion", *, mode: str, is_test: bool
+) -> tuple[str, Classified]:
+    """What was given for one answered question of a server-side session, and
+    what kind of mistake it was.
+
+    Shared by the statistics and by the paper a student reads back
+    (``app.services.test_review``), so the two never disagree.
+    """
+    prompt = question.prompt
+    right = next((o.text for o in question.options if o.id == question.correct_option_id), "")
+    if question.answer_type == "choice":
+        given = next((o.text for o in question.options if o.id == question.answered_option_id), "")
+        if is_test:
+            # The options are just text, so there is no word to name.
+            classified = (
+                Classified()
+                if question.credit >= 1
+                else Classified(["other_choice"], kanji_of(prompt.surface, right))
+            )
+        else:
+            classified = classify_choice(
+                question.credit,
+                word=prompt.surface,
+                reading=prompt.reading,
+                picked_word=given if mode == "imi_to_tango" else None,
+            )
+        return given, classified
+    given = question.answered_text or ""
+    compared = question.shown_answer or question.expected_text or ""
+    classified = classify_typed(
+        given,
+        compared,
+        question.credit,
+        word=prompt.surface,
+        segments=None if is_test else prompt.segments,
+        extra_kanji=f"{question.expected_text or ''}{right}" if is_test else "",
+    )
+    return given, classified
+
+
+def _segments_read(
+    item: VocabItem, compared_with: str | None, vocab: list[VocabItem]
+) -> list[RubySegment]:
+    """The furigana of the reading a typed answer was compared with.
+
+    The word's own, or, when the answer was compared with the reading of
+    another entry written the same (十分 asked as じゅっぷん, answered near
+    じゅうぶん), that entry's: so the mistake is still pinned on one kanji.
+    """
+    if compared_with:
+        target = normalise_reading(compared_with)
+        for word in (item, *vocab):
+            if word.surface == item.surface and any(
+                normalise_reading(form) == target for form in optional_forms(word.reading)
+            ):
+                return word.segments
+    return item.segments
 
 
 def _meaning(value: str) -> str:

@@ -1,8 +1,14 @@
+import { myStatsKey } from '../offline/cache';
+import { cached } from '../offline/cached';
+import * as storage from '../offline/storage';
 import type { StatsReport, TestStats } from '../types';
-import { apiRequest } from './client';
+import { ApiError, apiRequest } from './client';
 
 /** Days a report looks back over; 0 = all time. */
 export type StatsWindow = 7 | 30 | 90 | 365 | 0;
+
+/** Every period the server offers, shortest first. */
+export const STATS_WINDOWS: StatsWindow[] = [7, 30, 90, 365, 0];
 
 export type StatsQuery = { days: StatsWindow; deckId?: string | null };
 
@@ -12,9 +18,44 @@ function query({ days, deckId }: StatsQuery): string {
   return params.toString();
 }
 
-/** The signed-in learner's own statistics. */
+/**
+ * The signed-in learner's own statistics (*My progress*).
+ *
+ * Each view (a period, with or without one deck) is saved on the device as it
+ * arrives, so it can be shown offline; when the server cannot be reached at
+ * all, the saved copy is returned instead.
+ */
 export function fetchMyStats(q: StatsQuery, signal?: AbortSignal): Promise<StatsReport> {
-  return apiRequest<StatsReport>(`/stats/me?${query(q)}`, { signal });
+  return cached(myStatsKey(q.days, q.deckId), () =>
+    apiRequest<StatsReport>(`/stats/me?${query(q)}`, { signal }),
+  );
+}
+
+/** A view of *My progress* as the device saved it, with when; null if it never was. */
+export async function savedMyStats(q: StatsQuery): Promise<{ report: StatsReport; savedAt: number } | null> {
+  const local = await storage.read<StatsReport>(myStatsKey(q.days, q.deckId));
+  return local ? { report: local.data, savedAt: local.savedAt } : null;
+}
+
+/**
+ * Save *My progress* for every period, across all decks — the sync's part, so
+ * the page opens offline on whatever period is chosen. One deck's views are
+ * saved only when opened (see `fetchMyStats`): every deck times every period
+ * would be too many requests for each sync.
+ *
+ * One at a time, to be gentle on the server: each is a handful of queries over
+ * every answer the learner has given. A report the server cannot make (an
+ * error, not a lost connection) is skipped, so it cannot fail the whole sync.
+ */
+export async function refreshMyStats(): Promise<void> {
+  for (const days of STATS_WINDOWS) {
+    try {
+      const report = await apiRequest<StatsReport>(`/stats/me?${query({ days })}`);
+      await storage.write(myStatsKey(days), report);
+    } catch (error) {
+      if (error instanceof ApiError && (error.isNetworkError || error.status === 401)) throw error;
+    }
+  }
 }
 
 /** A class, for its teacher: every current member since they joined. */

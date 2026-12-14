@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Platform, useColorScheme } from 'react-native';
 
+import { useThemeFavicon } from '../lib/brandIcon';
 import {
   DEFAULT_THEME,
   THEMES,
@@ -104,6 +105,8 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
   }, [themeName, resolvedMode, mode, setMode, setThemeName, toggleDark]);
 
   useWebChrome(value.palette, value.isDark);
+  // The browser tab's bamboo in the theme's colours (web only).
+  useThemeFavicon((THEMES[themeName] ?? THEMES[DEFAULT_THEME]).icon);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

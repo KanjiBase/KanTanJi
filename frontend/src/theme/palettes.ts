@@ -33,6 +33,13 @@ export type ThemeDefinition = {
   labelKey: string;
   /** Colour shown in the theme picker. */
   swatch: string;
+  /**
+   * The app icon's two colours in this theme. The logo in the top bar and the
+   * browser tab draw the bamboo in them (`BrandMark`, `lib/brandIcon.ts`).
+   * The same in light and dark, as in the picture itself: the outline carries
+   * the shape on a light page, the fill on a dark one.
+   */
+  icon: { outline: string; fill: string };
   light: Palette;
   dark: Palette;
 };
@@ -41,6 +48,8 @@ const indigo: ThemeDefinition = {
   name: 'indigo',
   labelKey: 'settings.theme.indigo',
   swatch: '#4f46e5',
+  // The picture's own colours (assets/icon_kantanji.png).
+  icon: { outline: '#2c297e', fill: '#7c74ff' },
   light: {
     background: '#f5f6fa',
     surface: '#ffffff',
@@ -83,6 +92,7 @@ const blue: ThemeDefinition = {
   name: 'blue',
   labelKey: 'settings.theme.blue',
   swatch: '#0284c7',
+  icon: { outline: '#0c4a6e', fill: '#38bdf8' },
   light: {
     background: '#f2f7fb',
     surface: '#ffffff',
@@ -125,6 +135,7 @@ const green: ThemeDefinition = {
   name: 'green',
   labelKey: 'settings.theme.green',
   swatch: '#059669',
+  icon: { outline: '#064e3b', fill: '#34d399' },
   light: {
     background: '#f2f9f5',
     surface: '#ffffff',
@@ -167,6 +178,7 @@ const sand: ThemeDefinition = {
   name: 'sand',
   labelKey: 'settings.theme.sand',
   swatch: '#b45309',
+  icon: { outline: '#78350f', fill: '#e8a54e' },
   light: {
     background: '#faf6f0',
     surface: '#fffdfa',

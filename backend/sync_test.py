@@ -16,8 +16,11 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select, update
 
 from app.core.config import get_settings
+from app.db import models
+from app.db.session import session_scope
 from app.main import app
 from app.services import chest_catalogue
 
@@ -70,6 +73,17 @@ with TestClient(app) as client:
 
     def balance(user: dict) -> int:
         return client.get("/api/v1/garden", headers=user["auth"]).json()["bamboo"]
+
+    def fund(user: dict, bamboo: int) -> None:
+        """Set a balance straight in the table: a new account's buys nothing in the shop."""
+
+        async def write() -> None:
+            async with session_scope() as session:
+                user_id = select(models.User.id).where(models.User.username == user["name"]).scalar_subquery()
+                await session.execute(update(models.Garden).where(models.Garden.user_id == user_id).values(bamboo=bamboo))
+
+        balance(user)  # the garden row exists once it has been looked at
+        client.portal.call(write)
 
     student = register()
 
@@ -174,6 +188,42 @@ with TestClient(app) as client:
     # other script (half): 10 + 5 - 5 - 10 + 5.
     assert result["bamboo_awarded"] == 5, result
     assert balance(student) == before + result["bamboo_awarded"]
+
+    # A word written the same as another (十分: じゅっぷん, じゅうぶん): only the
+    # word is shown, so each entry is right read the other way too.
+    by_surface: dict[str, list[dict]] = {}
+    for item in vocab:
+        by_surface.setdefault(item["surface"], []).append(item)
+    pair = next(
+        items
+        for items in by_surface.values()
+        if len({item["reading"] for item in items}) == 2
+        and all(item["reading"] and all("ぁ" <= ch <= "ゖ" for ch in item["reading"]) for item in items)
+        and any("一" <= ch <= "鿿" for ch in items[0]["surface"])
+    )
+    first_word = pair[0]
+    second_word = next(item for item in pair if item["reading"] != first_word["reading"])
+    result = sync(
+        student,
+        [
+            op(
+                "practice.finished",
+                deck_id=DECK,
+                mode="tango_to_reading",
+                completed_at=(now() - timedelta(seconds=50)).isoformat(),
+                answers=[
+                    {"vocab_id": first_word["id"], "text": second_word["reading"]},
+                    {"vocab_id": second_word["id"], "text": first_word["reading"]},
+                ],
+            )
+        ],
+    )["results"][0]
+    assert result["status"] == "applied", result
+    assert (result["score"], result["max_score"]) == (2.0, 2.0), result
+    print(
+        f"{first_word['surface']} read {second_word['reading']} and {first_word['reading']}, "
+        f"each asked as the other: {result['score']}/{result['max_score']}"
+    )
 
     # ----------------------------------------------- practice: meaning -> word --
     print("\n--- practice, meaning -> word ---")
@@ -315,6 +365,26 @@ with TestClient(app) as client:
     assert result["status"] == "applied", result
     assert (result["score"], result["max_score"]) == (2.5, 5.0), result
 
+    # The same answers with kanji asked for: only the one typed with its kanji
+    # counts. The reading earns nothing, and neither does the reading one kana
+    # short, which would otherwise be half.
+    result = sync(
+        student,
+        [
+            op(
+                "practice.finished",
+                deck_id=DECK,
+                mode="imi_to_reading",
+                completed_at=now().isoformat(),
+                require_kanji=True,
+                answers=answers,
+            )
+        ],
+    )["results"][0]
+    assert result["status"] == "applied", result
+    assert (result["score"], result["max_score"]) == (1.0, 5.0), result
+    print("kanji asked for: only the answer typed with its kanji counts (1/5)")
+
     # Words with no kanji, in a deck of one's own: a synonym is right, and a
     # katakana word must be typed in katakana.
     kana_deck = client.post(
@@ -360,6 +430,26 @@ with TestClient(app) as client:
     )["results"][0]
     assert result["status"] == "applied" and (result["score"], result["max_score"]) == (1.5, 3.0), result
     print("kana words: a synonym is right; a katakana word in hiragana is wrong; one kana short is half")
+    # Asking for kanji changes nothing for words written without them.
+    result = sync(
+        student,
+        [
+            op(
+                "practice.finished",
+                deck_id=kana_deck["id"],
+                mode="imi_to_reading",
+                completed_at=now().isoformat(),
+                require_kanji=True,
+                answers=[
+                    {"vocab_id": kana_items["ちょっと"]["id"], "text": "すこし"},
+                    {"vocab_id": kana_items["テレビ"]["id"], "text": "てれび"},
+                    {"vocab_id": kana_items["すこし"]["id"], "text": "すこ"},
+                ],
+            )
+        ],
+    )["results"][0]
+    assert result["status"] == "applied" and (result["score"], result["max_score"]) == (1.5, 3.0), result
+    print("kana words with kanji asked for: graded the same")
     for mode, answer in [
         ("imi_to_tango", {"chosen_word": "ちょっと"}),
         ("tango_to_imi", {"chosen_meaning": "trochu, chvilku"}),
@@ -460,7 +550,8 @@ with TestClient(app) as client:
     print("\n--- garden ---")
     gardener = register()
     plants = sorted(shop["plants"], key=lambda plant: plant["cost"])
-    cheap = plants[0]
+    cheap, dearest = plants[0], plants[-1]
+    fund(gardener, cheap["cost"] + dearest["cost"])
     lantern_id = str(uuid.uuid4())
     body = sync(
         gardener,
@@ -493,7 +584,6 @@ with TestClient(app) as client:
     )
     body = sync(gardener, [earned])
     wallet = body["garden"]["bamboo"]
-    dearest = plants[-1]
     affordable = wallet // dearest["cost"]
     assert affordable >= 1, (wallet, dearest)
     spree = [
@@ -620,6 +710,7 @@ with TestClient(app) as client:
         json={
             "title": "Secret paper",
             "classroom_ids": [classroom["id"]],
+            "results_shown": "after_submit",
             "questions": [{"answer_type": "text", "prompt": "学生", "expected_text": "がくせい"}],
         },
         headers=teacher["auth"],
@@ -900,6 +991,32 @@ with TestClient(app) as client:
     ])["results"]
     assert [r["status"] for r in results] == ["applied", "rejected", "rejected"], results
     print("a lesson's kanji and its words without kanji are graded; another lesson's words are refused")
+
+    # A deck built from it, in a lesson of its own: 二 and とても (L2's in the source).
+    built = client.post(
+        "/api/v1/decks/custom",
+        json={
+            "title": "Built in lessons",
+            "sources": [{"deck_id": lessoned, "kanji": ["一", "二", ""]}],
+            "lessons": [{"key": "new-1", "name": "Mine", "kanji": ["二"], "vocab_ids": [lesson_words["とても"]["id"]]}],
+        },
+        headers=tagger["auth"],
+    )
+    assert built.status_code == 201, built.text
+    built_id = built.json()["deck"]["id"]
+    mine = built.json()["lessons"][0]["key"]
+
+    def built_op(surfaces: list[str], keys: list[str] | None) -> dict:
+        return {**lesson_op(surfaces, keys), "deck_id": built_id}
+
+    results = sync(tagger, [
+        built_op(["二", "とても"], [mine]),
+        built_op(["一"], [mine]),
+        built_op(["ちょっと"], [mine]),
+        built_op(["一"], [l1]),
+    ])["results"]
+    assert [r["status"] for r in results] == ["applied", "rejected", "rejected", "rejected"], results
+    print("a built deck's own lesson is graded like a course's; its other words, and its sources' lessons, are refused")
 
     # ------------------------------------------------------------ guarding --
     assert client.post("/api/v1/sync", json={"operations": []}).status_code == 401

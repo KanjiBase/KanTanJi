@@ -9,11 +9,14 @@ import { assignmentClasses, type Assignment } from '../types';
 import AttemptsPanel from './AttemptsPanel';
 import Button from './Button';
 import TaskCard, { Badge } from './TaskCard';
+import { attemptsNote, releaseNote, rulesNote } from './TestCards';
 
 type Props = {
   assignment: Assignment;
   isTeacher: boolean;
   onStart?: () => void;
+  /** Opens your answers: homework that sets a test, once handed in. */
+  onResults?: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
   /** Attempts finished on this device that have not reached the server yet. */
@@ -36,6 +39,7 @@ export default function AssignmentCard({
   assignment,
   isTeacher,
   onStart,
+  onResults,
   onEdit,
   onDelete,
   queued = 0,
@@ -48,6 +52,10 @@ export default function AssignmentCard({
   const submission = assignment.my_submission;
   const overdue = isPast(assignment.due_at) && !submission?.passed;
   const submissions = assignment.submissions ?? [];
+  // Homework that sets a test follows the test's limit and its time to show answers.
+  const isTest = assignment.kind === 'test';
+  const attemptsLine = isTest && !isTeacher ? attemptsNote(assignment.release, t) : null;
+  const waiting = isTest && submission ? releaseNote(assignment.release, t, language) : null;
 
   return (
     <TaskCard
@@ -66,7 +74,7 @@ export default function AssignmentCard({
         </>
       }
       actions={
-        onStart || onEdit || onDelete ? (
+        onStart || onResults || onEdit || onDelete ? (
           <>
             {onStart ? (
               <Button
@@ -74,6 +82,9 @@ export default function AssignmentCard({
                 label={submission ? t('homework.retake') : t('homework.start')}
                 onPress={onStart}
               />
+            ) : null}
+            {onResults ? (
+              <Button size="sm" variant="secondary" label={t('results.seeAnswers')} onPress={onResults} />
             ) : null}
             {onEdit ? (
               <Button size="sm" variant="secondary" label={t('common.edit')} onPress={onEdit} />
@@ -141,6 +152,10 @@ export default function AssignmentCard({
             : t('homework.notAttempted')}
         </TaskCard.Meta>
       )}
+
+      {isTest && isTeacher ? <TaskCard.Meta>{rulesNote(assignment, t)}</TaskCard.Meta> : null}
+      {attemptsLine ? <TaskCard.Meta tone="primary">{attemptsLine}</TaskCard.Meta> : null}
+      {waiting ? <TaskCard.Meta tone="primary">{waiting}</TaskCard.Meta> : null}
 
       {queued > 0 ? (
         <TaskCard.Meta tone="primary">{t('homework.queuedAttempts', { count: queued })}</TaskCard.Meta>

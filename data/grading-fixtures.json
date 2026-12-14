@@ -38,5 +38,30 @@
     { "typed": "さけ", "reading": "(お)さけ", "credit": 1.0, "compared": "さけ", "why": "sake" },
     { "typed": "すし", "reading": "(お)さけ", "credit": 0.0, "compared": "さけ", "why": "wrong either way; the nearer form is shown" },
     { "typed": "いちねんせい", "reading": "いちねんせい", "credit": 1.0, "compared": "いちねんせい", "why": "no optional part: as before" }
+  ],
+  "_homograph_comment": "A word written the same as another entry of the deck (十分: じゅっぷん 'deset minut', じゅうぶん 'dostatek, dost') is right read either way in word → reading, where only the word is shown. word_readings / wordReadings collect the word's own reading, then each typable reading of the deck written the same, once each; word_reading_answers / wordReadingAnswers make the model and the accepted forms of them; the nearest form is compared with, and readings_shown / readingsShown put its reading first. 'words' stands for the whole deck.",
+  "homograph_words": [
+    { "id": "h1", "surface": "十分", "reading": "じゅっぷん", "meaning": "deset minut" },
+    { "id": "h2", "surface": "十分", "reading": "じゅうぶん", "meaning": "dostatek, dost" },
+    { "id": "h3", "surface": "十分", "reading": "じゅっぷん", "meaning": "deset minut" },
+    { "id": "h4", "surface": "水", "reading": "(お)みず", "meaning": "voda" },
+    { "id": "h5", "surface": "水", "reading": "すい", "meaning": "středa (zkratka)" },
+    { "id": "h6", "surface": "川下", "reading": "かわしも", "meaning": "spodní tok řeky" },
+    { "id": "h7", "surface": "川下", "reading": "カワシタ", "meaning": "Kawašita (příjmení)" },
+    { "id": "h8", "surface": "一日", "reading": "いちにち", "meaning": "jeden den" },
+    { "id": "h9", "surface": "一日", "reading": "ついたち", "meaning": "prvního (v měsíci)" },
+    { "id": "h10", "surface": "一年生", "reading": "いちねんせい", "meaning": "student prvního ročníku" }
+  ],
+  "homographs": [
+    { "prompt": "h1", "typed": "じゅっぷん", "model": "じゅっぷん", "accepted": ["じゅうぶん"], "credit": 1.0, "compared": "じゅっぷん", "shown": ["じゅっぷん", "じゅうぶん"], "why": "its own reading; the other word written 十分 is shown after it" },
+    { "prompt": "h1", "typed": "じゅうぶん", "model": "じゅっぷん", "accepted": ["じゅうぶん"], "credit": 1.0, "compared": "じゅうぶん", "shown": ["じゅうぶん", "じゅっぷん"], "why": "the other word written 十分: right, and shown first" },
+    { "prompt": "h1", "typed": "じゅぶん", "model": "じゅっぷん", "accepted": ["じゅうぶん"], "credit": 0.5, "compared": "じゅうぶん", "shown": ["じゅうぶん", "じゅっぷん"], "why": "one off the other reading: compared with that one" },
+    { "prompt": "h2", "typed": "じっぷん", "model": "じゅうぶん", "accepted": ["じゅっぷん"], "credit": 0.5, "compared": "じゅっぷん", "shown": ["じゅっぷん", "じゅうぶん"], "why": "asked as じゅうぶん, one off じゅっぷん" },
+    { "prompt": "h3", "typed": "じゅうぶん", "model": "じゅっぷん", "accepted": ["じゅうぶん"], "credit": 1.0, "compared": "じゅうぶん", "shown": ["じゅうぶん", "じゅっぷん"], "why": "the same word listed twice is one reading" },
+    { "prompt": "h5", "typed": "みず", "model": "すい", "accepted": ["おみず", "みず"], "credit": 1.0, "compared": "みず", "shown": ["(お)みず", "すい"], "why": "the other reading's form without its optional part" },
+    { "prompt": "h4", "typed": "すい", "model": "おみず", "accepted": ["みず", "すい"], "credit": 1.0, "compared": "すい", "shown": ["すい", "(お)みず"], "why": "asked as (お)みず: its own forms first, then the other reading" },
+    { "prompt": "h6", "typed": "かわした", "model": "かわしも", "accepted": [], "credit": 0.5, "compared": "かわしも", "shown": ["かわしも"], "why": "a katakana reading is not one to type, so it is not offered" },
+    { "prompt": "h8", "typed": "ぬぬぬ", "model": "いちにち", "accepted": ["ついたち"], "credit": 0.0, "compared": "いちにち", "shown": ["いちにち", "ついたち"], "why": "wrong either way: a tie shows the word's own reading" },
+    { "prompt": "h10", "typed": "いちねんせい", "model": "いちねんせい", "accepted": [], "credit": 1.0, "compared": "いちねんせい", "shown": ["いちねんせい"], "why": "no other entry written the same: as before" }
   ]
 }

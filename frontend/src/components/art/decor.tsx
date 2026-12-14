@@ -72,14 +72,18 @@ export function Lantern() {
       <Path d="M43 51 L43 43 Q47 39 51 43 L51 51 Z" fill={ART.glow} />
       <Path d="M44.5 51 L44.5 44 Q47 41.5 49.5 44 L49.5 51 Z" fill={ART.glowWarm} opacity={0.8} />
 
-      {/* Kasa: the roof. The ends sweep up — that upturn is the whole look. */}
-      <Path d="M22 39 Q26 28 50 23 Q74 28 78 39 Q71 33 63 35 Q50 30 37 35 Q29 33 22 39 Z" fill={ART.stoneLight} />
-      <Path d="M50 23 Q74 28 78 39 Q71 33 63 35 Q56 31 50 30 Z" fill={ART.stone} />
+      {/* Kasa: the roof. The ends sweep up — that upturn is the whole look.
+          It rests on the firebox: its underside runs flat across the top of
+          the hibukuro, and the shadow under the eaves overlaps it. The first
+          roof was an arch, and the gap under it left the top floating. */}
+      <Path d="M21 35 Q24 39 32 39 L68 39 Q76 39 79 35 Q67 33 57 26.5 L43 26.5 Q33 33 21 35 Z" fill={ART.stoneLight} />
+      <Path d="M50 26.5 L57 26.5 Q67 33 79 35 Q76 39 68 39 L50 39 Z" fill={ART.stone} />
+      <Path d="M24 37.2 Q27 39.4 32 39.4 L68 39.4 Q73 39.4 76 37.2 Q74 40.8 68 40.8 L32 40.8 Q26 40.8 24 37.2 Z" fill={ART.stoneDark} />
 
-      {/* Hōju: the finial. */}
-      <Circle cx={50} cy={19} r={4.5} fill={ART.stone} />
-      <Circle cx={48.5} cy={17.5} r={2} fill={ART.stoneLight} />
-      <Rect x={47} y={22} width={6} height={2.5} fill={ART.stoneDark} />
+      {/* Hōju: the finial, seated on the flat top of the roof. */}
+      <Path d="M45 27 L46.6 23.6 L53.4 23.6 L55 27 Z" fill={ART.stoneDark} />
+      <Circle cx={50} cy={19.8} r={4.5} fill={ART.stone} />
+      <Circle cx={48.5} cy={18.3} r={2} fill={ART.stoneLight} />
     </>
   );
 }

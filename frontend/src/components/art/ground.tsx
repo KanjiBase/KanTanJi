@@ -33,7 +33,8 @@ const SURFACES: Record<Ground, Tone> = {
   dirt: { top: '#b98f66', bottom: '#8f6a48', fleck: '#6f5236', detail: '#cda981' },
   grass: { top: '#7fb355', bottom: '#4e8438', fleck: '#3c6a2b', detail: '#9ccb6d' },
   moss: { top: '#86a86a', bottom: '#5d7f4c', fleck: '#46633a', detail: '#a6c489' },
-  sand: { top: '#e3d5b0', bottom: '#c9b68c', fleck: '#a8946a', detail: '#f1e7cb' },
+  // Paler and less yellow than beach sand: the raked gravel of a karesansui.
+  sand: { top: '#e8dfc9', bottom: '#cdc1a2', fleck: '#9c8d6c', detail: '#f8f3e6' },
 };
 
 /** Stable pseudo-random: no state, same answer every render. */
@@ -64,6 +65,98 @@ function drain(hex: string, health: number): string {
   const g = mix((value >> 8) & 0xff, to.g);
   const b = mix(value & 0xff, to.b);
   return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
+}
+
+/** A small dot, as a path segment, so a thousand of them can share one `<Path>`. */
+function dot(x: number, y: number, r: number): string {
+  return `M${(x - r).toFixed(1)} ${y.toFixed(1)}a${r.toFixed(2)} ${r.toFixed(2)} 0 1 0 ${(2 * r).toFixed(2)} 0a${r.toFixed(2)} ${r.toFixed(2)} 0 1 0 ${(-2 * r).toFixed(2)} 0`;
+}
+
+/**
+ * Raked gravel, the karesansui way.
+ *
+ * Each groove is two lines: the shadow in the furrow, and the lit edge of the
+ * ridge just below it. That pair is what gives gravel relief; one faint line
+ * per groove, which is what this first was, read as ruled paper. The grooves
+ * crowd together and flatten toward the top, the far side of the scene, and
+ * run in a slow wave whose phase drifts from one groove to the next, so the
+ * bed ripples the way raked water does instead of repeating one arc.
+ *
+ * Every groove and every grain goes into a handful of paths, one per tone and
+ * depth band: a separate element each would be a few hundred SVG nodes, which
+ * costs more on native than the picture is worth.
+ */
+function RakedGravel({ width, height, tone }: { width: number; height: number; tone: Tone }) {
+  // Strokes thicken on a big scene, so the grooves keep their weight.
+  const k = Math.max(1, height / 320);
+  // Groove spacing in pixels, at the far edge and at the near one.
+  const far = Math.max(5.5, height * 0.017);
+  const near = Math.max(9, height * 0.034);
+  const wavelength = width * 0.85;
+  const segments = Math.max(16, Math.round(width / 22));
+
+  // Three depth bands, far to near, each with its own stroke weight.
+  const bands = [
+    { shadow: '', light: '', width: 0.8, shade: 0.26, glint: 0.5 },
+    { shadow: '', light: '', width: 1.1, shade: 0.32, glint: 0.62 },
+    { shadow: '', light: '', width: 1.4, shade: 0.38, glint: 0.72 },
+  ];
+
+  let y = far * 0.6;
+  for (let row = 0; y < height + near; row += 1) {
+    const depth = Math.min(1, y / height);
+    const band = bands[Math.min(2, Math.floor(depth * 3))];
+    const amplitude = height * (0.005 + 0.014 * depth);
+    const phase = row * 0.23;
+    const ridge = (0.9 + depth * 1.3) * k;
+    for (let s = 0; s <= segments; s += 1) {
+      const x = (width * s) / segments;
+      const groove = y + amplitude * Math.sin((2 * Math.PI * x) / wavelength + phase);
+      const move = s === 0 ? 'M' : 'L';
+      band.shadow += `${move}${x.toFixed(1)} ${groove.toFixed(1)}`;
+      band.light += `${move}${x.toFixed(1)} ${(groove + ridge).toFixed(1)}`;
+    }
+    y += far + (near - far) * depth;
+  }
+
+  // Fine grain in two tones, smaller in the distance.
+  const grains = Math.round((width * height) / 900);
+  let dark = '';
+  let pale = '';
+  for (let i = 0; i < grains; i += 1) {
+    const gx = noise(i, 21) * width;
+    const gy = noise(i, 22) * height;
+    const r = (0.35 + noise(i, 23) * 0.55) * (0.6 + (0.7 * gy) / height) * k;
+    if (noise(i, 24) > 0.45) dark += dot(gx, gy, r);
+    else pale += dot(gx, gy, r);
+  }
+
+  return (
+    <>
+      <Path d={dark} fill={tone.fleck} opacity={0.32} />
+      <Path d={pale} fill={tone.detail} opacity={0.85} />
+      {bands.map((band, index) => (
+        <React.Fragment key={`band-${index}`}>
+          <Path
+            d={band.light}
+            stroke={tone.detail}
+            strokeWidth={band.width * k}
+            strokeLinecap="round"
+            fill="none"
+            opacity={band.glint}
+          />
+          <Path
+            d={band.shadow}
+            stroke={tone.fleck}
+            strokeWidth={band.width * k}
+            strokeLinecap="round"
+            fill="none"
+            opacity={band.shade}
+          />
+        </React.Fragment>
+      ))}
+    </>
+  );
 }
 
 function GroundSurface({ ground, width, height, health }: Props) {
@@ -98,20 +191,7 @@ function GroundSurface({ ground, width, height, health }: Props) {
       );
     }
   } else if (ground === 'sand') {
-    // Raked lines, the karesansui look, following the width of the scene.
-    for (let i = 0; i < 9; i += 1) {
-      const y = height * (0.12 + i * 0.1);
-      detail.push(
-        <Path
-          key={`rake-${i}`}
-          d={`M0 ${y} Q${width * 0.5} ${y - height * 0.035} ${width} ${y}`}
-          stroke={tone.fleck}
-          strokeWidth={1.6}
-          fill="none"
-          opacity={0.3}
-        />,
-      );
-    }
+    detail.push(<RakedGravel key="raked" width={width} height={height} tone={tone} />);
   } else {
     // Dirt: clods and furrows rather than anything growing.
     for (let i = 0; i < 46; i += 1) {
@@ -158,7 +238,8 @@ function GroundSurface({ ground, width, height, health }: Props) {
       </Defs>
 
       <Rect x={0} y={0} width={width} height={height} fill={`url(#${fadeId})`} />
-      {flecks}
+      {/* Raked gravel brings its own grain; the coarse grit would sit on it like dirt. */}
+      {ground === 'sand' ? null : flecks}
       {detail}
     </Svg>
   );

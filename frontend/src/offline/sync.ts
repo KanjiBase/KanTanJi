@@ -2,9 +2,10 @@ import { fetchCollection } from '../api/cards';
 import { ApiError, apiRequest } from '../api/client';
 import { fetchDeck, listDecks } from '../api/decks';
 import { fetchGarden, fetchShop, listChests } from '../api/garden';
+import { refreshMyStats } from '../api/stats';
 import { listAssignments, listAvailableTests } from '../api/teaching';
 import type { GardenState } from '../types';
-import { GARDEN_KEY, pruneDecks } from './cache';
+import { GARDEN_KEY, pruneDecks, pruneMyStats } from './cache';
 import { localStore } from './db';
 import { acknowledge, pending, type OutboxOp } from './outbox';
 import * as storage from './storage';
@@ -21,8 +22,9 @@ import * as storage from './storage';
  *
  * **Pull** refreshes the snapshots: the deck list, every deck in it (each with
  * `If-None-Match`, so unchanged decks cost an empty 304), the garden and shop,
- * the kinds of chest and the card collection (also with `If-None-Match`), and
- * the homework and test lists. Decks that left the list are deleted.
+ * the kinds of chest and the card collection (also with `If-None-Match`), the
+ * homework and test lists, and *My progress* for every period. Decks that left
+ * the list are deleted, with the progress views saved for them.
  *
  * Push always runs before pull, so the garden that comes back already includes
  * what was just handed in.
@@ -124,7 +126,8 @@ async function pull(signedIn: boolean, isStudent: boolean): Promise<void> {
       if (error instanceof ApiError && error.isNetworkError) throw error;
     }
   }
-  await pruneDecks(new Set(decks.map((deck) => deck.id)));
+  const deckIds = new Set(decks.map((deck) => deck.id));
+  await pruneDecks(deckIds);
 
   if (!signedIn) return;
   await Promise.all([
@@ -136,7 +139,10 @@ async function pull(signedIn: boolean, isStudent: boolean): Promise<void> {
     fetchCollection(),
     listAssignments(),
     isStudent ? listAvailableTests() : Promise.resolve([]),
+    // After the push above, so it already counts the practice just handed in.
+    refreshMyStats(),
   ]);
+  await pruneMyStats(deckIds);
 }
 
 let running: Promise<SyncReport> | null = null;

@@ -1,7 +1,7 @@
 import { DECK_LIST_KEY, deckKey } from '../offline/cache';
 import { cached } from '../offline/cached';
 import * as storage from '../offline/storage';
-import type { CustomDeck, DeckDetail, DeckMeta, SourcePick } from '../types';
+import type { CustomDeck, CustomLesson, DeckDetail, DeckMeta, SourcePick } from '../types';
 import { ApiError, apiConditionalGet, apiRequest } from './client';
 
 export async function listDecks(signal?: AbortSignal): Promise<DeckMeta[]> {
@@ -46,20 +46,22 @@ export type DeckSelectionInput = {
   title: string;
   /** Every deck it is built from, in order, with what it takes from each. */
   sources: SourcePick[];
+  /** Its own lessons, replacing those it had; left out, they are kept. */
+  lessons?: CustomLesson[];
 };
 
 export function createCustomDeck(input: DeckSelectionInput): Promise<CustomDeck> {
   return apiRequest<CustomDeck>('/decks/custom', {
     method: 'POST',
-    body: { title: input.title, sources: input.sources },
+    body: { title: input.title, sources: input.sources, lessons: input.lessons },
   });
 }
 
-/** Rename it, and replace its sources and what it takes from each. */
+/** Rename it, and replace its sources and what it takes from each (and its lessons, if given). */
 export function updateCustomDeck(deckId: string, input: DeckSelectionInput): Promise<CustomDeck> {
   return apiRequest<CustomDeck>(`/decks/custom/${encodeURIComponent(deckId)}`, {
     method: 'PATCH',
-    body: { title: input.title, sources: input.sources },
+    body: { title: input.title, sources: input.sources, lessons: input.lessons },
   });
 }
 

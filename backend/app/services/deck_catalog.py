@@ -28,10 +28,12 @@ from app.db import models
 from app.db.models import CONTENT_KINDS, DeckKind
 from app.models.deck import Deck, DeckMeta
 from app.core.config import get_settings
-from app.repositories.deck_repository import DeckRepository, DeckUsage, SourceSelection
+from app.repositories.deck_repository import CustomLesson, DeckRepository, DeckUsage, SourceSelection
 from app.services.library_match import KanjiChoiceInput, KanjiMatch, apply_choices, match_library
 from app.services.deck_io import (
     KANA_SECTION,
+    MAX_LESSON_NAME,
+    MAX_LESSONS,
     DeckDocumentError,
     ParsedDeck,
     ParsedKanji,
@@ -116,17 +118,34 @@ class DeckCatalog:
             return None
         return await self._decks.get_selection(row)
 
+    async def get_custom_lessons(self, deck_id: str, user_id: str) -> list[CustomLesson]:
+        """A custom deck's own lessons with their kanji and words, for the builder."""
+        row = await self._owned_row(deck_id, user_id)
+        if row is None or row.kind is not DeckKind.custom:
+            return []
+        return await self._decks.get_custom_lessons(row)
+
     # -- custom decks ----------------------------------------------------
     async def create_custom(
-        self, owner_id: str, *, title: str, sources: list[SourceSelection]
+        self,
+        owner_id: str,
+        *,
+        title: str,
+        sources: list[SourceSelection],
+        lessons: list[CustomLesson] | None = None,
     ) -> Deck:
-        """A custom deck taking these sections and words from these sources."""
+        """A custom deck taking these sections and words from these sources.
+
+        ``lessons`` divides it into lessons of its own (``_apply_lessons``).
+        """
         owner = await self._check_quota(owner_id)
+        cleaned = _clean_lessons(lessons)
         rows = await self._source_rows(sources, owner_id)
         deck = await self._decks.create_custom(
             owner_id=owner, title=_clean_title(title), sources=rows
         )
-        return await self._apply_selection(deck, list(zip(rows, sources)))
+        loaded = await self._apply_selection(deck, list(zip(rows, sources)))
+        return await self._apply_lessons(deck, cleaned, loaded)
 
     async def update_custom(
         self,
@@ -135,24 +154,46 @@ class DeckCatalog:
         *,
         title: str | None = None,
         sources: list[SourceSelection] | None = None,
+        lessons: list[CustomLesson] | None = None,
     ) -> Deck:
-        """Rename it, or replace its sources and what it takes from each."""
+        """Rename it, replace its sources and what it takes from each, or its lessons.
+
+        Each part left out (``None``) is kept as it is.
+        """
         row = await self._owned_row(deck_id, owner_id)
         if row is None or row.kind is not DeckKind.custom:
             raise DeckCatalogError("That deck was not found.")
+        cleaned = _clean_lessons(lessons)
         if title is not None:
             row.title = _clean_title(title)
 
         if sources is None:
-            # Only renamed: keep the selection, as long as a source is left.
+            # Kept: the selection stays, as long as a source is left.
             current = await self._decks.sources_of(row)
             if not current:
                 raise DeckCatalogError("The decks this was built from no longer exist.")
-            return await self._decks.load(row)
+            loaded = await self._decks.load(row)
+        else:
+            rows = await self._source_rows(sources, owner_id, deck=row)
+            await self._decks.set_sources(row, rows)
+            loaded = await self._apply_selection(row, list(zip(rows, sources)))
+        return await self._apply_lessons(row, cleaned, loaded)
 
-        rows = await self._source_rows(sources, owner_id, deck=row)
-        await self._decks.set_sources(row, rows)
-        return await self._apply_selection(row, list(zip(rows, sources)))
+    async def _apply_lessons(
+        self, deck: models.Deck, lessons: list[CustomLesson] | None, loaded: Deck
+    ) -> Deck:
+        """Store a custom deck's own lessons, unless they were left out.
+
+        Lessons are matched by key, so one keeps its key (and the homework set
+        on it) however it is renamed or moved; a key the deck has no lesson
+        with, such as one the builder made up, makes a new lesson. What is in
+        each is checked against the deck as now built: a kanji or word it does
+        not have is left out. No lessons at all puts the deck back in one piece.
+        """
+        if lessons is None:
+            return loaded
+        await self._decks.set_custom_lessons(deck, lessons, loaded=loaded)
+        return await self._decks.load(deck)
 
     async def _source_rows(
         self, sources: list[SourceSelection], owner_id: str, *, deck: models.Deck | None = None
@@ -417,6 +458,33 @@ class DeckCatalog:
                 f"You already have {MAX_DECKS_PER_USER} decks. Delete one first."
             )
         return owner
+
+
+def _clean_lessons(lessons: list[CustomLesson] | None) -> list[CustomLesson] | None:
+    """The builder's lessons, checked: named, each key once, not too many."""
+    if lessons is None:
+        return None
+    if len(lessons) > MAX_LESSONS:
+        raise DeckCatalogError(f"A deck can have at most {MAX_LESSONS} lessons.")
+    cleaned: list[CustomLesson] = []
+    keys: set[str] = set()
+    for lesson in lessons:
+        key = lesson.key.strip()
+        name = " ".join(lesson.name.split())[:MAX_LESSON_NAME]
+        if not key or not name:
+            raise DeckCatalogError("Every lesson needs a name.")
+        if key in keys:
+            raise DeckCatalogError("A lesson is listed twice.")
+        keys.add(key)
+        cleaned.append(
+            CustomLesson(
+                key=key,
+                name=name,
+                kanji=list(dict.fromkeys(lesson.kanji)),
+                vocab_ids=[value.lower() for value in dict.fromkeys(lesson.vocab_ids)],
+            )
+        )
+    return cleaned
 
 
 def _clean_title(title: str) -> str:

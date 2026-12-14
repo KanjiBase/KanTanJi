@@ -240,6 +240,11 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
     }
   };
 
+  // A test that shows answers on closing closes, as homework, at the
+  // homework's deadline: without one its answers would never come out.
+  const chosenTest = kind === 'test' ? tests.find((item) => item.id === testId) : undefined;
+  const needsDeadline = chosenTest?.results_shown === 'on_close' && !dueAt.trim();
+
   const validate = (): boolean => {
     if (!title.trim()) {
       setError(t('homework.needTitle'));
@@ -251,6 +256,10 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
     }
     if (badWhen(dueAt)) {
       setError(t('tests.badTime'));
+      return false;
+    }
+    if (needsDeadline) {
+      setError(t('homework.testNeedsDeadline'));
       return false;
     }
     return true;
@@ -479,6 +488,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
               errorText={badWhen(dueAt) ? t('tests.badTime') : null}
               editable={!busy}
             />
+            {needsDeadline ? <Banner tone="info">{t('homework.testNeedsDeadline')}</Banner> : null}
           </View>
           <View style={styles.grow}>
             <TextField
@@ -491,6 +501,9 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
           </View>
         </View>
       </Card>
+
+      {/* Again by the button: a refused save is seen without scrolling up. */}
+      {error ? <Banner tone="error">{error}</Banner> : null}
 
       <View style={styles.rowActions}>
         <Button

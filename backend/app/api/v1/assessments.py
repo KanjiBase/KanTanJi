@@ -14,6 +14,7 @@ from app.api.deps import (
 from app.models.classroom import (
     Assignment,
     AttemptRecord,
+    MyResults,
     Test,
     TestForStudent,
     TestForTeacher,
@@ -70,6 +71,8 @@ async def create_test(
             classroom_ids=payload.classroom_ids,
             available_from=payload.available_from,
             due_at=payload.due_at,
+            max_attempts=payload.max_attempts,
+            results_shown=payload.results_shown,
             questions=[q.model_dump() for q in payload.questions],
         )
     except AssessmentError as exc:
@@ -140,6 +143,19 @@ async def list_test_attempts(
         raise _failed(exc) from exc
 
 
+@router.get("/tests/{test_id}/my-results", response_model=MyResults)
+async def my_test_results(
+    test_id: str, assessments: AssessmentServiceDep, user: CurrentUserDep
+) -> MyResults:
+    """Your own attempts at a test sat directly, newest first, each with the
+    paper as you sat it: the questions, your answers, the right ones, the
+    teacher's notes on wrong options and the kinds of mistake."""
+    try:
+        return await assessments.my_test_results(test_id, user)
+    except AssessmentError as exc:
+        raise _failed(exc) from exc
+
+
 @router.get("/tests/{test_id}", response_model=Test)
 async def get_test(
     test_id: str, assessments: AssessmentServiceDep, user: CurrentUserDep
@@ -170,6 +186,9 @@ async def update_test(
             clear_available_from=payload.clear_available_from,
             due_at=payload.due_at,
             clear_due_at=payload.clear_due_at,
+            max_attempts=payload.max_attempts,
+            clear_max_attempts=payload.clear_max_attempts,
+            results_shown=payload.results_shown,
             questions=(
                 None if payload.questions is None else [q.model_dump() for q in payload.questions]
             ),
@@ -325,6 +344,18 @@ async def delete_assignment(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.get("/assignments/{assignment_id}/my-results", response_model=MyResults)
+async def my_assignment_results(
+    assignment_id: str, assessments: AssessmentServiceDep, user: CurrentUserDep
+) -> MyResults:
+    """Your own attempts at a piece of homework, newest first. Homework that
+    sets a test keeps each paper, as `/tests/{test_id}/my-results` does."""
+    try:
+        return await assessments.my_assignment_results(assignment_id, user)
+    except AssessmentError as exc:
+        raise _failed(exc) from exc
+
+
 @router.get("/assignments/{assignment_id}/attempts", response_model=list[AttemptRecord])
 async def list_attempts(
     assignment_id: str,
@@ -352,7 +383,7 @@ async def start_attempt(
 ) -> QuizSessionPublic:
     """Begin an attempt. The result is filed against the homework when it ends."""
     try:
-        assignment = await assessments.assignment_for_attempt(assignment_id, user)
+        assignment = await assessments.assignment_for_start(assignment_id, user)
         if assignment.kind.value == "test":
             test = await assessments.load_test_questions(assignment.test_id)
             session = await quiz.create_test_session(

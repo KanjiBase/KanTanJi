@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 
+import type { Card } from '../api/cards';
 import type { OpenedChest } from '../api/garden';
 import { useI18n } from '../i18n';
 import { radius, spacing, useTheme } from '../theme';
@@ -33,8 +34,35 @@ type Props = {
 
 /** One thing out of the chest, as the reveal shows it. */
 type ItemDrop = { kind: 'item'; key: string; rarity: Rarity; plant: Plant };
-type CardDropView = { kind: 'card'; key: string; rarity: Rarity; face: string; meaning: string; isNew: boolean };
-type Drop = ItemDrop | CardDropView;
+type CardDropView = {
+  kind: 'card';
+  key: string;
+  rarity: Rarity;
+  face: string;
+  meaning: string;
+  isNew: boolean;
+  /** Copies of it that came at once: practice can give several. */
+  count: number;
+};
+export type Drop = ItemDrop | CardDropView;
+
+/** Cards as the reveal shows them, in the order given. */
+export function cardDrops(
+  cards: { card: Card; rarity: Rarity; new: boolean; count?: number }[],
+  language: string,
+): Drop[] {
+  return cards.map(
+    (drop, index): Drop => ({
+      kind: 'card',
+      key: `c${index}`,
+      rarity: drop.rarity,
+      face: drop.card.face,
+      meaning: drop.card.meanings[language] ?? Object.values(drop.card.meanings)[0] ?? '',
+      isNew: drop.new,
+      count: drop.count ?? 1,
+    }),
+  );
+}
 
 /** Everything that came out, garden items first, in the order the server sent. */
 function dropsOf(opened: OpenedChest, language: string): Drop[] {
@@ -42,16 +70,7 @@ function dropsOf(opened: OpenedChest, language: string): Drop[] {
   const items = opened.items?.length ? opened.items : opened.plant ? [opened.plant] : [];
   return [
     ...items.map((plant, index): Drop => ({ kind: 'item', key: `i${index}`, rarity: plant.rarity ?? 'common', plant })),
-    ...(opened.cards ?? []).map(
-      (drop, index): Drop => ({
-        kind: 'card',
-        key: `c${index}`,
-        rarity: drop.rarity,
-        face: drop.card.face,
-        meaning: drop.card.meanings[language] ?? Object.values(drop.card.meanings)[0] ?? '',
-        isNew: drop.new,
-      }),
-    ),
+    ...cardDrops(opened.cards ?? [], language),
   ];
 }
 
@@ -90,7 +109,6 @@ export default function ChestDialog({
   /** The drop being revealed on its own (an index into `order`); null once all are shown. */
   const [step, setStep] = useState<number | null>(null);
   const shake = useRef(new Animated.Value(0)).current;
-  const reveal = useRef(new Animated.Value(0)).current;
   /** One drop popping up during the one-by-one reveal. */
   const pop = useRef(new Animated.Value(0)).current;
 
@@ -100,10 +118,9 @@ export default function ChestDialog({
     if (visible) {
       setOpened(null);
       setStep(null);
-      reveal.setValue(0);
       preloadCardFonts();
     }
-  }, [visible, reveal]);
+  }, [visible]);
 
   // Each drop of the one-by-one reveal pops up when it comes on show. The view
   // it animates stays mounted for the whole reveal: a view swapped out (by a
@@ -118,22 +135,12 @@ export default function ChestDialog({
     return () => spring.stop();
   }, [step, pop]);
 
-  /** Everything at once: the screen the reveal ends on. */
-  const showAll = () => {
-    setStep(null);
-    reveal.setValue(0);
-    Animated.spring(reveal, {
-      toValue: 1,
-      friction: 5,
-      tension: 60,
-      useNativeDriver: true,
-    }).start();
-  };
+  /** Everything at once: the screen the reveal ends on (`DropGrid` springs in). */
+  const showAll = () => setStep(null);
 
   const open = async () => {
     if (busy) return;
     setBusy(true);
-    reveal.setValue(0);
     const wobble = Animated.loop(
       Animated.sequence([
         Animated.timing(shake, { toValue: 1, duration: 70, useNativeDriver: true }),
@@ -234,19 +241,7 @@ export default function ChestDialog({
           </Text>
         </View>
       ) : opened ? (
-        <Animated.View
-          style={[
-            styles.drops,
-            {
-              opacity: reveal,
-              transform: [{ scale: reveal.interpolate({ inputRange: [0, 1], outputRange: [0.3, 1] }) }],
-            },
-          ]}
-        >
-          {drops.map((drop) => (
-            <DropView key={drop.key} drop={drop} />
-          ))}
-        </Animated.View>
+        <DropGrid drops={drops} />
       ) : (
         <View style={styles.stage}>
           <Pressable
@@ -271,12 +266,41 @@ export default function ChestDialog({
   );
 }
 
+/**
+ * Everything that came out, together: the window a chest's reveal ends on.
+ * It springs in when it appears, so each new set of drops pops up afresh.
+ * Also used for the cards claimed for practice (`CardCollectionScreen`).
+ */
+export function DropGrid({ drops }: { drops: Drop[] }) {
+  const reveal = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const spring = Animated.spring(reveal, { toValue: 1, friction: 5, tension: 60, useNativeDriver: true });
+    spring.start();
+    return () => spring.stop();
+  }, [reveal]);
+  return (
+    <Animated.View
+      style={[
+        styles.drops,
+        {
+          opacity: reveal,
+          transform: [{ scale: reveal.interpolate({ inputRange: [0, 1], outputRange: [0.3, 1] }) }],
+        },
+      ]}
+    >
+      {drops.map((drop) => (
+        <DropView key={drop.key} drop={drop} />
+      ))}
+    </Animated.View>
+  );
+}
+
 /** One drop: its glow, the item or the card, and what it is. */
 function DropView({ drop }: { drop: Drop }) {
   const { palette } = useTheme();
   const { t } = useI18n();
   const glow = RARITY_COLORS[drop.rarity];
-  const name = drop.kind === 'item' ? drop.plant.name : drop.face;
+  const name = drop.kind === 'item' ? drop.plant.name : `${drop.face}${drop.count > 1 ? ` ×${drop.count}` : ''}`;
   const gradient = `rarityGlow-${drop.key}`;
   return (
     <View style={styles.drop}>
@@ -323,7 +347,7 @@ function DropView({ drop }: { drop: Drop }) {
           <>
             <Text style={[styles.name, { color: palette.text }]}>
               {drop.isNew ? `${t('cards.newCard')} · ` : ''}
-              {drop.face}
+              {name}
             </Text>
             <Text style={[styles.nameJa, { color: palette.textMuted }]} numberOfLines={2}>
               {drop.meaning}

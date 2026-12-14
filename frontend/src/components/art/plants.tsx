@@ -93,35 +93,120 @@ export function Bamboo() {
   );
 }
 
-/** 苔 — a moss patch: low, soft, and the only piece with no vertical line. */
+/**
+ * The outline of a cushion of moss: the top half of an ellipse standing at
+ * `base`, its rim broken into `tufts` small bumps of uneven height. `belly`
+ * rounds the bottom edge down by that much instead of cutting it straight,
+ * for the layers that sit on another cushion rather than on the soil.
+ *
+ * A smooth dome reads as a hill or a green pillow, which is what the first
+ * moss was. A rim of tufts is what reads as a mat of tiny shoots.
+ */
+function cushion(cx: number, rx: number, ry: number, tufts: number, base = GROUND, belly = 0): string {
+  const at = (a: number) => [cx + rx * Math.cos(a), base - ry * Math.sin(a)];
+  let d = `M${(cx - rx).toFixed(1)} ${base}`;
+  for (let i = 0; i < tufts; i++) {
+    const a1 = Math.PI * (1 - (i + 1) / tufts);
+    const am = Math.PI * (1 - (i + 0.5) / tufts);
+    const [x1, y1] = at(a1);
+    const [xm, ym] = at(am);
+    // Push the control point out along the ellipse's normal. Three heights in
+    // turn, so the tufts do not look stamped.
+    const nx = Math.cos(am) * ry;
+    const ny = -Math.sin(am) * rx;
+    const push = (2.6 + (i % 3) * 0.9) / Math.hypot(nx, ny);
+    d += ` Q${(xm + nx * push).toFixed(1)} ${(ym + ny * push).toFixed(1)} ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+  }
+  if (belly) d += ` Q${cx.toFixed(1)} ${(base + belly * 2).toFixed(1)} ${(cx - rx).toFixed(1)} ${base}`;
+  return `${d} Z`;
+}
+
+/** The three cushions of the moss patch, back to front: `[cx, rx, ry, tufts]`. */
+const MOSS_CUSHIONS: [number, number, number, number][] = [
+  [30, 20, 19, 9],
+  [70, 20, 17, 8],
+  [50, 22, 26, 11],
+];
+
+/**
+ * One moss sporophyte: a thin red-brown stalk with its capsule nodding at the
+ * top. Upright capsules read as bulrushes; it is the nod that says moss.
+ */
+function Sporophyte({ x, y, height, lean }: { x: number; y: number; height: number; lean: number }) {
+  const tx = x + lean;
+  const ty = y - height;
+  const side = lean < 0 ? -1 : 1;
+  return (
+    <>
+      <Path
+        d={`M${x} ${y} Q${x + lean * 0.2} ${y - height * 0.7} ${tx} ${ty}`}
+        stroke={ART.chestnutLight}
+        strokeWidth={0.6}
+        strokeLinecap="round"
+        fill="none"
+      />
+      <Ellipse
+        cx={tx + side * 1.1}
+        cy={ty + 0.2}
+        rx={1.5}
+        ry={0.75}
+        fill={ART.chestnut}
+        transform={`rotate(${side * 35}, ${tx}, ${ty})`}
+      />
+    </>
+  );
+}
+
+/**
+ * 苔 — a moss patch: low, soft, and the only piece with no vertical line.
+ *
+ * Three overlapping cushions, each in three tones (the shaded rim, the body,
+ * a lit crown up and to the left), with a few sporophytes standing out of
+ * them. Real moss sporophytes are fine red-brown hairs; the first drawing's
+ * thick pale-green stalks read as antennae.
+ */
 export function MossPatch() {
   return (
     <>
-      <GroundShadow rx={38} ry={4} opacity={0.12} />
+      <GroundShadow rx={40} ry={4} opacity={0.14} />
 
-      <Path
-        d={`M10 ${GROUND} Q12 70 27 65 Q39 58 51 63 Q65 56 78 65 Q90 70 90 ${GROUND} Z`}
-        fill={ART.moss}
-      />
-      {/* The underside stays in shadow, which is what makes it read as a mound. */}
-      <Path d={`M10 ${GROUND} Q30 79 50 79 Q72 79 90 ${GROUND} Z`} fill={ART.mossDark} />
+      {/* The shadow layer: every cushion at full size. */}
+      {MOSS_CUSHIONS.map(([cx, rx, ry, tufts]) => (
+        <Path key={`s${cx}`} d={cushion(cx, rx, ry, tufts)} fill={ART.mossDark} />
+      ))}
+      {/* The body, a little smaller and shifted up and left, so a shaded rim
+          stays showing down the right. Its bottom is rounded rather than cut
+          straight, so the shade between cushions reads as crevices, not as
+          the edge of a planter. */}
+      {MOSS_CUSHIONS.map(([cx, rx, ry, tufts]) => (
+        <Path key={`b${cx}`} d={cushion(cx - 1.5, rx - 2.5, ry - 2.5, tufts, GROUND - 3.5, 3)} fill={ART.moss} />
+      ))}
+      {/* Lit crowns, up and to the left of each cushion. */}
+      {MOSS_CUSHIONS.map(([cx, rx, ry]) => (
+        <Path
+          key={`l${cx}`}
+          d={cushion(cx - rx * 0.25, rx * 0.5, ry * 0.36, 6, GROUND - ry * 0.55, ry * 0.12)}
+          fill={ART.mossLight}
+          opacity={0.7}
+        />
+      ))}
 
-      {/* Lit crowns of the three humps. */}
-      <Ellipse cx={28} cy={68} rx={9} ry={4} fill={ART.mossLight} opacity={0.75} />
-      <Ellipse cx={51} cy={66} rx={8} ry={3.5} fill={ART.mossLight} opacity={0.6} />
-      <Ellipse cx={75} cy={69} rx={8} ry={3.5} fill={ART.mossLight} opacity={0.7} />
+      {/* Texture: flecks of light on the shoots, a few dark hollows. */}
+      {[
+        [21, 75], [24, 71.5], [41, 76], [44, 79.5], [57, 74.5], [61, 71], [74, 77], [77, 73.5], [33, 79], [66, 80],
+      ].map(([x, y]) => (
+        <Circle key={`f${x}`} cx={x} cy={y} r={0.8} fill={ART.mossLight} opacity={0.8} />
+      ))}
+      <Circle cx={36} cy={72} r={1.1} fill={ART.mossDark} opacity={0.6} />
+      <Circle cx={60} cy={79} r={1.2} fill={ART.mossDark} opacity={0.6} />
+      <Circle cx={80} cy={70} r={1} fill={ART.mossDark} opacity={0.6} />
+      <Circle cx={52} cy={70} r={1} fill={ART.mossDark} opacity={0.5} />
 
-      {/* Spore stalks — the detail that stops it looking like a green pillow. */}
-      <Path d="M34 66 Q33 59 36 56" stroke={ART.mossLight} strokeWidth={1.4} fill="none" />
-      <Circle cx={36} cy={55} r={1.6} fill={ART.mossLight} />
-      <Path d="M58 64 Q58 57 61 54" stroke={ART.mossLight} strokeWidth={1.4} fill="none" />
-      <Circle cx={61} cy={53} r={1.6} fill={ART.mossLight} />
-      <Path d="M68 67 Q69 61 72 59" stroke={ART.mossLight} strokeWidth={1.2} fill="none" />
-      <Circle cx={72} cy={58} r={1.3} fill={ART.mossLight} />
-
-      <Circle cx={22} cy={76} r={1.3} fill={ART.mossDark} opacity={0.7} />
-      <Circle cx={45} cy={73} r={1.5} fill={ART.mossDark} opacity={0.6} />
-      <Circle cx={66} cy={76} r={1.3} fill={ART.mossDark} opacity={0.7} />
+      <Sporophyte x={33} y={68} height={9} lean={-1.5} />
+      <Sporophyte x={46} y={61} height={10} lean={1} />
+      <Sporophyte x={51} y={61.5} height={8} lean={2.2} />
+      <Sporophyte x={66} y={70} height={9} lean={1.8} />
+      <Sporophyte x={72} y={70.5} height={7} lean={-1} />
     </>
   );
 }
