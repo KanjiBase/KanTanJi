@@ -17,7 +17,7 @@ from kanjibase.core.errors import InvalidData, NotFound
 from kanjibase.db.models import ChangeOp, Revision
 from kanjibase.domain.diff import diff
 from kanjibase.domain.documents import CONTENT_TYPES, EntityType, validate_document
-from kanjibase.domain.translations import LanguageGaps, gaps, join, split, translation_id
+from kanjibase.domain.translations import LanguageGaps, gaps, join, split, translation_id, unknown_languages
 from kanjibase.repositories import ContentRepository, Head
 from kanjibase.services.content import ContentService, PlannedChange
 
@@ -61,11 +61,16 @@ def _round_trip(head: Head, primary: str, languages: list[str]) -> tuple[dict[st
 def plan_split(entries: list[Head], primary: str, languages: list[str]) -> SplitPlan:
     """Which combined entries split without changing what they read as.
 
-    One that would change — in practice one that is no longer a valid document —
-    is reported, not split: fix it through a proposal, then run again.
+    One that would change — in practice one that is no longer a valid document,
+    or one with text in a language that is not configured — is reported, not
+    split: fix it through a proposal (or configure the language), then run again.
     """
     plan = SplitPlan()
     for head in entries:
+        unknown = unknown_languages(EntityType(head.type), head.data, languages)
+        if unknown:
+            plan.problems.append(SplitProblem(head.id, head.type, head.key, [f"meaning.{lang}" for lang in unknown]))
+            continue
         try:
             _, stored, changed = _round_trip(head, primary, languages)
         except ValidationError as exc:

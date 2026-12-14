@@ -37,6 +37,7 @@ from kanjibase.domain.translations import (
     changed_languages,
     has_text,
     is_translation_id,
+    join,
     misplaced_text,
     source_digest,
     translation_id,
@@ -242,6 +243,8 @@ class ProposalService:
         if not texts:
             return []
         stored = await self.content.translation_heads(i.entity_id for _, i in texts if i.entity_id)
+        unresolved = [i.entity_id for _, i in texts if i.op is ChangeOp.delete and not i.data and i.entity_id not in stored]
+        stored |= await self.content.unsplit_translation_heads(unresolved)
         wanted: list[tuple[int, ChangeInput, dict[str, Any] | None, str, str]] = []
         seen: set[tuple[str, str]] = set()
         for index, item in texts:
@@ -297,7 +300,23 @@ class ProposalService:
                     data=data,
                 )
             )
+        self._check_primary_texts(changes, parts)
         return changes
+
+    def _check_primary_texts(
+        self, changes: Sequence[ProposalChange], parts: dict[str, tuple[Head, dict[str, Any], dict[str, dict[str, Any]]]]
+    ) -> None:
+        """A primary-language text change must leave the entry valid, as an entry
+        edit must: an ordering keeps its name there, an asset its title."""
+        primary = self.content.primary
+        for change in changes:
+            target_id, lang = translation_target(change)
+            if lang != primary:
+                continue
+            head, base, translations = parts[target_id]
+            texts = {**translations, lang: change.data}
+            entity_type = EntityType(head.type)
+            validated(entity_type, join(entity_type, base, {k: v for k, v in texts.items() if v is not None}, primary, self.content.languages))
 
     @staticmethod
     def _check_text_apart(changes: Sequence[ProposalChange]) -> None:

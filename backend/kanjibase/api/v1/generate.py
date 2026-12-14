@@ -20,6 +20,7 @@ from kanjibase.api.deps import (
 from kanjibase.core.errors import InvalidData, NotFound
 from kanjibase.db.models import JobStatus
 from kanjibase.domain.documents import CONTENT_TYPES, EntityType
+from kanjibase.domain.translations import TRANSLATION
 from kanjibase.external.reference import ATTRIBUTION
 from kanjibase.generators.json_deck import app_library_document, deck_document
 from kanjibase.generators.material import Format, GenerateOptions, Selection, build_material
@@ -314,4 +315,6 @@ async def export(content: ContentRepositoryDep) -> dict[str, Any]:
     for entity_type in CONTENT_TYPES:
         items = sorted(state.of_type(entity_type), key=lambda i: i.id)
         by_type[entity_type.value] = [{"id": i.id, **i.data} for i in items]
+    # Entries carry only their primary-language text in full; the rest lives here.
+    by_type[TRANSLATION] = [{"id": entity_id, **data} for entity_id, data in await content.stored_translations()]
     return {"revision_id": revision, "attribution": ATTRIBUTION, **by_type}

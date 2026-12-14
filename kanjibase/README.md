@@ -128,7 +128,10 @@ All data-server settings use the `KANJIBASE_` prefix; see `backend/kanjibase/cor
   else still needs a reviewer.
 * **Mirror to git.** `python -m kanjibase.cli export ./mirror` writes one JSON
   file per entry, which gives diff-friendly backups to commit on a schedule.
-  `GET /db/api/v1/export` returns the same data as a single document.
+  Entries hold their primary-language text; every stored translation (notes,
+  examples, names in each language) is written to `translation/` as well.
+  `GET /db/api/v1/export` returns the same data as a single document, with the
+  translations under `translation`.
 
 ### Moving older data to per-language storage
 

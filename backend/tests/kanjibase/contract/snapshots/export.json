@@ -116,6 +116,156 @@
     }
   ],
   "revision_id": 1,
+  "translation": [
+    {
+      "attribution": "",
+      "description": "",
+      "examples": [],
+      "id": "<unknown id>",
+      "lang": "cs",
+      "lessons": [],
+      "meaning": "dva kusy",
+      "name": "",
+      "notes": [],
+      "source": "2aec4171989a6481",
+      "target_id": "<vocab:二つ>",
+      "target_type": "vocab",
+      "title": ""
+    },
+    {
+      "attribution": "",
+      "description": "",
+      "examples": [],
+      "id": "<unknown id>",
+      "lang": "cs",
+      "lessons": [],
+      "meaning": "dva",
+      "name": "",
+      "notes": [],
+      "source": "5aa2668bc6b64419",
+      "target_id": "<kanji:二>",
+      "target_type": "kanji",
+      "title": ""
+    },
+    {
+      "attribution": "",
+      "description": "",
+      "examples": [],
+      "id": "<unknown id>",
+      "lang": "cs",
+      "lessons": [],
+      "meaning": "dvanáct",
+      "name": "",
+      "notes": [],
+      "source": "babd0076b80aaa92",
+      "target_id": "<vocab:一二>",
+      "target_type": "vocab",
+      "title": ""
+    },
+    {
+      "attribution": "",
+      "description": "",
+      "examples": [],
+      "id": "<unknown id>",
+      "lang": "cs",
+      "lessons": [],
+      "meaning": "jeden kus",
+      "name": "",
+      "notes": [],
+      "source": "f58dcb44d2891be6",
+      "target_id": "<vocab:一つ>",
+      "target_type": "vocab",
+      "title": ""
+    },
+    {
+      "attribution": "",
+      "description": "",
+      "examples": [],
+      "id": "<unknown id>",
+      "lang": "cs",
+      "lessons": [],
+      "meaning": "jedna",
+      "name": "",
+      "notes": [],
+      "source": "23a4873199a11a61",
+      "target_id": "<vocab:一>",
+      "target_type": "vocab",
+      "title": ""
+    },
+    {
+      "attribution": "",
+      "description": "",
+      "examples": [],
+      "id": "<unknown id>",
+      "lang": "cs",
+      "lessons": [],
+      "meaning": "jedna",
+      "name": "",
+      "notes": [],
+      "source": "2acab056781445f0",
+      "target_id": "<kanji:一>",
+      "target_type": "kanji",
+      "title": ""
+    },
+    {
+      "attribution": "",
+      "description": "",
+      "examples": [],
+      "id": "<unknown id>",
+      "lang": "cs",
+      "lessons": [],
+      "meaning": "tři",
+      "name": "",
+      "notes": [],
+      "source": "65783495e69aaaf0",
+      "target_id": "<vocab:三>",
+      "target_type": "vocab",
+      "title": ""
+    },
+    {
+      "attribution": "",
+      "description": "",
+      "examples": [],
+      "id": "<unknown id>",
+      "lang": "cs",
+      "lessons": [],
+      "meaning": "tři",
+      "name": "",
+      "notes": [],
+      "source": "fd7266b0101d10a4",
+      "target_id": "<kanji:三>",
+      "target_type": "kanji",
+      "title": ""
+    },
+    {
+      "attribution": "",
+      "description": "",
+      "examples": [],
+      "id": "<unknown id>",
+      "lang": "cs",
+      "lessons": [
+        {
+          "key": "1",
+          "name": "Lekce 1"
+        },
+        {
+          "key": "2",
+          "name": "Lekce 2"
+        },
+        {
+          "key": "x",
+          "name": "Skrytá"
+        }
+      ],
+      "meaning": "",
+      "name": "Japonský kurz",
+      "notes": [],
+      "source": "d88574f00ce12dc1",
+      "target_id": "<collection:Japonský kurz>",
+      "target_type": "collection",
+      "title": ""
+    }
+  ],
   "vocab": [
     {
       "anchor": null,

@@ -30,7 +30,7 @@ from kanjibase.db.models import (
 )
 from kanjibase.core.config import get_settings
 from kanjibase.core.errors import Conflict, InvalidData
-from kanjibase.domain.documents import CONTENT_TYPES, EntityType
+from kanjibase.domain.documents import CONTENT_TYPES, EntityType, entity_key
 from kanjibase.domain.search import SearchIndex
 from kanjibase.domain.state import ContentState, Item
 from kanjibase.domain.translations import (
@@ -304,6 +304,30 @@ class ContentRepository:
             return base, {lang: doc for lang, doc in docs.items() if doc is not None}
         return row.data, {lang: t.data for lang, t in stored.items()}
 
+    async def stored_translations(self) -> list[tuple[str, dict[str, Any]]]:
+        """Every stored translation row as (id, document), by id."""
+        rows = await self.session.execute(select(Entity.id, Entity.data).where(Entity.type == TRANSLATION).order_by(Entity.id))
+        return [(r.id, r.data) for r in rows.all()]
+
+    async def unsplit_translation_heads(self, ids: Iterable[str]) -> dict[str, Head]:
+        """Translations, by their ids, of entries not split yet: they exist only
+        as the in-memory split :meth:`entry_parts` shows."""
+        wanted = set(ids)
+        if not wanted:
+            return {}
+        rows = (await self.session.execute(select(Entity).where(Entity.type != TRANSLATION))).scalars().all()
+        out: dict[str, Head] = {}
+        for r in rows:
+            if not is_translatable(r.type) or not is_combined(r.type, r.data):
+                continue
+            for lang, doc in self._parts(r, {})[1].items():
+                entity_id = translation_id(r.id, lang)
+                if entity_id in wanted:
+                    out[entity_id] = Head(
+                        entity_id, TRANSLATION, translation_key(r.id, lang), lang, doc, r.revision_id, r.created_revision_id
+                    )
+        return out
+
     async def translation_heads(self, ids: Iterable[str]) -> dict[str, Head]:
         """Stored translation documents by their own ids."""
         ids = list(set(ids))
@@ -410,15 +434,31 @@ class ContentRepository:
                 created_revision_id=revision_id,
             )
             self.session.add(row)
-            self._version(revision_id, row, op)
-            return
-        if row is None or row.type != TRANSLATION:
+        elif row is None or row.type != TRANSLATION:
             raise Conflict(f"The {lang} text of {target.key} no longer exists.")
-        if op is ChangeOp.delete:
+        elif op is ChangeOp.delete:
             await self.session.delete(row)
         else:
             row.data, row.revision_id = data, revision_id
         self._version(revision_id, row, op)
+        if lang == self.primary:
+            await self._rekey(revision_id, target)
+
+    async def _rekey(self, revision_id: int, target: Entity) -> None:
+        """An ordering's or asset's key is its primary-language name or title."""
+        await self.session.flush()
+        key = entity_key(target.type, (await self._heads([target]))[0].data)
+        if key == target.key:
+            return
+        target.key, target.revision_id = key, revision_id
+        # Splitting a combined entry above may have recorded it in this revision already.
+        recorded = await self.session.scalar(
+            select(EntityVersion).where(EntityVersion.revision_id == revision_id, EntityVersion.entity_id == target.id)
+        )
+        if recorded is None:
+            self._version(revision_id, target, ChangeOp.update)
+        else:
+            recorded.key = key
 
     # -- writes ----------------------------------------------------------
     async def add_revision(self, revision: Revision) -> Revision:

@@ -4,6 +4,9 @@
     /{language}/{ordering}/{section}/{format}        one section
     /{language}/{ordering}[/{section}]/html/{kanji}  one kanji's page
 
+Links from before there were languages (``/{ordering}/...``) are moved to the
+primary language's.
+
 Mounted outside ``/api/v1``, under ``settings.downloads_path``. Nothing here
 builds: a link is answered from the current publication or not at all.
 """
@@ -12,11 +15,13 @@ from __future__ import annotations
 
 import hashlib
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
 from kanjibase.api.deps import PublicationRepositoryDep, SettingsDep
+from kanjibase.core.config import Settings
 from kanjibase.core.errors import NotFound
 from kanjibase.generators.kanji_page import page_name
 from kanjibase.services.publish_file import DEFAULT_PAGE_POLICY, HTML_MIME
@@ -33,6 +38,13 @@ def _preparing() -> JSONResponse:
         content={"detail": "The downloads are being prepared."},
         headers={"Retry-After": str(RETRY_SECONDS)},
     )
+
+
+def _moved(settings: Settings, ordering: str, rest: list[str]) -> RedirectResponse:
+    """A link from before downloads were per language: ``/{ordering}/...`` named
+    the primary language's files, so it moves under that language."""
+    path = "/".join(quote(part, safe="") for part in [settings.primary_language, ordering, *rest])
+    return RedirectResponse(f"{settings.downloads_root}/{path}", status_code=301)
 
 
 def _locate(manifest: dict[str, Any], language: str, ordering: str, parts: list[str]) -> dict[str, Any] | None:
@@ -74,6 +86,11 @@ async def published_file(
     publication = await publications.current()
     if publication is None:
         return _preparing()
+    if language not in settings.languages:
+        rest = [ordering, *path.split("/")] if path else [ordering]
+        if _locate(publication.manifest, settings.primary_language, language, rest) is None:
+            raise NotFound("No such download.")
+        return _moved(settings, language, rest)
     found = _locate(publication.manifest, language, ordering, path.split("/") if path else [])
     if found is None:
         raise NotFound("No such download.")

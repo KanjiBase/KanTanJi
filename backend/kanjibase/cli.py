@@ -35,6 +35,7 @@ from kanjibase.db.models import ChangeOp, ProposalSource, UserRole
 from kanjibase.db.session import dispose_engine, session_scope
 from kanjibase.domain.documents import EntityType
 from kanjibase.domain.slugs import collection_slugs
+from kanjibase.domain.translations import TRANSLATION
 from kanjibase.importers.planner import plan_import
 from kanjibase.importers.sheet_rows import parse_sheets
 from kanjibase.importers.sources import fetch_google_sheets, read_upload
@@ -134,17 +135,20 @@ def _export_name(item) -> str:
 
 
 async def _export(args) -> None:
-    """Every entry as ``<type>/<key>__<id>.json`` — a diff-friendly mirror to commit to git."""
+    """Every entry as ``<type>/<key>__<id>.json`` and every stored translation
+    as ``translation/<lang>__<id>.json`` — a diff-friendly mirror to commit to git."""
     out = Path(args.directory)
     async with session_scope() as session:
         content = ContentRepository(session)
         state = await content.load_state()
+        translations = await content.stored_translations()
         head = await content.head_revision()
+    files = [(out / item.type.value / _export_name(item), item.data) for item in state]
+    files += [(out / TRANSLATION / f"{data['lang']}__{entity_id}.json", data) for entity_id, data in translations]
     written = set()
-    for item in state:
-        path = out / item.type.value / _export_name(item)
+    for path, data in files:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(item.data, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         written.add(path)
     for stale in out.glob("*/*.json"):
         if stale not in written:

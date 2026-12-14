@@ -11,6 +11,7 @@ from kanjibase.services.publishing import publish_once
 
 import pytest
 
+
 DATA = "http://test/data"
 
 
@@ -116,3 +117,13 @@ async def test_the_catalogue_refuses_an_unknown_language(client, reviewer_header
 def test_the_threshold_is_a_percentage(value):
     with pytest.raises(ValueError):
         Settings(publish_min_coverage=value)
+
+
+async def test_links_from_before_languages_move_to_the_primary_language(client, reviewer_headers, settings, monkeypatch):
+    stub_slow_generators(monkeypatch)
+    await course(client, reviewer_headers)
+    await publish_once(settings)
+    for old, new in (("japonsky-kurz/anki", "cs/japonsky-kurz/anki"), ("japonsky-kurz/lekce-1/html/一", "cs/japonsky-kurz/lekce-1/html/%E4%B8%80")):
+        moved = await client.get(f"http://test/data/{old}")
+        assert moved.status_code == 301 and moved.headers["location"] == f"/data/{new}", (old, moved.headers)
+        assert (await client.get(f"http://test{moved.headers['location']}")).status_code == 200

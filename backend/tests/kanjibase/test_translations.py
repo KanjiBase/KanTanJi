@@ -338,6 +338,15 @@ async def test_split_reports_entries_it_cannot_take_apart(client):
     assert len(plan.ready) == 1
 
 
+async def test_split_reports_entries_with_text_in_a_language_no_longer_configured(client, settings, monkeypatch):
+    await _store_combined(EntityType.kanji, KANJI, "一")
+    await _store_combined(EntityType.kanji, {**KANJI, "char": "二", "meaning": {"cs": "dva"}}, "二")
+    monkeypatch.setattr(settings, "languages", ["cs", "hr"])
+    plan, revision = await _split()
+    assert [(p.key, p.fields) for p in plan.problems] == [("一", ["meaning.en"])]
+    assert [h.key for h in plan.ready] == ["二"] and revision is not None
+
+
 # -- what a proposal may not do -------------------------------------------------
 async def test_meanings_only_in_configured_languages(client, reviewer_headers):
     bad = {"op": "create", "entity_type": "kanji", "data": {**KANJI, "meaning": {"cs": "jedna", "xx:cs": "?"}}}

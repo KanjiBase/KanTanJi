@@ -3,9 +3,13 @@ missing or outdated, and reviewers per language."""
 
 from __future__ import annotations
 
+import json
+from types import SimpleNamespace
+
 from conftest import ANON, ANON_OTHER, seed
 from test_translations import _store_combined
 
+from kanjibase import cli
 from kanjibase.domain.documents import EntityType
 from kanjibase.domain.translations import translation_id
 
@@ -265,7 +269,8 @@ async def test_translations_are_not_listed_as_entries(client, reviewer_headers):
     assert (await client.get("/entities", params={"type": "translation"})).status_code == 422
     assert "translation" not in (await client.get("/meta")).json()["entity_types"]
     export = (await client.get("/export")).json()
-    assert "translation" not in export and export["vocab"][0]["meaning"] == {"cs": "jedna", "hr": "jedan"}
+    assert export["vocab"][0]["meaning"] == {"cs": "jedna", "hr": "jedan"}
+    assert ("hr", word["id"]) in {(t["lang"], t["target_id"]) for t in export["translation"]}, "kept apart from the entries"
 
 
 async def test_a_proposed_translation_can_be_edited_and_removed(client, reviewer_headers):
@@ -308,3 +313,59 @@ async def test_a_language_reviewers_override_cannot_undo_other_edits(client, rev
     fair = {**current, "meaning": {"cs": "jednička", "hr": "jedan, prvi"}}
     response = await client.post(f"/proposals/{proposal['id']}/merge", json={"overrides": {str(change_id): fair}}, headers=croat)
     assert response.status_code == 200, response.text
+
+
+async def test_backups_keep_every_languages_text(client, reviewer_headers, tmp_path):
+    word = await _seed_word(client, reviewer_headers)
+    hr = _hr(word["id"], meaning="jedan", examples=[{"text": "一つ。", "translation": "Jedna stvar."}])
+    await seed(client, reviewer_headers, [_text("create", hr)])
+
+    [stored] = [t for t in (await client.get("/export")).json()["translation"] if t["lang"] == "hr"]
+    assert stored["id"] == translation_id(word["id"], "hr") and stored["examples"][0]["translation"] == "Jedna stvar."
+
+    await cli._export(SimpleNamespace(directory=tmp_path))
+    mirrored = json.loads((tmp_path / "translation" / f"hr__{stored['id']}.json").read_text(encoding="utf-8"))
+    assert mirrored["examples"][0]["translation"] == "Jedna stvar."
+
+
+async def test_a_text_of_an_entry_written_before_the_split_can_be_removed(client, reviewer_headers):
+    word_id = await _store_combined(EntityType.vocab, {**WORD, "meaning": {"cs": "jedna", "en": "one"}}, "一", parent="一")
+    remove = {"op": "delete", "entity_type": "translation", "entity_id": translation_id(word_id, "en"), "data": None}
+    await seed(client, reviewer_headers, [remove])
+    assert (await client.get(f"/entities/{word_id}")).json()["data"]["meaning"] == {"cs": "jedna"}
+
+
+async def _ordering(client, reviewer_headers, name: str) -> dict:
+    data = {"name": name, "description": "popis", "lessons": [{"key": "1", "name": "Lekce 1", "order": 1, "kanji": []}]}
+    await seed(client, reviewer_headers, [{"op": "create", "entity_type": "collection", "data": data}])
+    [collection] = (await client.get("/entities", params={"type": "collection"})).json()["items"]
+    return collection
+
+
+def _cs_ordering(collection_id: str, **text) -> dict:
+    return {"target_type": "collection", "target_id": collection_id, "lang": "cs", **text}
+
+
+async def test_renaming_through_the_primary_text_renames_the_entry(client, reviewer_headers):
+    collection = await _ordering(client, reviewer_headers, "Kurz A")
+    lessons = [{"key": "1", "name": "Lekce 1"}]
+    await seed(client, reviewer_headers, [_text("update", _cs_ordering(collection["id"], name="Kurz B", description="popis", lessons=lessons))])
+
+    found = (await client.get("/entities", params={"type": "collection", "keys": "Kurz B"})).json()["items"]
+    assert [c["id"] for c in found] == [collection["id"]]
+    revision = (await client.get(f"/entities/{collection['id']}/history")).json()[0]["revision_id"]
+    changes = (await client.get(f"/revisions/{revision}")).json()["changes"]
+    assert [c["key"] for c in changes if c["entity_id"] == collection["id"]] == ["Kurz B"]
+
+
+async def test_the_primary_text_keeps_what_an_entry_requires(client, reviewer_headers):
+    collection = await _ordering(client, reviewer_headers, "Kurz A")
+    lessons = [{"key": "1", "name": "Lekce 1"}]
+
+    no_name = await _propose(client, [_text("update", _cs_ordering(collection["id"], name="", description="popis", lessons=lessons))])
+    assert no_name.status_code == 422 and "name" in no_name.text
+    removed = {"op": "delete", "entity_type": "translation", "entity_id": translation_id(collection["id"], "cs"), "data": None}
+    assert (await _propose(client, [removed])).status_code == 422
+
+    renamed = await _propose(client, [_text("update", _cs_ordering(collection["id"], name="Kurz B", description="", lessons=lessons))])
+    assert renamed.status_code == 201, "a description is optional"
