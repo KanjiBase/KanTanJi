@@ -131,6 +131,10 @@ class Settings(BaseSettings):
     #: Retry files that failed in the last build, this long after it.
     publish_retry_minutes: int = 60
     publish_file_memory_mb: int = 2560
+    #: Percent of an ordering's kanji and words that need a meaning in a language
+    #: before its downloads are published in that language. Below it, the
+    #: Downloads page shows how far the ordering is, and no files.
+    publish_min_coverage: float = Field(80.0, ge=0, le=100)
 
     # --- content ---------------------------------------------------------
     #: Language every entry must have a meaning in; others are optional.

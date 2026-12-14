@@ -362,6 +362,7 @@ export type DownloadLinks = Record<string, { url: string; size: number }>;
 export interface PublishingItem {
   ordering: string;
   section: string | null;
+  language?: string;
   format: string;
   state: "waiting" | "building" | "built" | "reused" | "kept" | "failed" | "skipped";
   seconds: number | null;
@@ -388,23 +389,48 @@ export interface PublishingStatus {
     error_count: number;
     stale_count?: number;
     progress: PublishingProgress;
+    /** Every published ordering in every language, and why it has no downloads there, if it has none. */
+    coverage?: LanguageCoverage[];
     errors?: string[];
   } | null;
   build: { status: string; force: boolean; revision_id: number; started_at: string; progress: PublishingProgress } | null;
+  /** Percent of an ordering's kanji and words a language needs before the ordering is published in it. */
+  threshold: number;
+}
+
+export interface LanguageCoverage {
+  id: string;
+  /** In the primary language. */
+  name: string;
+  language: string;
+  percent: number;
+  published: boolean;
+  reason: "coverage" | "name" | "empty" | null;
+  unnamed_sections: string[];
 }
 
 export interface CatalogCollection {
   id: string;
-  name: string;
+  /** In the catalogue's language; null while it has no name there. */
+  name: string | null;
+  primary_name: string;
   description: string;
-  lessons: { key: string; name: string; kanji: string[]; order: number; downloads: DownloadLinks }[];
+  lessons: { key: string; name: string | null; kanji: string[]; order: number; downloads: DownloadLinks }[];
   kanji_count: number;
+  /** Percent of its kanji and words with a meaning in the catalogue's language. */
+  coverage: number;
+  published: boolean;
+  /** Languages it has downloads in. */
+  languages: string[];
   downloads: DownloadLinks;
 }
 
 export interface Catalog {
   release: string | null;
   revision_id: number | null;
+  language: string;
+  languages: string[];
+  threshold: number;
   collections: CatalogCollection[];
   formats: { format: Format; title: string; description: string }[];
   download_formats: { key: string; title: string; description: string }[];

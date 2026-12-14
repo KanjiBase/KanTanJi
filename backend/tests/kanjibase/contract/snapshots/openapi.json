@@ -1143,6 +1143,24 @@
     "/api/v1/catalog": {
       "get": {
         "operationId": "catalog_api_v1_catalog_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Language"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -1155,6 +1173,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Catalog",
@@ -4498,10 +4526,19 @@
         ]
       }
     },
-    "/data/{ordering}/{path}": {
+    "/data/{language}/{ordering}/{path}": {
       "get": {
-        "operationId": "published_file_data__ordering___path__get",
+        "operationId": "published_file_data__language___ordering___path__get",
         "parameters": [
+          {
+            "in": "path",
+            "name": "language",
+            "required": true,
+            "schema": {
+              "title": "Language",
+              "type": "string"
+            }
+          },
           {
             "in": "path",
             "name": "ordering",
@@ -4547,8 +4584,17 @@
         ]
       },
       "head": {
-        "operationId": "published_file_data__ordering___path__head",
+        "operationId": "published_file_data__language___ordering___path__head",
         "parameters": [
+          {
+            "in": "path",
+            "name": "language",
+            "required": true,
+            "schema": {
+              "title": "Language",
+              "type": "string"
+            }
+          },
           {
             "in": "path",
             "name": "ordering",

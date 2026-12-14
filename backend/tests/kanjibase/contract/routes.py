@@ -176,10 +176,10 @@ ROUTES: list[Route] = [
     Route("GET", f"{API}/translations/gaps", EVERYONE, lambda ctx, role: {"params": {"lang": "en"}}),
     Route("GET", f"{API}/translations/entries/{{kanji_id}}", EVERYONE),
     # -- public downloads ----------------------------------------------------------------
-    Route("GET", f"{DOWNLOADS}/japonsky-kurz", EVERYONE),
-    Route("HEAD", f"{DOWNLOADS}/japonsky-kurz", EVERYONE),
-    Route("GET", f"{DOWNLOADS}/japonsky-kurz/json", EVERYONE),
-    Route("HEAD", f"{DOWNLOADS}/japonsky-kurz/json", EVERYONE),
+    Route("GET", f"{DOWNLOADS}/cs/japonsky-kurz", EVERYONE),
+    Route("HEAD", f"{DOWNLOADS}/cs/japonsky-kurz", EVERYONE),
+    Route("GET", f"{DOWNLOADS}/cs/japonsky-kurz/json", EVERYONE),
+    Route("HEAD", f"{DOWNLOADS}/cs/japonsky-kurz/json", EVERYONE),
 ]
 
 #: How each route is registered in the app, for the inventory check.
@@ -197,10 +197,10 @@ ROUTE_TEMPLATES: dict[str, str] = {
     f"GET {API}/catalog/decks/{{collection_id}}/1.json": f"GET {API}/catalog/decks/{{collection_id}}/{{lesson_key}}.json",
     f"DELETE {API}/checks/suppressions/no-such-finding": f"DELETE {API}/checks/suppressions/{{finding_id}}",
     f"PUT {API}/proposals/{{proposal_id}}/changes/{{change_id}}": f"PUT {API}/proposals/{{proposal_id}}/changes/{{change_id}}",
-    f"GET {DOWNLOADS}/japonsky-kurz": f"GET {DOWNLOADS}/{{ordering}}",
-    f"HEAD {DOWNLOADS}/japonsky-kurz": f"HEAD {DOWNLOADS}/{{ordering}}",
-    f"GET {DOWNLOADS}/japonsky-kurz/json": f"GET {DOWNLOADS}/{{ordering}}/{{path}}",
-    f"HEAD {DOWNLOADS}/japonsky-kurz/json": f"HEAD {DOWNLOADS}/{{ordering}}/{{path}}",
+    f"GET {DOWNLOADS}/cs/japonsky-kurz": f"GET {DOWNLOADS}/{{language}}/{{ordering}}",
+    f"HEAD {DOWNLOADS}/cs/japonsky-kurz": f"HEAD {DOWNLOADS}/{{language}}/{{ordering}}",
+    f"GET {DOWNLOADS}/cs/japonsky-kurz/json": f"GET {DOWNLOADS}/{{language}}/{{ordering}}/{{path}}",
+    f"HEAD {DOWNLOADS}/cs/japonsky-kurz/json": f"HEAD {DOWNLOADS}/{{language}}/{{ordering}}/{{path}}",
 }
 
 

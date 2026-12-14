@@ -25,20 +25,27 @@ const progress = {
   ],
 };
 const finished = { revision_id: 5, finished_at: "2026-11-02T10:00:00+00:00", size: 2_500_000, error_count: 0, progress };
-const idle: PublishingStatus = { enabled: true, release: "1", revision_id: 5, current: finished, build: null };
+const idle: PublishingStatus = { enabled: true, release: "1", revision_id: 5, current: finished, build: null, threshold: 80 };
 const running: PublishingStatus = { ...idle, build: { status: "running", force: false, revision_id: 5, started_at: "2026-11-02T10:00:00+00:00", progress } };
 
 const catalog: Catalog = {
   release: "1",
   revision_id: 5,
+  language: "cs",
+  languages: ["cs", "en", "hr"],
+  threshold: 80,
   collections: [
     {
       id: "c",
       name: "Kurz",
+      primary_name: "Kurz",
       description: "",
       kanji_count: 1,
-      downloads: { anki: { url: "/db/data/kurz/anki", size: 1_500_000 } },
-      lessons: [{ key: "1", name: "Lekce 1", order: 1, kanji: ["一"], downloads: { pdf: { url: "/db/data/kurz/lekce-1/pdf", size: 700_000 } } }],
+      coverage: 100,
+      published: true,
+      languages: ["cs"],
+      downloads: { anki: { url: "/db/data/cs/kurz/anki", size: 1_500_000 } },
+      lessons: [{ key: "1", name: "Lekce 1", order: 1, kanji: ["一"], downloads: { pdf: { url: "/db/data/cs/kurz/lekce-1/pdf", size: 700_000 } } }],
     },
   ],
   formats: [],
@@ -62,8 +69,12 @@ function show(ui: React.ReactNode) {
   );
 }
 
-function serve(status: PublishingStatus) {
-  api.get.mockImplementation((path: string) => Promise.resolve(path === "/publishing" ? status : catalog));
+const meta = { languages: ["cs", "en", "hr"], primary_language: "cs" };
+
+function serve(status: PublishingStatus, shown: Catalog = catalog) {
+  api.get.mockImplementation((path: string) =>
+    Promise.resolve(path === "/publishing" ? status : path === "/meta" ? meta : shown),
+  );
 }
 
 beforeEach(() => {
@@ -131,6 +142,22 @@ describe("publishing panel", () => {
   });
 });
 
+describe("languages", () => {
+  it("tells reviewers which orderings a language still lacks, and why", async () => {
+    auth.isReviewer = true;
+    const coverage = [
+      { id: "c", name: "Kurz", language: "cs", percent: 100, published: true, reason: null, unnamed_sections: [] },
+      { id: "c", name: "Kurz", language: "hr", percent: 64, published: false, reason: "coverage" as const, unnamed_sections: [] },
+      { id: "c", name: "Kurz", language: "en", percent: 0, published: false, reason: "name" as const, unnamed_sections: [] },
+    ];
+    serve({ ...idle, current: { ...finished, coverage } });
+    show(<PublishingPanel />);
+    expect(await screen.findByText(/Croatian: Kurz – 64 % translated, 80 % needed/)).toBeInTheDocument();
+    expect(screen.getByText(/English: Kurz – the ordering has no name in this language/)).toBeInTheDocument();
+    expect(screen.queryByText(/Czech: Kurz/)).not.toBeInTheDocument();
+  });
+});
+
 describe("files that failed", () => {
   it("says when previous versions are still served", async () => {
     auth.isReviewer = true;
@@ -152,6 +179,52 @@ describe("downloads page", () => {
     expect(screen.getByText("1.5 MB")).toBeInTheDocument();
     expect(screen.getByText("700 kB")).toBeInTheDocument();
     expect(screen.getAllByText("Custom pack…")).toHaveLength(2);
+  });
+
+  it("asks for the catalogue in the chosen language", async () => {
+    serve(idle);
+    show(<CatalogPage />);
+    expect(await screen.findByText("1.5 MB")).toBeInTheDocument();
+    // The UI is in English, which the database has: that is the default.
+    expect(api.get).toHaveBeenCalledWith("/catalog?language=en");
+    fireEvent.change(screen.getByLabelText("Language of the downloads"), { target: { value: "hr" } });
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/catalog?language=hr"));
+  });
+
+  it("says how far an ordering is translated instead of offering nothing", async () => {
+    const croatian: Catalog = {
+      ...catalog,
+      language: "hr",
+      collections: [
+        {
+          ...catalog.collections[0],
+          name: null,
+          coverage: 64,
+          published: false,
+          downloads: {},
+          lessons: [{ ...catalog.collections[0].lessons[0], name: null, downloads: {} }],
+        },
+      ],
+    };
+    serve(idle, croatian);
+    const { unmount } = show(<CatalogPage />);
+    expect(await screen.findByText(/Not available in Croatian yet: the ordering has no name in it/)).toBeInTheDocument();
+    expect(screen.getByText("Help translate it").getAttribute("href")).toBe("/translations?lang=hr&collection=c");
+    expect(screen.getByText("Kurz")).toBeInTheDocument();
+    expect(screen.queryByText("Custom pack…")).not.toBeInTheDocument();
+    unmount();
+
+    serve(idle, { ...croatian, collections: [{ ...croatian.collections[0], name: "Tečaj" }] });
+    show(<CatalogPage />);
+    expect(await screen.findByText(/Not available in Croatian yet: 64 % of its kanji and words are translated, 80 % are needed/)).toBeInTheDocument();
+  });
+
+  it("does not blame translation for files still being built", async () => {
+    const unbuilt = { ...catalog.collections[0], published: false, downloads: {}, lessons: [{ ...catalog.collections[0].lessons[0], downloads: {} }] };
+    serve(idle, { ...catalog, collections: [unbuilt] });
+    show(<CatalogPage />);
+    expect(await screen.findByText("Kurz")).toBeInTheDocument();
+    expect(screen.queryByText(/Not available/)).not.toBeInTheDocument();
   });
 
   it("formats sizes", () => {

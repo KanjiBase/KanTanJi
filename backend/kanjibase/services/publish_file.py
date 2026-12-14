@@ -86,7 +86,7 @@ def _pack(state: ContentState, fmt: str, options: GenerateOptions, settings: Set
 
 def _pages(state: ContentState, options: GenerateOptions, settings: Settings, out: Path) -> dict[str, Any]:
     material = build_material(state, options)
-    reference = get_reference(settings.data_dir, settings.primary_language)
+    reference = get_reference(settings.data_dir, options.language)
     pages_size = 0
     for entry in material.real_kanji:
         raw = kanji_page.render_page(entry, material, settings.data_dir, reference)

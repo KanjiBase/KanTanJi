@@ -83,7 +83,7 @@ async def test_health(client):
 
 # -- public downloads ------------------------------------------------------------
 async def test_downloads_before_anything_is_published(client, course: Course):
-    for url in (f"{DOWNLOADS}/japonsky-kurz", f"{DOWNLOADS}/japonsky-kurz/json"):
+    for url in (f"{DOWNLOADS}/cs/japonsky-kurz", f"{DOWNLOADS}/cs/japonsky-kurz/json"):
         for method in ("GET", "HEAD"):
             response = await client.request(method, url)
             assert response.status_code == 503, (method, url, response.status_code)

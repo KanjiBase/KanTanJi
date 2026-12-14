@@ -1,8 +1,8 @@
 """Permanent public links to the ready-made downloads::
 
-    /{ordering}/{format}                  a whole ordering
-    /{ordering}/{section}/{format}        one section
-    /{ordering}[/{section}]/html/{kanji}  one kanji's page
+    /{language}/{ordering}/{format}                  a whole ordering
+    /{language}/{ordering}/{section}/{format}        one section
+    /{language}/{ordering}[/{section}]/html/{kanji}  one kanji's page
 
 Mounted outside ``/api/v1``, under ``settings.downloads_path``. Nothing here
 builds: a link is answered from the current publication or not at all.
@@ -35,9 +35,11 @@ def _preparing() -> JSONResponse:
     )
 
 
-def _locate(manifest: dict[str, Any], ordering: str, parts: list[str]) -> dict[str, Any] | None:
+def _locate(manifest: dict[str, Any], language: str, ordering: str, parts: list[str]) -> dict[str, Any] | None:
     """The file a link points to, looked up in the manifest and never on disk."""
-    node = next((o for o in manifest.get("orderings", []) if o["slug"] == ordering), None)
+    node = next(
+        (o for o in manifest.get("orderings", []) if o.get("language") == language and o["slug"] == ordering), None
+    )
     if node is None or not parts:
         return None
     if "/".join(parts) not in node["files"] and not (parts[0] == "html" and len(parts) == 2):
@@ -57,24 +59,29 @@ def _locate(manifest: dict[str, Any], ordering: str, parts: list[str]) -> dict[s
 
 # One route per method: FastAPI names an operation after the first method of a
 # route's set, so a shared GET/HEAD route gets one, randomly chosen, operationId.
-@router.get("/{ordering}", include_in_schema=False)
-@router.head("/{ordering}", include_in_schema=False)
-@router.get("/{ordering}/{path:path}")
-@router.head("/{ordering}/{path:path}")
+@router.get("/{language}/{ordering}", include_in_schema=False)
+@router.head("/{language}/{ordering}", include_in_schema=False)
+@router.get("/{language}/{ordering}/{path:path}")
+@router.head("/{language}/{ordering}/{path:path}")
 async def published_file(
-    ordering: str, request: Request, publications: PublicationRepositoryDep, settings: SettingsDep, path: str = ""
+    language: str,
+    ordering: str,
+    request: Request,
+    publications: PublicationRepositoryDep,
+    settings: SettingsDep,
+    path: str = "",
 ) -> Response:
     publication = await publications.current()
     if publication is None:
         return _preparing()
-    found = _locate(publication.manifest, ordering, path.split("/") if path else [])
+    found = _locate(publication.manifest, language, ordering, path.split("/") if path else [])
     if found is None:
         raise NotFound("No such download.")
     file = published_root(settings) / found["path"]
     if not file.exists():
         # Swapped away under this request, or lost: the last publication may still have it.
         previous = await publications.previous()
-        found = _locate(previous.manifest, ordering, path.split("/") if path else []) if previous else None
+        found = _locate(previous.manifest, language, ordering, path.split("/") if path else []) if previous else None
         file = published_root(settings) / found["path"] if found else file
         if found is None or not file.exists():
             return _preparing()  # the volume was lost; the publisher is on it

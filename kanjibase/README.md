@@ -53,6 +53,7 @@ mobile API alone):
 | `KANJIBASE_PUBLISH_FILE_TIMEOUT_SECONDS` | `900` | time limit per file |
 | `KANJIBASE_PUBLISH_RETRY_MINUTES` | `60` | how long after a build its failed files are tried again |
 | `KANJIBASE_PUBLISH_FILE_MEMORY_MB` | `2560` | memory limit per file (Linux); keep it under the container's |
+| `KANJIBASE_PUBLISH_MIN_COVERAGE` | `80` | percent of an ordering's kanji and words that need a meaning in a language before it is published in that language |
 | `KANJIBASE_PRIMARY_LANGUAGE` | `cs` | language every entry needs a meaning in; sheets are written in it |
 | `KANJIBASE_LANGUAGES` | `["cs","en","hr"]` | content languages (JSON list), offered by the editors in this order; must contain the primary one |
 
@@ -343,11 +344,21 @@ Every published ordering and section is built ahead of time and served from
 permanent links, without an account. Asking for a link never starts a build:
 
 ```
-/db/data/{ordering}/{format}                  whole ordering
-/db/data/{ordering}/{section}/{format}        one section
-/db/data/{ordering}/{section}/html/{kanji}    one kanji's page
-/db/data/{ordering}/html/{kanji}              the same, whole ordering
+/db/data/{language}/{ordering}/{format}                  whole ordering
+/db/data/{language}/{ordering}/{section}/{format}        one section
+/db/data/{language}/{ordering}/{section}/html/{kanji}    one kanji's page
+/db/data/{language}/{ordering}/html/{kanji}              the same, whole ordering
 ```
+
+Each ordering is published separately in every configured language (`cs`, `en`,
+`hr`, …), with the same slugs, and the files hold only that language's texts
+(see "Options" above). An ordering is published in a language once it has a name
+there and at least `KANJIBASE_PUBLISH_MIN_COVERAGE` percent of its kanji and words
+have a meaning in it; a section needs a name too. Below that the Downloads page
+shows how far the ordering is and links to the Translations page, and reviewers
+see every ordering a language still lacks, and why, in the generation panel
+(`GET /publishing` → `current.coverage`). `GET /catalog?language=hr` lists the
+orderings in one language.
 
 | Format | File |
 |---|---|

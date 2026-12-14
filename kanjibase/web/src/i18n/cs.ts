@@ -695,4 +695,17 @@ export const cs: Record<string, string> = {
   "Reviews texts in": "Schvaluje texty v",
   all: "všechny",
   "Only what has a meaning in this language goes into the pack.": "Do balíčku jde jen to, co má v tomto jazyce význam.",
+  "Language of the downloads": "Jazyk materiálů",
+  "Help translate it": "Pomozte s překladem",
+  "Not available in {language} yet: {percent} % of its kanji and words are translated, {threshold} % are needed.":
+    "V jazyce {language} zatím není k dispozici: přeloženo je {percent} % kanji a slovíček, potřeba je {threshold} %.",
+  "{percent} % translated into {language}; the rest is left out of the downloads.":
+    "Do jazyka {language} je přeloženo {percent} %; zbytek v materiálech chybí.",
+  "no name in {language} yet": "zatím bez názvu v jazyce {language}",
+  "Not available in {language} yet: the ordering has no name in it.":
+    "V jazyce {language} zatím není k dispozici: pořadí v něm nemá název.",
+  "Not published in every language": "Nezveřejněno ve všech jazycích",
+  "the ordering has no name in this language": "pořadí nemá v tomto jazyce název",
+  "{percent} % translated, {threshold} % needed": "přeloženo {percent} %, potřeba {threshold} %",
+  Translate: "Přeložit",
 };

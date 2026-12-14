@@ -2,10 +2,12 @@
   "attribution": "Kanji and word reference data: KANJIDIC2 and JMdict by the Electronic Dictionary Research and Development Group (EDRDG), CC BY-SA 4.0; furigana alignment from JmdictFurigana by Doublevil, CC BY-SA 4.0.",
   "collections": [
     {
+      "coverage": 100.0,
       "description": "",
       "downloads": {},
       "id": "<collection:Japonský kurz>",
       "kanji_count": 3,
+      "languages": [],
       "lessons": [
         {
           "downloads": {},
@@ -27,7 +29,9 @@
           "order": 2
         }
       ],
-      "name": "Japonský kurz"
+      "name": "Japonský kurz",
+      "primary_name": "Japonský kurz",
+      "published": false
     }
   ],
   "download_formats": [
@@ -89,7 +93,14 @@
       "title": "LivelyKanji"
     }
   ],
+  "language": "cs",
+  "languages": [
+    "cs",
+    "en",
+    "hr"
+  ],
   "publishing": true,
   "release": "2026.12",
-  "revision_id": 1
+  "revision_id": 1,
+  "threshold": 80.0
 }

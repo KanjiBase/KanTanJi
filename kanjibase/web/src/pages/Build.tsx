@@ -87,7 +87,7 @@ export function BuildPage() {
   const [lessons, setLessons] = useState<string[]>(params.getAll("section"));
   const [kanjiText, setKanjiText] = useState(params.get("kanji") ?? "");
   const { languages, primary } = useContentLanguages();
-  const [opts, setOpts] = useState<typeof DEFAULTS>({ ...DEFAULTS, language: lang });
+  const [opts, setOpts] = useState<typeof DEFAULTS>({ ...DEFAULTS, language: params.get("language") ?? lang });
   useEffect(() => {
     if (languages.length && !languages.includes(opts.language)) setOpts((o) => ({ ...o, language: primary ?? languages[0] }));
   }, [languages, primary, opts.language]);
