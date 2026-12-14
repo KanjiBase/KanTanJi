@@ -63,13 +63,17 @@ def produce(state: ContentState, options: GenerateOptions, settings: Settings, o
     return filename_for(material.title, options.format), info
 
 
-async def state_for(content: ContentRepository, revision_id: int | None) -> tuple[ContentState, int]:
+async def state_for(
+    content: ContentRepository, revision_id: int | None, language: str | None = None
+) -> tuple[ContentState, int]:
+    """The content at ``revision_id`` (default: the latest), its texts in
+    ``language`` (default: the primary language)."""
     head = await content.head_revision()
     if head is None:
         raise InvalidData("There is no data yet.")
     if revision_id is None or revision_id == head.id:
-        return await content.load_state(), head.id
-    return await content.state_at(revision_id), revision_id
+        return await content.load_state(language), head.id
+    return await content.state_at(revision_id, language), revision_id
 
 
 class GenerationService:
@@ -83,7 +87,7 @@ class GenerationService:
         limit = pack_kanji_limit(author, self.settings, options.format)
         if limit is None:
             return
-        state, _ = await state_for(self.content, revision_id)
+        state, _ = await state_for(self.content, revision_id, options.language)
         try:
             count = len(build_material(state, options).real_kanji)
         except ValueError as exc:
@@ -111,6 +115,8 @@ class GenerationService:
         head = await self.content.head_revision()
         if head is None:
             raise InvalidData("There is no data yet.")
+        if options.language not in self.content.languages:
+            raise InvalidData(f"{options.language} is not a configured language.")
         revision = revision_id or head.id
         if author is not None:
             await self.check_size(options, author, revision)
@@ -162,7 +168,7 @@ async def run_job(job_id: str, settings: Settings) -> None:
         await session.commit()
         try:
             options = GenerateOptions.model_validate(job.params)
-            state, _ = await state_for(ContentRepository(session), job.revision_id)
+            state, _ = await state_for(ContentRepository(session), job.revision_id, options.language)
             storage = LocalStorage(settings.storage_dir)
             relative = f"{job.id}.{EXTENSIONS[options.format][0]}"
             name, info = produce(state, options, settings, storage.output_path(relative))

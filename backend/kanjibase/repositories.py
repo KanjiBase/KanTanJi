@@ -35,6 +35,7 @@ from kanjibase.domain.search import SearchIndex
 from kanjibase.domain.state import ContentState, Item
 from kanjibase.domain.translations import (
     TRANSLATION,
+    in_language,
     is_combined,
     is_translatable,
     is_translation_id,
@@ -163,8 +164,9 @@ class ContentRepository:
             for r in rows
         ]
 
-    def _compose_all(self, rows: Iterable[tuple[str, str, dict[str, Any]]]) -> list[Item]:
-        """Items of (id, type, data) rows, translation rows folded into their entries."""
+    def _compose_all(self, rows: Iterable[tuple[str, str, dict[str, Any]]], language: str | None = None) -> ContentState:
+        """The state of (id, type, data) rows, translation rows folded into their
+        entries; texts in ``language`` (default: the primary language)."""
         bases: list[tuple[str, str, dict[str, Any]]] = []
         translations: dict[str, dict[str, dict[str, Any]]] = {}
         for entity_id, entity_type, data in rows:
@@ -172,10 +174,22 @@ class ContentRepository:
                 translations.setdefault(data["target_id"], {})[data["lang"]] = data
             else:
                 bases.append((entity_id, entity_type, data))
-        return [
-            Item(entity_id, EntityType(entity_type), self._join(entity_type, data, translations.get(entity_id, {})))
-            for entity_id, entity_type, data in bases
-        ]
+        language = language or self.primary
+        if language not in self.languages:
+            raise InvalidData(f"{language} is not a configured language.")
+        return ContentState(
+            (
+                Item(
+                    entity_id,
+                    EntityType(entity_type),
+                    in_language(
+                        EntityType(entity_type), data, translations.get(entity_id, {}), language, self.primary, self.languages
+                    ),
+                )
+                for entity_id, entity_type, data in bases
+            ),
+            language=language,
+        )
 
     # -- head ------------------------------------------------------------
     async def get(self, entity_id: str) -> Head | None:
@@ -273,9 +287,9 @@ class ContentRepository:
         )
         return {t: n for t, n in rows.all()}
 
-    async def load_state(self) -> ContentState:
+    async def load_state(self, language: str | None = None) -> ContentState:
         rows = (await self.session.execute(select(Entity.id, Entity.type, Entity.data))).all()
-        return ContentState(self._compose_all((r.id, r.type, r.data) for r in rows))
+        return self._compose_all(((r.id, r.type, r.data) for r in rows), language)
 
     async def combined_entities(self) -> list[Head]:
         """Entries whose stored document still holds its own text (not split yet)."""
@@ -602,15 +616,16 @@ class ContentRepository:
             changes.append(RevisionChange(target, now.entity_type, now.key, op, then.data if then else None, now.data))
         return changes
 
-    async def state_at(self, revision_id: int) -> ContentState:
+    async def state_at(self, revision_id: int, language: str | None = None) -> ContentState:
         """Rebuild the full content as it was right after ``revision_id``."""
         versions = await self._versions_at(revision_id)
-        return ContentState(
-            self._compose_all(
+        return self._compose_all(
+            (
                 (v.entity_id, v.entity_type, v.data)
                 for v in versions
                 if v.op is not ChangeOp.delete and v.data is not None
-            )
+            ),
+            language,
         )
 
     # -- releases --------------------------------------------------------

@@ -41,6 +41,11 @@ Shipped languages:
 
 - `kangxi-214.cs.json` — Czech (default; matches `config.LANGUAGE = "cs"`).
 - `kangxi-214.en.json` — English (extracted from the main bundle's `meaning_en`).
+- `kangxi-214.hr.json` — Croatian (translated from the English and Czech files;
+  awaiting review by a native speaker).
+
+Every language in `KANJIBASE_LANGUAGES` needs a complete file; a test checks it.
+Packs show no radical meaning rather than one from another language.
 
 ### Adding a new language
 

@@ -104,7 +104,7 @@ class LatestKanjiBaseClient(KanjiBaseClient):
             max_significance=9,
         )
         try:
-            material = build_material(state, options)
+            material = build_material(state, options, every_language=True)
         except ValueError as exc:
             raise LibrarySyncError(f"KanjiBase course {collection_id}: {exc}") from exc
         return app_library_document(material, collection, release=await self._release_at(head), revision_id=head)

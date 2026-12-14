@@ -94,7 +94,7 @@ export function TranslationsPage() {
   const submit = useMutation({
     mutationFn: () =>
       post<ProposalSummary>("/proposals", {
-        title: t("{language} texts for {n} entries", { language: languageName(target, ui), n: planned.length }),
+        title: t("{language} texts (entries: {n})", { language: languageName(target, ui), n: planned.length }),
         changes: planned,
       }),
     onSuccess: (p) => {

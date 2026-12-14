@@ -107,7 +107,7 @@ async def generate(
 @router.post("/generate/preview")
 async def preview(body: GenerateIn, content: ContentRepositoryDep, author: AuthorDep, settings: SettingsDep) -> dict[str, Any]:
     """What a pack would contain — instant, for the builder's live summary."""
-    state, revision = await state_for(content, None)
+    state, revision = await state_for(content, None, body.options.language)
     try:
         material = build_material(state, body.options)
     except ValueError as exc:
@@ -263,7 +263,7 @@ async def app_library(collection_id: str, request: Request, content: ContentRepo
             max_significance=9,
         )
         try:
-            material = build_material(state, options)
+            material = build_material(state, options, every_language=True)
         except ValueError as exc:
             raise NotFound(str(exc)) from exc
         document = app_library_document(material, collection, release=releases[0].tag if releases else None, revision_id=revision)

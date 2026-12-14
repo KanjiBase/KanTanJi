@@ -675,7 +675,7 @@ export const cs: Record<string, string> = {
   "No account needed.": "Účet není potřeba.",
   "to keep track of your contributions.": "a uvidíte přehled svých příspěvků.",
   "Send for review": "Odeslat ke schválení",
-  "{language} texts for {n} entries": "Texty v jazyce {language} pro {n} položek",
+  "{language} texts (entries: {n})": "Texty v jazyce {language} (položek: {n})",
   "Thank you! Proposal #{id} is waiting for review.": "Děkujeme! Návrh #{id} čeká na schválení.",
   "Translation of the example": "Překlad příkladu",
   "Note {n}": "Poznámka {n}",
@@ -694,4 +694,5 @@ export const cs: Record<string, string> = {
     "Přispěvatel s jazyky ke schvalování může také schvalovat návrhy, které mění jen texty v těchto jazycích.",
   "Reviews texts in": "Schvaluje texty v",
   all: "všechny",
+  "Only what has a meaning in this language goes into the pack.": "Do balíčku jde jen to, co má v tomto jazyce význam.",
 };

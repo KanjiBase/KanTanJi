@@ -303,6 +303,23 @@ def join(
     return _ordered(_MODELS[entity_type], composed)
 
 
+def in_language(
+    entity_type: EntityType,
+    stored: dict[str, Any],
+    translations: dict[str, dict[str, Any]],
+    lang: str,
+    primary: str,
+    languages: list[str],
+) -> dict[str, Any]:
+    """The composed document with ``lang``'s texts where :func:`join` puts the
+    primary language's: what a pack in ``lang`` shows. A text missing in
+    ``lang`` stays empty; nothing is borrowed from another language."""
+    if is_combined(entity_type, stored):
+        stored, docs = split(entity_type, stored, "entry", {}, primary)
+        translations = {language: doc for language, doc in docs.items() if doc is not None}
+    return join(entity_type, stored, translations, lang, languages)
+
+
 # -- gaps ----------------------------------------------------------------------
 @dataclass
 class LanguageGaps:

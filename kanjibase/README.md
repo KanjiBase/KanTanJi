@@ -304,6 +304,15 @@ The packs are built by `backend/kanjibase/generators/`:
 
 ### Options
 
+* language (`language`, one of `KANJIBASE_LANGUAGES`). A pack is in one
+  language only: a kanji or word without a meaning in it is left out, an ordering
+  without a name in it has no pack, and a note, example translation, section
+  name or radical meaning missing in it is left out rather than taken from
+  another language. The fixed texts (headings, word labels, Anki instructions)
+  and radical meanings exist for every configured language
+  (`generators/kanji_page.py`, `generators/sheet.py`,
+  `kanjibase/data/i18n/generators.json`, `kanjibase/data/radicals/`). The mobile
+  app's library is the exception: it carries every language;
 * furigana shown, hidden or left out;
 * word importance cut-off;
 * kana words (`kana`): `anchored` lists them under their anchor kanji and leaves
