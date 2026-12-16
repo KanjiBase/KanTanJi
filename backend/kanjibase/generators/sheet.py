@@ -19,6 +19,7 @@ from kanjibase.generators.material import FuriganaMode, KanjiEntry, Material, Wo
 BAND_LABELS = {
     "cs": {"now": "", "deck": "později v lekci", "future": "později v kurzu", "on": "音", "kun": "訓", "imi": "意味"},
     "en": {"now": "", "deck": "later in this lesson", "future": "later in the course", "on": "音", "kun": "訓", "imi": "意味"},
+    "hr": {"now": "", "deck": "kasnije u lekciji", "future": "kasnije u tečaju", "on": "音", "kun": "訓", "imi": "意味"},
 }
 
 CSS = """

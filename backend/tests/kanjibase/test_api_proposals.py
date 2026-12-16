@@ -113,11 +113,11 @@ async def test_conflict_blocks_merge_until_resolved(client, reviewer_headers):
 
     detail = (await client.get(f"/proposals/{b.json()['id']}")).json()
     change = detail["changes"][0]
-    assert change["state"] == "conflict" and change["conflicts"] == ["meaning"]
+    assert change["state"] == "conflict" and change["conflicts"] == ["meaning.cs"]
 
     blocked = await client.post(f"/proposals/{b.json()['id']}/merge", json={}, headers=reviewer_headers)
     assert blocked.status_code == 409
-    assert blocked.json()["details"][0]["fields"] == ["meaning"]
+    assert blocked.json()["details"][0]["fields"] == ["meaning.cs"]
 
     resolved = await client.post(
         f"/proposals/{b.json()['id']}/merge",

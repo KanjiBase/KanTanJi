@@ -1,8 +1,8 @@
 """Test fixtures.
 
 Every test gets a fresh database: a throwaway SQLite file by default, or the
-``kb`` schema of the Postgres named by ``KANJIBASE_TEST_DATABASE_URL`` (dropped
-and recreated per test) to exercise the production driver.
+``kb`` schema of the Postgres named by ``KANJIBASE_TEST_DATABASE_URL`` (built
+once, emptied before each test) to exercise the production driver.
 """
 
 from __future__ import annotations
@@ -46,6 +46,26 @@ def empty_reference() -> ReferenceData:
     return ReferenceData()
 
 
+_postgres_schema_ready = False
+
+
+async def _reset_postgres(connection) -> None:
+    """Empty every table; the schema itself is built once per session.
+
+    Rebuilding the schema for each of several hundred tests is what makes a
+    Postgres run slow, while emptying the tables gives the same fresh state.
+    """
+    global _postgres_schema_ready
+    if not _postgres_schema_ready:
+        await connection.execute(text(f"DROP SCHEMA IF EXISTS {DB_SCHEMA} CASCADE"))
+        await connection.execute(text(f"CREATE SCHEMA {DB_SCHEMA}"))
+        await connection.run_sync(Base.metadata.create_all)
+        _postgres_schema_ready = True
+        return
+    tables = ", ".join(f"{DB_SCHEMA}.{table.name}" for table in Base.metadata.sorted_tables)
+    await connection.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+
+
 @pytest.fixture
 async def settings(tmp_path, monkeypatch):
     url = os.environ.get("KANJIBASE_TEST_DATABASE_URL") or f"sqlite+aiosqlite:///{(tmp_path / 'kb.sqlite').as_posix()}"
@@ -61,10 +81,10 @@ async def settings(tmp_path, monkeypatch):
 
     engine = db_session.get_engine()
     async with engine.begin() as connection:
-        if not settings.is_sqlite:
-            await connection.execute(text(f"DROP SCHEMA IF EXISTS {DB_SCHEMA} CASCADE"))
-            await connection.execute(text(f"CREATE SCHEMA {DB_SCHEMA}"))
-        await connection.run_sync(Base.metadata.create_all)
+        if settings.is_sqlite:
+            await connection.run_sync(Base.metadata.create_all)
+        else:
+            await _reset_postgres(connection)
     yield settings
     await common_db.dispose_all()
     get_settings.cache_clear()

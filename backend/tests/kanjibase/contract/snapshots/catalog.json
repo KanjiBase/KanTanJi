@@ -1,0 +1,106 @@
+{
+  "attribution": "Kanji and word reference data: KANJIDIC2 and JMdict by the Electronic Dictionary Research and Development Group (EDRDG), CC BY-SA 4.0; furigana alignment from JmdictFurigana by Doublevil, CC BY-SA 4.0.",
+  "collections": [
+    {
+      "coverage": 100.0,
+      "description": "",
+      "downloads": {},
+      "id": "<collection:Japonský kurz>",
+      "kanji_count": 3,
+      "languages": [],
+      "lessons": [
+        {
+          "downloads": {},
+          "kanji": [
+            "一",
+            "二"
+          ],
+          "key": "1",
+          "name": "Lekce 1",
+          "order": 1
+        },
+        {
+          "downloads": {},
+          "kanji": [
+            "三"
+          ],
+          "key": "2",
+          "name": "Lekce 2",
+          "order": 2
+        }
+      ],
+      "name": "Japonský kurz",
+      "primary_name": "Japonský kurz",
+      "published": false
+    }
+  ],
+  "download_formats": [
+    {
+      "description": "Flashcards for the kanji and the words you can already read at this point. Best for most learners. Importing a newer version keeps your review history.",
+      "key": "anki",
+      "title": "Anki"
+    },
+    {
+      "description": "The same deck plus words that use kanji from later sections, for more vocabulary sooner.",
+      "key": "anki-advanced",
+      "title": "Anki advanced"
+    },
+    {
+      "description": "Printable study sheet for one section: readings, meanings and words of each kanji.",
+      "key": "pdf",
+      "title": "PDF"
+    },
+    {
+      "description": "One page per kanji with animated stroke order, words and example sentences. To read in the browser or embed in a course site.",
+      "key": "html",
+      "title": "Web pages"
+    },
+    {
+      "description": "Deck for the KanTanJi mobile app.",
+      "key": "json",
+      "title": "App"
+    },
+    {
+      "description": "Data for the LivelyKanji wallpaper app.",
+      "key": "lively",
+      "title": "LivelyKanji"
+    }
+  ],
+  "formats": [
+    {
+      "description": "Flashcards with stroke-order practice. Keeps your review history when you update.",
+      "format": "anki",
+      "title": "Anki deck"
+    },
+    {
+      "description": "Printable sheet: readings, meaning and words per kanji.",
+      "format": "pdf",
+      "title": "PDF study sheet"
+    },
+    {
+      "description": "Study sheet for the browser; tap to show furigana.",
+      "format": "html",
+      "title": "Web page"
+    },
+    {
+      "description": "JSON deck for the KanTanJi mobile app.",
+      "format": "json",
+      "title": "KanTanJi app deck"
+    },
+    {
+      "description": "JSON for the LivelyKanji wallpaper app.",
+      "format": "lively",
+      "title": "LivelyKanji"
+    }
+  ],
+  "language": "cs",
+  "languages": [
+    "cs",
+    "en",
+    "hr"
+  ],
+  "publishing": true,
+  "release": "2026.12",
+  "revision_id": 1,
+  "threshold": 80.0
+}

@@ -33,7 +33,11 @@ class Overlay:
 
 
 class ContentState:
-    def __init__(self, items: Iterable[Item] = ()) -> None:
+    """``language``: the language of every text but ``meaning`` (which carries
+    all languages), when the state was composed for one; ``None`` when unknown."""
+
+    def __init__(self, items: Iterable[Item] = (), *, language: str | None = None) -> None:
+        self.language = language
         self._items: dict[str, Item] = {}
         for item in items:
             self._items[item.id] = item
@@ -100,4 +104,4 @@ class ContentState:
                 items.pop(change.id, None)
             else:
                 items[change.id] = Item(change.id, change.type, change.data)
-        return ContentState(items.values())
+        return ContentState(items.values(), language=self.language)

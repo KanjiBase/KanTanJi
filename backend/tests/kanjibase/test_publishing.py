@@ -34,7 +34,7 @@ from kanjibase.services import publish_file, publishing
 from kanjibase.services.checks import CheckService
 from kanjibase.services.publishing import GENERATOR_VERSION, files_root, publish_once, published_root
 
-URL = "http://test/data"
+URL = "http://test/data/cs"
 
 
 def lesson(key: str, name: str, kanji: list[str], order: int = 1, **extra) -> dict:
@@ -193,6 +193,9 @@ async def test_every_format_gets_a_permanent_link(client, reviewer_headers, sett
             assert "attachment" in response.headers["content-disposition"]
     assert (await client.get(f"{URL}/japonsky-kurz/lekce-1/pdf")).status_code == 200
     assert (await client.get(f"{URL}/japonsky-kurz/pdf")).status_code == 404, "only sections have a PDF"
+    for bare in ("japonsky-kurz", "no-such-ordering", "no-such-ordering/json"):
+        assert (await client.get(f"{URL}/{bare}")).status_code == 404, f"{bare} names no file"
+        assert (await client.head(f"{URL}/{bare}")).status_code == 404, f"{bare} names no file"
     assert (await client.get(f"{URL}/japonsky-kurz/anki")).content == b"anki-1"
     assert (await client.get(f"{URL}/japonsky-kurz/anki-advanced")).content == b"anki-2"
     assert "advanced" in (await client.get(f"{URL}/japonsky-kurz/anki-advanced")).headers["content-disposition"]
@@ -200,10 +203,10 @@ async def test_every_format_gets_a_permanent_link(client, reviewer_headers, sett
     catalogue = (await client.get("/catalog")).json()
     ordering = catalogue["collections"][0]
     assert catalogue["publishing"] is False
-    assert ordering["downloads"]["anki"] == {"url": "/data/japonsky-kurz/anki", "size": 6}
+    assert ordering["downloads"]["anki"] == {"url": "/data/cs/japonsky-kurz/anki", "size": 6}
     assert [item["key"] for item in catalogue["download_formats"]] == list(DOWNLOAD_FORMATS)
     assert "pdf" not in ordering["downloads"] and "pdf" in ordering["lessons"][0]["downloads"]
-    assert ordering["lessons"][1]["downloads"]["html"]["url"] == "/data/japonsky-kurz/lekce-2/html"
+    assert ordering["lessons"][1]["downloads"]["html"]["url"] == "/data/cs/japonsky-kurz/lekce-2/html"
 
 
 async def test_real_generators_where_they_run(client, reviewer_headers, settings):
@@ -984,8 +987,8 @@ async def test_links_win_over_the_web_ui(tmp_path, settings, client, reviewer_he
     await course(client, reviewer_headers)
     await publish_once(settings)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as ui:
-        assert (await ui.get("/data/japonsky-kurz/anki")).content == b"anki-1"
-        assert (await ui.get("/data/nope/anki")).status_code == 404
+        assert (await ui.get("/data/cs/japonsky-kurz/anki")).content == b"anki-1"
+        assert (await ui.get("/data/cs/nope/anki")).status_code == 404
         assert "spa" in (await ui.get("/catalog")).text
 
 

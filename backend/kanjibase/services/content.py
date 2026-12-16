@@ -13,7 +13,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from kanjibase.core.errors import Conflict, InvalidData, NotFound
-from kanjibase.db.models import ChangeOp, Entity, EntityVersion, Revision, User
+from kanjibase.db.models import ChangeOp, Revision, User
 from kanjibase.domain.documents import (
     EntityType,
     entity_key,
@@ -23,7 +23,7 @@ from kanjibase.domain.documents import (
     word_home,
 )
 from kanjibase.external.reference import ReferenceData
-from kanjibase.repositories import ContentRepository
+from kanjibase.repositories import ContentRepository, Head
 
 
 @dataclass(frozen=True)
@@ -32,6 +32,8 @@ class PlannedChange:
     entity_type: EntityType
     op: ChangeOp
     data: dict[str, Any] | None
+    #: Translations: (entry id, language) it is the text of.
+    target: tuple[str, str] | None = None
 
 
 def validated(
@@ -95,56 +97,49 @@ class ContentService:
         )
         for change in changes:
             entity = existing.get(change.entity_id)
-            if change.op is ChangeOp.delete:
-                if entity is None:
-                    raise Conflict(f"{change.entity_type.value} {change.entity_id} no longer exists.")
-                await self.content.remove(entity)
-                await self.content.add_version(
-                    EntityVersion(
-                        revision_id=revision.id,
-                        entity_id=entity.id,
-                        entity_type=entity.type,
-                        key=entity.key,
-                        op=ChangeOp.delete,
-                        data=None,
-                    )
+            if change.entity_type is EntityType.translation:
+                if change.target is None:
+                    raise InvalidData("A translation needs the entry and language it belongs to.")
+                await self.content.write_translation(
+                    revision_id=revision.id,
+                    entity_id=change.entity_id,
+                    op=change.op,
+                    data=None if change.op is ChangeOp.delete else validated(change.entity_type, change.data),
+                    target_id=change.target[0],
+                    lang=change.target[1],
                 )
+                continue
+            if change.op is ChangeOp.delete:
+                if not await self.content.delete(revision_id=revision.id, entity_id=change.entity_id):
+                    raise Conflict(f"{change.entity_type.value} {change.entity_id} no longer exists.")
+                existing.pop(change.entity_id, None)
                 continue
 
             data = validated(change.entity_type, change.data, entity.data if entity else None)
             if change.entity_id in placed:
                 data["position"] = placed[change.entity_id]
-            key = entity_key(change.entity_type, data)
             if change.op is ChangeOp.create:
                 if entity is not None:
                     raise Conflict(f"{change.entity_type.value} {change.entity_id} already exists.")
-                entity = Entity(
-                    id=change.entity_id,
-                    type=change.entity_type.value,
-                    created_revision_id=revision.id,
-                )
-                existing[entity.id] = entity
             elif entity is None:
                 raise Conflict(f"{change.entity_type.value} {change.entity_id} no longer exists.")
-            entity.key = key
-            entity.parent = entity_parent(change.entity_type, data)
-            entity.data = data
-            entity.revision_id = revision.id
-            await self.content.put(entity)
-            await self.content.add_version(
-                EntityVersion(
-                    revision_id=revision.id,
-                    entity_id=entity.id,
-                    entity_type=change.entity_type.value,
-                    key=key,
-                    op=change.op,
-                    data=data,
-                )
+            await self.content.write(
+                revision_id=revision.id,
+                entity_id=change.entity_id,
+                entity_type=change.entity_type,
+                op=change.op,
+                data=data,
+                key=entity_key(change.entity_type, data),
+                parent=entity_parent(change.entity_type, data),
+            )
+            # A later change in the same set sees this one (an entry is changed once per proposal).
+            existing[change.entity_id] = Head(
+                change.entity_id, change.entity_type.value, "", None, data, revision.id, revision.id
             )
         await self.content.session.flush()
         return revision
 
-    async def _check_unique_kanji(self, changes: Sequence[PlannedChange], existing: dict[str, Entity]) -> None:
+    async def _check_unique_kanji(self, changes: Sequence[PlannedChange], existing: dict[str, Head]) -> None:
         """A character may have one entry only — the one invariant enforced on write."""
         writes = [
             c for c in changes if c.entity_type is EntityType.kanji and c.op is not ChangeOp.delete and c.data
@@ -181,7 +176,7 @@ class ContentService:
         present = {char for char, entity_id in current.items() if entity_id not in leaving}
         return chars - present - written
 
-    async def _place_moved_words(self, changes: Sequence[PlannedChange], existing: dict[str, Entity]) -> dict[str, int]:
+    async def _place_moved_words(self, changes: Sequence[PlannedChange], existing: dict[str, Head]) -> dict[str, int]:
         """Words moved to another kanji: that kanji must exist, and they go to the end of its list.
 
         A position only orders the words of one kanji, so the one a moved word
@@ -248,14 +243,14 @@ class ContentService:
             "radical_source": "manual" if radical_override else ("kanjidic" if entry else None),
         }
 
-    async def get_entity(self, entity_id: str) -> Entity:
+    async def get_entity(self, entity_id: str) -> Head:
         entity = await self.content.get(entity_id)
         if entity is None:
             raise NotFound("Entry not found.")
         return entity
 
 
-def entity_out(entity: Entity) -> dict[str, Any]:
+def entity_out(entity: Head) -> dict[str, Any]:
     return {
         "id": entity.id,
         "type": entity.type,

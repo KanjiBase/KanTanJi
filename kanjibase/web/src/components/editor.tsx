@@ -20,6 +20,7 @@ import type {
 } from "../api/types";
 import { useI18n } from "../i18n";
 import { useAuth } from "../lib/auth";
+import { useContentLanguages, useMeaningLabel } from "../lib/languages";
 import { isKanji, parse, surface } from "../lib/furigana";
 import { normalizeKanji, parseReadings } from "../lib/readings";
 import { Cell, ErrorBox, Ruby, SeverityPills, useToast } from "./ui";
@@ -40,7 +41,6 @@ export interface PendingAsset {
   previewUrl: string;
 }
 
-const LANGS = ["cs", "en"];
 export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export function emptyKanji(char = ""): KanjiData {
@@ -342,6 +342,8 @@ export function WordEditor({
   removable?: boolean;
 }) {
   const { t } = useI18n();
+  const { languages } = useContentLanguages();
+  const meaningLabel = useMeaningLabel();
   const d = row.data;
   const set = (patch: Partial<VocabData>) => onChange({ ...row, data: { ...d, ...patch } });
   const parsed = parse(d.tango);
@@ -409,12 +411,12 @@ export function WordEditor({
             )}
           </div>
         )}
-        {LANGS.map((lang) => (
+        {languages.map((lang) => (
           <input
             key={lang}
             className="input"
             value={d.meaning[lang] ?? ""}
-            placeholder={lang === "cs" ? t("Meaning (Czech)") : t("Meaning (English, optional)")}
+            placeholder={meaningLabel(lang)}
             aria-label={`${t("Meaning")} ${lang}`}
             disabled={row.removed}
             onChange={(e) => {
@@ -648,6 +650,8 @@ export function computeChanges(
 /** A kanji's own fields: meanings, readings, importance and notes. */
 export function KanjiFields({ kanji, onChange, kanjidic }: { kanji: KanjiData; onChange: (k: KanjiData) => void; kanjidic?: KanjidicEntry | null }) {
   const { t } = useI18n();
+  const { languages } = useContentLanguages();
+  const meaningLabel = useMeaningLabel();
   const setMeaning = (lang: string, value: string) => {
     const meaning = { ...kanji.meaning, [lang]: value };
     if (!value) delete meaning[lang];
@@ -656,9 +660,9 @@ export function KanjiFields({ kanji, onChange, kanjidic }: { kanji: KanjiData; o
   return (
     <div className="stack" style={{ flex: 1, gap: 10 }}>
       <div className="row">
-        {LANGS.map((lang) => (
+        {languages.map((lang) => (
           <label key={lang} className="field" style={{ flex: 1, minWidth: 180 }}>
-            <span>{lang === "cs" ? t("Meaning (Czech)") : t("Meaning (English, optional)")}</span>
+            <span>{meaningLabel(lang)}</span>
             <input className="input" value={kanji.meaning[lang] ?? ""} onChange={(e) => setMeaning(lang, e.target.value)} />
           </label>
         ))}

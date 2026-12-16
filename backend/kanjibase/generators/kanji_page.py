@@ -60,6 +60,21 @@ STRINGS = {
         "copied": "Copied",
         "stroke_order": "Stroke order",
     },
+    "hr": {
+        "show_furigana": "Prikaži furiganu",
+        "show_sentences": "Uvijek prikaži rečenice",
+        "show_properties": "Prikaži svojstva riječi",
+        "settings": "Postavke",
+        "required": "Obavezne riječi",
+        "extended": "Kasnije u setu / proširene",
+        "onyomi": "Onyomi",
+        "kunyomi": "Kunyomi",
+        "meaning": "Značenje",
+        "radical": "Radikal",
+        "index": "Svi kanjiji",
+        "copied": "Kopirano",
+        "stroke_order": "Redoslijed poteza",
+    },
 }
 
 GEAR = (
@@ -308,9 +323,9 @@ def _radical(entry: KanjiEntry, material: Material, text: dict[str, str], refere
     radical = reference.radical_of(entry.char, entry.data.get("radical"))
     if radical is None:
         return ""
-    meanings = radical.get("meaning", {})
-    meaning = meanings.get(material.options.language) or next(iter(meanings.values()), "")
-    return f"<div><dt>{html.escape(text['radical'])}</dt><dd>{html.escape(radical['radical'])} &emsp; {html.escape(meaning)}</dd></div>"
+    meaning = radical.get("meaning", {}).get(material.options.language, "")
+    gloss = f" &emsp; {html.escape(meaning)}" if meaning else ""
+    return f"<div><dt>{html.escape(text['radical'])}</dt><dd>{html.escape(radical['radical'])}{gloss}</dd></div>"
 
 
 def _head(entry: KanjiEntry, material: Material, text: dict[str, str], data_dir: Path, reference: ReferenceData) -> str:

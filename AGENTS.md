@@ -124,7 +124,10 @@ Target — new tests go here:
 - **Frontends: Playwright** end-to-end for user flows of both UIs (KanTanJi: login, practice,
   reader, classes; KanjiBase: propose, review, merge). Unit-level checks stay as they are
   (KanTanJi `check:*` scripts, KanjiBase vitest).
-- CI on GitHub Actions runs both apps' tests and typechecks on every push and PR.
+- CI on GitHub Actions (`.github/workflows/ci.yml`) runs both apps' tests and typechecks on every push
+  and PR; KanjiBase runs on SQLite (with a coverage floor) and on Postgres.
+- KanjiBase API contract: `backend/tests/kanjibase/contract/` (HTTP only, snapshots). A new route
+  goes into `contract/routes.py` with who may call it.
 
 Current commands:
 

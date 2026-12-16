@@ -61,12 +61,14 @@ def options_for(fmt: str, selection: Selection, title: str, language: str) -> Ge
 
 
 def write_snapshot(state: ContentState, path: Path) -> None:
-    path.write_text(json.dumps([[item.id, item.type.value, item.data] for item in state]), encoding="utf-8")
+    items = [[item.id, item.type.value, item.data] for item in state]
+    path.write_text(json.dumps({"language": state.language, "items": items}), encoding="utf-8")
 
 
 def read_snapshot(path: Path) -> ContentState:
-    rows = json.loads(path.read_text(encoding="utf-8"))
-    return ContentState(Item(id_, EntityType(type_), data) for id_, type_, data in rows)
+    snapshot = json.loads(path.read_text(encoding="utf-8"))
+    items = (Item(id_, EntityType(type_), data) for id_, type_, data in snapshot["items"])
+    return ContentState(items, language=snapshot["language"])
 
 
 def _file(path: str, name: str | None, mime: str, size: int) -> dict[str, Any]:
@@ -84,7 +86,7 @@ def _pack(state: ContentState, fmt: str, options: GenerateOptions, settings: Set
 
 def _pages(state: ContentState, options: GenerateOptions, settings: Settings, out: Path) -> dict[str, Any]:
     material = build_material(state, options)
-    reference = get_reference(settings.data_dir, settings.primary_language)
+    reference = get_reference(settings.data_dir, options.language)
     pages_size = 0
     for entry in material.real_kanji:
         raw = kanji_page.render_page(entry, material, settings.data_dir, reference)

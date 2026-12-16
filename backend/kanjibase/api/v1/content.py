@@ -12,12 +12,13 @@ from kanjibase.api.deps import (
     ContentServiceDep,
     ReferenceDep,
     SessionDep,
+    SettingsDep,
 )
 from kanjibase.core.errors import Conflict, InvalidData, NotFound
 from kanjibase.db.models import OPEN_STATUSES, Release
 from kanjibase.domain import furigana
 from kanjibase.domain.diff import diff
-from kanjibase.domain.documents import VOCAB_LABELS, EntityType, License
+from kanjibase.domain.documents import CONTENT_TYPES, VOCAB_LABELS, EntityType, License
 from kanjibase.external.reference import ATTRIBUTION
 from kanjibase.repositories import ProposalRepository
 from kanjibase.services.content import entity_out
@@ -38,12 +39,14 @@ async def stats(content: ContentRepositoryDep, session: SessionDep) -> dict[str,
 
 
 @router.get("/meta")
-async def meta(reference: ReferenceDep) -> dict[str, Any]:
-    """Vocabulary for forms: labels, licences, entity types, data attribution."""
+async def meta(reference: ReferenceDep, settings: SettingsDep) -> dict[str, Any]:
+    """Vocabulary for forms: labels, licences, entity types, content languages, data attribution."""
     return {
         "labels": list(VOCAB_LABELS),
         "licenses": [license.value for license in License],
-        "entity_types": [t.value for t in EntityType],
+        "entity_types": [t.value for t in CONTENT_TYPES],
+        "languages": list(dict.fromkeys([settings.primary_language, *settings.languages])),
+        "primary_language": settings.primary_language,
         "attribution": ATTRIBUTION,
         "reference": {"kanjidic": reference.has_kanjidic, "words": reference.has_words},
     }
@@ -70,6 +73,8 @@ async def list_entities(
         pending = {c.entity_id: c.proposal_id for c in await ProposalRepository(session).open_for_entities(found)}
         items = [{**entity_out(found[i]), "proposal": pending.get(i)} for i in wanted if i in found]
         return {"total": len(items), "items": items}
+    if type not in CONTENT_TYPES:
+        raise InvalidData("Translations are listed per entry: see /translations.")
     rows, total = await content.search(type, query=q, keys=keys, tag=tag, offset=offset, limit=limit)
     return {"total": total, "items": [entity_out(r) for r in rows]}
 
@@ -142,19 +147,16 @@ async def revision_detail(revision_id: int, content: ContentRepositoryDep) -> di
     revision = await content.get_revision(revision_id)
     if revision is None:
         raise NotFound("Revision not found.")
-    versions = await content.versions_in(revision_id)
-    changes = []
-    for version in versions:
-        previous = await content.version_before(version.entity_id, revision_id)
-        changes.append(
-            {
-                "entity_id": version.entity_id,
-                "entity_type": version.entity_type,
-                "key": version.key,
-                "op": version.op.value,
-                "diff": [d.as_dict() for d in diff(previous.data if previous else None, version.data)],
-            }
-        )
+    changes = [
+        {
+            "entity_id": change.entity_id,
+            "entity_type": change.entity_type,
+            "key": change.key,
+            "op": change.op.value,
+            "diff": [d.as_dict() for d in diff(change.before, change.after)],
+        }
+        for change in await content.revision_changes(revision_id)
+    ]
     return {
         "id": revision.id,
         "message": revision.message,

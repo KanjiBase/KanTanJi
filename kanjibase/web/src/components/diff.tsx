@@ -1,5 +1,6 @@
 import type { FieldChange } from "../api/types";
 import { useT } from "../i18n";
+import { inConflict } from "../lib/docdiff";
 import { importanceMark } from "../lib/readings";
 import { InlineDiff, Ruby } from "./ui";
 
@@ -162,7 +163,7 @@ export function FieldDiffTable({ diff, conflicts = [] }: { diff: FieldChange[]; 
   return (
     <div className="fields">
       {diff.map((d) => {
-        const conflict = conflicts.includes(d.field.split(".")[0]);
+        const conflict = inConflict(d.field, conflicts);
         return [
           <div key={`${d.field}-n`} className={`name ${conflict ? "conflict" : ""}`}>
             {fieldName(d.field, t)}

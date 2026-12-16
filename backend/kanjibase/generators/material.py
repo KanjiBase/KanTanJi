@@ -4,7 +4,11 @@ Every generator works on a :class:`Material` — kanji in study order, each with
 its words — built here from a content snapshot and :class:`GenerateOptions`.
 This is where the old generator's rules live:
 
-* kanji with ``significance > 0`` (``kanji-``) or without a meaning are skipped;
+* a pack is in one language: an entry without a meaning in it is not in the pack
+  (nor is an ordering without a name, or an asset without a title), and no text
+  is borrowed from another language — a note or example translation missing in
+  it is left out;
+* kanji with ``significance > 0`` (``kanji-``) are skipped;
 * a word's importance = manual dashes + automatic level from lesson order
   (port of ``DataSet.adjust_vocabulary_significance``):
 
@@ -135,11 +139,26 @@ class Material:
         return [entry for entry in self.kanji if not entry.kana_block]
 
     def meaning(self, data: dict[str, Any]) -> str:
-        meanings = data.get("meaning", {})
-        return meanings.get(self.options.language) or next(iter(meanings.values()), "")
+        return (data.get("meaning") or {}).get(self.options.language, "")
 
 
-def _ordered_kanji(state: ContentState, selection: Selection) -> tuple[str, list[tuple[str, str | None]], dict[str, int]]:
+def _has_meaning(item: Item, language: str | None) -> bool:
+    """In the pack's language; ``None``: in any language."""
+    meanings = item.data.get("meaning") or {}
+    return bool(meanings.get(language) if language else any(meanings.values()))
+
+
+def _texts_only(item: Item) -> Item:
+    """``item`` without notes that have no text in the state's language."""
+    notes = item.data.get("notes")
+    if not notes or all(note.get("text") for note in notes):
+        return item
+    return Item(item.id, item.type, {**item.data, "notes": [note for note in notes if note.get("text")]})
+
+
+def _ordered_kanji(
+    state: ContentState, selection: Selection, language: str | None
+) -> tuple[str, list[tuple[str, str | None]], dict[str, int]]:
     """(title, [(char, lesson name)], char -> lesson index) for the selection."""
     if selection.kanji:
         chars = list(dict.fromkeys(c for c in selection.kanji if c.strip()))
@@ -163,9 +182,11 @@ def _ordered_kanji(state: ContentState, selection: Selection) -> tuple[str, list
         for char in lesson.get("kanji", []):
             if char not in seen:
                 seen.add(char)
-                ordered.append((char, lesson["name"]))
-    title = collection.data["name"]
-    if selection.lesson_keys and len(chosen) == 1:
+                ordered.append((char, lesson.get("name") or None))
+    title = collection.data.get("name", "")
+    if language and not title:
+        raise ValueError(f"This ordering has no name in {language} yet, so it has no pack in that language.")
+    if selection.lesson_keys and len(chosen) == 1 and chosen[0].get("name"):
         title = f"{title} – {chosen[0]['name']}"
     return title, ordered, lesson_index
 
@@ -190,20 +211,26 @@ def auto_significance(tango: str, own_char: str, order: dict[str, int], lesson_i
     return level, reasons
 
 
-def _kana_block(state: ContentState, options: GenerateOptions) -> KanjiEntry | None:
+def _kana_block(state: ContentState, options: GenerateOptions, language: str | None) -> KanjiEntry | None:
     """Every word written without kanji; there is no kanji to be early or late against."""
     words = [
-        WordEntry(word, word.data.get("significance", 0))
+        WordEntry(_texts_only(word), word.data.get("significance", 0))
         for word in state.kana_words
-        if word.data.get("significance", 0) <= options.max_significance
+        if word.data.get("significance", 0) <= options.max_significance and (not language or _has_meaning(word, language))
     ]
     if not words:
         return None
     return KanjiEntry(Item("kana", EntityType.kanji, {"char": KANA_LABEL}), None, words, kana_block=True)
 
 
-def build_material(state: ContentState, options: GenerateOptions) -> Material:
-    title, ordered, lesson_index = _ordered_kanji(state, options.selection)
+def build_material(state: ContentState, options: GenerateOptions, *, every_language: bool = False) -> Material:
+    """The pack's content in ``options.language``; ``state`` must hold that
+    language's texts. ``every_language``: keep every entry that has a meaning in
+    any language (the KanTanJi library, which carries all of them)."""
+    language = None if every_language else options.language
+    if language and state.language not in (None, language):
+        raise ValueError(f"The content was loaded in {state.language}, not {language}.")
+    title, ordered, lesson_index = _ordered_kanji(state, options.selection, language)
     # Study order across the whole course, so later lessons count as "later".
     order: dict[str, int] = {}
     if options.selection.collection_id:
@@ -217,7 +244,7 @@ def build_material(state: ContentState, options: GenerateOptions) -> Material:
     assets_by_entity: dict[str, list[Item]] = {}
     if options.include_assets:
         for asset in state.assets:
-            if License(asset.data.get("license", "unknown")) in REDISTRIBUTABLE:
+            if License(asset.data.get("license", "unknown")) in REDISTRIBUTABLE and (not language or asset.data.get("title")):
                 for link in asset.data.get("links", []):
                     assets_by_entity.setdefault(link["entity_id"], []).append(asset)
 
@@ -229,20 +256,20 @@ def build_material(state: ContentState, options: GenerateOptions) -> Material:
         if kanji is None:
             missing.append(char)
             continue
-        if kanji.data.get("significance", 0) > 0 or not kanji.data.get("meaning"):
+        if kanji.data.get("significance", 0) > 0 or not _has_meaning(kanji, language):
             continue
         words = []
         if options.include_vocab:
             for word in state.vocab_by_kanji.get(char, []):
-                if in_block and not word.data.get("kanji"):
+                if (in_block and not word.data.get("kanji")) or (language and not _has_meaning(word, language)):
                     continue
                 level, reasons = auto_significance(word.data["tango"], char, order, lesson_index)
                 total = level + word.data.get("significance", 0)
                 if total <= options.max_significance:
-                    words.append(WordEntry(word, total, reasons))
-        entries.append(KanjiEntry(kanji, lesson, words, assets_by_entity.get(kanji.id, [])))
+                    words.append(WordEntry(_texts_only(word), total, reasons))
+        entries.append(KanjiEntry(_texts_only(kanji), lesson, words, assets_by_entity.get(kanji.id, [])))
     if in_block and options.include_vocab:
-        block = _kana_block(state, options)
+        block = _kana_block(state, options, language)
         if block is not None:
             entries.insert(0 if options.kana is KanaPlacement.first else len(entries), block)
     return Material(options.title or title, options, entries, missing)

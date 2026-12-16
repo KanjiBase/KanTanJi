@@ -35,3 +35,23 @@ def test_merge3_reports_overlapping_edits():
     result = merge3({"a": 1}, {"a": 2}, {"a": 3})
     assert result.conflicts == ["a"]
     assert merge3({"a": 1}, {"a": 2}, {"a": 2}).clean
+
+
+def test_merge3_merges_dict_fields_key_by_key():
+    base = {"meaning": {"cs": "jedna", "en": "one"}}
+    head = {"meaning": {"cs": "jednička", "en": "one"}}
+    proposed = {"meaning": {"cs": "jedna", "en": "one, single", "hr": "jedan"}}
+    result = merge3(base, head, proposed)
+    assert result.clean
+    assert result.merged == {"meaning": {"cs": "jednička", "en": "one, single", "hr": "jedan"}}
+
+
+def test_merge3_names_the_conflicting_language():
+    result = merge3({"meaning": {"cs": "a"}}, {"meaning": {"cs": "b"}}, {"meaning": {"cs": "c", "en": "x"}})
+    assert result.conflicts == ["meaning.cs"]
+    assert result.merged == {"meaning": {"cs": "b", "en": "x"}}
+
+
+def test_merge3_drops_a_language_only_one_side_removed():
+    result = merge3({"meaning": {"cs": "a", "en": "x"}}, {"meaning": {"cs": "b", "en": "x"}}, {"meaning": {"cs": "a"}})
+    assert result.clean and result.merged == {"meaning": {"cs": "b"}}

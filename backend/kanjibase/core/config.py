@@ -38,6 +38,10 @@ RESERVED_PATHS = frozenset(
 )
 
 
+#: Language codes stored with translations (``entity.parent`` holds at most 16 characters).
+LANGUAGE_CODE = re.compile(r"[a-z]{2,3}(-[A-Za-z0-9]{2,8})?")
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="KANJIBASE_",
@@ -127,11 +131,17 @@ class Settings(BaseSettings):
     #: Retry files that failed in the last build, this long after it.
     publish_retry_minutes: int = 60
     publish_file_memory_mb: int = 2560
+    #: Percent of an ordering's kanji and words that need a meaning in a language
+    #: before its downloads are published in that language. Below it, the
+    #: Downloads page shows how far the ordering is, and no files.
+    publish_min_coverage: float = Field(80.0, ge=0, le=100)
 
     # --- content ---------------------------------------------------------
     #: Language every entry must have a meaning in; others are optional.
     primary_language: str = "cs"
-    languages: list[str] = ["cs", "en"]
+    #: Languages entries are translated into, as a JSON list in the environment
+    #: (``KANJIBASE_LANGUAGES='["cs","en","hr"]'``). Editors offer these, in this order.
+    languages: list[str] = ["cs", "en", "hr"]
 
     # --- http ------------------------------------------------------------
     cors_origins: list[str] = ["*"]
@@ -140,6 +150,17 @@ class Settings(BaseSettings):
     def _shared_database(self) -> "Settings":
         if not self.database_url:
             self.database_url = os.environ.get("KANTANJI_DATABASE_URL") or DEFAULT_DATABASE_URL
+        return self
+
+    @model_validator(mode="after")
+    def _primary_is_a_language(self) -> "Settings":
+        bad = [lang for lang in self.languages if not LANGUAGE_CODE.fullmatch(lang)]
+        if bad:
+            raise ValueError(f"KANJIBASE_LANGUAGES has invalid language codes {bad} (expected e.g. cs, en, pt-BR).")
+        if self.primary_language not in self.languages:
+            raise ValueError(
+                f"KANJIBASE_PRIMARY_LANGUAGE {self.primary_language!r} is not one of KANJIBASE_LANGUAGES {self.languages}."
+            )
         return self
 
     @model_validator(mode="after")

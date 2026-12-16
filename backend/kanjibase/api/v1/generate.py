@@ -19,13 +19,14 @@ from kanjibase.api.deps import (
 )
 from kanjibase.core.errors import InvalidData, NotFound
 from kanjibase.db.models import JobStatus
-from kanjibase.domain.documents import EntityType
+from kanjibase.domain.documents import CONTENT_TYPES, EntityType
+from kanjibase.domain.translations import TRANSLATION
 from kanjibase.external.reference import ATTRIBUTION
 from kanjibase.generators.json_deck import app_library_document, deck_document
 from kanjibase.generators.material import Format, GenerateOptions, Selection, build_material
 from kanjibase.services.generation import EXTENSIONS, GenerationService, job_out, run_job, state_for
 from kanjibase.services.limits import BuildBudget, pack_kanji_limit
-from kanjibase.services.publishing import downloads_of
+from kanjibase.services.publishing import coverage_percent, downloads_of, ordering_language
 from kanjibase.services.storage import LocalStorage
 
 router = APIRouter(tags=["generate"])
@@ -107,7 +108,7 @@ async def generate(
 @router.post("/generate/preview")
 async def preview(body: GenerateIn, content: ContentRepositoryDep, author: AuthorDep, settings: SettingsDep) -> dict[str, Any]:
     """What a pack would contain — instant, for the builder's live summary."""
-    state, revision = await state_for(content, None)
+    state, revision = await state_for(content, None, body.options.language)
     try:
         material = build_material(state, body.options)
     except ValueError as exc:
@@ -152,25 +153,37 @@ async def download(job_id: str, jobs: JobRepositoryDep, content: ContentReposito
 
 
 # -- catalogue --------------------------------------------------------------
-def _catalogue_entries(state, manifest: dict[str, Any], downloads_root: str) -> list[dict[str, Any]]:
-    """The published orderings, with links to the files that are ready."""
-    built = {ordering["id"]: ordering for ordering in manifest.get("orderings", [])}
+def _catalogue_entries(
+    state, primary_state, manifest: dict[str, Any], language: str, primary_language: str, downloads_root: str
+) -> list[dict[str, Any]]:
+    """The published orderings in ``language``, with links to the files that are ready.
+
+    An ordering is listed whatever its translation, with its coverage, so a
+    learner sees what is coming and a translator what is missing. Names it has
+    no text for are ``None``; ``primary_name`` says which ordering it is.
+    """
+    orderings = [(ordering_language(o, primary_language), o) for o in manifest.get("orderings", [])]
+    built = {o["id"]: o for lang, o in orderings if lang == language}
+    languages_of: dict[str, list[str]] = {}
+    for lang, o in orderings:
+        languages_of.setdefault(o["id"], []).append(lang)
     out = []
-    for collection in sorted(state.collections, key=lambda c: c.data["name"]):
+    for collection in sorted(state.collections, key=lambda c: (c.data.get("name") or "", c.id)):
         if not collection.data.get("published", True):
             continue
+        primary = primary_state.get(collection.id)
         ordering = built.get(collection.id)
         sections = {section["key"]: section for section in ordering["sections"]} if ordering else {}
-        base = f"{downloads_root}/{ordering['slug']}" if ordering else ""
+        base = f"{downloads_root}/{language}/{ordering['slug']}" if ordering else ""
         lessons = []
-        for lesson in sorted(collection.data.get("lessons", []), key=lambda lesson: lesson.get("order", 0)):
-            if lesson.get("hidden"):
-                continue
+        ordered = sorted(collection.data.get("lessons", []), key=lambda lesson: lesson.get("order", 0))
+        visible = [lesson for lesson in ordered if not lesson.get("hidden")]
+        for lesson in visible:
             section = sections.get(lesson["key"])
             lessons.append(
                 {
                     "key": lesson["key"],
-                    "name": lesson["name"],
+                    "name": lesson.get("name") or None,
                     "kanji": lesson["kanji"],
                     "order": lesson.get("order", 0),
                     "downloads": downloads_of(section, f"{base}/{section['slug']}") if section else {},
@@ -179,10 +192,15 @@ def _catalogue_entries(state, manifest: dict[str, Any], downloads_root: str) -> 
         out.append(
             {
                 "id": collection.id,
-                "name": collection.data["name"],
+                "name": collection.data.get("name") or None,
+                "primary_name": primary.data.get("name", "") if primary else "",
                 "description": collection.data.get("description", ""),
                 "lessons": lessons,
                 "kanji_count": len({c for lesson in lessons for c in lesson["kanji"]}),
+                "coverage": coverage_percent(state, visible, language),
+                "published": ordering is not None,
+                #: Languages this ordering has downloads in.
+                "languages": languages_of.get(collection.id, []),
                 "downloads": downloads_of(ordering, base) if ordering else {},
             }
         )
@@ -190,16 +208,32 @@ def _catalogue_entries(state, manifest: dict[str, Any], downloads_root: str) -> 
 
 
 @router.get("/catalog")
-async def catalog(content: ContentRepositoryDep, publications: PublicationRepositoryDep, settings: SettingsDep) -> dict[str, Any]:
+async def catalog(
+    content: ContentRepositoryDep, publications: PublicationRepositoryDep, settings: SettingsDep, language: str | None = None
+) -> dict[str, Any]:
+    language = language or settings.primary_language
+    if language not in settings.languages:
+        raise InvalidData(f"{language} is not a configured language.")
     releases = await content.releases()
     revision_id = releases[0].revision_id if releases else None
-    state, revision = await state_for(content, revision_id) if await content.head_revision() else (None, None)
+    state = primary_state = revision = None
+    if await content.head_revision():
+        state, revision = await state_for(content, revision_id, language)
+        primary_state = state if language == settings.primary_language else (await state_for(content, revision_id))[0]
     publication = await publications.current()
     manifest = publication.manifest if publication else {}
     return {
         "release": releases[0].tag if releases else None,
         "revision_id": revision,
-        "collections": _catalogue_entries(state, manifest, settings.downloads_root) if state else [],
+        "language": language,
+        "languages": settings.languages,
+        #: Percent an ordering needs in a language before it is published in it.
+        "threshold": settings.publish_min_coverage,
+        "collections": (
+            _catalogue_entries(state, primary_state, manifest, language, settings.primary_language, settings.downloads_root)
+            if state
+            else []
+        ),
         "formats": FORMATS,
         "download_formats": DOWNLOAD_FORMATS_INFO,
         "attribution": ATTRIBUTION,
@@ -263,7 +297,7 @@ async def app_library(collection_id: str, request: Request, content: ContentRepo
             max_significance=9,
         )
         try:
-            material = build_material(state, options)
+            material = build_material(state, options, every_language=True)
         except ValueError as exc:
             raise NotFound(str(exc)) from exc
         document = app_library_document(material, collection, release=releases[0].tag if releases else None, revision_id=revision)
@@ -278,7 +312,9 @@ async def export(content: ContentRepositoryDep) -> dict[str, Any]:
     """Canonical, stably ordered dump of all content — for backups and the git mirror."""
     state, revision = await state_for(content, None)
     by_type: dict[str, list[dict[str, Any]]] = {}
-    for entity_type in EntityType:
+    for entity_type in CONTENT_TYPES:
         items = sorted(state.of_type(entity_type), key=lambda i: i.id)
         by_type[entity_type.value] = [{"id": i.id, **i.data} for i in items]
+    # Entries carry only their primary-language text in full; the rest lives here.
+    by_type[TRANSLATION] = [{"id": entity_id, **data} for entity_id, data in await content.stored_translations()]
     return {"revision_id": revision, "attribution": ATTRIBUTION, **by_type}

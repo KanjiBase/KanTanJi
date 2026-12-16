@@ -78,5 +78,45 @@
       "meishi_title": "noun",
       "meishi_detail": "Nouns dominate Japanese; this label appears only where the part of speech may not be obvious."
     }
+  },
+  "hr": {
+    "anki": {
+      "usage_label": "使＜つか＞い方＜かた＞",
+      "correct_label": "Točno",
+      "instruction_outline": "Piši prema predlošku.",
+      "instruction_recall": "Piši napamet.",
+      "mistakes_prefix": "Pogrešaka: ",
+      "done_prefix": "Gotovo ✓  Pogrešaka: ",
+      "result_prefix": "Rezultat ✓  Pogrešaka: ",
+      "unfinished_with_total": "Nedovršeno: {drawn}/{total} poteza",
+      "unfinished_no_total": "Nedovršeno: {drawn} poteza",
+      "mistakes_unknown": "Broj pogrešaka nepoznat.",
+      "no_drawing": "Nema crteža.",
+      "cannot_render": "Nije moguće prikazati.",
+      "stroke_data_missing": "Nedostaju podaci o potezima za: ",
+      "package_prefix": "Paket",
+      "basic_pack_label": "osnovni",
+      "advanced_pack_label": "napredni"
+    },
+    "utils_html": {
+      "ichidan_title": "ichidan (..る)",
+      "ichidan_detail": "Glagol ima samo jedan oblik; pri konjugaciji nastavak ~る obično otpada.",
+      "godan_title": "godan (..う)",
+      "godan_detail": "Glagol ima pet oblika, po jedan za svaki samoglasnik; pravila konjugacije ovise o završetku.",
+      "jidoushi_title": "neprijelazni",
+      "jidoushi_detail": "'じどうし'; glagol opisuje subjekt (zgrada se gradi)",
+      "tadoushi_title": "prijelazni",
+      "tadoushi_detail": "'たどうし'; glagol ima objekt (izgradili su zgradu)",
+      "i_adj_title": "い-pridjev",
+      "i_adj_detail": "Nastavak ~い ostaje ili se zamjenjuje, npr. u niječnom obliku s ~くない.",
+      "na_adj_title": "な-pridjev",
+      "na_adj_detail": "Nastavak ~な obično otpada (npr. uz 'です'), osim kad stoji uz imenicu.",
+      "suru_title": "する glagol",
+      "suru_detail": "Nepravilni glagoli mijenjaju se slično kao する.",
+      "fukisokuna_title": "nepravilno čitanje",
+      "fukisokuna_detail": "Čitanje se ne može izvesti iz zapisa kanjija.",
+      "meishi_title": "imenica",
+      "meishi_detail": "Imenice čine veliku većinu japanskog; oznaka se prikazuje samo ondje gdje vrsta riječi nije očita."
+    }
   }
 }

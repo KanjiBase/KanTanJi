@@ -1,0 +1,47 @@
+{
+  "1": [
+    {
+      "kanji": "一",
+      "kunyomi": "ひと・つ",
+      "onyomi": "イチ",
+      "vocab": [
+        {
+          "imi": "jedna",
+          "tango": "一<いち>"
+        },
+        {
+          "imi": "jeden kus",
+          "tango": "一<ひと>つ"
+        }
+      ]
+    },
+    {
+      "kanji": "二",
+      "kunyomi": "ふた・つ",
+      "onyomi": "ニ",
+      "vocab": [
+        {
+          "imi": "dvanáct",
+          "tango": "一<いち>二<に>"
+        },
+        {
+          "imi": "dva kusy",
+          "tango": "二<ふた>つ"
+        }
+      ]
+    }
+  ],
+  "2": [
+    {
+      "kanji": "三",
+      "kunyomi": "みっ・つ",
+      "onyomi": "サン",
+      "vocab": [
+        {
+          "imi": "tři",
+          "tango": "三<さん>"
+        }
+      ]
+    }
+  ]
+}

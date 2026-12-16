@@ -5,6 +5,7 @@ import { get, post, query } from "../api/client";
 import type { Catalog, CollectionData, Entity, Format, GenerateOptions, Job, Page } from "../api/types";
 import { useI18n } from "../i18n";
 import { Cell, ErrorBox, Segmented } from "../components/ui";
+import { languageName, useContentLanguages } from "../lib/languages";
 
 const DEFAULTS: Omit<GenerateOptions, "format" | "selection"> = {
   language: "cs",
@@ -85,7 +86,11 @@ export function BuildPage() {
   const [collectionId, setCollectionId] = useState(params.get("ordering") ?? "");
   const [lessons, setLessons] = useState<string[]>(params.getAll("section"));
   const [kanjiText, setKanjiText] = useState(params.get("kanji") ?? "");
-  const [opts, setOpts] = useState({ ...DEFAULTS, language: lang });
+  const { languages, primary } = useContentLanguages();
+  const [opts, setOpts] = useState<typeof DEFAULTS>({ ...DEFAULTS, language: params.get("language") ?? lang });
+  useEffect(() => {
+    if (languages.length && !languages.includes(opts.language)) setOpts((o) => ({ ...o, language: primary ?? languages[0] }));
+  }, [languages, primary, opts.language]);
   const [jobId, setJobId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -207,6 +212,17 @@ export function BuildPage() {
 
           <section className="panel stack">
             <b>{t("Content")}</b>
+            <label className="field">
+              <span>{t("Language")}</span>
+              <select className="select" value={opts.language} onChange={(e) => set("language", e.target.value)}>
+                {languages.map((code) => (
+                  <option key={code} value={code}>
+                    {languageName(code, lang)}
+                  </option>
+                ))}
+              </select>
+              <span className="faint">{t("Only what has a meaning in this language goes into the pack.")}</span>
+            </label>
             <div className="row">
               <span className="muted">{t("Furigana")}</span>
               <Segmented

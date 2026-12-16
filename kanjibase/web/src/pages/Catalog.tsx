@@ -1,15 +1,28 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { get } from "../api/client";
-import type { Catalog, DownloadLinks } from "../api/types";
+import type { Catalog, CatalogCollection, DownloadLinks } from "../api/types";
 import { useI18n } from "../i18n";
 import { Cell, Empty, ErrorBox, Loading, useToast } from "../components/ui";
 import { PublishingPanel, formatSize } from "../components/publishing";
+import { languageName, useContentLanguages } from "../lib/languages";
 
 type Formats = Catalog["download_formats"];
 
-function Downloads({ collectionId, lesson, links, formats }: { collectionId: string; lesson?: string; links: DownloadLinks; formats: Formats }) {
+function Downloads({
+  collectionId,
+  lesson,
+  language,
+  links,
+  formats,
+}: {
+  collectionId: string;
+  lesson?: string;
+  language: string;
+  links: DownloadLinks;
+  formats: Formats;
+}) {
   const { t } = useI18n();
   const toast = useToast();
   const [showLinks, setShowLinks] = useState(false);
@@ -33,7 +46,7 @@ function Downloads({ collectionId, lesson, links, formats }: { collectionId: str
             {t("Links")}
           </button>
         )}
-        <Link className="btn small ghost" to={`/build?ordering=${collectionId}${lesson ? `&section=${lesson}` : ""}`}>
+        <Link className="btn small ghost" to={`/build?ordering=${collectionId}${lesson ? `&section=${lesson}` : ""}&language=${language}`}>
           {t("Custom pack…")}
         </Link>
       </div>
@@ -70,11 +83,60 @@ function Legend({ formats }: { formats: Formats }) {
   );
 }
 
+/** How far an ordering is translated into the catalogue's language, and where to help. */
+function Coverage({ col, language, threshold }: { col: CatalogCollection; language: string; threshold: number }) {
+  const { t, lang: ui } = useI18n();
+  const name = languageName(language, ui);
+  const help = (
+    <Link to={`/translations?lang=${language}&collection=${col.id}`}>{t("Help translate it")}</Link>
+  );
+  const notice = { margin: "8px 0 0", padding: "6px 10px", borderRadius: 6, background: "var(--warn-bg)", color: "var(--warn)" };
+  if (!col.name) {
+    return (
+      <p style={notice}>
+        {t("Not available in {language} yet: the ordering has no name in it.", { language: name })} {help}
+      </p>
+    );
+  }
+  // Translated enough but not built yet: the publishing note above says so.
+  if (col.coverage < threshold) {
+    return (
+      <p style={notice}>
+        {t("Not available in {language} yet: {percent} % of its kanji and words are translated, {threshold} % are needed.", {
+          language: name,
+          percent: col.coverage,
+          threshold,
+        })}{" "}
+        {help}
+      </p>
+    );
+  }
+  if (col.coverage < 100) {
+    return (
+      <p className="faint" style={{ margin: "4px 0 0" }}>
+        {t("{percent} % translated into {language}; the rest is left out of the downloads.", { percent: col.coverage, language: name })} {help}
+      </p>
+    );
+  }
+  return null;
+}
+
 export function CatalogPage() {
-  const { t } = useI18n();
-  const catalog = useQuery({ queryKey: ["catalog"], queryFn: () => get<Catalog>("/catalog") });
-  if (catalog.isLoading) return <Loading />;
+  const { t, lang: ui } = useI18n();
+  const [params, setParams] = useSearchParams();
+  const { languages, primary } = useContentLanguages();
+  const wanted = params.get("lang") ?? ui;
+  const language = languages.includes(wanted) ? wanted : (primary ?? "");
+  const catalog = useQuery({
+    queryKey: ["catalog", language],
+    queryFn: () => get<Catalog>(`/catalog?language=${encodeURIComponent(language)}`),
+    enabled: !!language,
+  });
+  if (catalog.isLoading || !language) return <Loading />;
   const c = catalog.data;
+  // What the server answered in, which is what the names and links below are in.
+  const shown = c?.language ?? language;
+  const missingName = t("no name in {language} yet", { language: languageName(shown, ui) });
   return (
     <>
       <h1>{t("Downloads")}</h1>
@@ -82,6 +144,18 @@ export function CatalogPage() {
         {t("Ready-made study material for each ordering and section: Anki decks, printable sheets and decks for the KanTanJi app.")}
         {c?.release && ` ${t("From release {tag}.", { tag: c.release })}`}
       </p>
+      {languages.length > 1 && (
+        <label className="field" style={{ maxWidth: 260 }}>
+          <span>{t("Language of the downloads")}</span>
+          <select className="input" value={language} onChange={(e) => setParams({ lang: e.target.value }, { replace: true })}>
+            {languages.map((l) => (
+              <option key={l} value={l}>
+                {languageName(l, ui)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <PublishingPanel />
       <ErrorBox error={catalog.error} />
       {c && <Legend formats={c.download_formats} />}
@@ -90,21 +164,27 @@ export function CatalogPage() {
         <section key={col.id} className="panel" style={{ marginBottom: 18 }}>
           <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
             <div>
-              <h2 style={{ margin: 0 }}>{col.name}</h2>
+              <h2 style={{ margin: 0 }}>
+                {col.name ?? col.primary_name}
+                {!col.name && <span className="faint" style={{ fontSize: "0.6em", fontWeight: 400 }}> ({missingName})</span>}
+              </h2>
               {col.description && <p className="muted" style={{ margin: "4px 0" }}>{col.description}</p>}
               <span className="faint">{t("{n} kanji in {m} sections", { n: col.kanji_count, m: col.lessons.length })}</span>
+              <Coverage col={col} language={shown} threshold={c.threshold} />
             </div>
-            <div>
-              <div className="faint" style={{ marginBottom: 4 }}>{t("Whole ordering")}</div>
-              <Downloads collectionId={col.id} links={col.downloads} formats={c.download_formats} />
-            </div>
+            {col.published && (
+              <div>
+                <div className="faint" style={{ marginBottom: 4 }}>{t("Whole ordering")}</div>
+                <Downloads collectionId={col.id} language={shown} links={col.downloads} formats={c.download_formats} />
+              </div>
+            )}
           </div>
           <table className="table catalog-lessons" style={{ marginTop: 12 }}>
             <tbody>
               {col.lessons.map((l) => (
                 <tr key={l.key}>
                   <td className="name">
-                    <b>{l.name}</b>
+                    {l.name ? <b>{l.name}</b> : <span className="faint">{missingName}</span>}
                     <div className="faint">{t("{n} kanji", { n: l.kanji.length })}</div>
                   </td>
                   <td>
@@ -117,7 +197,9 @@ export function CatalogPage() {
                     </div>
                   </td>
                   <td className="files">
-                    <Downloads collectionId={col.id} lesson={l.key} links={l.downloads} formats={c.download_formats} />
+                    {col.published && (
+                      <Downloads collectionId={col.id} lesson={l.key} language={shown} links={l.downloads} formats={c.download_formats} />
+                    )}
                   </td>
                 </tr>
               ))}

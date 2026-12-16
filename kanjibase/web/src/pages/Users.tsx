@@ -6,6 +6,33 @@ import type { Role, User } from "../api/types";
 import { useI18n } from "../i18n";
 import { useAuth } from "../lib/auth";
 import { ErrorBox, Loading, useToast } from "../components/ui";
+import { languageName, useContentLanguages } from "../lib/languages";
+
+/** Languages a person reviews texts in, as toggles. */
+function ReviewLanguages({ value, onChange, disabled }: { value: string[]; onChange: (v: string[]) => void; disabled?: boolean }) {
+  const { lang } = useI18n();
+  const { languages } = useContentLanguages();
+  return (
+    <span className="row" style={{ gap: 4 }}>
+      {languages.map((code) => {
+        const on = value.includes(code);
+        return (
+          <button
+            key={code}
+            type="button"
+            className={`btn small ${on ? "primary" : "ghost"}`}
+            aria-pressed={on}
+            disabled={disabled}
+            title={languageName(code, lang)}
+            onClick={() => onChange(on ? value.filter((c) => c !== code) : [...value, code])}
+          >
+            {code}
+          </button>
+        );
+      })}
+    </span>
+  );
+}
 
 const ROLES: Role[] = ["contributor", "reviewer", "admin"];
 
@@ -18,13 +45,15 @@ export function UsersPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<Role>("reviewer");
+  const [reviewLanguages, setReviewLanguages] = useState<string[]>([]);
   const [resetFor, setResetFor] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState("");
 
   const update = useMutation({
     mutationFn: ({ id, body }: { id: string; body: Partial<User> }) => patch<User>(`/users/${id}`, body),
-    onSuccess: (u) => {
-      toast(t("{name} is now {role}.", { name: u.username, role: t(u.role) }));
+    onSuccess: (u, { body }) => {
+      if (body.review_languages) toast(t("{name} reviews texts in: {languages}.", { name: u.username, languages: u.review_languages.join(", ") || "—" }));
+      else toast(t("{name} is now {role}.", { name: u.username, role: t(u.role) }));
       qc.invalidateQueries({ queryKey: ["users"] });
     },
   });
@@ -37,10 +66,11 @@ export function UsersPage() {
     },
   });
   const create = useMutation({
-    mutationFn: () => post<User>("/users", { username, password, role }),
+    mutationFn: () => post<User>("/users", { username, password, role, review_languages: reviewLanguages }),
     onSuccess: () => {
       setUsername("");
       setPassword("");
+      setReviewLanguages([]);
       qc.invalidateQueries({ queryKey: ["users"] });
     },
   });
@@ -50,7 +80,10 @@ export function UsersPage() {
   return (
     <>
       <h1>{t("People")}</h1>
-      <p className="lede">{t("Contributors propose, reviewers merge and reject, admins also manage people and releases.")}</p>
+      <p className="lede">
+        {t("Contributors propose, reviewers merge and reject, admins also manage people and releases.")}{" "}
+        {t("A contributor with review languages may also merge proposals that change nothing but texts in those languages.")}
+      </p>
       <ErrorBox error={users.error ?? update.error ?? reset.error} />
       <div className="panel flush scroll-x">
         <table className="table">
@@ -58,6 +91,7 @@ export function UsersPage() {
             <tr>
               <th>{t("Username")}</th>
               <th>{t("Role")}</th>
+              <th>{t("Reviews texts in")}</th>
               <th>{t("Active")}</th>
               <th>{t("Password")}</th>
             </tr>
@@ -76,6 +110,13 @@ export function UsersPage() {
                       </option>
                     ))}
                   </select>
+                </td>
+                <td>
+                  {u.role === "contributor" ? (
+                    <ReviewLanguages value={u.review_languages ?? []} onChange={(v) => update.mutate({ id: u.id, body: { review_languages: v } })} disabled={update.isPending} />
+                  ) : (
+                    <span className="faint">{t("all")}</span>
+                  )}
                 </td>
                 <td>
                   <input type="checkbox" checked={u.active} disabled={u.id === me?.id} onChange={(e) => update.mutate({ id: u.id, body: { active: e.target.checked } })} aria-label={t("Active")} />
@@ -126,6 +167,7 @@ export function UsersPage() {
             </option>
           ))}
         </select>
+        {role === "contributor" && <ReviewLanguages value={reviewLanguages} onChange={setReviewLanguages} />}
         <button className="btn primary" disabled={create.isPending}>
           {t("Add")}
         </button>

@@ -12,6 +12,7 @@
     python -m kanjibase.cli reference tags --genki ../data/genki.csv --jlpt --wanikani
     python -m kanjibase.cli import-genki ../data/genki.csv --dry-run --report genki-report.csv
     python -m kanjibase.cli backfill-tags --dry-run           # Genki / JLPT / WaniKani tags, add-only
+    python -m kanjibase.cli split-translations --dry-run      # store entry texts as translations
 
 ``import-sheets`` reads ``KANJIBASE_GOOGLE_SERVICE`` (service-account JSON) and
 ``KANJIBASE_GOOGLE_FOLDER`` (Drive folder id); the old ``GOOGLE_SERVICE`` /
@@ -34,6 +35,7 @@ from kanjibase.db.models import ChangeOp, ProposalSource, UserRole
 from kanjibase.db.session import dispose_engine, session_scope
 from kanjibase.domain.documents import EntityType
 from kanjibase.domain.slugs import collection_slugs
+from kanjibase.domain.translations import TRANSLATION
 from kanjibase.importers.planner import plan_import
 from kanjibase.importers.sheet_rows import parse_sheets
 from kanjibase.importers.sources import fetch_google_sheets, read_upload
@@ -133,17 +135,20 @@ def _export_name(item) -> str:
 
 
 async def _export(args) -> None:
-    """Every entry as ``<type>/<key>__<id>.json`` — a diff-friendly mirror to commit to git."""
+    """Every entry as ``<type>/<key>__<id>.json`` and every stored translation
+    as ``translation/<lang>__<id>.json`` — a diff-friendly mirror to commit to git."""
     out = Path(args.directory)
     async with session_scope() as session:
         content = ContentRepository(session)
         state = await content.load_state()
+        translations = await content.stored_translations()
         head = await content.head_revision()
+    files = [(out / item.type.value / _export_name(item), item.data) for item in state]
+    files += [(out / TRANSLATION / f"{data['lang']}__{entity_id}.json", data) for entity_id, data in translations]
     written = set()
-    for item in state:
-        path = out / item.type.value / _export_name(item)
+    for path, data in files:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(item.data, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         written.add(path)
     for stale in out.glob("*/*.json"):
         if stale not in written:
@@ -342,6 +347,23 @@ async def _import_genki(args) -> None:
         )
 
 
+async def _split_translations(args) -> None:
+    """Store the texts of entries written before translations existed as translation entities."""
+    from kanjibase.external.reference import get_reference
+    from kanjibase.services.translations import apply_split, plan_split
+
+    settings = get_settings()
+    async with session_scope() as session:
+        content = ContentRepository(session)
+        plan = plan_split(await content.combined_entities(), content.primary, content.languages)
+        print(plan.summary())
+        if args.dry_run or not plan.ready:
+            return
+        service = ContentService(content, get_reference(settings.data_dir, settings.primary_language))
+        revision = await apply_split(plan, service)
+        print(f"Revision {revision.id}: {len(plan.ready)} entries split" if revision else "Nothing to split")
+
+
 async def _publish(_args) -> None:
     from kanjibase.services.publishing import publish_once
 
@@ -456,6 +478,10 @@ def main(argv: list[str] | None = None) -> None:
     )
     p.add_argument("--merge-as", help="Merge right away as this reviewer; otherwise the proposal stays open.")
     p.set_defaults(run=_import_genki)
+
+    p = sub.add_parser("split-translations", help="Store entry texts as translation entities (no content change).")
+    p.add_argument("--dry-run", action="store_true", help="Only report what would be split.")
+    p.set_defaults(run=_split_translations)
 
     p = sub.add_parser("reference")
     p.add_argument("action", choices=["build", "tags"])

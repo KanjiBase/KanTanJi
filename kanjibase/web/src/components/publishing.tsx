@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { get, post } from "../api/client";
-import type { PublishingItem, PublishingProgress, PublishingStatus } from "../api/types";
+import { Link } from "react-router-dom";
+import type { LanguageCoverage, PublishingItem, PublishingProgress, PublishingStatus } from "../api/types";
 import { useI18n } from "../i18n";
 import { useAuth } from "../lib/auth";
+import { languageName } from "../lib/languages";
 import { ErrorBox, useToast } from "./ui";
 
 export const formatSize = (bytes: number) =>
@@ -24,7 +26,7 @@ const today = () => new Date().toISOString().slice(0, 10).replaceAll("-", ".");
 function groups(items: PublishingItem[]) {
   const out: { name: string; items: PublishingItem[] }[] = [];
   for (const item of items) {
-    const name = item.section ?? item.ordering;
+    const name = `${item.language ? `${item.language} · ` : ""}${item.section ?? item.ordering}`;
     const last = out[out.length - 1];
     if (last?.name === name) last.items.push(item);
     else out.push({ name, items: [item] });
@@ -63,6 +65,30 @@ function Checklist({ progress }: { progress: PublishingProgress }) {
         ))}
       </tbody>
     </table>
+  );
+}
+
+/** Orderings left out of a language's downloads, and why: what translators can fill. */
+function Unpublished({ coverage, threshold }: { coverage: LanguageCoverage[]; threshold: number }) {
+  const { t, lang: ui } = useI18n();
+  const missing = coverage.filter((c) => !c.published && c.reason !== "empty");
+  if (!missing.length) return null;
+  const why = (c: LanguageCoverage) =>
+    c.reason === "name"
+      ? t("the ordering has no name in this language")
+      : t("{percent} % translated, {threshold} % needed", { percent: c.percent, threshold });
+  return (
+    <div style={{ marginTop: 10 }}>
+      <b>{t("Not published in every language")}</b>
+      <ul className="faint" style={{ margin: "4px 0 0" }}>
+        {missing.map((c) => (
+          <li key={`${c.language}:${c.id}`}>
+            {languageName(c.language, ui)}: {c.name} – {why(c)}.{" "}
+            <Link to={`/translations?lang=${c.language}&collection=${c.id}`}>{t("Translate")}</Link>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -182,6 +208,7 @@ export function PublishingPanel() {
           <span className="faint">{t("Merged changes reach downloads and the app only through a release.")}</span>
         </div>
       )}
+      {data.current?.coverage && <Unpublished coverage={data.current.coverage} threshold={data.threshold} />}
       <ErrorBox error={build.error ?? release.error ?? status.error} />
       {details && shown && <Checklist progress={shown} />}
       {details && !!data.current?.errors?.length && (

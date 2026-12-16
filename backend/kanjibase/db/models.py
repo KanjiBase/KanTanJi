@@ -100,6 +100,9 @@ class User(TimestampMixin, Base):
     password_hash: Mapped[str] = mapped_column(String(256), nullable=False)
     role: Mapped[UserRole] = mapped_column(_enum(UserRole, "kb_user_role"), default=UserRole.contributor)
     active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    #: Content languages whose texts this user may review and merge without
+    #: the reviewer role (only proposals that change nothing but those texts).
+    review_languages: Mapped[list[str]] = mapped_column(JsonType, default=list, nullable=False)
 
 
 class Revision(Base):

@@ -52,10 +52,12 @@ function proposal(meaning: string, state?: string) {
   };
 }
 
+const META = { labels: [], licenses: ["unknown"], languages: ["cs", "en"], primary_language: "cs", attribution: "", reference: { kanjidic: false, words: false } };
+
 /** A server that answers with whatever was saved last. */
 function serve(meaning: string, state?: string) {
   let current = meaning;
-  api.get.mockImplementation(() => Promise.resolve(proposal(current, state)));
+  api.get.mockImplementation((path: string) => Promise.resolve(path === "/meta" ? META : proposal(current, state)));
   api.put.mockImplementation((_path: string, body: { data: { meaning: { cs: string } } }) => {
     current = body.data.meaning.cs;
     return Promise.resolve(proposal(current, state));
@@ -79,7 +81,7 @@ function show() {
 
 async function edit(meaning: string) {
   fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
-  fireEvent.change(screen.getByLabelText("Meaning (Czech)"), { target: { value: meaning } });
+  fireEvent.change(await screen.findByLabelText("Meaning (Czech)"), { target: { value: meaning } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
 }
 
@@ -97,7 +99,7 @@ test("a reviewer sees every edit, each one starting from the last", async () => 
   expect(screen.queryByText("první")).not.toBeInTheDocument();
 
   fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
-  expect(screen.getByLabelText("Meaning (Czech)")).toHaveValue("jednička");
+  expect(await screen.findByLabelText("Meaning (Czech)")).toHaveValue("jednička");
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
   await edit("jedinka");
@@ -113,7 +115,7 @@ test("a rejected edit stays in the editor with the reason", async () => {
 
   await edit("jednička");
   expect(await screen.findAllByText("Invalid kanji.")).not.toHaveLength(0);
-  expect(screen.getByLabelText("Meaning (Czech)")).toHaveValue("jednička");
+  expect(await screen.findByLabelText("Meaning (Czech)")).toHaveValue("jednička");
 });
 
 test("an edit of a deleted entry is held for the merge and still shown", async () => {

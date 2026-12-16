@@ -22,14 +22,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from kanjibase.domain.documents import EntityType
+from kanjibase.domain.documents import CONTENT_TYPES, EntityType
 from kanjibase.domain.state import ContentState, Item
 from kanjibase.generators.json_deck import app_library_document
 from kanjibase.generators.material import Format, GenerateOptions, Selection, build_material
 
 from app.services.library_sync import KanjiBaseClient, LibrarySyncError
 
-_TYPES = {entity_type.value for entity_type in EntityType}
+_TYPES = {entity_type.value for entity_type in CONTENT_TYPES}
 
 
 def state_from_export(export: dict[str, Any]) -> ContentState:
@@ -104,7 +104,7 @@ class LatestKanjiBaseClient(KanjiBaseClient):
             max_significance=9,
         )
         try:
-            material = build_material(state, options)
+            material = build_material(state, options, every_language=True)
         except ValueError as exc:
             raise LibrarySyncError(f"KanjiBase course {collection_id}: {exc}") from exc
         return app_library_document(material, collection, release=await self._release_at(head), revision_id=head)

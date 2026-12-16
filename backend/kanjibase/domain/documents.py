@@ -23,6 +23,12 @@ class EntityType(str, enum.Enum):
     vocab = "vocab"
     collection = "collection"
     asset = "asset"
+    #: One entry's text in one language (see :mod:`kanjibase.domain.translations`).
+    translation = "translation"
+
+
+#: The entries themselves: what is listed, searched, checked and generated.
+CONTENT_TYPES: tuple[EntityType, ...] = (EntityType.kanji, EntityType.vocab, EntityType.collection, EntityType.asset)
 
 
 #: ``raberu`` values the old sheets accepted, plus room for more later.
@@ -55,6 +61,11 @@ class _Doc(BaseModel):
 
 def _clean_tags(value: list[str]) -> list[str]:
     return normalise_tags(value)
+
+
+def _drop_empty(value: Meanings) -> Meanings:
+    """An empty meaning is no meaning: the language is left out."""
+    return {lang: text for lang, text in value.items() if text}
 
 
 class TextFormat(str, enum.Enum):
@@ -108,6 +119,7 @@ class KanjiDoc(_Doc):
     tags: list[str] = Field(default_factory=list)
 
     clean_tags = field_validator("tags")(_clean_tags)
+    drop_empty = field_validator("meaning")(_drop_empty)
 
     @field_validator("onyomi", "kunyomi", mode="before")
     @classmethod
@@ -148,6 +160,7 @@ class VocabDoc(_Doc):
     tags: list[str] = Field(default_factory=list)
 
     clean_tags = field_validator("tags")(_clean_tags)
+    drop_empty = field_validator("meaning")(_drop_empty)
 
     @model_validator(mode="after")
     def _anchor_needs_no_kanji(self) -> VocabDoc:
@@ -223,11 +236,57 @@ class AssetDoc(_Doc):
     links: list[AssetLink] = Field(default_factory=list)
 
 
+class NoteText(_Doc):
+    label: str = ""
+    text: str = ""
+
+
+class ExampleText(_Doc):
+    #: The Japanese sentence it translates.
+    text: str
+    translation: str
+
+
+class LessonText(_Doc):
+    key: str
+    name: str
+
+
+class TranslationDoc(_Doc):
+    """One entry's text in one language."""
+
+    target_type: Literal["kanji", "vocab", "collection", "asset"]
+    target_id: NonEmpty
+    lang: NonEmpty
+    #: Kanji and words.
+    meaning: str = ""
+    #: Kanji and words: by position, as the entry lists its notes.
+    notes: list[NoteText] = Field(default_factory=list)
+    #: Words: each example sentence with its translation. Matched to the
+    #: entry's examples by sentence, so reordering keeps them together.
+    examples: list[ExampleText] = Field(default_factory=list)
+    #: Collections and assets.
+    description: str = ""
+    #: Collections.
+    name: str = ""
+    #: Collections: lesson names, matched to the lessons by key.
+    lessons: list[LessonText] = Field(default_factory=list)
+    #: Assets.
+    title: str = ""
+    attribution: str = ""
+    #: Digest of the entry as it was when this text was last written or
+    #: confirmed (:func:`kanjibase.domain.translations.source_digest`); set by
+    #: the server. A different digest now means the entry changed since:
+    #: the text may be outdated.
+    source: str = ""
+
+
 DOCUMENT_TYPES: dict[EntityType, type[_Doc]] = {
     EntityType.kanji: KanjiDoc,
     EntityType.vocab: VocabDoc,
     EntityType.collection: CollectionDoc,
     EntityType.asset: AssetDoc,
+    EntityType.translation: TranslationDoc,
 }
 
 
@@ -248,6 +307,9 @@ def entity_key(entity_type: EntityType | str, data: dict[str, Any]) -> str:
             return data["name"]
         case EntityType.asset:
             return data["title"]
+        case EntityType.translation:
+            text = data.get("meaning") or data.get("name") or data.get("title") or data["target_id"]
+            return f"{data['lang']}: {text}"
 
 
 def word_home(data: dict[str, Any]) -> str | None:

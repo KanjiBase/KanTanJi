@@ -53,6 +53,9 @@ mobile API alone):
 | `KANJIBASE_PUBLISH_FILE_TIMEOUT_SECONDS` | `900` | time limit per file |
 | `KANJIBASE_PUBLISH_RETRY_MINUTES` | `60` | how long after a build its failed files are tried again |
 | `KANJIBASE_PUBLISH_FILE_MEMORY_MB` | `2560` | memory limit per file (Linux); keep it under the container's |
+| `KANJIBASE_PUBLISH_MIN_COVERAGE` | `80` | percent of an ordering's kanji and words that need a meaning in a language before it is published in that language |
+| `KANJIBASE_PRIMARY_LANGUAGE` | `cs` | language every entry needs a meaning in; sheets are written in it |
+| `KANJIBASE_LANGUAGES` | `["cs","en","hr"]` | content languages (JSON list), offered by the editors in this order; must contain the primary one |
 
 The container entrypoint migrates only the enabled parts (`alembic upgrade head`
 for the app, `alembic -n kanjibase upgrade head` for the data server).
@@ -96,11 +99,54 @@ All data-server settings use the `KANJIBASE_` prefix; see `backend/kanjibase/cor
   Releases tag a revision, and the download catalogue serves the latest release.
 * **Conflicts work like a three-way merge.** A proposal remembers what it was
   based on. If someone else merged changes to *other* fields of the same entry
-  in the meantime, the proposal is rebased automatically. If both changed the
-  same field, the reviewer picks which value wins.
+  in the meantime, the proposal is rebased automatically. Meanings merge per
+  language: a Czech and an English edit of the same kanji both go in. If both
+  changed the same field (or the same language), the reviewer picks which value wins.
+* **Texts are stored per language.** An entry's own row holds what does not
+  depend on language (characters, readings, structure); its text in each
+  language (meaning, example translations, notes, names) is a *translation*
+  entity of its own, with its own history. The API, checks and generators see
+  the entry composed of both (`kanjibase/domain/translations.py`), so the
+  format clients read is unchanged.
+* **Filling gaps per language.** An entry exists in a language only once its
+  essential text is there (a kanji's or word's meaning, an ordering's name, a
+  file's title). The **Translations** page (`/db/translations`) shows how
+  complete each language is (all entries, or one ordering) and lists entries
+  whose text in the chosen language is *missing* (another language has text for
+  a part this one lacks; no language is the reference), *outdated* (the entry's
+  Japanese side — word, readings, example sentences, notes, lessons — changed
+  after the text was written), or has *left-over* texts (an example sentence
+  the entry no longer has). Anyone can type the missing texts, no account
+  needed; they go out as one proposal of `entity_type: "translation"` changes,
+  one per entry and language. Ticking "still correct" re-confirms an outdated
+  text. API: `GET /translations/coverage`, `GET /translations/gaps?lang=…`,
+  `GET /translations/entries/{id}`.
+* **Reviewers per language.** An admin can give a contributor review languages
+  (People page, or `PATCH /users/{id}` with `review_languages`). They may merge,
+  reject or send back proposals that change nothing but texts in those languages
+  — translation changes, or entry edits that only touch those meanings. Anything
+  else still needs a reviewer.
 * **Mirror to git.** `python -m kanjibase.cli export ./mirror` writes one JSON
   file per entry, which gives diff-friendly backups to commit on a schedule.
-  `GET /db/api/v1/export` returns the same data as a single document.
+  Entries hold their primary-language text; every stored translation (notes,
+  examples, names in each language) is written to `translation/` as well.
+  `GET /db/api/v1/export` returns the same data as a single document, with the
+  translations under `translation`.
+
+### Moving older data to per-language storage
+
+Entries written before texts were stored per language still hold their text
+in their own row. They read the same and are split by their next merged edit;
+to split all of them at once (one revision, no content change):
+
+```bash
+python -m kanjibase.cli split-translations --dry-run   # report: counts per type and language, entries it would not split
+python -m kanjibase.cli split-translations             # do it
+```
+
+An entry the split would change (for example an invalid document) is listed and
+left alone: fix it through a proposal and run the command again. Running it
+twice does nothing. Take a backup first, and try it on a copy of the live database.
 
 ## Input: sheets
 
@@ -262,6 +308,15 @@ The packs are built by `backend/kanjibase/generators/`:
 
 ### Options
 
+* language (`language`, one of `KANJIBASE_LANGUAGES`). A pack is in one
+  language only: a kanji or word without a meaning in it is left out, an ordering
+  without a name in it has no pack, and a note, example translation, section
+  name or radical meaning missing in it is left out rather than taken from
+  another language. The fixed texts (headings, word labels, Anki instructions)
+  and radical meanings exist for every configured language
+  (`generators/kanji_page.py`, `generators/sheet.py`,
+  `kanjibase/data/i18n/generators.json`, `kanjibase/data/radicals/`). The mobile
+  app's library is the exception: it carries every language;
 * furigana shown, hidden or left out;
 * word importance cut-off;
 * kana words (`kana`): `anchored` lists them under their anchor kanji and leaves
@@ -292,11 +347,21 @@ Every published ordering and section is built ahead of time and served from
 permanent links, without an account. Asking for a link never starts a build:
 
 ```
-/db/data/{ordering}/{format}                  whole ordering
-/db/data/{ordering}/{section}/{format}        one section
-/db/data/{ordering}/{section}/html/{kanji}    one kanji's page
-/db/data/{ordering}/html/{kanji}              the same, whole ordering
+/db/data/{language}/{ordering}/{format}                  whole ordering
+/db/data/{language}/{ordering}/{section}/{format}        one section
+/db/data/{language}/{ordering}/{section}/html/{kanji}    one kanji's page
+/db/data/{language}/{ordering}/html/{kanji}              the same, whole ordering
 ```
+
+Each ordering is published separately in every configured language (`cs`, `en`,
+`hr`, …), with the same slugs, and the files hold only that language's texts
+(see "Options" above). An ordering is published in a language once it has a name
+there and at least `KANJIBASE_PUBLISH_MIN_COVERAGE` percent of its kanji and words
+have a meaning in it; a section needs a name too. Below that the Downloads page
+shows how far the ordering is and links to the Translations page, and reviewers
+see every ordering a language still lacks, and why, in the generation panel
+(`GET /publishing` → `current.coverage`). `GET /catalog?language=hr` lists the
+orderings in one language.
 
 | Format | File |
 |---|---|
@@ -388,9 +453,38 @@ older id-less deck format, for anything that imports deck files.
 
 ```bash
 cd backend && .venv/Scripts/python -m pytest              # SQLite by default (data server + combined server)
-KANJIBASE_TEST_DATABASE_URL=postgresql+asyncpg://... pytest # against Postgres (schema kb is recreated)
+python -m pytest --cov                                      # with coverage; fails below the floor in pyproject.toml
+KANJIBASE_TEST_DATABASE_URL=postgresql+asyncpg://... pytest # against Postgres (schema kb built once, emptied per test)
+KB_UPDATE_SNAPSHOTS=1 python -m pytest tests/kanjibase/contract  # rewrite contract snapshots after an intended change
 cd kanjibase/web && npm test && npm run typecheck
 ```
+
+A throwaway Postgres for the second line:
+`docker run -d --rm --name kb-test-pg -e POSTGRES_PASSWORD=kbtest -e POSTGRES_DB=kb_test -p 127.0.0.1:55432:5432 postgres:16-alpine`
+with `KANJIBASE_TEST_DATABASE_URL=postgresql+asyncpg://postgres:kbtest@127.0.0.1:55432/kb_test`.
+
+CI (`.github/workflows/ci.yml`) runs the backend suite on SQLite with coverage and
+on Postgres, plus the web typecheck and vitest, on every push and pull request.
+
+### Contract tests
+
+`backend/tests/kanjibase/contract/` tests the API only through HTTP, never by
+importing `kanjibase`, so they keep passing while the code behind the API is
+reorganised and fail when what a client sees changes:
+
+* `routes.py` lists every route with who may call it; `test_route_inventory`
+  fails on a route that is not listed, `test_permissions` calls each route as
+  nobody, a guest, a contributor, a reviewer and an admin;
+* `test_*_contract.py` pin status codes, response shapes and behaviour per area;
+* `snapshots/openapi.json` pins the request schemas of every route;
+* `snapshots/{export,catalog,app-library,mobile-decks}.json` pin, byte for byte,
+  what KanTanJi's library sync and other consumers read (ids and times replaced
+  by readable placeholders).
+
+A snapshot diff is either a regression or an intended change; in the second
+case rerun with `KB_UPDATE_SNAPSHOTS=1`, review the diff and commit it with the
+change. A change to the export/catalog snapshots is a change to KanTanJi's
+input: update `app/services/library_sync.py` and `library_sync_test.py` too.
 
 The backend tests cover:
 
@@ -402,4 +496,5 @@ The backend tests cover:
 * imports and re-imports;
 * autofix and suppression;
 * generators, including importing the `.apkg` back into Anki;
-* migration drift.
+* migration drift;
+* the HTTP contract of every route (see above).
