@@ -26,7 +26,7 @@ from kanjibase.generators.json_deck import app_library_document, deck_document
 from kanjibase.generators.material import Format, GenerateOptions, Selection, build_material
 from kanjibase.services.generation import EXTENSIONS, GenerationService, job_out, run_job, state_for
 from kanjibase.services.limits import BuildBudget, pack_kanji_limit
-from kanjibase.services.publishing import coverage_percent, downloads_of
+from kanjibase.services.publishing import coverage_percent, downloads_of, ordering_language
 from kanjibase.services.storage import LocalStorage
 
 router = APIRouter(tags=["generate"])
@@ -154,7 +154,7 @@ async def download(job_id: str, jobs: JobRepositoryDep, content: ContentReposito
 
 # -- catalogue --------------------------------------------------------------
 def _catalogue_entries(
-    state, primary_state, manifest: dict[str, Any], language: str, downloads_root: str
+    state, primary_state, manifest: dict[str, Any], language: str, primary_language: str, downloads_root: str
 ) -> list[dict[str, Any]]:
     """The published orderings in ``language``, with links to the files that are ready.
 
@@ -162,11 +162,11 @@ def _catalogue_entries(
     learner sees what is coming and a translator what is missing. Names it has
     no text for are ``None``; ``primary_name`` says which ordering it is.
     """
-    built = {o["id"]: o for o in manifest.get("orderings", []) if o.get("language") == language}
+    orderings = [(ordering_language(o, primary_language), o) for o in manifest.get("orderings", [])]
+    built = {o["id"]: o for lang, o in orderings if lang == language}
     languages_of: dict[str, list[str]] = {}
-    for o in manifest.get("orderings", []):
-        if o.get("language"):
-            languages_of.setdefault(o["id"], []).append(o["language"])
+    for lang, o in orderings:
+        languages_of.setdefault(o["id"], []).append(lang)
     out = []
     for collection in sorted(state.collections, key=lambda c: (c.data.get("name") or "", c.id)):
         if not collection.data.get("published", True):
@@ -230,7 +230,7 @@ async def catalog(
         #: Percent an ordering needs in a language before it is published in it.
         "threshold": settings.publish_min_coverage,
         "collections": (
-            _catalogue_entries(state, primary_state, manifest, language, settings.downloads_root)
+            _catalogue_entries(state, primary_state, manifest, language, settings.primary_language, settings.downloads_root)
             if state
             else []
         ),

@@ -25,7 +25,7 @@ from kanjibase.core.config import Settings
 from kanjibase.core.errors import NotFound
 from kanjibase.generators.kanji_page import page_name
 from kanjibase.services.publish_file import DEFAULT_PAGE_POLICY, HTML_MIME
-from kanjibase.services.publishing import published_root
+from kanjibase.services.publishing import ordering_language, published_root
 
 router = APIRouter(tags=["downloads"])
 
@@ -47,10 +47,17 @@ def _moved(settings: Settings, ordering: str, rest: list[str]) -> RedirectRespon
     return RedirectResponse(f"{settings.downloads_root}/{path}", status_code=301)
 
 
-def _locate(manifest: dict[str, Any], language: str, ordering: str, parts: list[str]) -> dict[str, Any] | None:
+def _locate(
+    manifest: dict[str, Any], primary: str, language: str, ordering: str, parts: list[str]
+) -> dict[str, Any] | None:
     """The file a link points to, looked up in the manifest and never on disk."""
     node = next(
-        (o for o in manifest.get("orderings", []) if o.get("language") == language and o["slug"] == ordering), None
+        (
+            o
+            for o in manifest.get("orderings", [])
+            if ordering_language(o, primary) == language and o["slug"] == ordering
+        ),
+        None,
     )
     if node is None or not parts:
         return None
@@ -88,17 +95,21 @@ async def published_file(
         return _preparing()
     if language not in settings.languages:
         rest = [ordering, *path.split("/")] if path else [ordering]
-        if _locate(publication.manifest, settings.primary_language, language, rest) is None:
+        if _locate(publication.manifest, settings.primary_language, settings.primary_language, language, rest) is None:
             raise NotFound("No such download.")
         return _moved(settings, language, rest)
-    found = _locate(publication.manifest, language, ordering, path.split("/") if path else [])
+    found = _locate(publication.manifest, settings.primary_language, language, ordering, path.split("/") if path else [])
     if found is None:
         raise NotFound("No such download.")
     file = published_root(settings) / found["path"]
     if not file.exists():
         # Swapped away under this request, or lost: the last publication may still have it.
         previous = await publications.previous()
-        found = _locate(previous.manifest, language, ordering, path.split("/") if path else []) if previous else None
+        found = (
+            _locate(previous.manifest, settings.primary_language, language, ordering, path.split("/") if path else [])
+            if previous
+            else None
+        )
         file = published_root(settings) / found["path"] if found else file
         if found is None or not file.exists():
             return _preparing()  # the volume was lost; the publisher is on it

@@ -127,3 +127,27 @@ async def test_links_from_before_languages_move_to_the_primary_language(client, 
         moved = await client.get(f"http://test/data/{old}")
         assert moved.status_code == 301 and moved.headers["location"] == f"/data/{new}", (old, moved.headers)
         assert (await client.get(f"http://test{moved.headers['location']}")).status_code == 200
+
+
+async def test_a_publication_from_before_languages_serves_the_primary_language(client, reviewer_headers, settings, monkeypatch):
+    """Until the first build after an upgrade swaps in, the live publication
+    is one whose orderings have no language: it holds the primary language's files."""
+    from sqlalchemy import select
+
+    from kanjibase.db.models import Publication
+    from kanjibase.db.session import session_scope
+
+    stub_slow_generators(monkeypatch)
+    await course(client, reviewer_headers)
+    await publish_once(settings)
+    async with session_scope() as session:
+        publication = (await session.execute(select(Publication))).scalar_one()
+        orderings = [{k: v for k, v in o.items() if k != "language"} for o in publication.manifest["orderings"] if o["language"] == "cs"]
+        publication.manifest = {**publication.manifest, "orderings": orderings}
+
+    assert (await client.get(f"{DATA}/cs/japonsky-kurz/anki")).status_code == 200
+    moved = await client.get(f"{DATA}/japonsky-kurz/anki")
+    assert moved.status_code == 301 and moved.headers["location"] == "/data/cs/japonsky-kurz/anki"
+    assert (await client.get(f"{DATA}/hr/japonsky-kurz/anki")).status_code == 404
+    catalogue = (await client.get("/catalog")).json()
+    assert catalogue["collections"][0]["downloads"]["anki"]["url"] == "/data/cs/japonsky-kurz/anki"

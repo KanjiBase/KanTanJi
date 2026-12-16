@@ -699,6 +699,12 @@ async def publishing_status(session: AsyncSession, settings: Settings, *, detail
     return out
 
 
+def ordering_language(ordering: dict[str, Any], primary: str) -> str:
+    """The language a manifest ordering was built in. One published before
+    downloads had languages has none recorded: it was built in the primary one."""
+    return ordering.get("language") or primary
+
+
 def downloads_of(node: dict[str, Any], base: str) -> dict[str, dict[str, Any]]:
     """Format -> public path and size, for a manifest ordering or section."""
     return {
