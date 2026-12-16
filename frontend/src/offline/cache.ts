@@ -19,9 +19,26 @@ export const CHESTS_KEY = 'garden/chests';
 export const CARDS_KEY = 'cards/collection';
 export const HOMEWORK_KEY = 'homework/assignments';
 export const TESTS_KEY = 'homework/tests';
+const MY_STATS_PREFIX = 'stats/me/';
+/** The deck part of a *My progress* key when the view covers every deck. */
+const ALL_DECKS = '*';
 
 export function deckKey(deckId: string): string {
   return `${DECK_PREFIX}${deckId}`;
+}
+
+/** One view of *My progress*: a period (0 = all time), across every deck or within one. */
+export function myStatsKey(days: number, deckId?: string | null): string {
+  return `${MY_STATS_PREFIX}${days}/${deckId || ALL_DECKS}`;
+}
+
+/** Drop the saved *My progress* views of decks that are no longer in your list. */
+export async function pruneMyStats(keepDecks: Set<string>): Promise<void> {
+  for (const { key } of await storage.entries(MY_STATS_PREFIX)) {
+    const view = key.slice(MY_STATS_PREFIX.length);
+    const deck = view.slice(view.indexOf('/') + 1);
+    if (deck !== ALL_DECKS && !keepDecks.has(deck)) await storage.remove(key);
+  }
 }
 
 export type Shop = { plants: Plant[]; rules: GardenRules | null };

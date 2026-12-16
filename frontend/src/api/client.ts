@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config/env';
+import { describeIssues, englishTranslate, type Translate } from '../lib/apiErrors';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -40,24 +41,39 @@ export function setNetworkReporter(reporter: NetworkReporter | null): void {
   networkReporter = reporter;
 }
 
+/**
+ * The i18n provider registers its translate function here, so the messages
+ * this module writes itself, and a 422's problems (`lib/apiErrors.ts`), come
+ * out in the app's language. English until then.
+ */
+let translate: Translate = englishTranslate;
+
+export function setErrorTranslator(next: Translate | null): void {
+  translate = next ?? englishTranslate;
+}
+
 type RequestOptions = {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   signal?: AbortSignal;
 };
 
+/**
+ * What went wrong, for the user. Our own refusals arrive as one sentence; a
+ * request that does not fit its schema (422) as a list of problems, worded
+ * by `describeIssues`.
+ */
 async function extractErrorMessage(response: Response): Promise<string> {
   try {
     const payload = await response.json();
     const detail = payload?.detail;
     if (typeof detail === 'string') return detail;
-    if (Array.isArray(detail) && detail.length > 0) {
-      return detail.map((item: any) => item?.msg ?? String(item)).join(', ');
-    }
+    const described = describeIssues(detail, translate);
+    if (described) return described;
   } catch {
     // fall through to the generic message
   }
-  return `Request failed with status ${response.status}.`;
+  return translate('errors.status', { status: response.status });
 }
 
 async function send(
@@ -85,7 +101,7 @@ async function send(
     // reported as a connectivity problem.
     if ((error as Error)?.name === 'AbortError') throw error;
     networkReporter?.onNetworkFailure();
-    throw new ApiError(`Cannot reach the server at ${API_BASE_URL}.`, 0);
+    throw new ApiError(translate('errors.unreachable', { url: API_BASE_URL }), 0);
   }
 
   // We got an HTTP response, so the backend is reachable even if it said no.

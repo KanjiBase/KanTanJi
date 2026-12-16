@@ -12,6 +12,10 @@ matches the whole answer or it does not, so it earns full credit or nothing.
 Patterns are written by teachers but run on the server whenever a paper is
 handed in, so they go through the ``regex`` package with a timeout: Python's
 own ``re`` cannot be interrupted, and one ``(a|aa)+$`` would stall the server.
+
+A generated exercise can have more than one right answer too: a word written
+the same as another in the deck (十分: じゅっぷん and じゅうぶん) is right read
+either way (:func:`word_readings`).
 """
 
 from __future__ import annotations
@@ -20,12 +24,19 @@ import logging
 import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Literal
+from typing import Callable, Iterable, Literal
 
 import regex
 
+from app.models.deck import VocabItem
 from app.services.generators.base import FULL_CREDIT, credit_for
-from app.services.kana import DiffCell, diff_readings, normalise_reading, optional_forms
+from app.services.kana import (
+    DiffCell,
+    diff_readings,
+    is_typable_reading,
+    normalise_reading,
+    optional_forms,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -195,6 +206,83 @@ def reading_answers(reading: str) -> tuple[str, list[AcceptedAnswer]]:
 
 
 def grade_reading(typed: str, reading: str) -> TypedGrade:
-    """The word → reading exercise's grading of one typed answer."""
+    """One typed answer graded against a single reading."""
     model, accepted = reading_answers(reading)
     return grade_typed(typed, model, accepted=accepted)
+
+
+# -- a word written the same as another -----------------------------------------
+@dataclass(frozen=True)
+class WordReading:
+    """One way a written word is read, and what it means read that way.
+
+    十分 is two words: じゅっぷん, "ten minutes", and じゅうぶん, "enough". The
+    word → reading exercise shows only 十分, so either reading is right.
+    """
+
+    #: As the deck has it, optional part and all: ``(お)みず``.
+    reading: str
+    meaning: str
+
+    @property
+    def forms(self) -> list[str]:
+        """The ways it is typed: ``(お)みず`` both with the お and without."""
+        return optional_forms(self.reading)
+
+
+def word_readings(
+    prompt: VocabItem,
+    vocab: Iterable[VocabItem],
+    meaning: Callable[[VocabItem], str],
+) -> list[WordReading]:
+    """Every way the deck reads the word asked about.
+
+    Its own reading first, then that of each other entry written the same, in
+    deck order. The whole deck counts, not only the lessons being practised:
+    じゅうぶん is a right reading of 十分 whichever lesson teaches it. Only
+    readings a learner can type count, as for the word asked, and each once:
+    the same word listed under each of its kanji is one reading.
+
+    Mirrored by ``wordReadings`` in ``frontend/src/offline/readings.ts``.
+    """
+    readings = [WordReading(prompt.reading, meaning(prompt))]
+    seen = {normalise_reading(form) for form in optional_forms(prompt.reading)}
+    for item in vocab:
+        if item.surface != prompt.surface or not is_typable_reading(item.reading):
+            continue
+        forms = {normalise_reading(form) for form in optional_forms(item.reading)}
+        if forms <= seen:
+            continue
+        seen |= forms
+        readings.append(WordReading(item.reading, meaning(item)))
+    return readings
+
+
+def word_reading_answers(readings: list[WordReading]) -> tuple[str, list[AcceptedAnswer]]:
+    """The model answer and what else is right, over every reading of a word.
+
+    The model is the first reading's full form. Then its form without the
+    optional part, then each further reading's forms, in that order: when two
+    are equally near a wrong answer, the earlier one is shown.
+    """
+    model, *shorter = readings[0].forms
+    forms = [*shorter, *(form for reading in readings[1:] for form in reading.forms)]
+    unique = [form for form in dict.fromkeys(forms) if form != model]
+    return model, [AcceptedAnswer(text=form) for form in unique]
+
+
+def grade_word_reading(typed: str, readings: list[WordReading]) -> TypedGrade:
+    """The word → reading exercise's grading of one typed answer: right in
+    any of the word's readings, and compared with the nearest one."""
+    model, accepted = word_reading_answers(readings)
+    return grade_typed(typed, model, accepted=accepted)
+
+
+def readings_shown(readings: list[WordReading], compared_with: str | None) -> list[WordReading]:
+    """The readings in the order shown once answered: the one the answer was
+    compared with first, so its meaning goes with the diff, then the others."""
+    target = normalise_reading(compared_with or "")
+    for index, reading in enumerate(readings):
+        if any(normalise_reading(form) == target for form in reading.forms):
+            return [reading, *readings[:index], *readings[index + 1 :]]
+    return list(readings)

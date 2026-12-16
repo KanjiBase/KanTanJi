@@ -65,6 +65,9 @@ class PracticeFinished(_Operation):
     #: The language the meanings were shown in (word <-> meaning). Omitted by
     #: older clients, which means the library's primary language.
     meaning_language: str | None = Field(default=None, max_length=8)
+    #: Meaning → word, written, with kanji asked for: a word written with kanji
+    #: counted only typed with them. Omitted by older clients: kana is enough.
+    require_kanji: bool = False
     answers: list[PracticeAnswer] = Field(min_length=1, max_length=100)
     #: The device's offset from UTC when it finished, in minutes (+60 for
     #: Prague in winter), so the streak counts the learner's own day. Omitted

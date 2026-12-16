@@ -24,7 +24,7 @@ from app.models.deck import Deck, RubySegment, VocabItem
 from app.services.kana import DiffCell
 
 if TYPE_CHECKING:  # answer_matching imports this module
-    from app.services.answer_matching import AcceptedAnswer
+    from app.services.answer_matching import AcceptedAnswer, WordReading
 
 AnswerType = Literal["choice", "text"]
 
@@ -50,6 +50,9 @@ class QuestionOption:
     #: Furigana for an option that is a Japanese word (meaning → word), shown
     #: once the question has been answered.
     segments: list[RubySegment] | None = None
+    #: A teacher's test: why this option is wrong. Server-side only until the
+    #: paper is in (``OptionPublic`` has no such field).
+    note: str = ""
 
 
 @dataclass
@@ -79,6 +82,10 @@ class GeneratedQuestion:
     #: How the answer is typed: ``kana`` turns romaji into kana as you type;
     #: ``text`` is a plain box, for answers in Latin letters.
     typed_input: Literal["kana", "text"] = "kana"
+    #: Word → reading, for a word written the same as another in the deck:
+    #: every reading, the word's own first (十分: じゅっぷん, じゅうぶん). All
+    #: are right, and all are shown once it is answered. Empty otherwise.
+    readings: list[WordReading] = field(default_factory=list)
 
     #: What the question is worth. Generated exercises use 1; a teacher can
     #: weight the questions in a hand-written test.
@@ -128,6 +135,9 @@ class GeneratorContext:
     language: str | None = None
     #: Only words with at least one of these tags (``None`` = any word).
     labels: list[str] | None = None
+    #: Meaning → word, written: a word written with kanji must be typed with
+    #: them (its reading no longer counts). Words without kanji are unaffected.
+    require_kanji: bool = False
 
 
 @runtime_checkable

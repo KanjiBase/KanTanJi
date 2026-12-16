@@ -3,7 +3,7 @@
 Pure functions, so the classifier can be tested on its own and the demo seed
 can run the very same rules over made-up answers.
 
-**Typed answers** (word → reading, *Write the word*, a test's typed question)
+**Typed answers** (*Type the reading*, *Type the word*, a test's typed question)
 are lined up against the form the grader compared them with, using the same
 ``diff_readings`` alignment the answer screen draws. Each wrong cell is then
 read for what went wrong:

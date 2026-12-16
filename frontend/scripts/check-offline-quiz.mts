@@ -347,6 +347,83 @@ async function main(): Promise<void> {
     check(true, 'no one-kana word in this deck to test the empty answer on');
   }
 
+  // A word written the same as another entry (十分: じゅっぷん, じゅうぶん). Word →
+  // reading shows only the word, so each is right read the other way too, and
+  // the result names both readings, the one compared with first.
+  const sameSurface = new Map<string, VocabItem[]>();
+  for (const item of deck.entries.flatMap((entry) => entry.vocab)) {
+    if (!/[一-鿿]/.test(item.surface) || !/^[ぁ-ゖー]+$/.test(item.reading) || !item.imi) continue;
+    sameSurface.set(item.surface, [...(sameSurface.get(item.surface) ?? []), item]);
+  }
+  const homographs = [...sameSurface.values()].filter(
+    (items) => new Set(items.map((item) => item.reading)).size > 1,
+  );
+  const pair = homographs.find((items) => items[0].surface === '十分') ?? homographs[0];
+  if (pair) {
+    const [one] = pair;
+    const two = pair.find((item) => item.reading !== one.reading)!;
+    const both: DeckDetail = { ...deck, entries: [{ ...deck.entries[0], vocab: [one, two] }] };
+    const asked = buildOfflineSession(both, 'tango_to_reading', 2, 4);
+    let right = 0;
+    let named = 0;
+    for (const question of asked.questions) {
+      const own = question.prompt.vocab_id === one.id ? one : two;
+      const other = own === one ? two : one;
+      const result = gradeOffline(asked.id, question.id, { text: other.reading });
+      if (result.score === 1 && result.expected_text === other.reading) right += 1;
+      const readings = result.readings ?? [];
+      if (
+        readings.length === 2 &&
+        readings[0].reading === other.reading &&
+        readings[0].meaning === other.imi &&
+        readings[1].reading === own.reading
+      ) {
+        named += 1;
+      }
+    }
+    check(
+      right === 2,
+      `${one.surface}: ${one.reading} and ${two.reading} are each right for the other (${right}/2)`,
+    );
+    check(named === 2, 'the result names both readings, the one compared with first, with its meaning');
+    const alone = buildOfflineSession(
+      { ...deck, entries: [{ ...deck.entries[0], vocab: [one] }] },
+      'tango_to_reading',
+      1,
+      4,
+    );
+    const single = gradeOffline(alone.id, alone.questions[0].id, { text: 'ぬ' });
+    check(!single.readings, 'a word with one reading in the deck lists none');
+
+    // Multiple choice: the other word written the same is never a wrong option
+    // (its meaning would be right too), for every such word in the deck.
+    const allWords = deck.entries.flatMap((entry) => entry.vocab).filter((item) => item.imi && item.surface);
+    let clean = 0;
+    for (const items of homographs) {
+      for (const prompt of items) {
+        const picked = pickDistractors(prompt, allWords, 3, (item) => item.imi);
+        const answers = items.map((item) => item.imi);
+        if (
+          picked.every(
+            (item) =>
+              item.surface !== prompt.surface &&
+              answers.every((answer) => !meaningsTooClose(item.imi, answer)),
+          )
+        ) {
+          clean += 1;
+        }
+      }
+    }
+    const askedWords = homographs.reduce((total, items) => total + items.length, 0);
+    check(
+      clean === askedWords,
+      `multiple choice never offers the other word written the same (${clean}/${askedWords}: ` +
+        `${homographs.map((items) => items[0].surface).join(', ')})`,
+    );
+  } else {
+    check(true, 'no word written the same as another in this deck');
+  }
+
   // ------------------------------------------------------ meaning -> word --
   console.log('\n--- imi_to_tango ---');
   const words = buildOfflineSession(deck, 'imi_to_tango', 10, 4);
@@ -442,6 +519,41 @@ async function main(): Promise<void> {
       (writtenOp?.answers ?? []).every((answer: any) => typeof answer.text === 'string'),
     'each answer is sent as typed',
   );
+  check(!('require_kanji' in (writtenOp ?? {})), 'a session that takes kana is sent without require_kanji');
+
+  // ----------------------------------- meaning -> word, written, kanji asked --
+  console.log('\n--- imi_to_reading, kanji required ---');
+  const strict = buildOfflineSession(deck, 'imi_to_reading', 24, 4, { requireKanji: true });
+  const strictCredits = strict.questions.map((question, index) => {
+    const item = byVocab.get(question.prompt.vocab_id)!;
+    const reading = optionalForms(item.reading)[0];
+    const surface = optionalForms(item.surface)[0];
+    // Every other one by its kanji, the rest by its reading.
+    const result = gradeOffline(strict.id, question.id, { text: index % 2 === 0 ? surface : reading });
+    return { index, kanji: containsKanji(item.surface), credit: result.score, shown: result.expected_text ?? '' };
+  });
+  check(
+    strictCredits.some((c) => c.kanji) &&
+      strictCredits.every((c) => (c.index % 2 === 0 || !c.kanji ? c.credit === 1 : c.credit === 0)),
+    `the kanji are right, the reading of a word with kanji earns nothing (${strictCredits.map((c) => c.credit).join(' ')})`,
+  );
+  check(
+    strictCredits.filter((c) => c.index % 2 === 1 && c.kanji).every((c) => containsKanji(c.shown)),
+    `the answer shown is the word as written, with its kanji (${strictCredits.filter((c) => c.index % 2 === 1 && c.kanji && !containsKanji(c.shown)).map((c) => c.shown).join(', ')})`,
+  );
+  const strictOp = finishedOperation(strict.id) as Record<string, any> | null;
+  check(strictOp?.require_kanji === true, 'the session is sent with require_kanji');
+  // One kanji off is still half; a one-kana reading of a one-kanji word (め for 目) is not.
+  const oneOff = buildOfflineSession(deck, 'imi_to_reading', 500, 4, { requireKanji: true });
+  const long = oneOff.questions.find((q) => {
+    const item = byVocab.get(q.prompt.vocab_id)!;
+    return [...optionalForms(item.surface)[0]].length >= 2 && containsKanji(optionalForms(item.surface)[0].slice(-1));
+  });
+  if (long) {
+    const surface = optionalForms(byVocab.get(long.prompt.vocab_id)!.surface)[0];
+    const typo = surface.slice(0, -1) + (surface.endsWith('日') ? '月' : '日');
+    check(gradeOffline(oneOff.id, long.id, { text: typo }).score === 0.5, `one kanji off is half (${typo} for ${surface})`);
+  }
 
   // ------------------------------------------------- words with no kanji --
   console.log('\n--- words with no kanji ---');
@@ -532,6 +644,15 @@ async function main(): Promise<void> {
   const again = buildOfflineSession(withKana, 'imi_to_reading', 600, 4);
   const terebiAgain = again.questions.find((q) => q.prompt.meaning === 'televize')!;
   check(gradeOffline(again.id, terebiAgain.id, { text: 'テレビ' }).score === 1, 'テレビ typed in katakana is right');
+  // Asking for kanji changes nothing for a word written without them.
+  const kanaStrict = buildOfflineSession(withKana, 'imi_to_reading', 600, 4, { requireKanji: true });
+  const chottoStrict = kanaStrict.questions.find((q) => q.prompt.meaning === 'trochu, chvilku')!;
+  const sukoshiStrict = kanaStrict.questions.find((q) => q.prompt.meaning === 'trochu')!;
+  check(
+    gradeOffline(kanaStrict.id, chottoStrict.id, { text: 'ちょっと' }).score === 1 &&
+      gradeOffline(kanaStrict.id, sukoshiStrict.id, { text: 'ちょっと' }).score === 1,
+    'with kanji asked for, a kana word and its synonym are still right in kana',
+  );
 
   // ------------------------------------------------------------ safety ----
   console.log('\n--- safety ---');

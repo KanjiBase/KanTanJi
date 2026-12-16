@@ -14,6 +14,7 @@ import { TaskGrid, gridItem } from '../components/TaskCard';
 import {
   StudentTestCard,
   TeacherTestCard,
+  attemptsLeft,
   isTestClosed,
   isTestDoneByClass,
 } from '../components/TestCards';
@@ -22,6 +23,7 @@ import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
+import { isPast } from '../lib/when';
 import { cachedAssignments, cachedTests } from '../offline/cache';
 import { pending } from '../offline/outbox';
 import { useNavigation } from '../navigation/NavigationContext';
@@ -34,6 +36,14 @@ import {
   type TestForStudent,
   type TestForTeacher,
 } from '../types';
+
+/**
+ * Homework setting a test whose answers come out on closing: past its
+ * deadline nobody may start it, since the answers are out (the server refuses too).
+ */
+function testHomeworkClosed(item: Assignment): boolean {
+  return item.release?.rule === 'on_close' && isPast(item.due_at);
+}
 
 type Tab = 'homework' | 'tests';
 type Status = 'all' | 'todo' | 'done';
@@ -354,14 +364,30 @@ export default function HomeworkScreen({ tab }: Props) {
                 isTeacher={teacher}
                 queued={queued[item.id] ?? 0}
                 unavailableReason={
-                  !teacher && !isOnline && item.kind === 'test'
-                    ? t('homework.testNeedsConnection')
-                    : null
+                  !teacher && item.kind === 'test' && testHomeworkClosed(item)
+                    ? t('homework.closedForAnswers')
+                    : !teacher && !isOnline && item.kind === 'test'
+                      ? t('homework.testNeedsConnection')
+                      : null
                 }
                 onStart={
-                  teacher || starting || (!isOnline && item.kind === 'test')
+                  teacher ||
+                  starting ||
+                  (!isOnline && item.kind === 'test') ||
+                  (item.kind === 'test' && (testHomeworkClosed(item) || attemptsLeft(item.release) === 0))
                     ? undefined
                     : () => startAssignment(item)
+                }
+                // A test's papers are kept on the server; deck practice keeps none.
+                // Offered once the test's rule lets them out.
+                onResults={
+                  !teacher &&
+                  isOnline &&
+                  item.kind === 'test' &&
+                  item.my_submission &&
+                  item.release?.shown !== false
+                    ? () => navigate('results', { assignmentId: item.id })
+                    : undefined
                 }
                 onEdit={
                   teacher ? () => navigate('homeworkEditor', { assignmentId: item.id }) : undefined
@@ -413,6 +439,7 @@ export default function HomeworkScreen({ tab }: Props) {
                 starting={starting === test.id}
                 busy={starting !== null}
                 onStart={() => startTest(test as TestForStudent)}
+                onResults={isOnline ? () => navigate('results', { testId: test.id }) : undefined}
               />
             ),
           )}

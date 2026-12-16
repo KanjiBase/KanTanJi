@@ -188,6 +188,46 @@ deck_selected_vocab = Table(
     ),
 )
 
+#: A custom deck's own lessons (``deck_lessons`` rows of the custom deck):
+#: which lesson each of its kanji is in. Keyed by the shared kanji row, not a
+#: source's section, because a custom deck merges a kanji taken from several
+#: sources into one entry, and the entry is what sits in a lesson.
+deck_lesson_kanji = Table(
+    "deck_lesson_kanji",
+    Base.metadata,
+    Column("deck_id", Uuid, ForeignKey("decks.id", ondelete="CASCADE"), primary_key=True),
+    Column("kanji_id", Integer, ForeignKey("kanji.id", ondelete="CASCADE"), primary_key=True),
+    Column(
+        "lesson_id",
+        Integer,
+        ForeignKey("deck_lessons.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+)
+
+#: ...and which lesson each of its words without kanji is in: they share one
+#: kana section, so each word names its own, as in a personal deck.
+deck_lesson_vocab = Table(
+    "deck_lesson_vocab",
+    Base.metadata,
+    Column("deck_id", Uuid, ForeignKey("decks.id", ondelete="CASCADE"), primary_key=True),
+    Column(
+        "vocab_item_id",
+        Uuid,
+        ForeignKey("vocab_items.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
+    Column(
+        "lesson_id",
+        Integer,
+        ForeignKey("deck_lessons.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+)
+
 
 class Deck(Base, TimestampMixin):
     __tablename__ = "decks"
@@ -229,14 +269,18 @@ class Deck(Base, TimestampMixin):
 
 
 class DeckLesson(Base):
-    """A lesson of a content deck: a named, ordered section of its kanji.
+    """A lesson of a deck: a named, ordered section of its kanji.
 
     Courses synced from KanjiBase have KanjiBase's lessons; a personal deck may
     be arranged into lessons of its own (a file's ``lesson``, or the deck
-    editor). A custom deck has none. Each kanji belongs to the first lesson that
-    teaches it (``DeckKanji.lesson_id``), which is also how KanjiBase counts. A
-    personal deck's words without kanji each name their lesson
-    (``VocabItem.lesson_id``), since they share one kana section.
+    editor). Each kanji belongs to the first lesson that teaches it
+    (``DeckKanji.lesson_id``), which is also how KanjiBase counts. A personal
+    deck's words without kanji each name their lesson (``VocabItem.lesson_id``),
+    since they share one kana section.
+
+    A custom deck may have lessons of its own too, made in the deck builder. Its
+    sections are its sources' rows, so what is in each lesson is kept apart, in
+    ``deck_lesson_kanji`` and ``deck_lesson_vocab``.
     """
 
     __tablename__ = "deck_lessons"
@@ -444,6 +488,15 @@ class Test(Base, TimestampMixin):
     #: The deadline: after it nobody can start the test. An attempt already
     #: under way may still be handed in. NULL means it never closes.
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: How many times a student may hand it in: on the Tests tab, and in each
+    #: piece of homework that sets it, counted separately. NULL: no limit.
+    max_attempts: Mapped[int | None] = mapped_column(Integer)
+    #: When a student may read their paper back (``app.models.classroom.ResultsShown``):
+    #: ``on_close``, ``after_last_attempt`` or ``after_submit``. Plain text
+    #: rather than a database enum; the API accepts only those three.
+    results_shown: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="on_close", server_default="on_close"
+    )
 
     classrooms: Mapped[list["Classroom"]] = relationship(secondary=test_classrooms)
     questions: Mapped[list["TestQuestion"]] = relationship(
@@ -501,6 +554,9 @@ class TestOption(Base):
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     text: Mapped[str] = mapped_column(Text, nullable=False)
     is_correct: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    #: The teacher's note on why this option is wrong, shown to a student once
+    #: the paper is in. Empty when there is none.
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
 
     question: Mapped[TestQuestion] = relationship(back_populates="options")
 
@@ -528,6 +584,12 @@ class TestSubmission(Base):
     max_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     submitted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    #: The paper as it was sat and marked (``app.services.test_review``), so the
+    #: student can read it back. A copy, not a link: editing a test rewrites its
+    #: questions. Empty for attempts made before it was kept.
+    review: Mapped[list[dict]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
     )
 
     student: Mapped[User] = relationship(lazy="joined")
@@ -629,6 +691,11 @@ class AssignmentSubmission(Base):
     completed_offline: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     #: When the server actually received an offline attempt. Null for online ones.
     synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: Homework that sets a test: the paper as it was sat and marked, like
+    #: ``TestSubmission.review``. Empty for deck homework.
+    review: Mapped[list[dict]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
 
     assignment: Mapped[Assignment] = relationship(back_populates="submissions")
     student: Mapped[User] = relationship(lazy="joined")
@@ -845,6 +912,26 @@ class UserCard(Base):
     first_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
+
+
+class PracticeCardClaim(Base):
+    """How many cards of one kanji a learner has claimed for practising it.
+
+    Practice earns a common card of a kanji for every
+    ``practice_card_answers`` right answers on words written with it
+    (``app.services.practice_cards``). What has been earned is counted from
+    ``answer_events`` whenever it is asked for; this row only remembers how
+    many of those cards were handed out already, so each is claimed once.
+    """
+
+    __tablename__ = "practice_card_claims"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    #: The card (``UserCard.card_id``), ``kanji:一``.
+    card_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    claimed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
 # --------------------------------------------------------------------------

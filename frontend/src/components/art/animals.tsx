@@ -1,5 +1,5 @@
 import React from 'react';
-import { Circle, Ellipse, G, Path } from 'react-native-svg';
+import { Circle, ClipPath, Defs, Ellipse, G, Path, Rect } from 'react-native-svg';
 
 import { ART, BambooLeaf, Culm, GROUND, GroundShadow } from './shared';
 
@@ -176,54 +176,183 @@ export function Frog({ unhappy }: Mood) {
   );
 }
 
-/** 蜻蛉 — a dragonfly. The one thing in the garden that is never on the ground. */
+/**
+ * One dragonfly wing, from its root on the thorax out along `angle` (degrees
+ * clockwise from the right). `side` -1 mirrors it for the left-hand pair, so
+ * the leading edge always faces the head.
+ *
+ * A hind wing is broader at the root than a fore wing; the dark spot near the
+ * tip of the leading edge (the pterostigma) is the detail that says
+ * "dragonfly" rather than "fly".
+ */
+function Wing({
+  x,
+  y,
+  angle,
+  side,
+  length,
+  width,
+  hind = false,
+}: {
+  x: number;
+  y: number;
+  angle: number;
+  side: 1 | -1;
+  length: number;
+  width: number;
+  hind?: boolean;
+}) {
+  const L = length;
+  const w = width;
+  const outline = hind
+    ? `M0 -1.4 C${L * 0.25} ${-w * 1.05} ${L * 0.75} ${-w} ${L} ${-w * 0.3} Q${L + 1.2} ${w * 0.25} ${L - 1.5} ${w * 0.6} C${L * 0.6} ${w * 1.05} ${L * 0.2} ${w * 1.7} 0 2.6 Z`
+    : `M0 -1.2 C${L * 0.3} ${-w * 1.05} ${L * 0.8} ${-w * 1.1} ${L} ${-w * 0.35} Q${L + 1.2} ${w * 0.15} ${L - 1.2} ${w * 0.5} C${L * 0.7} ${w * 0.8} ${L * 0.3} ${w * 0.6} 0 1.2 Z`;
+  return (
+    <G transform={`translate(${x}, ${y}) scale(${side}, 1) rotate(${angle})`}>
+      <Path d={outline} fill={ART.waterPale} opacity={0.6} />
+      <Path
+        d={`M1 -0.4 Q${L * 0.5} ${-w * 0.55} ${L - 2} ${-w * 0.45}`}
+        stroke={ART.waterDeep}
+        strokeWidth={0.5}
+        fill="none"
+        opacity={0.45}
+      />
+      <Path
+        d={`M1 0.4 Q${L * 0.45} ${w * 0.35} ${L - 3} ${w * 0.1}`}
+        stroke={ART.waterDeep}
+        strokeWidth={0.4}
+        fill="none"
+        opacity={0.3}
+      />
+      <Ellipse cx={L - 4} cy={-w * 0.55} rx={1.5} ry={0.55} fill={ART.waterDeep} />
+    </G>
+  );
+}
+
+/**
+ * 蜻蛉 — a dragonfly, seen from above. The one thing in the garden that is
+ * never on the ground.
+ *
+ * The parts in proportion are what make it natural: a head that is nearly all
+ * eye, a stout thorax the four wings grow from, and a long, thin, ringed
+ * abdomen. The first drawing had a kite-shaped abdomen, widest near the tail.
+ * When the garden is neglected the wings sag.
+ */
 export function Dragonfly({ unhappy }: Mood) {
+  const sag = unhappy ? 12 : 0;
   return (
     <>
       {/* Its shadow is small and far below it, which is what sells the hover. */}
       <Ellipse cx={50} cy={GROUND} rx={9} ry={2.5} fill={ART.shadow} opacity={0.14} />
 
       <G transform="translate(0, -6)">
-        {/* Wings: four, paired, almost transparent. */}
-        <Ellipse cx={30} cy={44} rx={20} ry={5} fill={ART.waterPale} opacity={0.65} transform="rotate(-14, 30, 44)" />
-        <Ellipse cx={70} cy={44} rx={20} ry={5} fill={ART.waterPale} opacity={0.65} transform="rotate(14, 70, 44)" />
-        <Ellipse cx={33} cy={54} rx={17} ry={4} fill={ART.waterPale} opacity={0.5} transform="rotate(10, 33, 54)" />
-        <Ellipse cx={67} cy={54} rx={17} ry={4} fill={ART.waterPale} opacity={0.5} transform="rotate(-10, 67, 54)" />
+        {/* Hind wings first, so the fore wings overlap them at the root. */}
+        <Wing x={51} y={49} angle={8 + sag} side={1} length={34} width={5} hind />
+        <Wing x={49} y={49} angle={8 + sag} side={-1} length={34} width={5} hind />
+        <Wing x={51.2} y={44.5} angle={-9 + sag} side={1} length={38} width={4.4} />
+        <Wing x={48.8} y={44.5} angle={-9 + sag} side={-1} length={38} width={4.4} />
 
-        {/* Abdomen, segmented. */}
-        <Path d="M50 50 L54 78 L50 82 L46 78 Z" fill={ART.waterDeep} />
-        <Path d="M47 58 L53 58 L53 60 L47 60 Z" fill={ART.water} />
-        <Path d="M47 66 L53 66 L53 68 L47 68 Z" fill={ART.water} />
-        <Path d="M47 74 L52 74 L52 76 L48 76 Z" fill={ART.water} />
+        {/* Abdomen: long, thin and ringed, with a dark tip. */}
+        <Path d="M47.9 51 Q47.4 55 48.3 58.5 L48.7 79 Q49.1 82.6 50 83 Q50.9 82.6 51.3 79 L51.7 58.5 Q52.6 55 52.1 51 Z" fill={ART.water} />
+        <Path d="M48.7 74 L51.3 74 L51.3 79 Q50.9 82.6 50 83 Q49.1 82.6 48.7 79 Z" fill={ART.waterDeep} />
+        {[59, 63.5, 68, 72].map((y) => (
+          <Path key={y} d={`M48.5 ${y} L51.5 ${y}`} stroke={ART.waterDeep} strokeWidth={0.9} />
+        ))}
+        <Path d="M49.1 56 L49.4 72" stroke={ART.waterPale} strokeWidth={0.7} strokeLinecap="round" opacity={0.7} />
+        <Path d="M49.2 83 L48.4 85.2 M50.8 83 L51.6 85.2" stroke={ART.waterDeep} strokeWidth={0.7} strokeLinecap="round" />
 
-        <Ellipse cx={50} cy={47} rx={7} ry={6} fill={ART.water} />
-        <Circle cx={50} cy={38} r={7} fill={ART.waterDeep} />
-        <Eyes left={46} right={54} y={36} r={2.6} unhappy={unhappy} colour={ART.white} />
+        {/* Thorax, with the shoulder stripes. */}
+        <Ellipse cx={50} cy={46} rx={4.6} ry={6.2} fill={ART.waterDeep} />
+        <Path d="M48 41.5 Q47.2 46 48.4 50.5" stroke={ART.water} strokeWidth={1.1} strokeLinecap="round" fill="none" />
+        <Path d="M52 41.5 Q52.8 46 51.6 50.5" stroke={ART.water} strokeWidth={1.1} strokeLinecap="round" fill="none" />
+
+        {/* Head: two big compound eyes meeting on top, the face below them. */}
+        <Ellipse cx={50} cy={39.6} rx={3.4} ry={2.2} fill={ART.water} />
+        <Circle cx={47} cy={37} r={3.6} fill={ART.waterDeep} />
+        <Circle cx={53} cy={37} r={3.6} fill={ART.waterDeep} />
+        {unhappy ? (
+          <Eyes left={47} right={53} y={36.6} r={1.6} unhappy colour={ART.waterPale} />
+        ) : (
+          <>
+            <Circle cx={45.9} cy={35.7} r={1.2} fill={ART.white} opacity={0.9} />
+            <Circle cx={51.9} cy={35.7} r={1.2} fill={ART.white} opacity={0.9} />
+          </>
+        )}
       </G>
     </>
   );
 }
 
-/** 鯉 — a koi, seen from above. Place it on a pond. */
+/**
+ * The koi's body seen from above, nose at the right: a blunt round head,
+ * widest at the shoulders, tapering to a narrow wrist before the tail, and
+ * bent a little, mid-stroke. A straight lens shape pointed at both ends was
+ * the first attempt, and it read as a leaf.
+ */
+const KOI_BODY =
+  'M85 57 C85 51.5 80 48 72 47.5 C60 47 46 47.5 35 49.5 L31.5 50.5 L32.5 54 L36 54.5 C46 57.5 60 66 72 66.5 C80 66.5 85 62.5 85 57 Z';
+
+/** One translucent fin, with a few rays fanning out from its root. */
+function KoiFin({ d, rays }: { d: string; rays: string }) {
+  return (
+    <>
+      <Path d={d} fill={ART.white} opacity={0.82} />
+      <Path d={rays} stroke={ART.stoneLight} strokeWidth={0.5} strokeLinecap="round" fill="none" opacity={0.8} />
+    </>
+  );
+}
+
+/**
+ * 鯉 — a kōhaku koi, seen from above. Place it on a pond.
+ *
+ * From above a koi shows both eyes, one on each side of the head, and the
+ * barbels at its mouth. The red patches are clipped to the body so they can
+ * wrap over its sides the way a real pattern does.
+ */
 export function Koi({ unhappy }: Mood) {
   return (
     <>
-      <Ellipse cx={50} cy={64} rx={30} ry={10} fill={ART.shadow} opacity={0.1} />
+      <Defs>
+        <ClipPath id="koiBody">
+          <Path d={KOI_BODY} />
+        </ClipPath>
+      </Defs>
 
-      {/* Tail first, so the body overlaps where they join. */}
-      <Path d="M32 56 Q20 44 12 46 Q22 56 12 66 Q21 68 32 56 Z" fill={ART.white} />
-      <Path d="M32 56 Q22 48 16 49 Q24 56 17 62 Q24 64 32 56 Z" fill={ART.vermilionLight} opacity={0.5} />
+      {/* Its shadow on the bottom of the pond, offset from it. */}
+      <Path d={KOI_BODY} fill={ART.shadow} opacity={0.12} transform="translate(3, 5)" />
+      <Path d="M33 51 Q24 46 14 42.5 Q17 47.5 21 52 Q16.5 55.5 12.5 60 Q23 59 33 55.5 Z" fill={ART.shadow} opacity={0.08} transform="translate(3, 5)" />
 
-      <Path d="M80 56 Q74 42 54 43 Q34 45 26 56 Q34 67 54 69 Q74 70 80 56 Z" fill={ART.white} />
+      {/* Fins under the body, so it overlaps them where they join. */}
+      <KoiFin
+        d="M33 50.5 Q24 46 14 42.5 Q17 47.5 21 52 Q16.5 55.5 12.5 60 Q23 59 33 55 Z"
+        rays="M31 51.5 L16 44.5 M31 52.5 L21 51.5 M31 53.8 L15.5 58.5"
+      />
+      <KoiFin d="M74 48.5 Q71 40 62 38 Q63 44 67 49 Z" rays="M72 48 L64 40 M70 48.6 L63.5 43" />
+      <KoiFin d="M74 65.5 Q72 73.5 63 76.5 Q63.5 70.5 67 65 Z" rays="M72 66 L64.5 74.5 M70 65.6 L64 71" />
+      <KoiFin d="M51 48 Q48 43.5 43 43 Q44.5 46.5 47 48.5 Z" rays="M50 48 L44.5 44.2" />
+      <KoiFin d="M54 61.5 Q52 66.5 46.5 68 Q47 64 49.5 60 Z" rays="M53 62 L47.5 66.8" />
+
+      <Path d={KOI_BODY} fill={ART.white} />
 
       {/* Kōhaku markings: white with red patches, the classic pattern. */}
-      <Path d="M65 46 Q74 47 77 54 Q70 58 63 53 Q61 48 65 46 Z" fill={ART.vermilion} />
-      <Path d="M44 44 Q53 43 55 50 Q48 54 42 51 Q39 46 44 44 Z" fill={ART.vermilion} />
-      <Path d="M33 58 Q41 58 43 64 Q36 66 31 63 Q30 59 33 58 Z" fill={ART.vermilionLight} />
+      <G clipPath="url(#koiBody)">
+        <Path d="M80.5 53 Q78 49 72.5 50 Q68 53 69.5 58.5 Q72 64 77.5 62 Q81.5 59 80.5 53 Z" fill={ART.vermilion} />
+        <Path d="M66 44 Q55 43 48 46 Q45.5 53 50 58.5 Q57 62 63.5 58 Q68.5 52 66 44 Z" fill={ART.vermilion} />
+        <Path d="M45 47 Q39 46.5 35 49 Q36 54.5 41 56 Q46 53.5 45 47 Z" fill={ART.vermilionLight} />
+        {/* The shade down one side, which rounds the body. */}
+        <Path d="M85 59 C84 64 79 67.5 72 67.5 C60 67 46 58.5 36 55.5 L36 57 C48 61 60 70 72 70 C82 70 86 64 85 59 Z" fill={ART.stoneLight} opacity={0.5} />
+      </G>
 
-      <Ellipse cx={58} cy={40} rx={6} ry={3.5} fill={ART.white} opacity={0.85} transform="rotate(-20, 58, 40)" />
-      <Ellipse cx={58} cy={72} rx={6} ry={3.5} fill={ART.white} opacity={0.85} transform="rotate(20, 58, 72)" />
-      <Eyes left={74} right={74} y={unhappy ? 52 : 51} r={2} unhappy={unhappy} colour={ART.stoneDeep} />
+      {/* Barbels at the mouth, then the eyes on the sides of the head. */}
+      <Path d="M84.4 54.5 Q87.5 53 88.6 50.8 M84.4 59.5 Q87.5 61 88.6 63.2" stroke={ART.white} strokeWidth={0.7} strokeLinecap="round" fill="none" />
+      {unhappy ? (
+        <Path d="M79 51.4 L82 51.9 M79 62.8 L82 62.3" stroke={ART.stoneDeep} strokeWidth={1.1} strokeLinecap="round" />
+      ) : (
+        <>
+          <Circle cx={80.5} cy={51.7} r={1.5} fill={ART.stoneDeep} />
+          <Circle cx={80.5} cy={62.5} r={1.5} fill={ART.stoneDeep} />
+        </>
+      )}
     </>
   );
 }
@@ -332,36 +461,86 @@ export function Dog({ unhappy }: Mood) {
 }
 
 /**
+ * One hind foot of a sitting panda, sole to the viewer: a black oval with the
+ * pale pad and three toe beans, turned out by `tilt` degrees.
+ */
+function PandaFoot({ cx, cy, tilt }: { cx: number; cy: number; tilt: number }) {
+  return (
+    <G transform={`rotate(${tilt}, ${cx}, ${cy})`}>
+      <Ellipse cx={cx} cy={cy} rx={8.6} ry={10} fill={ART.inkFur} />
+      <Ellipse cx={cx} cy={cy + 2.6} rx={4.4} ry={3.7} fill={ART.inkFurLight} />
+      <Circle cx={cx - 3.7} cy={cy - 3.9} r={1.5} fill={ART.inkFurLight} />
+      <Circle cx={cx} cy={cy - 5.4} r={1.6} fill={ART.inkFurLight} />
+      <Circle cx={cx + 3.7} cy={cy - 3.9} r={1.5} fill={ART.inkFurLight} />
+    </G>
+  );
+}
+
+/**
  * パンダ — a panda, which came for the bamboo and stayed. Sitting, and
  * holding a stalk of it.
+ *
+ * The black is one piece of fur, not separate patches: it runs from one
+ * paw up the arm, over the shoulder, across the chest under the chin, over
+ * the other shoulder and down to the other paw. Drawn as loose shapes it read
+ * as a scarf and two claws stuck on, so it is drawn as that one shape.
  */
 export function Panda({ unhappy }: Mood) {
+  // The stalk is drawn twice: whole, behind everything, so its foot stays
+  // behind the panda's foot; and again in front of the arm, cut off above the
+  // foot, so the forearm it is held against stays behind it.
+  const stalk = (
+    <>
+      <Culm x0={72} x1={77} top={14} base={GROUND - 1} width={4.2} nodes={[0.22, 0.48, 0.74]} />
+      <BambooLeaf x={77} y={16} angle={-60} length={13} width={2.6} fill={ART.leaf} />
+      <BambooLeaf x={77} y={16} angle={-20} length={14} width={2.8} fill={ART.leafDark} />
+      <BambooLeaf x={76.5} y={17} angle={20} length={12} width={2.4} fill={ART.leafLight} />
+      <BambooLeaf x={75.2} y={33} angle={-15} length={11} width={2.2} fill={ART.leaf} />
+    </>
+  );
   return (
     <>
-      <GroundShadow rx={28} ry={4.5} />
+      <Defs>
+        <ClipPath id="pandaStalk">
+          {/* Down to below the elbow, and not as far as the foot. */}
+          <Rect x={0} y={0} width={100} height={68.8} />
+        </ClipPath>
+      </Defs>
+      <GroundShadow rx={30} ry={4.5} />
+      {stalk}
 
-      {/* The stalk first: the paw goes over it. */}
-      <Culm x0={70} x1={76} top={14} base={GROUND - 2} width={4.2} nodes={[0.22, 0.48, 0.74]} />
-      <BambooLeaf x={76} y={16} angle={-60} length={13} width={2.6} fill={ART.leaf} />
-      <BambooLeaf x={76} y={16} angle={-20} length={14} width={2.8} fill={ART.leafDark} />
-      <BambooLeaf x={75.5} y={17} angle={20} length={12} width={2.4} fill={ART.leafLight} />
-      <BambooLeaf x={73.5} y={34} angle={-15} length={11} width={2.2} fill={ART.leaf} />
+      {/* Body: round, and heavier at the bottom, the way it sits. */}
+      <Path d="M27 84 Q18 73 23 60 Q29 47 46 46 Q63 47 69 60 Q74 73 65 84 Q56 88 46 88 Q36 88 27 84 Z" fill={ART.white} />
+      <Path d="M22 70 Q27 85 46 86 Q65 85 70 70 Q66 81 46 82 Q27 81 22 70 Z" fill={ART.fluff} />
 
-      {/* Body, with the black band over the shoulders. */}
-      <Ellipse cx={46} cy={64} rx={26} ry={22} fill={ART.white} />
-      <Path d="M24 72 Q30 84 46 85 Q62 84 70 72 Q60 80 46 80 Q32 80 24 72 Z" fill={ART.fluff} />
-      <Path d="M22 58 Q24 46 34 44 L58 44 Q68 46 70 56 Q64 50 58 51 L34 51 Q26 52 22 58 Z" fill={ART.inkFur} />
+      {/* Hind legs, stuck out in front with the soles showing. */}
+      <PandaFoot cx={27} cy={77} tilt={-24} />
+      <PandaFoot cx={65} cy={77} tilt={24} />
 
-      {/* Back legs: black, with pale pads on the soles. */}
-      <Ellipse cx={28} cy={79} rx={11} ry={7.5} fill={ART.inkFur} />
-      <Ellipse cx={64} cy={80} rx={11} ry={7} fill={ART.inkFur} />
-      <Ellipse cx={26} cy={79} rx={4.5} ry={3.6} fill={ART.inkFurLight} />
-      <Ellipse cx={66} cy={80} rx={4.5} ry={3.4} fill={ART.inkFurLight} />
+      {/* The black, as one shape: the left forearm folded on the belly, up
+          that arm over a rounded shoulder, behind the head, over the right
+          shoulder, then the right arm bent at the elbow, the upper arm down
+          the side of the body and the forearm up to the bamboo. Its lower edge
+          crosses the chest just under the chin, so the shoulders are joined
+          in front as well as behind. */}
+      <Path
+        d="M21 60 C20 50 26 45 34 44.5 L58 44.5 C63.5 44.2 67 45 69.5 46.6 C71 45.2 72.5 44.9 74.4 45.1 C77.8 45.2 79.6 48 78.4 52.6 L72.3 66 C71.6 68.6 69.6 69.4 67.6 68.6 C65.8 67.8 65.2 66 65.2 64.6 C65 61.2 64.2 58.6 61.5 57 C56 54.3 41 54.3 35.5 57 C34 58 33.3 59.2 33.5 60.5 Q35 64 40 64 C44 64 46.5 66.5 46 69.5 C45.5 72.5 43 74 39.5 74 Q32 75 27 72.5 C22 70 20 66 21 60 Z"
+        fill={ART.inkFur}
+      />
+      {/* Light along the top of each shoulder rounds it. The lines down the
+          arms are each forearm's edge, where it lies in front of the upper arm. */}
+      <Path d="M22.6 57 Q23.6 49.5 30.5 46.6" stroke={ART.inkFurLight} strokeWidth={1.6} strokeLinecap="round" fill="none" opacity={0.85} />
+      <Path d="M61 46.2 Q65.5 45.4 69 46.9" stroke={ART.inkFurLight} strokeWidth={1.4} strokeLinecap="round" fill="none" />
+      <Path d="M24.5 65.5 Q29.5 68 36.5 64.6" stroke={ART.inkFurLight} strokeWidth={1.2} strokeLinecap="round" fill="none" />
+      <Path d="M67.2 64.5 Q68.4 57.5 71.4 52.2" stroke={ART.inkFurLight} strokeWidth={1.2} strokeLinecap="round" fill="none" />
 
-      {/* Arms: one resting on the belly, one up round the bamboo. */}
-      <Path d="M24 54 Q20 64 30 70 Q38 72 42 66 Q34 64 32 56 Z" fill={ART.inkFur} />
-      <Path d="M60 50 Q70 46 76 48 Q80 52 76 56 Q70 56 64 58 Z" fill={ART.inkFur} />
-      <Ellipse cx={74} cy={52} rx={5} ry={4.5} fill={ART.inkFurLight} />
+      {/* The stalk again, over the forearm it is held against. */}
+      <G clipPath="url(#pandaStalk)">{stalk}</G>
+
+      {/* Paws: the one gripping the bamboo goes over the stalk. */}
+      <Ellipse cx={74.4} cy={50.5} rx={5} ry={5.4} fill={ART.inkFur} />
+      <Ellipse cx={73.5} cy={48.5} rx={2.5} ry={1.7} fill={ART.inkFurLight} />
+      <Ellipse cx={41.5} cy={67.6} rx={2.8} ry={1.9} fill={ART.inkFurLight} />
 
       {/* Head: ears first, then the face, then the eye patches. */}
       <Circle cx={31} cy={21} r={7} fill={ART.inkFur} />
@@ -382,43 +561,119 @@ export function Panda({ unhappy }: Mood) {
   );
 }
 
-/** 鹿 — a sika deer, the kind that wanders around Nara. */
+/**
+ * One deer leg, side on: a slender cannon bone bending at the joint, and a
+ * dark hoof. `joint` is the knee on a foreleg, the hock on a hind leg.
+ */
+function DeerLeg({
+  top,
+  joint,
+  foot,
+  width,
+  fill,
+}: {
+  top: [number, number];
+  joint: [number, number];
+  foot: number;
+  width: number;
+  fill: string;
+}) {
+  return (
+    <>
+      <Path
+        d={`M${top[0]} ${top[1]} L${joint[0]} ${joint[1]} L${foot} ${GROUND - 2.5}`}
+        stroke={fill}
+        strokeWidth={width}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+      <Path
+        d={`M${foot - width * 0.55} ${GROUND - 3} L${foot + width * 0.5} ${GROUND - 3} L${foot + width * 0.75} ${GROUND} L${foot - width * 0.75} ${GROUND} Z`}
+        fill={ART.trunkDark}
+      />
+    </>
+  );
+}
+
+/**
+ * 鹿 — a sika deer stag, the kind that wanders around Nara. Side on, facing
+ * left.
+ *
+ * What makes it a sika rather than a brown animal with dots: the rows of
+ * white spots along the back, the white rump patch edged in black, slender
+ * legs with real joints, and antlers with a brow tine. Seen side on it has
+ * one eye. The first drawing gave it two, which made a face on the side of
+ * its head.
+ */
 export function Deer({ unhappy }: Mood) {
   return (
     <>
-      <GroundShadow rx={24} ry={4} />
+      <GroundShadow rx={26} ry={4} />
 
-      {/* Legs. */}
-      <Path d={`M36 ${GROUND} L36 64`} stroke={ART.trunk} strokeWidth={4.5} strokeLinecap="round" />
-      <Path d={`M46 ${GROUND} L46 64`} stroke={ART.trunkDark} strokeWidth={4} strokeLinecap="round" />
-      <Path d={`M62 ${GROUND} L62 64`} stroke={ART.trunk} strokeWidth={4.5} strokeLinecap="round" />
-      <Path d={`M70 ${GROUND} L70 64`} stroke={ART.trunkDark} strokeWidth={4} strokeLinecap="round" />
+      {/* The far legs, in shadow behind the body. */}
+      <DeerLeg top={[44, 62]} joint={[44.5, 74]} foot={44} width={3.6} fill={ART.trunk} />
+      <DeerLeg top={[64, 62]} joint={[67.5, 75]} foot={65.5} width={3.6} fill={ART.trunk} />
 
-      {/* Body. */}
-      <Ellipse cx={52} cy={58} rx={25} ry={14} fill={ART.trunkLight} />
-      <Ellipse cx={52} cy={63} rx={19} ry={7} fill={ART.bambooCut} opacity={0.5} />
-      {/* The spots a sika deer is known for. */}
-      <Circle cx={44} cy={53} r={2.2} fill={ART.bambooCut} />
-      <Circle cx={54} cy={51} r={2.2} fill={ART.bambooCut} />
-      <Circle cx={63} cy={54} r={2.2} fill={ART.bambooCut} />
-      <Circle cx={49} cy={59} r={2} fill={ART.bambooCut} opacity={0.8} />
-      <Circle cx={59} cy={60} r={2} fill={ART.bambooCut} opacity={0.8} />
-      {/* Tail. */}
-      <Path d="M76 52 Q82 48 80 56 Q77 57 76 52 Z" fill={ART.bambooCut} />
+      {/* Body: deep at the chest, a level back, a rounded haunch. */}
+      <Path d="M33 58 Q32 48 42 47 Q56 44.5 68 46 Q79 47 79 56 Q79 64 72 67.5 Q60 69.5 46 68.5 Q36 67.5 33 58 Z" fill={ART.trunkLight} />
+      {/* The pale belly, and the dark line down the spine. */}
+      <Path d="M38 65 Q52 70 70 67 Q62 70.5 48 69.5 Q41 69 38 65 Z" fill={ART.bambooCut} opacity={0.6} />
+      <Path d="M44 47.4 Q58 45 73 47.6" stroke={ART.trunk} strokeWidth={1.8} strokeLinecap="round" fill="none" />
 
-      {/* Neck and head, lowered a little when unhappy. */}
-      <G transform={unhappy ? 'translate(0, 7)' : undefined}>
-        <Path d="M30 58 Q24 46 26 36 L34 36 Q34 48 38 56 Z" fill={ART.trunkLight} />
-        <Ellipse cx={28} cy={32} rx={11} ry={8} fill={ART.trunkLight} />
-        <Ellipse cx={20} cy={34} rx={5} ry={4} fill={ART.trunk} />
-        {/* Antlers. */}
-        <Path d="M30 25 Q30 14 24 10" stroke={ART.straw} strokeWidth={2.6} strokeLinecap="round" fill="none" />
-        <Path d="M30 19 Q26 15 20 16" stroke={ART.straw} strokeWidth={2.2} strokeLinecap="round" fill="none" />
-        <Path d="M34 25 Q36 14 42 11" stroke={ART.straw} strokeWidth={2.6} strokeLinecap="round" fill="none" />
-        <Path d="M35 19 Q39 15 45 17" stroke={ART.straw} strokeWidth={2.2} strokeLinecap="round" fill="none" />
-        {/* Ear. */}
-        <Ellipse cx={38} cy={28} rx={6} ry={4} fill={ART.trunk} transform="rotate(-25, 38, 28)" />
-        <Eyes left={24} right={32} y={30} r={2} unhappy={unhappy} />
+      {/* Spots in rows along the back, the way a sika's are. */}
+      <Circle cx={47} cy={50.5} r={1.6} fill={ART.bambooCut} />
+      <Circle cx={53} cy={49.6} r={1.7} fill={ART.bambooCut} />
+      <Circle cx={59} cy={49.5} r={1.7} fill={ART.bambooCut} />
+      <Circle cx={65} cy={50} r={1.6} fill={ART.bambooCut} />
+      <Circle cx={44} cy={55.5} r={1.5} fill={ART.bambooCut} opacity={0.9} />
+      <Circle cx={50} cy={54.8} r={1.7} fill={ART.bambooCut} opacity={0.9} />
+      <Circle cx={56} cy={54.4} r={1.7} fill={ART.bambooCut} opacity={0.9} />
+      <Circle cx={62} cy={54.6} r={1.7} fill={ART.bambooCut} opacity={0.9} />
+      <Circle cx={68} cy={55.5} r={1.5} fill={ART.bambooCut} opacity={0.9} />
+      <Circle cx={53} cy={60} r={1.4} fill={ART.bambooCut} opacity={0.7} />
+      <Circle cx={59} cy={60} r={1.4} fill={ART.bambooCut} opacity={0.7} />
+
+      {/* The white rump patch with its black edge, and the short tail. */}
+      <Path d="M74 48.5 Q80 50 79.5 56.5 Q79 62 75 62.5 Q71 56 74 48.5 Z" fill={ART.white} />
+      <Path d="M74 48.5 Q71 56 75 62.5" stroke={ART.inkFur} strokeWidth={1.1} strokeLinecap="round" fill="none" opacity={0.8} />
+      <Path d="M77 48.6 Q81.5 49.5 81 54.5 Q79.5 55 78 52 Z" fill={ART.white} />
+
+      {/* The near legs, over the body: the haunch carries the hind one. */}
+      <DeerLeg top={[38, 62]} joint={[37.4, 74]} foot={38} width={4} fill={ART.trunkLight} />
+      <Path d="M63 51 Q75 50 75 61 Q74.5 69 71.5 73.5 L67.5 73 Q67 66 62.5 60 Z" fill={ART.trunkLight} />
+      <Path d="M70 56 Q73.5 63 71 72" stroke={ART.trunk} strokeWidth={1.3} strokeLinecap="round" fill="none" opacity={0.6} />
+      <DeerLeg top={[70, 70]} joint={[72.5, 75.5]} foot={70.5} width={4} fill={ART.trunkLight} />
+
+      {/* Neck and head: dropped forward when unhappy, about the base of the
+          neck, so it stays joined to the body. */}
+      <G transform={unhappy ? 'rotate(-20, 40, 57)' : undefined}>
+        <Path d="M33.5 62 Q30 50 26.5 39 L36.5 28 Q39 40 47 49 Z" fill={ART.trunkLight} />
+        <Path d="M33.5 62 Q30 50 26.5 39 L29 37.5 Q32 49 36 60 Z" fill={ART.bambooCut} opacity={0.35} />
+
+        {/* Ears behind the antlers: the far one first, in shadow. */}
+        <Ellipse cx={40.5} cy={25.5} rx={6} ry={2.6} fill={ART.trunk} transform="rotate(-28, 40.5, 25.5)" />
+
+        {/* Antlers: a main beam swept back, a brow tine forward, a tine on top.
+            The far one sits behind and darker. */}
+        <Path d="M36 26 C36 19 39 14 45 10" stroke={ART.strawDark} strokeWidth={2} strokeLinecap="round" fill="none" />
+        <Path d="M36.2 22 Q32.6 19.6 31.6 16" stroke={ART.strawDark} strokeWidth={1.7} strokeLinecap="round" fill="none" />
+        <Path d="M39.8 14.6 Q39.6 11 41.2 7.6" stroke={ART.strawDark} strokeWidth={1.6} strokeLinecap="round" fill="none" />
+        <Path d="M33 26.5 C32 19 34.5 12.5 40.5 7.5" stroke={ART.straw} strokeWidth={2.4} strokeLinecap="round" fill="none" />
+        <Path d="M32.8 22 Q28.6 19.8 27 15.6" stroke={ART.straw} strokeWidth={1.9} strokeLinecap="round" fill="none" />
+        <Path d="M35.6 13.2 Q35 9.4 36.4 5.8" stroke={ART.straw} strokeWidth={1.8} strokeLinecap="round" fill="none" />
+
+        {/* The head: a wedge tapering to the muzzle. */}
+        <Path d="M38.5 29 Q37 24 31 24.5 Q25.5 25 22 29.5 L17.6 35 Q16.4 38.3 19.2 39.6 Q23.5 41.2 28.5 39.4 Q35.5 37 38.5 33 Z" fill={ART.trunkLight} />
+        <Path d="M21.5 30.5 L17.6 35 Q16.4 38.3 19.2 39.6 Q21.8 40.6 24 39.8 Q22.4 35 21.5 30.5 Z" fill={ART.trunk} opacity={0.55} />
+        <Path d="M19.5 39.7 Q24 41 28.4 39.4" stroke={ART.bambooCut} strokeWidth={1.4} strokeLinecap="round" fill="none" opacity={0.8} />
+        <Ellipse cx={18.4} cy={36.4} rx={1.8} ry={1.5} fill={ART.inkFur} />
+
+        {/* The near ear, big and turned out, with its pale inside. */}
+        <Path d="M36.5 28.5 Q41 23 47.5 23.5 Q45.5 29 38.5 31 Z" fill={ART.trunkLight} />
+        <Path d="M38.5 28.8 Q42 25 46 24.8 Q44 28.4 39.5 29.8 Z" fill={ART.bambooCut} opacity={0.75} />
+
+        <Eye cx={29.5} cy={30.5} r={1.9} unhappy={unhappy} />
       </G>
     </>
   );

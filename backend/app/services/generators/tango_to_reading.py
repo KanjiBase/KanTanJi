@@ -23,7 +23,7 @@ class TangoToReadingGenerator:
 
     def generate(self, deck: Deck, context: GeneratorContext) -> list[GeneratedQuestion]:
         # answer_matching imports the generators package.
-        from app.services.answer_matching import reading_answers
+        from app.services.answer_matching import word_reading_answers, word_readings
 
         # Only words that actually have kanji to decode, and whose reading is
         # pure kana -- some entries mix in katakana loanwords or punctuation,
@@ -37,10 +37,14 @@ class TangoToReadingGenerator:
         if not pool:
             return []
 
+        language = context.language
         prompts = context.rng.sample(pool, k=min(context.question_count, len(pool)))
         questions: list[GeneratedQuestion] = []
         for prompt in prompts:
-            model, accepted = reading_answers(prompt.reading)
+            # Only the word is shown, so a word written the same as another
+            # (十分: じゅっぷん, じゅうぶん) is right read either way.
+            readings = word_readings(prompt, deck.vocab, lambda item: item.meaning_in(language))
+            model, accepted = word_reading_answers(readings)
             questions.append(
                 GeneratedQuestion(
                     id=new_question_id(),
@@ -48,6 +52,7 @@ class TangoToReadingGenerator:
                     answer_type="text",
                     expected_text=model,
                     accepted_answers=accepted,
+                    readings=readings if len(readings) > 1 else [],
                 )
             )
         return questions

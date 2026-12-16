@@ -93,7 +93,7 @@ class Settings(BaseSettings):
     max_question_count: int = 50
 
     # --- garden ----------------------------------------------------------
-    garden_starting_bamboo: int = 60
+    garden_starting_bamboo: int = 500
     #: Fraction of the price returned when a plant is dug up.
     garden_refund_ratio: float = 0.5
     #: Bamboo awarded per point scored in a practice exercise.
@@ -135,6 +135,9 @@ class Settings(BaseSettings):
     #: Copies of one card at one rarity that combine into one copy at the next
     #: rarity. At least 2.
     card_combine_count: int = 3
+    #: Right answers on words written with a kanji (practice and homework, not
+    #: tests) that earn one common card of it. At least 1.
+    practice_card_answers: int = 10
 
     # --- text analyser ---------------------------------------------------
     max_analyze_length: int = 5000

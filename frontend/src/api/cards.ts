@@ -31,6 +31,14 @@ export type CardCollection = {
   combine_count: number;
   /** Every rarity, most common first. */
   rarities: Rarity[];
+  /**
+   * Cards practice has earned and not claimed yet: a common card of a kanji
+   * for every `practice_every` right answers on its words. Counted on the
+   * server from synced practice; missing from a server or a device copy from
+   * before there were such cards.
+   */
+  practice_waiting?: number;
+  practice_every?: number;
 };
 
 /**
@@ -84,3 +92,16 @@ export function combineCards(cardId: string, rarity: Rarity): Promise<{ card: Ca
 
 /** A copy of a card that came out of a chest. */
 export type CardDrop = { card: Card; rarity: Rarity; new: boolean };
+
+/** Copies of one card claimed for practice. */
+export type ClaimedCard = { card: Card; rarity: Rarity; count: number; new: boolean };
+
+/**
+ * Every card practice has earned and not claimed yet, added to the
+ * collection; an empty list when none was waiting. Needs a connection: the
+ * server counts the right answers.
+ */
+export async function claimPracticeCards(): Promise<ClaimedCard[]> {
+  const answer = await apiRequest<{ cards: ClaimedCard[] }>('/cards/practice/claim', { method: 'POST' });
+  return answer.cards;
+}

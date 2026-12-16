@@ -338,6 +338,7 @@ with TestClient(app) as client:
         json={
             "title": "Stats quiz",
             "classroom_ids": [classroom["id"]],
+            "results_shown": "after_submit",
             "questions": [
                 {
                     "answer_type": "choice",

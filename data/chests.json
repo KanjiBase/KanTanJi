@@ -10,13 +10,13 @@
     {
       "id": "garden",
       "name": { "en": "Garden chest", "cs": "Zahradní truhla" },
-      "cost": 50,
+      "cost": 1000,
       "drops": { "items": 1 }
     },
     {
       "id": "cards",
       "name": { "en": "Card chest", "cs": "Truhla s kartami" },
-      "cost": 50,
+      "cost": 100,
       "drops": { "cards": 5 },
       "for_practice": { "min_ratio": 0.5 }
     }

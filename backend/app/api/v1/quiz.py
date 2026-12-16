@@ -26,10 +26,12 @@ from app.schemas.quiz import (
     SessionProgress,
     SubmitTestRequest,
     TestResultResponse,
+    WordReadingPublic,
 )
 from app.services.assessment_service import AssessmentError
 from app.services.generators import available_generators
 from app.services.quiz_service import QuizError
+from app.services.test_review import review_of, stored
 
 logger = logging.getLogger(__name__)
 
@@ -138,6 +140,7 @@ async def answer_question(
         expected_text=question.shown_answer or question.expected_text,
         diff=[DiffCellPublic.from_cell(cell) for cell in question.diff],
         answer_word=AnswerWord.of(question),
+        readings=WordReadingPublic.all_of(question),
         progress=SessionProgress.from_session(session),
         bamboo_awarded=awarded,
         bamboo_balance=balance,
@@ -160,6 +163,19 @@ async def submit_test(
     revealed, and nothing is paid out, until the paper is in. Submitting twice
     is refused by the service, so a reloaded page cannot double-score.
     """
+    # A test's limit on attempts, and no handing in once the answers are out.
+    release = None
+    if user is not None:
+        try:
+            sitting = quiz.get_session(session_id)
+            release = await assessments.hand_in_release(
+                student=user, test_id=sitting.test_id, assignment_id=sitting.assignment_id
+            )
+        except QuizError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        except AssessmentError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
     try:
         session, awarded, balance = await quiz.submit_all(
             session_id,
@@ -168,12 +184,16 @@ async def submit_test(
     except QuizError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
+    # The paper as it was sat, kept with the attempt so it can be read back.
+    review = review_of(session)
+    kept = stored(review)
+
     submission = None
     if session.assignment_id and user is not None:
         try:
             assignment = await assessments.assignment_for_attempt(session.assignment_id, user)
             submission = await assessments.record_attempt(
-                assignment, user, score=session.score, max_score=session.max_score
+                assignment, user, score=session.score, max_score=session.max_score, review=kept
             )
         except AssessmentError as exc:
             logger.warning("Could not record attempt at %s: %s", session.assignment_id, exc)
@@ -181,7 +201,7 @@ async def submit_test(
     if session.test_id and user is not None:
         try:
             await assessments.record_test_attempt(
-                session.test_id, user, score=session.score, max_score=session.max_score
+                session.test_id, user, score=session.score, max_score=session.max_score, review=kept
             )
         except AssessmentError as exc:
             logger.warning("Could not record test attempt at %s: %s", session.test_id, exc)
@@ -194,10 +214,21 @@ async def submit_test(
 
     await db.commit()
 
+    # The marks question by question give the key away: they wait, with the
+    # paper, until the test's rule lets this student read it. The score does not.
+    now = datetime.now(timezone.utc)
+    released = release.after(release.attempts_used + 1) if release is not None else None
+    shown = released is None or released.shown(now)
     return TestResultResponse(
-        results=[QuestionResult.from_question(question) for question in session.questions],
+        results=(
+            [QuestionResult.from_question(question) for question in session.questions]
+            if shown
+            else []
+        ),
         progress=SessionProgress.from_session(session),
         bamboo_awarded=awarded,
         bamboo_balance=balance,
         submission=submission,
+        review=review if shown else [],
+        release=released.public(now) if released is not None else None,
     )

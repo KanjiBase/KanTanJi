@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.models.classroom import SubmissionSummary
+from app.models.classroom import ResultsRelease, ReviewQuestion, SubmissionSummary
 from app.models.deck import RubySegment
 from app.services.generators import DEFAULT_MODE, AnswerType, GeneratedQuestion
 from app.services.kana import DiffCell, DiffStatus
@@ -229,6 +229,13 @@ class TestResultResponse(BaseModel):
     bamboo_awarded: int = 0
     bamboo_balance: int | None = None
     submission: SubmissionSummary | None = None
+    #: The paper as it was sat and marked, for the results page: each
+    #: question with its options (and the teacher's notes on the wrong ones),
+    #: the answer given and the kinds of mistake. Kept with the attempt too.
+    review: list[ReviewQuestion] = []
+    #: A teacher's test: whether the paper may be read yet. While it may not,
+    #: ``results`` and ``review`` are empty and only the score is given.
+    release: ResultsRelease | None = None
 
 
 class AnswerWord(BaseModel):
@@ -244,6 +251,25 @@ class AnswerWord(BaseModel):
             return None
         item = question.prompt
         return cls(surface=item.surface, reading=item.reading, segments=item.segments)
+
+
+class WordReadingPublic(BaseModel):
+    """One reading of a word written the same as another, and its meaning."""
+
+    reading: str
+    meaning: str
+
+    @classmethod
+    def all_of(cls, question: GeneratedQuestion) -> "list[WordReadingPublic] | None":
+        """Every reading, the one the answer was compared with first; ``None``
+        for a word with one."""
+        # answer_matching imports the generators package, as this module does.
+        from app.services.answer_matching import readings_shown
+
+        if not question.readings:
+            return None
+        shown = readings_shown(question.readings, question.shown_answer or question.expected_text)
+        return [cls(reading=item.reading, meaning=item.meaning) for item in shown]
 
 
 class AnswerResponse(BaseModel):
@@ -266,6 +292,10 @@ class AnswerResponse(BaseModel):
     #: Meaning prompts: the word that was asked for (its surface is hidden
     #: from the prompt), so the feedback can show it with its furigana.
     answer_word: AnswerWord | None = None
+    #: Word → reading, for a word written the same as another in the deck
+    #: (十分: じゅっぷん, じゅうぶん): every reading with its meaning, the one
+    #: ``expected_text`` is a form of first. Any of them was right.
+    readings: list[WordReadingPublic] | None = None
 
     progress: SessionProgress
     #: Bamboo credited for this answer (0 for guests, who have no wallet).

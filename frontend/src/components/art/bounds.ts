@@ -14,12 +14,14 @@ export type Bounds = readonly [number, number, number, number];
  * Measured, not guessed: each drawing's `getBBox()` in a browser (the geometry,
  * shadow included; strokes are covered by `STROKE_MARGIN`). **Measure again
  * after changing a drawing**: render the shop and read `svg > g` of each icon.
+ * Where an unhappy pose reaches further (the deer drops its head forward, the
+ * dragonfly's wings sag), the bounds cover that too.
  * A drawing missing here is touched by its whole square.
  */
 const BOUNDS: Record<string, Bounds> = {
   bamboo_shoot: [29, 6, 71, 92],
   bamboo: [6, 3.3, 91.8, 92],
-  moss: [10, 51.4, 90, 91],
+  moss: [9.1, 50.3, 91.2, 91],
   iris: [23, 15, 77, 92],
   pine: [12.7, 16, 86.7, 92],
   maple: [4.8, 11.5, 95.3, 92],
@@ -28,17 +30,17 @@ const BOUNDS: Record<string, Bounds> = {
   lotus: [17.3, 25, 79, 79.2],
   waterfall: [10, 13, 90, 92],
   stone: [2, 47, 98, 91],
-  lantern: [22, 14.5, 78, 92],
+  lantern: [21, 15.3, 79, 92],
   kadomatsu: [12.5, 15, 88.5, 92],
   torii: [12, 31, 88, 91],
   sparrow: [13, 30.5, 90.2, 90.5],
   frog: [24, 43, 76, 91],
-  dragonfly: [9.4, 25, 90.6, 88.5],
-  koi: [12, 34.7, 80, 77.3],
+  dragonfly: [10.2, 27.4, 89.8, 88.5],
+  koi: [12.5, 38, 88.6, 76.5],
   cat: [26, 26, 79.4, 91],
   dog: [18.7, 11, 82.8, 91],
-  deer: [15, 10, 80.5, 91],
-  panda: [17, 4.1, 89.5, 91.5],
+  deer: [10.9, 5.8, 81.1, 91],
+  panda: [15.1, 4.1, 90.5, 91.5],
 };
 
 /** An item drawn as an emoji: the glyph, centred, at 62% of the square. */

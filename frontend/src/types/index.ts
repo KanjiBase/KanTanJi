@@ -101,12 +101,25 @@ export type SourcePick = {
   vocab_ids: string[];
 };
 
+/** One of a custom deck's own lessons, with what the deck builder put in it. */
+export type CustomLesson = {
+  /** Its key; one the builder made up for a new lesson until it is saved. */
+  key: string;
+  name: string;
+  /** Its kanji, by character. */
+  kanji: string[];
+  /** Its words without kanji, by id. */
+  vocab_ids: string[];
+};
+
 export type CustomDeck = {
   deck: DeckMeta;
   /** Per source, in order. Missing from older servers, which send only the two lists below. */
   sources?: SourcePick[];
   kanji: string[];
   vocab_ids: string[];
+  /** The deck's own lessons, in order. Missing from older servers. */
+  lessons?: CustomLesson[];
 };
 
 export type UserRole = 'student' | 'teacher' | 'admin';
@@ -228,6 +241,82 @@ export type TestResult = {
   bamboo_awarded: number;
   bamboo_balance: number | null;
   submission: SubmissionSummary | null;
+  /** The paper as it was sat and marked, for the results list. */
+  review: ReviewQuestion[];
+  /**
+   * Whether the paper may be read yet. While it may not, `results` and
+   * `review` come back empty and only the score is given.
+   */
+  release?: ResultsRelease | null;
+};
+
+/**
+ * When a student may read a handed-in test back: once it closes (needs a
+ * deadline), once every attempt is used (needs a limit), or straight away.
+ */
+export type ResultsShown = 'on_close' | 'after_last_attempt' | 'after_submit';
+
+/** Whether one student may read their papers at one test, in one place. */
+export type ResultsRelease = {
+  rule: ResultsShown;
+  shown: boolean;
+  /** on_close: when the answers come out (the closing time plus the hand-in time). */
+  shown_at: string | null;
+  /** null: no limit. */
+  max_attempts: number | null;
+  attempts_used: number;
+};
+
+/** One option of a handed-in question. Mirrors backend ReviewOption. */
+export type ReviewOption = {
+  id: string;
+  text: string;
+  is_correct: boolean;
+  /** The teacher's note on why it is wrong; '' when there is none. */
+  note: string;
+};
+
+/**
+ * One question of a handed-in test, as it was sat and marked. Kept with the
+ * attempt as a copy, so editing the test later changes none of it.
+ */
+export type ReviewQuestion = {
+  position: number;
+  answer_type: AnswerType;
+  prompt: string;
+  prompt_note: string;
+  points: number;
+  score: number;
+  is_correct: boolean;
+  /** In the order the student saw them. */
+  options: ReviewOption[];
+  picked_option_id: string | null;
+  /** What was typed ('' for nothing); null for a choice question. */
+  typed: string | null;
+  /** The accepted answer the typed one was compared with. */
+  expected_text: string | null;
+  /** The teacher's model answer, when another accepted form was compared with. */
+  model_answer: string | null;
+  diff: DiffCell[];
+  /** Kinds of mistake, the same the statistics count. */
+  mistakes: MistakeKind[];
+};
+
+/** One attempt with its paper; `questions` is empty for one made before papers were kept. */
+export type AttemptReview = {
+  id: string;
+  submitted_at: string;
+  score: number;
+  max_score: number;
+  questions: ReviewQuestion[];
+};
+
+/** Your own attempts at one test (sat directly or as homework), newest first. */
+export type MyResults = {
+  title: string;
+  /** While `release.shown` is false, each attempt has its score but no questions. */
+  attempts: AttemptReview[];
+  release?: ResultsRelease | null;
 };
 
 export type AnswerResult = {
@@ -247,6 +336,12 @@ export type AnswerResult = {
   diff: DiffCell[];
   /** Meaning prompts: the word asked for, revealed once answered. */
   answer_word?: { surface: string; reading: string; segments: RubySegment[] } | null;
+  /**
+   * Word → reading, for a word written the same as another entry of the deck
+   * (十分: じゅっぷん, じゅうぶん): every reading with its meaning, the one
+   * `expected_text` is a form of first. Any of them was right.
+   */
+  readings?: { reading: string; meaning: string }[] | null;
   /**
    * The KanjiBase word asked about, revealed once answered, for a link to it
    * there. Set by practice on the device; missing for a word not from
@@ -301,6 +396,8 @@ export type TestOption = {
   text: string;
   /** Null for students — the answer key is withheld. */
   is_correct: boolean | null;
+  /** Why this option is wrong ('' for no note). Null for students, like the key. */
+  note?: string | null;
 };
 
 export type TestQuestion = {
@@ -340,6 +437,10 @@ export type Test = {
   available_from: string | null;
   /** After this nobody can start it; null means it never closes. */
   due_at?: string | null;
+  /** How many times a student may hand it in; null for no limit. */
+  max_attempts?: number | null;
+  /** When students may read their papers back. */
+  results_shown?: ResultsShown;
   created_at: string;
 };
 
@@ -370,6 +471,8 @@ export type TestForStudent = Test & {
   is_closed?: boolean;
   best_score: number | null;
   attempts: number;
+  /** When this student may read their papers back. */
+  release?: ResultsRelease | null;
 };
 
 /** A test with no classes is kept only to copy from. */
@@ -441,6 +544,11 @@ export type Assignment = {
   labels?: string[] | null;
   test_id: string | null;
   test_title: string | null;
+  /** Homework that sets a test: the test's limit on attempts and when answers show. */
+  max_attempts?: number | null;
+  results_shown?: ResultsShown | null;
+  /** The same for a student: whether they may read their papers yet. */
+  release?: ResultsRelease | null;
   due_at: string | null;
   min_pass_rate: number;
   created_at: string;

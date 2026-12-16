@@ -8,6 +8,7 @@ import {
   Text,
   View,
   type GestureResponderEvent,
+  type ViewInstance,
 } from 'react-native';
 
 import { radius, spacing, useTheme } from '../theme';
@@ -124,7 +125,7 @@ export default function GardenCanvas({
     [onMove],
   );
 
-  const sceneRef = useRef<View>(null);
+  const sceneRef = useRef<ViewInstance>(null);
 
   /**
    * Where in the scene a tap landed, as fractions.

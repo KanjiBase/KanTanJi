@@ -12,7 +12,7 @@ import { useNetwork } from '../context/NetworkContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n, type TranslationKey } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
-import { ROUTES, type RouteName } from '../navigation/routes';
+import { needsConnection, type RouteName } from '../navigation/routes';
 import { spacing, useTheme } from '../theme';
 import { canTeach } from '../types';
 
@@ -171,7 +171,7 @@ function Feature({
   const { isAuthenticated } = useAuth();
   const { isOnline } = useNetwork();
 
-  const blockedOffline = Boolean(ROUTES[route].requiresOnline) && !isOnline;
+  const blockedOffline = needsConnection(route) && !isOnline;
 
   return (
     <Card style={isWide ? styles.halfCard : undefined}>

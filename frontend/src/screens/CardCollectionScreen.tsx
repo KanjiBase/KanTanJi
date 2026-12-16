@@ -9,16 +9,19 @@ import {
 
 import {
   cachedCollection,
+  claimPracticeCards,
   combineCards,
   fetchCollection,
   keepCollection,
   type Card as CollectibleCard,
   type CardCollection,
+  type ClaimedCard,
 } from "../api/cards";
 import { ApiError } from "../api/client";
 import Banner from "../components/Banner";
 import Button from "../components/Button";
 import Card from "../components/Card";
+import { cardDrops, DropGrid } from "../components/ChestDialog";
 import ChestShop from "../components/ChestShop";
 import Dialog from "../components/Dialog";
 import KanjiCard from "../components/KanjiCard";
@@ -27,7 +30,9 @@ import PageHeader from "../components/PageHeader";
 import Screen from "../components/Screen";
 import TextField from "../components/TextField";
 import { RARITY_COLORS, RARITY_KEYS } from "../components/rarity";
+import { useGarden } from "../context/GardenContext";
 import { useNetwork } from "../context/NetworkContext";
+import { useSync } from "../context/SyncContext";
 import { useI18n } from "../i18n";
 import { radius, spacing, useTheme } from "../theme";
 import { RARITIES, type Rarity } from "../types";
@@ -64,17 +69,25 @@ function combinable(card: CollectibleCard, need: number): boolean {
  * the colour of the rarest copy, the rest as outlines. Cards come from chests;
  * here the chests waiting (every finished practice gives one) are opened, a
  * card chest can be bought, and copies of one rarity combined into one of the
- * next.
+ * next. Practice earns cards too (a common card of a kanji for every ten right
+ * answers on its words, counted on the server once practice syncs), claimed
+ * here and shown as a chest shows what came out of it.
  *
  * Offline it shows the copy kept on the device (every sync refreshes it), to
- * look through and search; opening chests and combining wait for a
- * connection, because the server does both.
+ * look through and search; opening chests, claiming and combining wait for a
+ * connection, because the server does them.
  */
 export default function CardCollectionScreen() {
   const { palette } = useTheme();
   const { t, language } = useI18n();
   const { isOnline } = useNetwork();
+  const { version } = useSync();
+  const { pending } = useGarden();
   const [collection, setCollection] = useState<CardCollection | null>(null);
+  /** The cards just claimed for practice, on show; null while none are. */
+  const [claimed, setClaimed] = useState<ClaimedCard[] | null>(null);
+  const [claiming, setClaiming] = useState(false);
+  const [claimNote, setClaimNote] = useState<string | null>(null);
   /** When the copy shown offline was saved. */
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -104,12 +117,32 @@ export default function CardCollectionScreen() {
     [t],
   );
 
-  // Again on reconnecting, so the page does not stay on the offline copy.
+  // Again on reconnecting, so the page does not stay on the offline copy, and
+  // after every sync, which may have brought cards earned by practice.
   useEffect(() => {
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
-  }, [load, isOnline]);
+  }, [load, isOnline, version]);
+
+  /** Every card practice has earned, added to the collection and shown. */
+  const claim = async () => {
+    if (claiming) return;
+    setClaiming(true);
+    setClaimNote(null);
+    try {
+      const cards = await claimPracticeCards();
+      if (cards.length) setClaimed(cards);
+      else setClaimNote(t("cards.practiceNothing"));
+      await load();
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : t("common.unknownError"),
+      );
+    } finally {
+      setClaiming(false);
+    }
+  };
 
   useEffect(() => {
     if (isOnline || !collection) {
@@ -274,6 +307,15 @@ export default function CardCollectionScreen() {
                   ))}
                 </View>
               </View>
+              <PracticeCards
+                waiting={collection.practice_waiting ?? 0}
+                every={collection.practice_every ?? 10}
+                coming={pending.practices}
+                isOnline={isOnline}
+                busy={claiming}
+                note={claimNote}
+                onClaim={() => void claim()}
+              />
               <ChestShop
                 show={(chest) => Boolean(chest.drops.cards)}
                 onOpened={() => void load()}
@@ -428,7 +470,100 @@ export default function CardCollectionScreen() {
         onChange={replace}
         onClose={() => setOpenId(null)}
       />
+
+      <Dialog
+        visible={claimed !== null}
+        title={t("cards.practiceTitle")}
+        subtitle={
+          claimed
+            ? t("cards.practiceClaimed", {
+                count: claimed.reduce((sum, item) => sum + item.count, 0),
+              })
+            : undefined
+        }
+        onClose={() => setClaimed(null)}
+        footer={
+          <Button label={t("common.close")} onPress={() => setClaimed(null)} />
+        }
+      >
+        {claimed ? <DropGrid drops={cardDrops(claimed, language)} /> : null}
+      </Dialog>
     </Screen>
+  );
+}
+
+/**
+ * Cards earned by practice: the rule, how many are waiting, and the button
+ * that claims them. Laid out like a chest of `ChestShop` beside it.
+ */
+function PracticeCards({
+  waiting,
+  every,
+  coming,
+  isOnline,
+  busy,
+  note,
+  onClaim,
+}: {
+  waiting: number;
+  every: number;
+  /** Practice still in the device's queue: it counts once it syncs. */
+  coming: number;
+  isOnline: boolean;
+  busy: boolean;
+  note: string | null;
+  onClaim: () => void;
+}) {
+  const { palette } = useTheme();
+  const { t } = useI18n();
+  return (
+    <View
+      style={[
+        styles.practice,
+        { borderColor: palette.border, backgroundColor: palette.surfaceAlt },
+      ]}
+    >
+      <KanjiCard face="練" rarity="common" width={40} />
+      <View style={styles.practiceText}>
+        <Text style={[styles.practiceName, { color: palette.text }]}>
+          {t("cards.practiceTitle")}
+        </Text>
+        <Text style={[styles.small, { color: palette.textMuted }]}>
+          {t("cards.practiceRule", { count: every })}
+        </Text>
+        {waiting > 0 ? (
+          <Text style={[styles.waiting, { color: palette.success }]}>
+            {t("cards.practiceWaiting", { count: waiting })}
+          </Text>
+        ) : (
+          <Text style={[styles.small, { color: palette.textMuted }]}>
+            {t("cards.practiceNone")}
+          </Text>
+        )}
+        {coming > 0 ? (
+          <Text style={[styles.small, { color: palette.textMuted }]}>
+            {t("cards.practiceComing", { count: coming })}
+          </Text>
+        ) : null}
+        {!isOnline ? (
+          <Text style={[styles.small, { color: palette.warning }]}>
+            {t("cards.practiceNeedsConnection")}
+          </Text>
+        ) : null}
+        {note ? (
+          <Text style={[styles.small, { color: palette.textMuted }]}>
+            {note}
+          </Text>
+        ) : null}
+      </View>
+      <Button
+        size="sm"
+        label={t("cards.practiceClaim")}
+        loading={busy}
+        disabled={!isOnline || waiting === 0}
+        onPress={onClaim}
+      />
+    </View>
   );
 }
 
@@ -594,6 +729,18 @@ function CardDialog({
 
 const styles = StyleSheet.create({
   block: { gap: spacing.md },
+  practice: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: spacing.md,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing.md,
+  },
+  practiceText: { flex: 1, minWidth: 140, gap: 2 },
+  practiceName: { fontSize: 16, fontWeight: "700" },
+  waiting: { fontSize: 13, lineHeight: 19, fontWeight: "700" },
   summary: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -639,7 +786,14 @@ const styles = StyleSheet.create({
   },
   muted: { fontSize: 14, lineHeight: 21 },
   small: { fontSize: 13, lineHeight: 19 },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md },
+  // Centred, so the space a row of cards leaves over is split on both sides
+  // instead of gathering on the right.
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: spacing.md,
+  },
   tile: { borderRadius: radius.md },
   hovered: { transform: [{ translateY: -2 }] },
   badge: {

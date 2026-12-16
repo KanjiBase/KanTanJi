@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { analyzeText } from '../api/analyze';
 import { ApiError } from '../api/client';
@@ -305,7 +305,8 @@ const styles = StyleSheet.create({
     fontSize: 17,
     minHeight: 130,
     textAlignVertical: 'top',
-    ...({ outlineStyle: 'none' } as object),
+    // No focus ring on the web; web only, since native React Native rejects `none`.
+    ...Platform.select({ web: { outlineStyle: 'none' } as object }),
   },
   formActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },

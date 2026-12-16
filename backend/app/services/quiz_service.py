@@ -218,7 +218,7 @@ class QuizService:
 
             if answer_type == "choice":
                 for option in row.options:
-                    options.append(QuestionOption(id=str(option.id), text=option.text))
+                    options.append(QuestionOption(id=str(option.id), text=option.text, note=option.note))
                     if option.is_correct and correct_option_id is None:
                         correct_option_id = str(option.id)
                 if shuffle:

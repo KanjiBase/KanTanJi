@@ -2,10 +2,16 @@ import React from 'react';
 import { StyleSheet, Text, type ViewStyle } from 'react-native';
 
 import * as teaching from '../api/teaching';
-import { useI18n } from '../i18n';
+import { useI18n, type I18nValue } from '../i18n';
 import { isPast, shortWhen } from '../lib/when';
 import { useTheme } from '../theme';
-import { isTemplate, type TestForStudent, type TestForTeacher } from '../types';
+import {
+  isTemplate,
+  type ResultsRelease,
+  type ResultsShown,
+  type TestForStudent,
+  type TestForTeacher,
+} from '../types';
 import AttemptsPanel from './AttemptsPanel';
 import Button from './Button';
 import TaskCard, { Badge } from './TaskCard';
@@ -13,6 +19,59 @@ import TaskCard, { Badge } from './TaskCard';
 /** Whether a test can no longer be started: the server said so, or the deadline has passed since. */
 export function isTestClosed(test: { due_at?: string | null; is_closed?: boolean }): boolean {
   return Boolean(test.is_closed) || isPast(test.due_at);
+}
+
+/** When a student will see their answers, while they cannot yet; null once they can. */
+export function releaseNote(
+  release: ResultsRelease | null | undefined,
+  t: I18nValue['t'],
+  language: string,
+): string | null {
+  if (!release || release.shown) return null;
+  if (release.rule === 'after_last_attempt') {
+    return t('results.shownAfterLast', {
+      used: release.attempts_used,
+      max: release.max_attempts ?? 0,
+    });
+  }
+  return release.shown_at
+    ? t('results.shownAt', { when: shortWhen(release.shown_at, language) })
+    : t('results.shownOnClose');
+}
+
+/** Attempts left under a limit; null when there is none. */
+export function attemptsLeft(release: ResultsRelease | null | undefined): number | null {
+  if (!release || release.max_attempts == null) return null;
+  return Math.max(0, release.max_attempts - release.attempts_used);
+}
+
+/** The attempts line: how many are left, or that all are used; null with no limit. */
+export function attemptsNote(
+  release: ResultsRelease | null | undefined,
+  t: I18nValue['t'],
+): string | null {
+  const left = attemptsLeft(release);
+  if (left === null || !release) return null;
+  return left === 0
+    ? t('results.attemptsUsedUp', { max: release.max_attempts ?? 0 })
+    : t('results.attemptsLeft', { left, max: release.max_attempts ?? 0 });
+}
+
+/** For the teacher: how a test may be sat, in a line. */
+export function rulesNote(
+  test: { max_attempts?: number | null; results_shown?: ResultsShown | null },
+  t: I18nValue['t'],
+): string {
+  const attempts = test.max_attempts
+    ? t('tests.attemptsLimit', { count: test.max_attempts })
+    : t('tests.attemptsUnlimited');
+  const answers =
+    test.results_shown === 'after_submit'
+      ? t('tests.answersAfterSubmit')
+      : test.results_shown === 'after_last_attempt'
+        ? t('tests.answersAfterLast')
+        : t('tests.answersOnClose');
+  return `${attempts} · ${answers}`;
 }
 
 /** For the teacher: done once everyone it is set for has sat it. */
@@ -91,6 +150,7 @@ export function TeacherTestCard({
       </TaskCard.Meta>
 
       {template ? <TaskCard.Meta>{t('tests.templateMeta')}</TaskCard.Meta> : null}
+      <TaskCard.Meta>{rulesNote(test, t)}</TaskCard.Meta>
 
       {test.available_from ? (
         <TaskCard.Meta tone="primary">
@@ -122,6 +182,7 @@ export function StudentTestCard({
   starting,
   busy,
   onStart,
+  onResults,
   style,
 }: {
   test: TestForStudent;
@@ -130,12 +191,21 @@ export function StudentTestCard({
   /** Something else is starting: hold this button. */
   busy: boolean;
   onStart: () => void;
+  /** Opens your answers; given once you have sat it (and are online). */
+  onResults?: () => void;
   style?: ViewStyle;
 }) {
   const { palette } = useTheme();
   const { t, language } = useI18n();
   const closed = isTestClosed(test);
-  const startable = test.is_open && !closed;
+  const usedUp = attemptsLeft(test.release) === 0;
+  const startable = test.is_open && !closed && !usedUp;
+  const canStart = startable && isOnline;
+  // Your answers stay readable after the test closes, once the test's rule
+  // lets them out.
+  const canReview = test.attempts > 0 && onResults !== undefined && test.release?.shown !== false;
+  const attemptsLine = attemptsNote(test.release, t);
+  const waiting = test.attempts > 0 ? releaseNote(test.release, t, language) : null;
 
   return (
     <TaskCard
@@ -150,14 +220,21 @@ export function StudentTestCard({
         </>
       }
       actions={
-        startable && isOnline ? (
-          <Button
-            size="sm"
-            label={test.attempts > 0 ? t('homework.retake') : t('homework.start')}
-            onPress={onStart}
-            loading={starting}
-            disabled={busy}
-          />
+        canStart || canReview ? (
+          <>
+            {canStart ? (
+              <Button
+                size="sm"
+                label={test.attempts > 0 ? t('homework.retake') : t('homework.start')}
+                onPress={onStart}
+                loading={starting}
+                disabled={busy}
+              />
+            ) : null}
+            {canReview ? (
+              <Button size="sm" variant="secondary" label={t('results.seeAnswers')} onPress={onResults} />
+            ) : null}
+          </>
         ) : null
       }
     >
@@ -197,6 +274,10 @@ export function StudentTestCard({
             })
           : t('homework.notAttempted')}
       </TaskCard.Meta>
+      {attemptsLine ? (
+        <TaskCard.Meta tone={usedUp ? 'muted' : 'primary'}>{attemptsLine}</TaskCard.Meta>
+      ) : null}
+      {waiting ? <TaskCard.Meta tone="primary">{waiting}</TaskCard.Meta> : null}
 
       {startable && !isOnline ? (
         <TaskCard.Meta tone="warning">{t('homework.testNeedsConnection')}</TaskCard.Meta>

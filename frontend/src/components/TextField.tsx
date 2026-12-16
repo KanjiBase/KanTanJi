@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { Platform, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 
 import { radius, spacing, useTheme } from '../theme';
 
@@ -57,8 +57,8 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     paddingHorizontal: spacing.lg,
     fontSize: 16,
-    // `outlineStyle` is a react-native-web extension; harmless on native.
-    ...({ outlineStyle: 'none' } as object),
+    // No focus ring on the web; web only, since native React Native rejects `none`.
+    ...Platform.select({ web: { outlineStyle: 'none' } as object }),
   },
   error: {
     fontSize: 13,

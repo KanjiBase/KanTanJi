@@ -321,7 +321,9 @@ class StatsService:
             modes=await self._modes(params),
             kanji=kanji,
             words=await self._words(params),
-            mistakes=await self._mistakes(params),
+            # A student's own examples leave a test's out: they would show its
+            # answers, which the test may not have shown yet.
+            mistakes=await self._mistakes(params, test_examples=subject.kind != "me"),
             confusions=await self._confusions(params),
             lessons=_lessons(scope.deck, kanji),
         )
@@ -518,7 +520,7 @@ class StatsService:
         words.sort(key=lambda w: (w.accuracy, -w.answers))
         return words
 
-    async def _mistakes(self, params: dict) -> list[MistakeStat]:
+    async def _mistakes(self, params: dict, *, test_examples: bool = True) -> list[MistakeStat]:
         counts = await self._rows(
             """
             SELECT m, count(*) AS n, count(DISTINCT user_id) AS people
@@ -538,6 +540,7 @@ class StatsService:
                            PARTITION BY m ORDER BY count(*) DESC, max(answered_at) DESC
                        ) AS rank
                 FROM ev, unnest(ev.mistakes) AS m
+                {'' if test_examples else 'WHERE ' + _WORDS_ONLY}
                 GROUP BY m, word, expected, given
                 HAVING count(*) >= {MIN_REPEATS}
             ) ranked WHERE rank <= {EXAMPLES}

@@ -7,7 +7,9 @@ import type {
   AttemptRecord,
   Classroom,
   ClassroomDetail,
+  MyResults,
   QuizSession,
+  ResultsShown,
   Test,
   TestForStudent,
   TestForTeacher,
@@ -89,7 +91,8 @@ export type QuestionDraft = {
   kana_answer: string | null;
   accepted_answers: AcceptedAnswer[];
   points: number;
-  options: { text: string; is_correct: boolean }[];
+  /** `note`: why the option is wrong, shown to students once they hand in ('' for none). */
+  options: { text: string; is_correct: boolean; note: string }[];
 };
 
 export type AnswerPreviewInput = {
@@ -144,6 +147,10 @@ export type TestDraft = {
   available_from: string | null;
   /** ISO timestamp after which nobody can start it, or null for never. */
   due_at: string | null;
+  /** How many times a student may hand it in; null for no limit. */
+  max_attempts: number | null;
+  /** When students may read their papers back. */
+  results_shown: ResultsShown;
   questions: QuestionDraft[];
 };
 
@@ -160,6 +167,7 @@ export function updateTest(id: string, input: Partial<TestDraft>): Promise<Test>
       ...input,
       clear_available_from: 'available_from' in input && input.available_from === null,
       clear_due_at: 'due_at' in input && input.due_at === null,
+      clear_max_attempts: 'max_attempts' in input && input.max_attempts === null,
     },
   });
 }
@@ -181,6 +189,18 @@ export function listAvailableTests(signal?: AbortSignal): Promise<TestForStudent
 export function startTestAttempt(testId: string): Promise<QuizSession> {
   return apiRequest<QuizSession>(`/tests/${encodeURIComponent(testId)}/attempts`, {
     method: 'POST',
+  });
+}
+
+/** Your own attempts at a test sat directly, newest first, each with its paper. */
+export function fetchMyTestResults(testId: string, signal?: AbortSignal): Promise<MyResults> {
+  return apiRequest<MyResults>(`/tests/${encodeURIComponent(testId)}/my-results`, { signal });
+}
+
+/** Your own attempts at a piece of homework, newest first (papers for homework that sets a test). */
+export function fetchMyAssignmentResults(assignmentId: string, signal?: AbortSignal): Promise<MyResults> {
+  return apiRequest<MyResults>(`/assignments/${encodeURIComponent(assignmentId)}/my-results`, {
+    signal,
   });
 }
 

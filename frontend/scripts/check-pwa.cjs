@@ -6,7 +6,8 @@
  * 2. Stop the frontend container — the server is now unreachable for real,
  *    not merely "offline" in DevTools.
  * 3. Reload: the service worker must start the app, IndexedDB must feed it.
- * 4. Play a whole practice session offline; it must land in the outbox.
+ * 4. Play a whole practice session offline; it must land in the outbox. The
+ *    garden and My progress (as the last sync saved it) must open too.
  * 5. Start the container again: the app must notice by itself, sync, empty the
  *    outbox, and the server must pay out for the session.
  *
@@ -140,6 +141,8 @@ async function main() {
   check(first.keys.includes('decks/list'), `deck list cached (${first.keys.length} entries, ${Math.round(first.bytes / 1024)} KB)`);
   check(first.keys.filter((k) => k.startsWith('decks/detail/')).length >= 2, `every deck downloaded: ${first.keys.filter((k) => k.startsWith('decks/detail/')).join(', ')}`);
   check(first.keys.includes('garden/state') && first.keys.includes('homework/assignments'), 'garden and homework cached');
+  const progressViews = first.keys.filter((k) => k.startsWith('stats/me/') && k.endsWith('/*'));
+  check(progressViews.length === 5, `My progress saved for every period: ${progressViews.join(', ')}`);
   const bambooBefore = await evaluate(`fetch('/api/v1/garden', { headers: { Authorization: 'Bearer ' + JSON.parse(localStorage.getItem('@kantanji/session')).token } }).then((r) => r.json()).then((g) => g.bamboo)`);
   console.log(`  (server bamboo before: ${bambooBefore}; page controlled by SW on first load: ${controlled})`);
 
@@ -162,8 +165,11 @@ async function main() {
 
   console.log('\n--- practice offline ---');
   // A KanjiBase course, when there is one: pick it and only its first lesson.
-  // The tag is uppercased by CSS, so innerText reads '8 LESSONS'.
-  const hasCourse = await click('[0-9]+ (LESSONS|lessons)');
+  // The tag is uppercased by CSS, so innerText reads '8 LESSONS'. A deck the
+  // user made or was given can have lessons too ('YOURS', 'SHARED WITH YOU'
+  // on its card); KanjiBase cards carry no such tag, and their lessons are
+  // the 'Lekce N' this check picks.
+  const hasCourse = await click('^(?![\\s\\S]*(YOURS|Yours|SHARED|Shared))[\\s\\S]*[0-9]+ (LESSONS|lessons)');
   if (hasCourse) {
     await sleep(1200);
     check(/Which lessons\?/.test(await text()), 'a course deck offers its lessons, offline');
@@ -193,6 +199,12 @@ async function main() {
   await go('#/garden');
   body = await text();
   check(/bamboo|Bamboo|🎋/.test(body) && !/could not load/i.test(body), 'the garden opens offline');
+
+  // The copy the first sync saved: the session just played is not in it yet.
+  await go('#/stats');
+  body = await text();
+  check(/Offline: this is your progress as it was on/.test(body) && body.includes('Overview'), 'My progress opens offline, from the last sync');
+  check(/1 practice session\(s\) on this device are still waiting to sync/.test(body), 'and says the queued session is not counted yet');
 
   console.log('\n--- server back: automatic recovery and sync ---');
   execSync('docker compose start frontend', { cwd: ROOT, stdio: 'ignore' });
