@@ -2,7 +2,6 @@ export type SyncRequest = {
   pull: boolean;
   /** Null for a guest, who has nothing to hand in. */
   userId: string | null;
-  isStudent: boolean;
 };
 
 /**

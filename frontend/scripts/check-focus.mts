@@ -115,7 +115,7 @@ const sync = syncTurns((request) => {
     finish.push((failed) => (failed ? reject(new Error('offline')) : resolve(nth)));
   });
 });
-const ask = (pull: boolean, userId = 'u') => sync({ pull, userId, isStudent: true });
+const ask = (pull: boolean, userId = 'u') => sync({ pull, userId });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const full = ask(true);
 const changes = [ask(false), ask(true)];

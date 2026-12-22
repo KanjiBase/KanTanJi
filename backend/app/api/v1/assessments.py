@@ -224,7 +224,7 @@ async def list_assignments(
     user: CurrentUserDep,
     classroom_id: str | None = None,
 ) -> AssignmentListResponse:
-    """A student sees their own standing; a teacher sees the whole class."""
+    """Homework of classes you teach, with everybody's results, and of classes you joined, with yours."""
     return AssignmentListResponse(
         assignments=await assessments.list_assignments(user, classroom_id=classroom_id)
     )

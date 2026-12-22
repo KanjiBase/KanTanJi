@@ -12,6 +12,7 @@ import Screen from '../components/Screen';
 import SearchSelect from '../components/SearchSelect';
 import TextField from '../components/TextField';
 import TypedAnswerFields from '../components/TypedAnswerFields';
+import { useAuth } from '../context/AuthContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { languageName } from '../lib/languages';
@@ -72,6 +73,8 @@ function blankQuestion(answerType: 'choice' | 'text'): QuestionDraft {
 export default function TestEditorScreen({ testId, templateId, classroomId }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
+  const { user } = useAuth();
+  const userId = user?.id;
   const { isWide } = useResponsive();
   const { navigate } = useNavigation();
 
@@ -145,7 +148,9 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
         // An archived class is offered only when the test is already set for
         // it, so editing does not silently drop it.
         const keep = new Set(testId && test ? test.classroom_ids : []);
-        setClassrooms(classList.filter((item) => !item.archived || keep.has(item.id)));
+        setClassrooms(
+          classList.filter((item) => item.teacher_id === userId && (!item.archived || keep.has(item.id))),
+        );
 
         if (test) {
           draftFrom(test);
@@ -168,7 +173,7 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
       }
     })();
     return () => controller.abort();
-  }, [testId, templateId, draftFrom, t]);
+  }, [testId, templateId, draftFrom, t, userId]);
 
   const patchQuestion = (index: number, patch: Partial<QuestionDraft>) =>
     setQuestions((current) =>

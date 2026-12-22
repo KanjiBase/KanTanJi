@@ -670,27 +670,30 @@ class AssessmentService:
     async def list_assignments(
         self, user: User, *, classroom_id: str | None = None
     ) -> list[Assignment]:
+        """Homework of the classes the user teaches, with everybody's results, and
+        of those they joined, with only their own. A teacher may have both."""
         user_id = _require_uuid(user.id)
-
-        if user.can_teach:
-            rows = await self._classrooms.for_teacher(user_id)
-            classroom_ids = [row.id for row in rows]
-            is_teacher = True
-        else:
-            classroom_ids = await self._classrooms.member_classroom_ids(user_id)
-            is_teacher = False
-
-        if classroom_id is not None:
-            wanted = as_uuid(classroom_id)
-            classroom_ids = [value for value in classroom_ids if value == wanted]
-
-        assignments = await self._assessments.for_classrooms(classroom_ids)
-        return await self._decorate_many(
-            assignments,
-            user,
-            is_teacher=is_teacher,
-            visible=None if is_teacher else set(classroom_ids),
+        taught = (
+            {row.id for row in await self._classrooms.for_teacher(user_id)} if user.can_teach else set()
         )
+        joined = set(await self._classrooms.member_classroom_ids(user_id))
+        if classroom_id is not None:
+            wanted = {as_uuid(classroom_id)}
+            taught, joined = taught & wanted, joined & wanted
+
+        assignments = await self._assessments.for_classrooms([*taught, *joined])
+        # Homework is only ever set for its author's own classes, so it is
+        # either the user's own or set for them, never both.
+        own = [item for item in assignments if any(room.id in taught for room in item.classrooms)]
+        received = [item for item in assignments if item not in own]
+        decorated = {
+            item.id: item
+            for item in [
+                *await self._decorate_many(own, user, is_teacher=True),
+                *await self._decorate_many(received, user, is_teacher=False, visible=joined),
+            ]
+        }
+        return [decorated[str(item.id)] for item in assignments]
 
     async def get_assignment(self, assignment_id: str, user: User) -> Assignment:
         assignment = await self._assessments.get_assignment(assignment_id)

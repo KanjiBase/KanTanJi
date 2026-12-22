@@ -156,6 +156,11 @@ switch, what the class studies, and tabs for **Homework**, **Tests** and **Decks
 Tests show those of every class, and a teacher's test templates. Old links to the homework and class
 pages open it.
 
+**A teacher can join a colleague's class** with its code, and is a student there: they do its homework
+and tests, see only their own results, and cannot change it. Who may do what follows from the class,
+not from the account's role. Who else is in a class is told to its teacher only; its students see how
+many they are.
+
 **What a class studies** is set by its teacher on the Decks tab: courses or the teacher's own decks,
 in order, each whole or limited to the lessons the class covers. Studying a deck of your own also
 shares it with the class, and no longer sharing it takes it out of the studies.
@@ -1168,7 +1173,7 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | GET | `/classrooms` | ✔ | Classes you teach, or have joined |
 | POST | `/classrooms` | teacher | Create a class |
 | POST | `/classrooms/join` | ✔ | Join with a code |
-| GET | `/classrooms/{id}` | ✔ | Members, shared decks, join code (teacher only) |
+| GET | `/classrooms/{id}` | ✔ | One class, with its members and join code for its teacher only |
 | PATCH | `/classrooms/{id}` | teacher | Rename, archive, or reissue the join code |
 | DELETE | `/classrooms/{id}` | teacher | Delete the class, and homework set for it alone, with its results |
 | DELETE | `/classrooms/{id}/leave` | ✔ | Leave a class |

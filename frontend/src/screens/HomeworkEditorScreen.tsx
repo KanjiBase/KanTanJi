@@ -19,6 +19,7 @@ import PageHeader from '../components/PageHeader';
 import Screen from '../components/Screen';
 import SearchSelect from '../components/SearchSelect';
 import TextField from '../components/TextField';
+import { useAuth } from '../context/AuthContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { defaultLanguages } from '../lib/homeworkLanguage';
@@ -56,6 +57,8 @@ type Props = {
 export default function HomeworkEditorScreen({ assignmentId, classroomId }: Props) {
   const { palette } = useTheme();
   const { t, meaningLanguage } = useI18n();
+  const { user } = useAuth();
+  const userId = user?.id;
   const { isWide } = useResponsive();
   const { navigate } = useNavigation();
 
@@ -126,7 +129,9 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
         // An archived class is offered only when the homework is already
         // set for it, so editing does not silently drop it.
         const keep = new Set(existing?.classroom_ids ?? []);
-        setClassrooms(classList.filter((item) => !item.archived || keep.has(item.id)));
+        setClassrooms(
+          classList.filter((item) => item.teacher_id === userId && (!item.archived || keep.has(item.id))),
+        );
         if (existing) {
           setTitle(existing.title);
           setInstructions(existing.instructions);
@@ -152,7 +157,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
       }
     })();
     return () => controller.abort();
-  }, [assignmentId, t]);
+  }, [assignmentId, t, userId]);
 
   // The chosen deck's lessons (a course's, or a personal deck's own) and its word tags.
   useEffect(() => {

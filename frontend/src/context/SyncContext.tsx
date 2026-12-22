@@ -105,11 +105,10 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const autoAllowed = allowsAuto(policy, connection, isExpensive, isOnline);
   const signedIn = isAuthenticated;
   const userId = user?.id ?? null;
-  const isStudent = user?.role === 'student';
 
   // The latest values, for callbacks that outlive a render (timers, AppState).
-  const live = useRef({ autoAllowed, isOnline, signedIn, userId, isStudent });
-  live.current = { autoAllowed, isOnline, signedIn, userId, isStudent };
+  const live = useRef({ autoAllowed, isOnline, signedIn, userId });
+  live.current = { autoAllowed, isOnline, signedIn, userId };
 
   useEffect(() => {
     AsyncStorage.getItem(POLICY_KEY)
@@ -143,12 +142,12 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
   const run = useCallback(
     async (pull: boolean): Promise<SyncReport | null> => {
-      const { isOnline: online, userId: account, isStudent: student } = live.current;
+      const { isOnline: online, userId: account } = live.current;
       if (!online) return null;
       setStatus('syncing');
       let quiet = false;
       try {
-        const report = await runSync({ pull, userId: account, isStudent: student });
+        const report = await runSync({ pull, userId: account });
         quiet = !report.pulled && !report.pushedWork;
         if (report.rejected.length > 0) setNotices((current) => [...current, ...report.rejected]);
         if (report.chestsAwarded > 0) setChestsEarned((current) => current + report.chestsAwarded);

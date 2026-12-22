@@ -86,6 +86,7 @@ class Classroom(BaseModel):
 
 
 class ClassroomDetail(Classroom):
+    #: Only ever sent to the teacher who owns the class; empty for its students.
     members: list[ClassroomMember] = []
 
 

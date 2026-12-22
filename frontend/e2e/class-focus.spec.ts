@@ -195,3 +195,53 @@ test('classes that arrive after signing out do not reach the next account', asyn
   await page.waitForTimeout(2_000);
   expect(await page.evaluate(() => (window as unknown as { writtenTo: string[] }).writtenTo)).toEqual([]);
 });
+
+test('a teacher runs their own class and is a student in a colleague’s', async ({ page, request }) => {
+  const world = new World(request);
+  const [teacher, colleague, student] = [
+    await world.account('teacher'),
+    await world.account('teacher'),
+    await world.account('student'),
+  ];
+  const deck = await world.deck(colleague);
+  const theirs = await world.room(colleague, 'Theirs', [student]);
+  await world.studies(colleague, theirs, deck.id, [deck.keys[4]]);
+  await world.homework(colleague, theirs, deck.id, 'Set for me');
+  const ownDeck = await world.deck(teacher, 'My numbers');
+  const mine = await world.room(teacher, 'Mine');
+  await world.homework(teacher, mine, ownDeck.id, 'Set by me');
+
+  await openAs(page, teacher, '#/classes');
+  await page.getByRole('button', { name: 'Join a class' }).click();
+  await page.getByLabel('Join code').fill(theirs.join_code);
+  await page.getByRole('button', { name: 'Join', exact: true }).click();
+
+  // In the colleague's class: something to start, nothing to run.
+  await expect(classSwitch(page, 'Class')).toContainText('Theirs');
+  await expect(page.getByText('Set for me')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New homework' })).toBeHidden();
+  await expect(page.getByRole('radio', { name: 'Students', exact: true })).toBeHidden();
+  await page.getByRole('radio', { name: 'Decks', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Add a deck to study' })).toBeHidden();
+
+  await studyFor(page, 'Mine', 'Class');
+  await expect(page.getByRole('button', { name: 'Add a deck to study' })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Students', exact: true })).toBeVisible();
+
+  await studyFor(page, 'All my classes', 'Class');
+  await expect(page.getByText('Choose one of your classes above to manage')).toBeVisible();
+  await expect(page.getByText('Set for me')).toBeVisible();
+  await expect(page.getByText('Set by me')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(1);
+  await page.getByRole('radio', { name: 'Tests', exact: true }).click();
+  await expect(page.getByText('Tests you wrote')).toBeVisible();
+  await expect(page.getByText('Tests set for you')).toBeVisible();
+
+  // Homework can be set only for a class they teach.
+  await page.goto('/#/homeworkEditor');
+  await page.getByRole('button', { name: 'Set for these classes' }).click();
+  await expect(page.getByRole('checkbox', { name: /^Mine/ })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: /^Theirs/ })).toBeHidden();
+});

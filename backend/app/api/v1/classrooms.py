@@ -33,7 +33,7 @@ def _failed(exc: ClassroomError) -> HTTPException:
 async def list_classrooms(
     classrooms: ClassroomServiceDep, user: CurrentUserDep
 ) -> ClassroomListResponse:
-    """Classes you teach, or classes you have joined."""
+    """Classes you teach and classes you have joined."""
     return ClassroomListResponse(classrooms=await classrooms.list_for(user))
 
 

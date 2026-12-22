@@ -442,7 +442,13 @@ export type Classroom = {
   created_at: string;
 };
 
+/** Whether the class is the user's to run. A teacher may also be a student in a colleague's. */
+export function teachesClass(user: User | null, room: Classroom): boolean {
+  return canTeach(user) && room.teacher_id === user?.id;
+}
+
 export type ClassroomDetail = Classroom & {
+  /** Empty for anybody but the class's teacher. */
   members: ClassroomMember[];
 };
 
@@ -533,6 +539,11 @@ export type TestForStudent = Test & {
 /** A test with no classes is kept only to copy from. */
 export function isTemplate(test: Test): boolean {
   return test.classroom_ids.length === 0;
+}
+
+/** Homework of a class the user teaches; only then does it carry everybody's results. */
+export function isOwnHomework(assignment: Assignment): boolean {
+  return assignment.submissions !== null;
 }
 
 /**

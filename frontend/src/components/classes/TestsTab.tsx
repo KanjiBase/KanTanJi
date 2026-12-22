@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text } from 'react-native';
 
 import { ApiError } from '../../api/client';
 import * as teaching from '../../api/teaching';
@@ -18,7 +18,10 @@ import { StudentTestCard, TeacherTestCard, isTestClosed, isTestDoneByClass } fro
 import StatusFilter, { type Status } from './StatusFilter';
 
 type Props = {
-  teacher: boolean;
+  /** Show the tests the user wrote. */
+  written: boolean;
+  /** Show the tests set for the user. */
+  set: boolean;
   /** Only this class's; null is every class, and a teacher's templates. */
   classroomId: string | null;
   status: Status;
@@ -28,16 +31,47 @@ type Props = {
 /**
  * Tests: those a student can sit, or those a teacher wrote. A test opens at a
  * time and closes at another and is simply sat, where homework has a deadline
- * and a pass mark and is chased.
+ * and a pass mark and is chased. A teacher who joined a colleague's class has both.
  *
  * A student's list is kept on the device; a teacher's is not, since it holds
  * the answers.
  */
-export default function TestsTab({ teacher, ...filters }: Props) {
-  return teacher ? <WrittenTests {...filters} /> : <SetTests {...filters} />;
+export default function TestsTab({ written, set, classroomId, status, onStatus }: Props) {
+  const { palette } = useTheme();
+  const { t } = useI18n();
+  const both = written && set;
+  const heading = (text: string) =>
+    both ? <Text style={[styles.heading, { color: palette.text }]}>{text}</Text> : null;
+
+  return (
+    <>
+      <StatusFilter
+        selected={status}
+        onSelect={onStatus}
+        todoLabel={set ? t('homework.statusTodo') : t('homework.statusTodoTeacher')}
+        doneLabel={set ? t('homework.statusDone') : t('homework.statusSatTeacher')}
+      />
+      {written ? (
+        <>
+          {heading(t('tests.written'))}
+          <WrittenTests classroomId={classroomId} status={status} />
+        </>
+      ) : null}
+      {set ? (
+        <>
+          {heading(t('tests.setForYou'))}
+          <SetTests classroomId={classroomId} status={status} />
+        </>
+      ) : null}
+    </>
+  );
 }
 
-type ListProps = Omit<Props, 'teacher'>;
+const styles = StyleSheet.create({
+  heading: { fontSize: 20, fontWeight: '700' },
+});
+
+type ListProps = Pick<Props, 'classroomId' | 'status'>;
 
 function useServerList<T>(fetch: (signal: AbortSignal | undefined) => Promise<T[]>) {
   const { t } = useI18n();
@@ -68,7 +102,7 @@ function useServerList<T>(fetch: (signal: AbortSignal | undefined) => Promise<T[
   return { list, setList, error, setError, load, version };
 }
 
-function SetTests({ classroomId, status, onStatus }: ListProps) {
+function SetTests({ classroomId, status }: ListProps) {
   const { palette } = useTheme();
   const { t } = useI18n();
   const { navigate } = useNavigation();
@@ -107,12 +141,6 @@ function SetTests({ classroomId, status, onStatus }: ListProps) {
 
   return (
     <>
-      <StatusFilter
-        selected={status}
-        onSelect={onStatus}
-        todoLabel={t('homework.statusTodo')}
-        doneLabel={t('homework.statusDone')}
-      />
       {error ? <Banner tone="error">{error}</Banner> : null}
       {list === null ? (
         !isOnline ? (
@@ -144,7 +172,7 @@ function SetTests({ classroomId, status, onStatus }: ListProps) {
   );
 }
 
-function WrittenTests({ classroomId, status, onStatus }: ListProps) {
+function WrittenTests({ classroomId, status }: ListProps) {
   const { palette } = useTheme();
   const { t } = useI18n();
   const { navigate } = useNavigation();
@@ -179,12 +207,6 @@ function WrittenTests({ classroomId, status, onStatus }: ListProps) {
 
   return (
     <>
-      <StatusFilter
-        selected={status}
-        onSelect={onStatus}
-        todoLabel={t('homework.statusTodoTeacher')}
-        doneLabel={t('homework.statusSatTeacher')}
-      />
       {error ? <Banner tone="error">{error}</Banner> : null}
       {notice ? <Banner tone="success">{notice}</Banner> : null}
       {templates > 0 ? <Banner>{t('tests.newHintTemplates', { count: templates })}</Banner> : null}

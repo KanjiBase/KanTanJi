@@ -29,7 +29,7 @@ import { titleOf } from '../lib/languages';
 import { useNavigation } from '../navigation/NavigationContext';
 import type { ClassTab } from '../navigation/routes';
 import { spacing, useTheme } from '../theme';
-import { canTeach, type Classroom } from '../types';
+import { canTeach, teachesClass, type Classroom } from '../types';
 
 const TAB_LABELS: Record<ClassTab, TranslationKey> = {
   homework: 'homework.tabHomework',
@@ -58,7 +58,13 @@ export default function ClassesScreen({ tab }: Props) {
   const { isOnline } = useNetwork();
   const { classrooms, focused, setFocus, refresh } = useFocus();
   const teaches = canTeach(user);
-  const ownsClass = Boolean(focused) && teaches && focused?.teacher_id === user?.id;
+  const ownsClass = Boolean(focused && teachesClass(user, focused));
+  //-- What is shown is the user's to run, set for them, or with every class
+  //-- shown perhaps both: a teacher may have joined a colleague's class.
+  const runs = focused ? ownsClass : teaches;
+  const attends = focused
+    ? !ownsClass
+    : !teaches || Boolean(classrooms?.some((room) => !teachesClass(user, room)));
 
   const [picked, setPicked] = useState<ClassTab>(tab ?? 'homework');
   useEffect(() => {
@@ -124,13 +130,13 @@ export default function ClassesScreen({ tab }: Props) {
   };
 
   const newWork =
-    teaches && active === 'homework' ? (
+    runs && active === 'homework' ? (
       <Button
         label={t('homework.new')}
         disabled={!isOnline}
         onPress={() => navigate('homeworkEditor', focused ? { classroomId: focused.id } : undefined)}
       />
-    ) : teaches && active === 'tests' ? (
+    ) : runs && active === 'tests' ? (
       <Button
         label={t('tests.new')}
         disabled={!isOnline}
@@ -148,12 +154,22 @@ export default function ClassesScreen({ tab }: Props) {
         title={t('classes.title')}
         subtitle={teaches ? t('classes.teacherSubtitle') : t('classes.studentSubtitle')}
         action={
-          <Button
-            variant={classrooms?.length ? 'secondary' : 'primary'}
-            label={teaches ? t('classes.create') : t('classes.join')}
-            disabled={!isOnline}
-            onPress={() => confirmLeave(() => openDialog(teaches ? 'create' : 'join'))}
-          />
+          <>
+            {teaches ? (
+              <Button
+                variant={classrooms?.length ? 'secondary' : 'primary'}
+                label={t('classes.create')}
+                disabled={!isOnline}
+                onPress={() => confirmLeave(() => openDialog('create'))}
+              />
+            ) : null}
+            <Button
+              variant={teaches || classrooms?.length ? 'secondary' : 'primary'}
+              label={t('classes.join')}
+              disabled={!isOnline}
+              onPress={() => confirmLeave(() => openDialog('join'))}
+            />
+          </>
         }
       />
 
@@ -168,6 +184,9 @@ export default function ClassesScreen({ tab }: Props) {
             <Banner>{teaches ? t('classes.noneTeacher') : t('classes.none')}</Banner>
           ) : null}
           <FocusPicker label={t('focus.class')} allLabel={t('focus.allClasses')} archived />
+          {teaches && focused === null && classrooms?.some((room) => teachesClass(user, room)) ? (
+            <Banner>{t('classes.chooseToManage')}</Banner>
+          ) : null}
           {focused ? <ClassSummary room={focused} teacher={ownsClass} onChanged={refresh} /> : null}
 
           {/* A student without a class has nothing under these yet; a teacher
@@ -186,9 +205,9 @@ export default function ClassesScreen({ tab }: Props) {
               </View>
 
               {active === 'homework' ? (
-                <HomeworkTab teacher={teaches} classroomId={classId} status={status} onStatus={setStatus} />
+                <HomeworkTab teacher={!attends} classroomId={classId} status={status} onStatus={setStatus} />
               ) : active === 'tests' ? (
-                <TestsTab teacher={teaches} classroomId={classId} status={status} onStatus={setStatus} />
+                <TestsTab written={runs} set={attends} classroomId={classId} status={status} onStatus={setStatus} />
               ) : active === 'decks' && focused ? (
                 <DecksTab key={focused.id} room={focused} teacher={ownsClass} onChanged={refresh} />
               ) : active === 'students' && focused ? (

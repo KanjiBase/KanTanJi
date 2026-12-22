@@ -60,19 +60,22 @@ class ClassroomService:
 
     # -- reading ---------------------------------------------------------
     async def list_for(self, user: User) -> list[Classroom]:
+        """The classes the user teaches, then those they joined: a teacher may
+        be a student in a colleague's class."""
         user_id = as_uuid(user.id)
         if user_id is None:
             return []
 
-        if user.can_teach:
-            rows = await self._classrooms.for_teacher(user_id)
-        else:
-            rows = await self._classrooms.for_student(user_id)
-        return await self._classrooms.to_domain(rows, include_code=user.can_teach)
+        taught = await self._classrooms.for_teacher(user_id) if user.can_teach else []
+        joined = await self._classrooms.for_student(user_id)
+        return [
+            *await self._classrooms.to_domain(taught, include_code=True),
+            *await self._classrooms.to_domain(joined, include_code=False),
+        ]
 
     async def detail(self, classroom_id: str, user: User) -> ClassroomDetail:
         classroom, is_teacher = await self._visible(classroom_id, user)
-        return await self._classrooms.to_detail(classroom, include_code=is_teacher)
+        return await self._classrooms.to_detail(classroom, for_teacher=is_teacher)
 
     # -- teacher actions -------------------------------------------------
     async def create(

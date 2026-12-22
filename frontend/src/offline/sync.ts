@@ -126,7 +126,7 @@ async function push(report: SyncReport): Promise<void> {
   }
 }
 
-async function pull(userId: string | null, isStudent: boolean): Promise<void> {
+async function pull(userId: string | null): Promise<void> {
   const decks = await listDecks();
   for (const deck of decks) {
     try {
@@ -151,7 +151,7 @@ async function pull(userId: string | null, isStudent: boolean): Promise<void> {
     // offline without having been opened first.
     fetchCollection(),
     listAssignments(),
-    isStudent ? listAvailableTests() : Promise.resolve([]),
+    listAvailableTests(),
     // After the push above, so it already counts the practice just handed in.
     refreshMyStats(focused?.id ?? null),
   ]);
@@ -177,7 +177,7 @@ export const runSync = syncTurns((options: SyncRequest): Promise<SyncReport> => 
     try {
       if (options.userId) await push(report);
       if (options.pull) {
-        await pull(options.userId, options.isStudent);
+        await pull(options.userId);
         report.pulled = true;
       }
       await (await localStore()).setMeta(LAST_SYNC_KEY, Date.now());

@@ -286,7 +286,8 @@ class ClassroomRepository:
             for classroom in classrooms
         ]
 
-    async def to_detail(self, classroom: models.Classroom, *, include_code: bool) -> ClassroomDetail:
+    async def to_detail(self, classroom: models.Classroom, *, for_teacher: bool) -> ClassroomDetail:
+        """The join code and who is in the class are for its teacher alone."""
         members = [
             ClassroomMember(
                 student_id=str(member.student_id),
@@ -295,8 +296,9 @@ class ClassroomRepository:
                 joined_at=member.joined_at,
             )
             for member in sorted(classroom.members, key=lambda m: m.joined_at)
+            if for_teacher
         ]
-        [base] = await self.to_domain([classroom], include_code=include_code)
+        [base] = await self.to_domain([classroom], include_code=for_teacher)
         return ClassroomDetail(**base.model_dump(), members=members)
 
 
