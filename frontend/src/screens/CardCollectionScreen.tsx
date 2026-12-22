@@ -31,6 +31,7 @@ import Screen from "../components/Screen";
 import TextField from "../components/TextField";
 import { RARITY_COLORS, RARITY_KEYS } from "../components/rarity";
 import { useGarden } from "../context/GardenContext";
+import { useAuth } from "../context/AuthContext";
 import { useNetwork } from "../context/NetworkContext";
 import { useSync } from "../context/SyncContext";
 import { useI18n } from "../i18n";
@@ -78,6 +79,7 @@ function combinable(card: CollectibleCard, need: number): boolean {
  * connection, because the server does them.
  */
 export default function CardCollectionScreen() {
+  const { user } = useAuth();
   const { palette } = useTheme();
   const { t, language, meaningLanguage } = useI18n();
   const { isOnline } = useNetwork();
@@ -231,7 +233,7 @@ export default function CardCollectionScreen() {
         .length,
     };
     setCollection(updated);
-    void keepCollection(updated);
+    if (user) void keepCollection(updated, user.id);
   };
 
   return (

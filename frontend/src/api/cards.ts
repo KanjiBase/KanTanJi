@@ -1,4 +1,5 @@
 import { CARDS_KEY } from '../offline/cache';
+import { storeOf } from '../offline/db';
 import * as storage from '../offline/storage';
 import type { Rarity } from '../types';
 import { ApiError, apiConditionalGet, apiRequest } from './client';
@@ -77,10 +78,12 @@ export async function cachedCollection(): Promise<{ collection: CardCollection; 
 
 /**
  * Keep the local copy in step with a change made on the server (combining).
- * Without an ETag, so the next sync fetches the server's own version.
+ * Without an ETag, so the next sync fetches the server's own version. `userId`
+ * is whose collection it is, who may have signed out since.
  */
-export async function keepCollection(collection: CardCollection): Promise<void> {
-  await storage.write(CARDS_KEY, collection, null, storage.currentStore());
+export async function keepCollection(collection: CardCollection, userId: string): Promise<void> {
+  const store = storeOf(userId);
+  if (store) await storage.write(CARDS_KEY, collection, null, store);
 }
 
 /** `combine_count` copies at `rarity` become one copy at the next rarity. */
