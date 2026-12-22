@@ -20,6 +20,7 @@ from app.core.config import get_settings
 from app.db import models
 from app.db.models import DeckKind
 from app.models.deck import Deck, DeckMeta, Example, KanjiEntry, Lesson, RubySegment, VocabItem
+from app.repositories.kanji_rows import ensure_kanji_rows
 from app.services.deck_io import ParsedDeck, ParsedLesson
 from app.services.furigana import parse_tango
 
@@ -540,19 +541,8 @@ class DeckRepository:
         shared readings, so one person's import changed the library for
         everyone.)
         """
-        existing = {
-            row.character: row
-            for row in await self._session.scalars(
-                select(models.Kanji).where(models.Kanji.character.in_(characters))
-            )
-        }
-        for character in characters:
-            if character not in existing:
-                row = models.Kanji(character=character, kunyomi=[], onyomi=[], meanings={})
-                self._session.add(row)
-                existing[character] = row
-        await self._session.flush()
-        return {character: row.id for character, row in existing.items()}
+        rows = await ensure_kanji_rows(self._session, characters)
+        return {character: row.id for character, row in rows.items()}
 
     async def write_deck_content(
         self, parsed: ParsedDeck, *, owner_id: uuid.UUID, primary_language: str = "cs"
