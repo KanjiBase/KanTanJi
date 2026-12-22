@@ -7,6 +7,7 @@
 
 import { classDecks, focusedClass, pickedLessons, startingDeck, studyOf } from '../src/lib/focus.ts';
 import { legacyPracticeChoice, withDeckChoice, type PracticeChoice } from '../src/lib/preferences.ts';
+import { draftOf, lessonsGone, moved, studiesToSave } from '../src/lib/studies.ts';
 import { readStored, store, takePulled } from '../src/offline/preferenceStore.ts';
 import { memoryStore } from '../src/offline/store/memory.ts';
 import type { Classroom, DeckMeta } from '../src/types/index.ts';
@@ -67,6 +68,20 @@ same(pickedLessons(covers(['5']), { tags: ['n5'], at: 1 }, known).lessons, ['5']
 same(pickedLessons(null, own, known).lessons, ['2'], 'without a class, just what was picked');
 same(pickedLessons(covers(['5', '9']), null, known), { lessons: ['5'], gone: false }, 'a lesson the deck lost is left out');
 same(pickedLessons(covers(['9']), null, known), { lessons: [], gone: true }, 'all of them lost is told apart from the whole deck');
+
+console.log('--- editing what a class studies ---');
+const draft = draftOf([study('a', ['1', '9']), study('b'), study('c', ['9'])]);
+same(draft.map((item) => item.lesson_keys), [['1', '9'], [], ['9']], 'the whole deck is edited as no lesson chosen');
+same(moved(draft, 1, -1).map((item) => item.deck_id), ['b', 'a', 'c'], 'one moves up');
+same(moved(draft, 2, 1).map((item) => item.deck_id), ['a', 'b', 'c'], 'the last cannot move down');
+same(draft.map((item) => lessonsGone(item, known)), [false, false, true], 'lessons all gone are not the whole deck');
+check(!lessonsGone(draft[2], null), 'and are not judged before the deck is read');
+same(
+  studiesToSave(draft.slice(0, 2), { a: known }),
+  [{ deck_id: 'a', lesson_keys: ['1'] }, { deck_id: 'b', lesson_keys: null }],
+  'a lesson the deck lost is not sent, and the whole deck is sent as null',
+);
+same(studiesToSave(draft.slice(0, 1), {})[0].lesson_keys, ['1', '9'], 'an unread deck keeps what it had');
 
 console.log('--- keeping and handing in ---');
 const local = memoryStore('check');

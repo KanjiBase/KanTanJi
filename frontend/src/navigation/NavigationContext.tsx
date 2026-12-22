@@ -3,7 +3,7 @@ import { BackHandler, Platform } from 'react-native';
 
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useI18n } from '../i18n';
-import { INITIAL_ROUTE, isRouteName, type RouteName, type RouteParamList } from './routes';
+import { INITIAL_ROUTE, routeNamed, type RouteName, type RouteParamList } from './routes';
 
 /**
  * A deliberately small stack navigator that works identically on web and
@@ -54,8 +54,7 @@ const isWeb = Platform.OS === 'web';
 
 function readRouteFromHash(): RouteName | null {
   if (!isWeb || typeof window === 'undefined') return null;
-  const name = window.location.hash.replace(/^#\/?/, '').split('?')[0];
-  return isRouteName(name) ? name : null;
+  return routeNamed(window.location.hash.replace(/^#\/?/, '').split('?')[0]);
 }
 
 function writeRouteToHash(name: RouteName, mode: 'push' | 'replace'): void {

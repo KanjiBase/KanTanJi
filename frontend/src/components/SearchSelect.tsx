@@ -118,7 +118,7 @@ export default function SearchSelect({
         ref={anchor}
         accessibilityRole="button"
         accessibilityLabel={label ?? placeholder}
-        accessibilityState={{ disabled, expanded: frame !== null }}
+        aria-expanded={frame !== null}
         disabled={disabled}
         onPress={open}
         style={({ hovered }: any) => [
@@ -212,7 +212,7 @@ export default function SearchSelect({
                       <Pressable
                         key={option.value}
                         accessibilityRole={multiple ? 'checkbox' : 'radio'}
-                        accessibilityState={multiple ? { checked: picked } : { selected: picked }}
+                        aria-checked={picked}
                         onPress={() => toggle(option.value)}
                         style={({ hovered }: any) => [
                           styles.option,

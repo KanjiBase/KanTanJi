@@ -302,7 +302,7 @@ export default function QuizScreen({
               {/* A handed-in paper offers no "again": the session is spent, and
                   the server refuses a second submission anyway. */}
               {isHomework || quiz.isTest ? (
-                <Button label={t('nav.homework')} onPress={() => navigate('homework')} />
+                <Button label={t('nav.homework')} onPress={() => navigate('classes', { tab: 'homework' })} />
               ) : (
                 <Button label={t('quiz.practiseAgain')} onPress={quiz.restart} />
               )}

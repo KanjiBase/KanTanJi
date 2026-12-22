@@ -35,7 +35,7 @@ export default function OptionRow<T extends string>({
           <Pressable
             key={choice.value}
             accessibilityRole="radio"
-            accessibilityState={{ selected: active }}
+            aria-checked={active}
             onPress={() => onSelect(choice.value)}
             style={({ hovered }: any) => [
               styles.pill,

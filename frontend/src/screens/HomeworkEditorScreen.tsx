@@ -324,7 +324,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
     if (assignmentId) await teaching.updateAssignment(assignmentId, draft);
     else await teaching.createAssignment(draft);
     // Saved: nothing is lost by leaving.
-    navigate('homework', { tab: 'homework' }, { force: true });
+    navigate('classes', { tab: 'homework' }, { force: true });
   };
 
   if (loading) {
@@ -566,7 +566,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
         <Button
           label={t('common.cancel')}
           variant="secondary"
-          onPress={() => navigate('homework', { tab: 'homework' })}
+          onPress={() => navigate('classes', { tab: 'homework' })}
           fullWidth={!isWide}
         />
       </View>

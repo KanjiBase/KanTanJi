@@ -10,6 +10,8 @@ export type ButtonSize = 'md' | 'sm';
 
 type Props = {
   label: string;
+  /** For a label that says too little on its own, such as an arrow. */
+  accessibilityLabel?: string;
   onPress: () => void;
   variant?: ButtonVariant;
   size?: ButtonSize;
@@ -21,6 +23,7 @@ type Props = {
 
 export default function Button({
   label,
+  accessibilityLabel,
   onPress,
   variant = 'primary',
   size = 'md',
@@ -48,6 +51,7 @@ export default function Button({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       disabled={isDisabled}
       onPress={onPress}

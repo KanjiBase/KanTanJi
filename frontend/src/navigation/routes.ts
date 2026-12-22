@@ -5,7 +5,6 @@ import type { TranslationKey } from '../i18n';
 import type { UserRole } from '../types';
 import CardCollectionScreen from '../screens/CardCollectionScreen';
 import ClassesScreen from '../screens/ClassesScreen';
-import ClassroomScreen from '../screens/ClassroomScreen';
 import DeckBuilderScreen from '../screens/DeckBuilderScreen';
 import DeckEditorScreen from '../screens/DeckEditorScreen';
 import DeckImportScreen from '../screens/DeckImportScreen';
@@ -13,7 +12,6 @@ import DeckLibraryScreen from '../screens/DeckLibraryScreen';
 import GardenScreen from '../screens/GardenScreen';
 import HomeScreen from '../screens/HomeScreen';
 import HomeworkEditorScreen from '../screens/HomeworkEditorScreen';
-import HomeworkScreen from '../screens/HomeworkScreen';
 import LoginScreen from '../screens/LoginScreen';
 import QuizScreen from '../screens/QuizScreen';
 import ReaderScreen from '../screens/ReaderScreen';
@@ -21,6 +19,9 @@ import ResultsScreen from '../screens/ResultsScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import StatsScreen from '../screens/StatsScreen';
 import TestEditorScreen from '../screens/TestEditorScreen';
+
+/** The tabs of the Classes page. */
+export type ClassTab = 'homework' | 'tests' | 'decks' | 'students' | 'progress';
 
 /**
  * Route table. Adding a screen = adding one entry here plus the component;
@@ -58,8 +59,11 @@ export type RouteParamList = {
   garden: undefined;
   /** The card collection: every kanji card, which you have, combining them. */
   cards: undefined;
-  classes: undefined;
-  classroom: { classroomId?: string } | undefined;
+  /**
+   * Your classes: homework, tests, decks and, for the teacher, the students and
+   * their progress. Which class is the one being studied for (`FocusContext`).
+   */
+  classes: { tab?: ClassTab } | undefined;
   /**
    * The test editor. With no `testId` it creates; `templateId` prefills a copy,
    * and `classroomId` preselects the class you came from.
@@ -67,19 +71,17 @@ export type RouteParamList = {
   testEditor: { testId?: string; templateId?: string; classroomId?: string } | undefined;
   /** The homework editor: `assignmentId` edits, and `classroomId` preselects a class. */
   homeworkEditor: { assignmentId?: string; classroomId?: string } | undefined;
-  /** Homework and tests, on two tabs — for students and teachers alike. */
-  homework: { tab?: 'homework' | 'tests' } | undefined;
   /**
    * Your answers to a test you handed in: `testId` for one sat from the Tests
    * tab, `assignmentId` for homework that sets one.
    */
   results: { testId?: string; assignmentId?: string } | undefined;
   /**
-   * Statistics. No params: your own (*My progress*). `classroomId`: a class,
-   * for its teacher, and with `studentId` one student of it. `testId`: a
-   * test's question analysis, for its author.
+   * Statistics. No params: your own (*My progress*). `studentId`: one student
+   * of a class, for its teacher. `testId`: a test's question analysis, for its
+   * author.
    */
-  stats: { classroomId?: string; studentId?: string; testId?: string } | undefined;
+  stats: { classroomId: string; studentId: string } | { testId: string } | undefined;
   settings: undefined;
 };
 
@@ -95,7 +97,8 @@ export type RouteDefinition = {
    * Needs the backend. The learner's side of the app is offline-first — decks,
    * practice, homework, the garden and the Reader all work from the device —
    * so this is left on the screens that edit shared server state as you go:
-   * the deck builder, imports, classes and the teacher's tests.
+   * the deck builder, imports and the teacher's editors. The Classes page opens
+   * offline too; the parts of it that need the server say so.
    *
    * A function decides by the route's params, for a route that is several
    * pages; it is called without params for the menu entry. Ask through
@@ -115,22 +118,20 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
   builder: { component: DeckBuilderScreen, requiresAuth: true, requiresOnline: true },
   deckEditor: { component: DeckEditorScreen, requiresAuth: true, requiresOnline: true },
   import: { component: DeckImportScreen, requiresAuth: true, requiresOnline: true },
-  classes: { component: ClassesScreen, requiresAuth: true, requiresOnline: true },
-  homework: { component: HomeworkScreen, requiresAuth: true },
+  classes: { component: ClassesScreen, requiresAuth: true },
   garden: { component: GardenScreen, requiresAuth: true },
   // Rolled and combined on the server.
   // Offline it shows the copy the last sync kept; combining and chests wait for a connection.
   cards: { component: CardCollectionScreen, requiresAuth: true },
   // Worked out on the server from every graded answer. Your own (no params)
-  // opens offline on the copy the last sync saved; a class's, a student's and
-  // a test's need the server.
+  // opens offline on the copy the last sync saved; a student's and a test's
+  // need the server.
   stats: {
     component: StatsScreen,
     requiresAuth: true,
-    requiresOnline: (params?: RouteParamList['stats']) => Boolean(params?.classroomId || params?.testId),
+    requiresOnline: (params?: RouteParamList['stats']) => params !== undefined,
   },
-  classroom: { component: ClassroomScreen, requiresAuth: true, requiresOnline: true },
-  // The editors are reached from the Homework page rather than the menu: you
+  // The editors are reached from the Classes page rather than the menu: you
   // always arrive knowing whether you are creating or editing.
   homeworkEditor: {
     component: HomeworkEditorScreen,
@@ -138,7 +139,7 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
     requiresOnline: true,
     roles: ['teacher', 'admin'],
   },
-  // Your handed-in papers, kept on the server; opened from the Homework page.
+  // Your handed-in papers, kept on the server; opened from the Classes page.
   results: { component: ResultsScreen, requiresAuth: true, requiresOnline: true },
   testEditor: {
     component: TestEditorScreen,
@@ -173,8 +174,8 @@ export type MenuGroup = {
  * Labels live with the menu rather than on the route, so "is it in the menu" and
  * "what is it called" are one decision instead of two that can disagree. The
  * routes deliberately missing are `quiz` (reached by choosing a deck, so you
- * always know what you are about to practise), `classroom` (opened from the
- * class list), the two editors (opened from the Homework page) and `login`.
+ * always know what you are about to practise), the two editors (opened from
+ * the Classes page) and `login`.
  *
  * Grouping is for legibility: a teacher has ten entries, and four short lists
  * scan far better than one long one.
@@ -201,9 +202,8 @@ const MENU_GROUPS: MenuGroup[] = [
   {
     titleKey: 'nav.groupClass',
     items: [
+      // Homework, tests and decks are its tabs.
       { route: 'classes', labelKey: 'nav.classes' },
-      // Homework and tests share one page, on two tabs.
-      { route: 'homework', labelKey: 'nav.homework' },
     ],
   },
   {
@@ -229,20 +229,26 @@ export function menuGroups(role: UserRole | null): MenuGroup[] {
 
 /**
  * The menu entry a page belongs under, for the sidebar's highlight. Most pages
- * are their own entry; a class's page and its statistics sit under Classes,
- * and the editors and a test's question analysis under Homework — rather than
- * lighting up *My progress* while a teacher looks at a class.
+ * are their own entry; the editors, results, and a student's or a test's
+ * statistics sit under Classes — rather than lighting up *My progress* while a
+ * teacher looks at a student.
  */
 export function menuRouteOf(name: RouteName, params?: unknown): RouteName {
-  const p = (params ?? {}) as { classroomId?: string; testId?: string };
-  if (name === 'stats') return p.testId ? 'homework' : p.classroomId ? 'classes' : 'stats';
-  if (name === 'classroom') return 'classes';
-  if (name === 'homeworkEditor' || name === 'testEditor' || name === 'results') return 'homework';
+  if (name === 'stats') return params === undefined ? 'stats' : 'classes';
+  if (name === 'homeworkEditor' || name === 'testEditor' || name === 'results') return 'classes';
   // New deck (and editing a deck built from others) lives under the deck builder.
   if (name === 'builder') return 'deckEditor';
   return name;
 }
 
-export function isRouteName(value: string): value is RouteName {
+/** Pages that are part of another one now, so old links and bookmarks still open. */
+const MOVED: Record<string, RouteName> = { homework: 'classes', classroom: 'classes' };
+
+/** The page an address names, or null when it names none. */
+export function routeNamed(value: string): RouteName | null {
+  return isRouteName(value) ? value : Object.prototype.hasOwnProperty.call(MOVED, value) ? MOVED[value] : null;
+}
+
+function isRouteName(value: string): value is RouteName {
   return Object.prototype.hasOwnProperty.call(ROUTES, value);
 }

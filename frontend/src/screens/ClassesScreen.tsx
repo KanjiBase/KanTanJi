@@ -1,32 +1,79 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../api/client';
 import * as teaching from '../api/teaching';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
+import Card from '../components/Card';
 import ClassLanguage from '../components/ClassLanguage';
+import ClassSettings from '../components/classes/ClassSettings';
+import DecksTab from '../components/classes/DecksTab';
+import HomeworkTab from '../components/classes/HomeworkTab';
+import type { Status } from '../components/classes/StatusFilter';
+import StudentsTab from '../components/classes/StudentsTab';
+import TestsTab from '../components/classes/TestsTab';
 import Dialog from '../components/Dialog';
+import FocusPicker from '../components/FocusPicker';
+import OptionRow from '../components/OptionRow';
 import PageHeader from '../components/PageHeader';
 import Screen from '../components/Screen';
-import TaskCard, { Badge, TaskGrid, gridItem } from '../components/TaskCard';
+import Report, { DEFAULT_FILTER } from '../components/stats/Report';
+import { Badge } from '../components/TaskCard';
 import TextField from '../components/TextField';
 import { useAuth } from '../context/AuthContext';
-import { useResponsive } from '../hooks/useResponsive';
-import { useI18n } from '../i18n';
+import { useFocus } from '../context/FocusContext';
+import { useNetwork } from '../context/NetworkContext';
+import { useI18n, type TranslationKey } from '../i18n';
+import { titleOf } from '../lib/languages';
 import { useNavigation } from '../navigation/NavigationContext';
-import { radius, spacing, useTheme } from '../theme';
+import type { ClassTab } from '../navigation/routes';
+import { spacing, useTheme } from '../theme';
 import { canTeach, type Classroom } from '../types';
 
-export default function ClassesScreen() {
+const TAB_LABELS: Record<ClassTab, TranslationKey> = {
+  homework: 'homework.tabHomework',
+  tests: 'homework.tabTests',
+  decks: 'classes.tabDecks',
+  students: 'classes.tabStudents',
+  progress: 'classes.tabProgress',
+};
+
+type Props = { tab?: ClassTab };
+
+/**
+ * Everything to do with your classes, on one page: the class being studied for
+ * at the top, and its homework, tests and decks on tabs, with the students and
+ * their progress for its teacher. Choosing a class here chooses it for
+ * Practise and My progress too. With no class in particular, homework and
+ * tests are those of all of them.
+ *
+ * It opens offline on what the last sync kept; what needs the server says so.
+ */
+export default function ClassesScreen({ tab }: Props) {
   const { palette } = useTheme();
   const { t, meaningLanguage } = useI18n();
-  const { isWide } = useResponsive();
-  const { navigate } = useNavigation();
+  const { navigate, confirmLeave } = useNavigation();
   const { user } = useAuth();
-  const teacher = canTeach(user);
+  const { isOnline } = useNetwork();
+  const { classrooms, focused, setFocus, refresh } = useFocus();
+  const teaches = canTeach(user);
+  const ownsClass = Boolean(focused) && teaches && focused?.teacher_id === user?.id;
 
-  const [classrooms, setClassrooms] = useState<Classroom[] | null>(null);
+  const [picked, setPicked] = useState<ClassTab>(tab ?? 'homework');
+  useEffect(() => {
+    if (tab) setPicked(tab);
+  }, [tab]);
+  const tabs: ClassTab[] = [
+    'homework',
+    'tests',
+    ...(focused ? (['decks'] as const) : []),
+    ...(ownsClass ? (['students', 'progress'] as const) : []),
+  ];
+  const active = tabs.includes(picked) ? picked : 'homework';
+  //-- Shared by homework and tests, so it carries over between them.
+  const [status, setStatus] = useState<Status>('all');
+
   const [dialog, setDialog] = useState<'create' | 'join' | null>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -35,66 +82,63 @@ export default function ClassesScreen() {
   const language = pickedLanguage ?? meaningLanguage;
   const [joinCode, setJoinCode] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   //-- A failed create or join is reported in its dialog, which stays open.
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const refresh = useCallback(async (signal?: AbortSignal) => {
-    try {
-      setClassrooms(await teaching.listClassrooms(signal));
-    } catch (err) {
-      if (signal?.aborted || (err as Error)?.name === 'AbortError') return;
-      setError(err instanceof ApiError ? err.message : t('common.unknownError'));
-    }
-  }, [t]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void refresh(controller.signal);
-    return () => controller.abort();
-  }, [refresh]);
-
-  const create = async () => {
+  /** Create or join a class, and turn to it. */
+  const enter = async (action: () => Promise<Classroom>, message: (room: Classroom) => string) => {
     setDialogError(null);
     setBusy(true);
     try {
-      const created = await teaching.createClassroom(name.trim(), description.trim(), language);
+      const room = await action();
       setName('');
       setDescription('');
       setPickedLanguage(null);
-      setDialog(null);
-      setNotice(t('classes.created', { name: created.name }));
-      await refresh();
-    } catch (err) {
-      setDialogError(err instanceof ApiError ? err.message : t('common.unknownError'));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const join = async () => {
-    setDialogError(null);
-    setBusy(true);
-    try {
-      const joined = await teaching.joinClassroom(joinCode.trim());
       setJoinCode('');
       setDialog(null);
-      setNotice(t('classes.joined', { name: joined.name }));
+      setNotice(message(room));
       await refresh();
+      setFocus(room.id);
     } catch (err) {
       setDialogError(err instanceof ApiError ? err.message : t('common.unknownError'));
     } finally {
       setBusy(false);
     }
   };
+  const create = () =>
+    enter(
+      () => teaching.createClassroom(name.trim(), description.trim(), language),
+      (room) => t('classes.created', { name: room.name }),
+    );
+  const join = () =>
+    enter(
+      () => teaching.joinClassroom(joinCode.trim()),
+      (room) => t('classes.joined', { name: room.name }),
+    );
 
   const openDialog = (which: 'create' | 'join') => {
-    setError(null);
     setNotice(null);
     setDialogError(null);
     setDialog(which);
   };
+
+  const newWork =
+    teaches && active === 'homework' ? (
+      <Button
+        label={t('homework.new')}
+        disabled={!isOnline}
+        onPress={() => navigate('homeworkEditor', focused ? { classroomId: focused.id } : undefined)}
+      />
+    ) : teaches && active === 'tests' ? (
+      <Button
+        label={t('tests.new')}
+        disabled={!isOnline}
+        onPress={() => navigate('testEditor', focused ? { classroomId: focused.id } : undefined)}
+      />
+    ) : null;
+
+  const classId = focused?.id ?? null;
 
   return (
     <Screen>
@@ -102,69 +146,57 @@ export default function ClassesScreen() {
           the title rather than a form at the top of every visit. */}
       <PageHeader
         title={t('classes.title')}
-        subtitle={teacher ? t('classes.teacherSubtitle') : t('classes.studentSubtitle')}
+        subtitle={teaches ? t('classes.teacherSubtitle') : t('classes.studentSubtitle')}
         action={
-          teacher ? (
-            <Button label={t('classes.create')} onPress={() => openDialog('create')} />
-          ) : (
-            <Button label={t('classes.join')} onPress={() => openDialog('join')} />
-          )
+          <Button
+            variant={classrooms?.length ? 'secondary' : 'primary'}
+            label={teaches ? t('classes.create') : t('classes.join')}
+            disabled={!isOnline}
+            onPress={() => confirmLeave(() => openDialog(teaches ? 'create' : 'join'))}
+          />
         }
       />
 
-      {error ? <Banner tone="error">{error}</Banner> : null}
       {notice ? <Banner tone="success">{notice}</Banner> : null}
 
-      {classrooms === null ? (
+      {focused === undefined ? (
         <ActivityIndicator color={palette.primary} />
-      ) : classrooms.length === 0 ? (
-        <Banner>{teacher ? t('classes.noneTeacher') : t('classes.none')}</Banner>
       ) : (
-        <TaskGrid wide={isWide}>
-          {classrooms.map((item) => (
-            <TaskCard
-              key={item.id}
-              style={isWide ? gridItem : undefined}
-              title={item.name}
-              badges={item.archived ? <Badge tone="warning" label={t('classes.archived')} /> : null}
-              actions={
-                <Button
-                  size="sm"
-                  label={t('classes.open')}
-                  variant="secondary"
-                  onPress={() => navigate('classroom', { classroomId: item.id })}
+        <>
+          {classrooms === null ? <Banner>{t('classes.needsConnection')}</Banner> : null}
+          {classrooms?.length === 0 ? (
+            <Banner>{teaches ? t('classes.noneTeacher') : t('classes.none')}</Banner>
+          ) : null}
+          <FocusPicker label={t('focus.class')} allLabel={t('focus.allClasses')} archived />
+          {focused ? <ClassSummary room={focused} teacher={ownsClass} onChanged={refresh} /> : null}
+
+          {/* A student without a class has nothing under these yet; a teacher
+              may have tests written for no class. */}
+          {classrooms?.length || teaches ? (
+            <>
+              <View style={styles.toolbar}>
+                <OptionRow<ClassTab>
+                  selected={active}
+                  onSelect={(next) => confirmLeave(() => setPicked(next))}
+                  choices={tabs.map((value) => ({ value, label: t(TAB_LABELS[value]) }))}
                 />
-              }
-            >
-              {item.description ? (
-                <Text style={[styles.description, { color: palette.textMuted }]} numberOfLines={2}>
-                  {item.description}
-                </Text>
-              ) : null}
+                {newWork}
+              </View>
 
-              <TaskCard.Meta>
-                {teacher
-                  ? `${t('classes.members', { count: item.member_count })} · ${t('classes.assignments', { count: item.assignment_count })}`
-                  : t('classes.taughtBy', { name: item.teacher_name })}
-              </TaskCard.Meta>
-
-              {/* The join code is the teacher's to hand out. */}
-              {item.join_code ? (
-                <View style={styles.codeRow}>
-                  <Text style={[styles.codeLabel, { color: palette.textMuted }]}>
-                    {t('classes.joinCode')}
-                  </Text>
-                  <Text
-                    style={[styles.code, { color: palette.primary, backgroundColor: palette.surfaceAlt }]}
-                    selectable
-                  >
-                    {item.join_code}
-                  </Text>
-                </View>
+              {active === 'homework' ? (
+                <HomeworkTab teacher={teaches} classroomId={classId} status={status} onStatus={setStatus} />
+              ) : active === 'tests' ? (
+                <TestsTab teacher={teaches} classroomId={classId} status={status} onStatus={setStatus} />
+              ) : active === 'decks' && focused ? (
+                <DecksTab key={focused.id} room={focused} teacher={ownsClass} onChanged={refresh} />
+              ) : active === 'students' && focused ? (
+                <StudentsTab key={focused.id} room={focused} onChanged={refresh} />
+              ) : active === 'progress' && focused ? (
+                <ClassProgress key={focused.id} classroomId={focused.id} />
               ) : null}
-            </TaskCard>
-          ))}
-        </TaskGrid>
+            </>
+          ) : null}
+        </>
       )}
 
       <Dialog
@@ -247,18 +279,71 @@ export default function ClassesScreen() {
   );
 }
 
+/** Who teaches the class or how many are in it, and what it studies. */
+function ClassSummary({
+  room,
+  teacher,
+  onChanged,
+}: {
+  room: Classroom;
+  teacher: boolean;
+  onChanged: () => Promise<void>;
+}) {
+  const { palette } = useTheme();
+  const { t, meaningLanguage } = useI18n();
+  const studies = room.studies.map((study) => {
+    const title = titleOf(study, meaningLanguage);
+    return study.lesson_keys ? t('classes.studiesPart', { title, count: study.lesson_keys.length }) : title;
+  });
+
+  return (
+    <>
+      <Card>
+        <View style={styles.summary}>
+          <View style={styles.summaryText}>
+            {room.archived ? <Badge tone="warning" label={t('classes.archived')} /> : null}
+            {room.description ? (
+              <Text style={[styles.description, { color: palette.text }]}>{room.description}</Text>
+            ) : null}
+            <Text style={[styles.meta, { color: palette.textMuted }]}>
+              {teacher
+                ? t('classes.members', { count: room.member_count })
+                : t('classes.taughtBy', { name: room.teacher_name })}
+            </Text>
+            {studies.length > 0 ? (
+              <Text style={[styles.meta, { color: palette.textMuted }]}>
+                {t('classes.studies', { decks: studies.join(' · ') })}
+              </Text>
+            ) : null}
+          </View>
+          <ClassSettings key={room.id} room={room} teacher={teacher} onChanged={onChanged} />
+        </View>
+      </Card>
+      {/* Students are told plainly what their teacher can see. */}
+      {!teacher ? <Banner>{t('stats.studentNotice')}</Banner> : null}
+    </>
+  );
+}
+
+function ClassProgress({ classroomId }: { classroomId: string }) {
+  const { t } = useI18n();
+  const { isOnline } = useNetwork();
+  const [filter, setFilter] = useState(DEFAULT_FILTER);
+  if (!isOnline) return <Banner>{t('classes.needsConnection')}</Banner>;
+  return <Report classroomId={classroomId} filter={filter} onFilter={setFilter} />;
+}
+
 const styles = StyleSheet.create({
-  description: { fontSize: 14, lineHeight: 20 },
-  codeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xs },
-  codeLabel: { fontSize: 13 },
-  code: {
-    fontSize: 16,
-    fontWeight: '800',
-    letterSpacing: 3,
-    borderRadius: radius.sm,
-    paddingVertical: 2,
-    paddingHorizontal: spacing.sm,
-    overflow: 'hidden',
+  toolbar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
   },
+  summary: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
+  summaryText: { flexGrow: 1, flexShrink: 1, flexBasis: 240, gap: spacing.xs, alignItems: 'flex-start' },
+  description: { fontSize: 15, lineHeight: 22 },
+  meta: { fontSize: 14, lineHeight: 20 },
   dialogAction: { flexGrow: 1, flexBasis: 120 },
 });

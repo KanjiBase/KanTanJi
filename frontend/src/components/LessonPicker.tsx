@@ -36,7 +36,7 @@ export default function LessonPicker({ lessons, selected, onChange }: Props) {
     <View style={styles.row} onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}>
       <Pressable
         accessibilityRole="checkbox"
-        accessibilityState={{ checked: selected.length === 0 }}
+        aria-checked={selected.length === 0}
         onPress={() => onChange([])}
         style={({ hovered }: any) => [
           styles.chip,
@@ -91,7 +91,7 @@ function LessonChip({
     >
       <Pressable
         accessibilityRole="checkbox"
-        accessibilityState={{ checked: active }}
+        aria-checked={active}
         accessibilityHint={kanji ? t('practice.lessonKanji', { kanji }) : undefined}
         onPress={onPress}
         onHoverIn={() => setTip('hover')}

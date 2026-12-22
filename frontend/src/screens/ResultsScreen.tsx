@@ -71,7 +71,7 @@ export default function ResultsScreen({ testId, assignmentId }: Props) {
     <Button
       label={t('nav.homework')}
       variant="secondary"
-      onPress={() => navigate('homework', { tab: assignmentId ? 'homework' : 'tests' })}
+      onPress={() => navigate('classes', { tab: assignmentId ? 'homework' : 'tests' })}
     />
   );
 

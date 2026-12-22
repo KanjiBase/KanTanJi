@@ -115,13 +115,6 @@ export default function HomeScreen() {
           needsAccount
         />
         <Feature
-          route="homework"
-          titleKey="homework.title"
-          bodyKey={teacher ? 'homework.subtitleTeacher' : 'homework.subtitleStudent'}
-          actionKey="home.openHomework"
-          needsAccount
-        />
-        <Feature
           route="garden"
           titleKey="home.gardenTitle"
           bodyKey="home.gardenBody"

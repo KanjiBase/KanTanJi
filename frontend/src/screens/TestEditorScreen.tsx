@@ -252,7 +252,7 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
       if (testId) await teaching.updateTest(testId, draft);
       else await teaching.createTest(draft);
       // Saved: nothing is lost by leaving.
-      navigate('homework', { tab: 'tests' }, { force: true });
+      navigate('classes', { tab: 'tests' }, { force: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('common.unknownError'));
     } finally {
@@ -549,7 +549,7 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
         <Button
           label={t('common.cancel')}
           variant="secondary"
-          onPress={() => navigate('homework', { tab: 'tests' })}
+          onPress={() => navigate('classes', { tab: 'tests' })}
           fullWidth={!isWide}
         />
       </View>
