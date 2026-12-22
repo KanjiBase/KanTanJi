@@ -9,26 +9,30 @@ import Card from '../components/Card';
 import LessonPicker from '../components/LessonPicker';
 import TagPicker from '../components/TagPicker';
 import Checkbox from '../components/Checkbox';
+import FocusPicker from '../components/FocusPicker';
 import OptionRow from '../components/OptionRow';
 import PageHeader from '../components/PageHeader';
 import Screen from '../components/Screen';
 import TextField from '../components/TextField';
 import { useAuth } from '../context/AuthContext';
+import { useFocus } from '../context/FocusContext';
 import { useGarden } from '../context/GardenContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import type { ExerciseOptions } from '../exercises/base';
 import { canPractise, DEFAULT_MODE, exercisePool, EXERCISES, getExercise, optionsFor } from '../exercises/registry';
+import { usePreference } from '../hooks/usePreference';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n, type TranslationKey } from '../i18n';
+import { classDecks, pickedLessons, startingDeck, studyOf } from '../lib/focus';
 import { coverageIn, languageName, titleOf } from '../lib/languages';
-import { loadPracticeChoice, savePracticeChoice, type DeckChoice, type PracticeChoice } from '../lib/practiceChoice';
+import { withDeckChoice, type DeckChoice, type PracticeChoice } from '../lib/preferences';
 import { countTags } from '../lib/tags';
 import { deckVocab } from '../offline/generators';
 import { cachedDeckList, downloadedDeckIds, getOfflineDeck } from '../offline/cache';
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
-import type { DeckDetail, DeckMeta, Lesson } from '../types';
+import type { Classroom, DeckDetail, DeckMeta, Lesson } from '../types';
 
 /** Those the learner can start. */
 const OFFERED = EXERCISES.filter((exercise) => exercise.offline);
@@ -63,11 +67,41 @@ function sourceOf(deck: DeckMeta): Exclude<Source, 'all'> {
  * there are only a few of them, while the deck list can be long enough to need
  * its search box and filter.
  *
- * What was picked last — the exercise, the deck, the filter, each deck's
- * lessons and tags, the exercises' switches — is remembered on the device
- * (`practiceChoice.ts`) and chosen again next time, until it is changed.
+ * It follows the class being studied for: then the decks are that class's, and
+ * it opens on the lessons the class covers. What was picked last — the
+ * exercise, the deck, the filter, each deck's lessons and tags, the exercises'
+ * switches — is remembered for each class and for all study, on every device
+ * of the account, and chosen again next time.
  */
 export default function DeckLibraryScreen() {
+  const { palette } = useTheme();
+  const { t } = useI18n();
+  const { focused } = useFocus();
+  const scope = focused?.id ?? 'all';
+  const [saved, save] = usePreference(focused === undefined ? null : (`practice:${scope}` as const));
+
+  return (
+    <Screen>
+      <PageHeader title={t('practice.title')} subtitle={t('practice.subtitle')} />
+      <FocusPicker />
+      {focused === undefined || saved === undefined ? (
+        <ActivityIndicator color={palette.primary} />
+      ) : (
+        <Practice key={scope} room={focused} saved={saved ?? {}} onChoice={save} />
+      )}
+    </Screen>
+  );
+}
+
+type PracticeProps = {
+  /** The class being studied for; null is all study. */
+  room: Classroom | null;
+  /** The last choice, as it was when the page opened. */
+  saved: PracticeChoice;
+  onChoice: (choice: PracticeChoice) => void;
+};
+
+function Practice({ room, saved, onChoice }: PracticeProps) {
   const { palette } = useTheme();
   const { t, meaningLanguage } = useI18n();
   const { isWide } = useResponsive();
@@ -99,9 +133,13 @@ export default function DeckLibraryScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const [selected, setSelected] = useState<string | null>(null);
-  const [mode, setMode] = useState<string>(DEFAULT_MODE);
+  const [mode, setMode] = useState<string>(
+    OFFERED.find((item) => item.key === saved.mode)?.key ?? DEFAULT_MODE,
+  );
   const [query, setQuery] = useState('');
-  const [source, setSource] = useState<Source>('all');
+  const [source, setSource] = useState<Source>(
+    SOURCES.find((item) => item.value === saved.source)?.value ?? 'all',
+  );
 
   //-- A course deck's lessons, and which of them to practise. Empty = all.
   const [lessons, setLessons] = useState<Lesson[]>([]);
@@ -113,43 +151,19 @@ export default function DeckLibraryScreen() {
   //-- `readable`: only words whose every kanji is already taught at that point.
   const [words, setWords] = useState<'all' | 'readable'>('all');
   //-- The exercises' switches; each exercise takes only its own.
-  const [options, setOptions] = useState<ExerciseOptions>({});
+  const [options, setOptions] = useState<ExerciseOptions>(saved.options ?? {});
 
-  //-- The last choice, as this device remembers it; nothing is chosen for the
-  //-- learner until it has been read. Changed only by the learner's own picks.
-  //-- Read once the saved session is restored: before that a signed-in learner
-  //-- looks like a guest, and the guest's choice would be applied instead.
-  const remembered = useRef<PracticeChoice>({});
-  const [choiceRead, setChoiceRead] = useState(false);
-  useEffect(() => {
-    if (isRestoring) return;
-    let cancelled = false;
-    setChoiceRead(false);
-    void loadPracticeChoice(userId).then((choice) => {
-      if (cancelled) return;
-      remembered.current = choice;
-      if (choice.mode && OFFERED.some((item) => item.key === choice.mode)) setMode(choice.mode);
-      if (choice.source && SOURCES.some((item) => item.value === choice.source)) {
-        setSource(choice.source as Source);
-      }
-      setOptions(choice.options ?? {});
-      setChoiceRead(true);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [userId, isRestoring]);
-  const remember = useCallback(
-    (patch: Partial<PracticeChoice>) => {
-      remembered.current = { ...remembered.current, ...patch };
-      savePracticeChoice(userId, remembered.current);
-    },
-    [userId],
-  );
+  //-- The choice as it stands. Changed only by the learner's own picks, never
+  //-- by what the page chose for them, or a class's lessons would be taken for
+  //-- the learner's.
+  const remembered = useRef<PracticeChoice>(saved);
+  const keep = (choice: PracticeChoice) => {
+    remembered.current = choice;
+    onChoice(choice);
+  };
+  const remember = (patch: Partial<PracticeChoice>) => keep({ ...remembered.current, ...patch });
   const rememberDeck = (deckId: string | null, patch: Omit<DeckChoice, 'at'>) => {
-    if (!deckId) return;
-    const decks = remembered.current.decks ?? {};
-    remember({ decks: { ...decks, [deckId]: { ...decks[deckId], ...patch, at: Date.now() } } });
+    if (deckId) keep(withDeckChoice(remembered.current, deckId, patch, Date.now()));
   };
 
   //-- Which decks have a copy on this device. Every sync downloads every deck
@@ -193,30 +207,26 @@ export default function DeckLibraryScreen() {
     return () => controller.abort();
   }, [t, version, isRestoring, userId]);
 
+  const offered = useMemo(() => (decks && room ? classDecks(decks, room) : decks), [decks, room]);
+
   // Offline, only decks saved to the device can be practised, so the pre-selected
   // deck may not be a usable one.
   const usable = (deckId: string) => isOnline || savedIds.has(deckId);
   // Pre-select a deck so a one-tap start is possible: the one picked last, if
-  // it is still there, else the first. Offline it has to be one on the device.
-  // A deck the device's copy of the list does not have yet may be newer than
-  // it: the server's answer is waited for before falling back to the first.
+  // it is still there, else the first (a class's first is the one it studies).
+  // Offline it has to be one on the device. A deck the device's copy of the
+  // list does not have yet may be newer than it: the server's answer is waited
+  // for before falling back to another. One no longer offered gives way too.
   useEffect(() => {
-    if (!choiceRead || !decks || selected !== null) return;
-    const last = remembered.current.deckId;
-    const lastDeck = decks.find((item) => item.id === last);
-    if (last && !lastDeck && !listAnswered) return;
-    const deck = (lastDeck && usable(lastDeck.id) ? lastDeck : null) ?? decks.find((item) => usable(item.id));
-    if (deck) setSelected(deck.id);
+    if (!offered) return;
+    if (selected !== null && usable(selected) && offered.some((deck) => deck.id === selected)) return;
+    const wanted = remembered.current.deck_id ?? room?.studies.find((study) => study.available)?.deck_id;
+    if (wanted && !listAnswered && !offered.some((deck) => deck.id === wanted)) return;
+    setSelected(startingDeck(offered.filter((deck) => usable(deck.id)), remembered.current)?.id ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [choiceRead, decks, selected, isOnline, savedIds, listAnswered]);
-  useEffect(() => {
-    if (selected !== null && !usable(selected)) {
-      setSelected(decks?.find((deck) => savedIds.has(deck.id))?.id ?? null);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOnline, savedIds, decks, selected]);
+  }, [offered, room, selected, isOnline, savedIds, listAnswered]);
 
-  const selectedDeck = decks?.find((deck) => deck.id === selected) ?? null;
+  const selectedDeck = offered?.find((deck) => deck.id === selected) ?? null;
   // Only a course knows which words use kanji its lessons have not taught yet.
   const isCourse = selectedDeck?.kind === 'library';
 
@@ -259,26 +269,9 @@ export default function DeckLibraryScreen() {
   // ETag. A copy from before the deck was edited — lessons or tags added in
   // the deck editor, a KanjiBase release — would otherwise hide them until
   // the next full sync.
-  //
-  // The lessons and tags last picked in this deck come back with it, kept to
-  // those the copy at hand still has: the device's first, then the server's
-  // (which may have lessons or tags the device's copy does not yet).
   useEffect(() => {
     setLessons([]);
     setDeckDetail(null);
-    const restore = (deck: DeckDetail | null) => {
-      const last = selected ? remembered.current.decks?.[selected] : undefined;
-      if (!deck) {
-        setChosenLessons(last?.lessons ?? []);
-        setChosenTags(last?.tags ?? []);
-        return;
-      }
-      const keys = new Set((deck.lessons ?? []).map((lesson) => lesson.key));
-      const labels = new Set(deck.entries.flatMap((entry) => entry.vocab.flatMap((item) => item.labels ?? [])));
-      setChosenLessons((last?.lessons ?? []).filter((key) => keys.has(key)));
-      setChosenTags((last?.tags ?? []).filter((tag) => labels.has(tag)));
-    };
-    restore(null);
     if (!selected) return;
     let cancelled = false;
     (async () => {
@@ -288,13 +281,11 @@ export default function DeckLibraryScreen() {
         if (local) {
           setLessons(local.lessons ?? []);
           setDeckDetail(local);
-          restore(local);
         }
         const deck = await fetchDeck(selected);
         if (cancelled || deck === local) return;
         setLessons(deck.lessons ?? []);
         setDeckDetail(deck);
-        restore(deck);
       } catch {
         // No lessons or tags to offer; the whole deck can still be practised.
       }
@@ -303,6 +294,31 @@ export default function DeckLibraryScreen() {
       cancelled = true;
     };
   }, [selected]);
+
+  // The lessons to start from (`pickedLessons`) and the tags last picked in
+  // this deck, kept to those the copy at hand has: the device's first, then the
+  // server's, which may have some the device's does not yet. Chosen again when
+  // the class turns out to cover other lessons than the device's copy says.
+  const study = studyOf(room, selected);
+  const covered = JSON.stringify(study && study.lesson_keys);
+  const [lessonsGone, setLessonsGone] = useState(false);
+  useEffect(() => {
+    const last = selected ? remembered.current.decks?.[selected] : undefined;
+    if (!deckDetail || deckDetail.id !== selected) {
+      const all = new Set([...(study?.lesson_keys ?? []), ...(last?.lessons ?? [])]);
+      setChosenLessons(pickedLessons(study, last, all).lessons);
+      setChosenTags(last?.tags ?? []);
+      setLessonsGone(false);
+      return;
+    }
+    const keys = new Set((deckDetail.lessons ?? []).map((lesson) => lesson.key));
+    const labels = new Set(deckDetail.entries.flatMap((entry) => entry.vocab.flatMap((item) => item.labels ?? [])));
+    const picked = pickedLessons(study, last, keys);
+    setChosenLessons(picked.lessons);
+    setLessonsGone(picked.gone && picked.lessons.length === 0);
+    setChosenTags((last?.tags ?? []).filter((tag) => labels.has(tag)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, deckDetail, covered]);
 
   const selectedMode = getExercise(mode)!;
   const start = () => {
@@ -322,16 +338,15 @@ export default function DeckLibraryScreen() {
     });
   };
 
-
   //-- How many decks each source has, for the filter's labels.
   const counts = useMemo(() => {
     const result: Record<Source, number> = { all: 0, yours: 0, shared: 0, kanjibase: 0 };
-    for (const deck of decks ?? []) {
+    for (const deck of offered ?? []) {
       result.all += 1;
       result[sourceOf(deck)] += 1;
     }
     return result;
-  }, [decks]);
+  }, [offered]);
   const sourceChoices = SOURCES.filter((item) => item.value === 'all' || counts[item.value] > 0);
   // A source with no chip (no decks, or nothing to choose between) filters nothing.
   const inSource =
@@ -339,16 +354,14 @@ export default function DeckLibraryScreen() {
   const needle = query.trim().toLocaleLowerCase();
   // Filtering only hides decks: the selection stays, and the summary at the
   // bottom still names it.
-  const shownDecks = (decks ?? []).filter(
+  const shownDecks = (offered ?? []).filter(
     (deck) =>
       (inSource === 'all' || sourceOf(deck) === inSource) &&
       (!needle || titleOf(deck, meaningLanguage).toLocaleLowerCase().includes(needle)),
   );
 
   return (
-    <Screen>
-      <PageHeader title={t('practice.title')} subtitle={t('practice.subtitle')} />
-
+    <>
       {error ? <Banner tone="error">{error}</Banner> : null}
       {!isOnline ? <Banner>{t('practice.offlineOnlySaved')}</Banner> : null}
 
@@ -431,7 +444,7 @@ export default function DeckLibraryScreen() {
           ) : null}
         </View>
 
-        {decks && decks.length > 0 ? (
+        {offered && offered.length > 0 ? (
           <View style={styles.toolbar}>
             <View style={styles.search}>
               <TextField
@@ -461,10 +474,12 @@ export default function DeckLibraryScreen() {
           </View>
         ) : null}
 
-        {decks === null && error === null ? (
+        {offered === null && error === null ? (
           <ActivityIndicator color={palette.primary} />
         ) : decks?.length === 0 ? (
           <Banner>{t('home.noDecks')}</Banner>
+        ) : room && offered?.length === 0 ? (
+          <Banner>{t('practice.classHasNoDecks')}</Banner>
         ) : shownDecks.length === 0 ? (
           <Banner>{t('practice.noDeckMatches')}</Banner>
         ) : (
@@ -495,7 +510,7 @@ export default function DeckLibraryScreen() {
                     disabled={!available}
                     onPress={() => {
                       setSelected(deck.id);
-                      remember({ deckId: deck.id });
+                      remember({ deck_id: deck.id });
                     }}
                     style={styles.deckSelect}
                   >
@@ -573,12 +588,14 @@ export default function DeckLibraryScreen() {
           </Text>
           {/* Names only: a lesson can hold a hundred kanji, which come up
               in a tooltip on hover (or a long press). */}
+          {lessonsGone ? <Banner>{t('practice.classLessonsGone')}</Banner> : null}
           <LessonPicker
             lessons={lessons}
             selected={chosenLessons}
             onChange={(next) => {
               setChosenLessons(next);
-              rememberDeck(selected, { lessons: next });
+              setLessonsGone(false);
+              rememberDeck(selected, { lessons: next, class_lessons: study?.lesson_keys });
             }}
           />
           {isCourse && SHOW_READABLE_CHOICE ? (
@@ -662,7 +679,7 @@ export default function DeckLibraryScreen() {
           />
         </View>
       </Card>
-    </Screen>
+    </>
   );
 }
 
