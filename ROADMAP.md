@@ -51,3 +51,5 @@ Each item is one line:
 ## Done
 
 <!-- Move finished items here, optionally with date: - [x] Title (2026-12-01) -->
+
+- [x] **Exercise plug-ins** — an exercise is one module per side; answers name a neutral item and a skill, and a session can mix decks and exercises (2026-12-22) `effort:L` `area:frontend,backend` `status:done`

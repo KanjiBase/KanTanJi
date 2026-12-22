@@ -116,8 +116,9 @@ What's too much for one learner or one course is right for another.
 **Why:** Easier steps first build confidence and memory; recall without hints is the real test.
 
 **In practice:** stroke order is traced with an outline first, then drawn without one (Anki
-writing cards). Word → meaning (multiple choice) comes before word → reading (typed). New exercises
-should state which step they cover.
+writing cards). Word → meaning (multiple choice) comes before word → reading (typed). Every
+exercise declares the skill it trains (`meaning`, `reading`, `recall`, `writing`), and every answer
+is stored with it.
 
 **Today:** `partial` — exists per exercise, not yet as a deliberate progression.
 

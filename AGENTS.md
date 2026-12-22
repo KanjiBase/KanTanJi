@@ -72,8 +72,9 @@ Both apps:
 
 KanTanJi:
 
-- New exercise type: generator in `backend/app/services/generators/` + `registry.py`. If it should
-  work offline, port it to `frontend/src/offline/` too and extend the shared fixtures.
+- New exercise type: a module in `backend/app/exercises/` and its twin in `frontend/src/exercises/`,
+  a line in each registry, and cases in `data/exercise-fixtures.json`. Nothing else may branch on an
+  exercise's key: declare what differs on the exercise (see README "Extending the app").
 - Grading, furigana and garden rules exist in Python and TypeScript. Change one, change both, and
   extend the shared fixtures in `data/` (`grading-fixtures.json`, `care-fixtures.json`, …).
 - UI strings go in `frontend/src/i18n/en.ts` and `cs.ts` (typed — missing keys fail typecheck).

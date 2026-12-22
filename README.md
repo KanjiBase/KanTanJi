@@ -60,7 +60,7 @@ default) or *Kanji required*. With kanji required, a word that has kanji must be
 学生, not がくせい. A synonym counts only in its kanji spelling, an answer typed without any kanji
 scores nothing even when it is one kana off (め for 目), and an answer one kanji off is still worth
 ½. Words written without kanji (ちょっと, テレビ) are asked and graded exactly as before. The finished
-session tells the server (`require_kanji` in `practice.finished`), which grades it the same way.
+session tells the server (`options.require_kanji` in `practice.finished`), which grades it the same way.
 Homework does not offer the switch.
 
 **A word written the same as another entry** of the deck, such as 十分 (じゅっぷん “ten minutes”,
@@ -78,7 +78,7 @@ The wrong options are **look-alikes**, not random words: words sharing a kanji c
 among 月曜日, 水曜日, 日曜日), then words of the same kind (a verb among verbs). A wrong option never
 means the same as the answer, so there is always exactly one right one. Sharing one sense counts
 as meaning the same ("účel, cíl" / "cíl, záměr"), and notes such as [uči] / [soto] do not tell
-meanings apart. The rule lives in `backend/app/services/generators/similarity.py` and its port
+meanings apart. The rule lives in `backend/app/exercises/similarity.py` and its port
 `frontend/src/offline/similarity.ts`, held together by `data/distractor-fixtures.json`.
 
 After each answer the right one is shown, the last question included: the results only open on
@@ -1221,8 +1221,8 @@ KanTanJi/
 │   │   │   ├── stats_service.py      # the statistics (stats_recorder.py stores each answer)
 │   │   │   ├── garden_service.py     # shop, the free-form scene and the bamboo wallet
 │   │   │   ├── chest_service.py, card_service.py   # chests and the card collection
-│   │   │   ├── text_analyzer.py      # the reader's furigana engine
-│   │   │   └── generators/           # pluggable exercise types, similarity.py (the wrong options)
+│   │   │   └── text_analyzer.py      # the reader's furigana engine
+│   │   ├── exercises/                # one module per exercise, registry.py, similarity.py (the wrong options)
 │   │   └── api/v1/                   # one module per area: auth, decks, quiz, garden, cards, sync, stats, …
 │   ├── smoke_test.py                 # end-to-end against a real database
 │   ├── *_test.py                     # teaching, sync, stats, cards, library_sync (see Tests)
@@ -1239,6 +1239,7 @@ KanTanJi/
 │       │   ├── stats/                # the statistics' charts, grids and tables
 │       │   └── art/                  # the garden drawings + the field texture
 │       ├── context/                  # Auth, Network, Sync, Garden contexts
+│       ├── exercises/                # one folder per exercise (logic, question), registry.ts, components.ts
 │       ├── hooks/                    # useResponsive, useQuizSession, useDeckSelection, useSidebarSwipe
 │       ├── lib/                      # romaji → kana, lessons, tags, meanings, the web file picker, the wording of a server's 422, …
 │       ├── navigation/               # tiny dependency-free router + the menu
@@ -1307,12 +1308,17 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
   square. Or give it a PNG picture instead of a drawing: `frontend/assets/garden/<id>.png`, then
   `npm run garden:images` (see `frontend/assets/garden/README.md`). The art is optional: an item with
   none falls back to the emoji the API already sends.
-- **New exercise type** — add a class in `backend/app/services/generators/` implementing the
-  `QuestionGenerator` protocol (`answer_type` `"choice"` or `"text"`) and register it in
-  `registry.py`; it then appears in `/quiz/modes`. Practice always runs on the device, so port it
-  to `frontend/src/offline/generators.ts`, branch on it in `offline/session.ts`, add it to
-  `OFFLINE_MODES` in `backend/app/services/sync_service.py` (and teach `_grade` there how to
-  re-grade it), and to `MODES` on the deck page. Then add a case to `check:sync`.
+- **New exercise type** — one module on each side and a line in each registry; the sync, the
+  statistics, homework, the deck page and the quiz screen all ask the registries.
+  - Server: a class in `backend/app/exercises/<key>.py` implementing `Exercise` (`base.py`): the words
+    it asks (`pool`), its questions, how an answer from a device is graded and what kind of mistake it
+    was, the **skill** it trains (`meaning`, `reading`, `recall` or `writing`), its switches
+    (`options`) and whether it can be homework. Register it in `registry.py`.
+  - Device: `frontend/src/exercises/<key>/index.ts` with the same logic and its texts, registered in
+    `registry.ts`, and `Question.tsx` with its question and feedback, registered in `components.ts`.
+    `index.ts` must not import a component: the check scripts load it in Node, which cannot read JSX.
+  - Both: add it to `exercises` in `data/exercise-fixtures.json`, with pools and answers. The tests on
+    either side fail when the two registries differ.
 - **New screen** — add a component in `frontend/src/screens/` and one entry in `ROUTES` in
   `frontend/src/navigation/routes.ts`; an entry in `MENU_GROUPS` (same file) puts it in the sidebar,
   `requiresAuth: true` gates it behind sign-in, and `roles: ['teacher', 'admin']` restricts both the
@@ -1479,10 +1485,11 @@ python -m pytest
 ```
 
 ```bash
-# The device side. check:grading, check:garden, check:garden-images, check:builder, check:tags, check:payout and check:errors need nothing; the rest need the stack up.
+# The device side. check:grading, check:exercises, check:garden, check:garden-images, check:builder, check:tags, check:payout and check:errors need nothing; the rest need the stack up.
 cd frontend
-npm run check:offline      # all ten below but check:pwa
+npm run check:offline      # all below but check:pwa
 npm run check:grading      # TS grading, and meanings per language, vs the shared fixtures
+npm run check:exercises    # the registry, the words asked and the grading vs data/exercise-fixtures.json
 npm run check:quiz         # generators + grading invariants, distractor fixtures, the outbox payload
 npm run check:analyzer     # offline furigana vs the server's own analyser
 npm run check:garden       # TS garden rules vs data/care-fixtures.json, and queue replay

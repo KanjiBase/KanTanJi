@@ -1,5 +1,5 @@
 {
- "_comment": "Shared cases for the distractor rule: backend/app/services/generators/similarity.py and frontend/src/offline/similarity.ts must both reproduce them. Words are the sample course (kanjibase/data/samples/elementary-1-80.json, Czech meanings); 'picks' run pick_distractors over all of them with the jitter off. Regenerate from the Python side when the rule changes on purpose.",
+ "_comment": "Shared cases for the distractor rule: backend/app/exercises/similarity.py and frontend/src/offline/similarity.ts must both reproduce them. Words are the sample course (kanjibase/data/samples/elementary-1-80.json, Czech meanings); 'picks' run pick_distractors over all of them with the jitter off. Regenerate from the Python side when the rule changes on purpose.",
  "words": [
   {
    "id": "w0",
