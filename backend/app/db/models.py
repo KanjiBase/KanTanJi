@@ -1054,6 +1054,14 @@ class AnswerEvent(Base):
     #: reads this. ``kb_entity_id`` names the same KanjiBase word in any deck.
     vocab_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     kb_entity_id: Mapped[str | None] = mapped_column(String(64))
+    #: What the answer was about (``app.exercises.items``), the same in every
+    #: deck, and what it trained (``Exercise.skill``). Null for a test.
+    item: Mapped[str | None] = mapped_column(Text)
+    skill: Mapped[str | None] = mapped_column(String(16))
+    #: Whether the learner marked it themselves.
+    self_graded: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=sa_false()
+    )
     #: The word (a test: the question's prompt), its reading and its meaning
     #: (a test: the model answer, and the note under the prompt).
     word: Mapped[str] = mapped_column(Text, nullable=False)

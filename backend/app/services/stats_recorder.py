@@ -17,11 +17,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
 from app.exercises.base import Exercise, Grade, GradeScope
+from app.exercises.items import ref_of
 from app.exercises.registry import get_exercise
 from app.models.deck import Deck, VocabItem
 from app.services.mistakes import Classified, classify_choice, classify_typed, kanji_of
@@ -64,7 +64,6 @@ class StatsRecorder:
         answered_at: datetime,
         assignment_id: uuid.UUID | None,
     ) -> None:
-        kb_ids = await self._kb_ids([entry.item.id for entry in graded])
         for entry in graded:
             item = entry.item
             given, classified = entry.exercise.classify(item, entry.answer, entry.grade, entry.scope)
@@ -81,7 +80,6 @@ class StatsRecorder:
                 credit=entry.grade.credit,
                 given=given,
                 classified=classified,
-                kb_entity_id=kb_ids.get(item.id),
             )
         await self._session.flush()
 
@@ -106,7 +104,6 @@ class StatsRecorder:
         assignment_id = _uuid(session.assignment_id)
         is_test = session.mode == TEST_MODE
         test_id = _uuid(session.deck_id) if is_test else None
-        kb_ids = {} if is_test else await self._kb_ids([q.prompt.id for q in session.questions])
 
         for question in session.questions:
             if not question.answered:
@@ -134,26 +131,8 @@ class StatsRecorder:
                 is_test=is_test,
                 answer=(question.expected_text or right) if is_test else None,
                 extra_kanji=f"{question.expected_text or ''}{right}" if is_test else "",
-                kb_entity_id=kb_ids.get(prompt.id),
             )
         await self._session.flush()
-
-    async def _kb_ids(self, vocab_ids: list[str]) -> dict[str, str]:
-        """KanjiBase's id of each word, where it has one.
-
-        Looked up here rather than carried on ``VocabItem``, which every device
-        downloads: only the statistics need it, to count the same KanjiBase
-        word as one in every deck it appears in.
-        """
-        ids = [parsed for parsed in (_uuid(value) for value in vocab_ids) if parsed]
-        if not ids:
-            return {}
-        rows = await self._session.execute(
-            select(models.VocabItem.id, models.VocabItem.kb_entity_id).where(
-                models.VocabItem.id.in_(ids), models.VocabItem.kb_entity_id.is_not(None)
-            )
-        )
-        return {str(vocab_id): kb_id for vocab_id, kb_id in rows}
 
     # -- the row -------------------------------------------------------------
     def _add(
@@ -176,8 +155,8 @@ class StatsRecorder:
         is_test: bool = False,
         answer: str | None = None,
         extra_kanji: str = "",
-        kb_entity_id: str | None = None,
     ) -> None:
+        exercise = get_exercise(mode)
         self._session.add(
             models.AnswerEvent(
                 user_id=user_id,
@@ -190,7 +169,9 @@ class StatsRecorder:
                 question_id=question_id,
                 mode=mode,
                 vocab_id=None if is_test else _uuid(item.id),
-                kb_entity_id=kb_entity_id,
+                kb_entity_id=None if is_test else item.kb_entity_id,
+                item=None if is_test else str(ref_of(item)),
+                skill=exercise.skill if exercise else None,
                 word=item.surface,
                 # A test: the model answer, and the note under the prompt.
                 reading=(answer or "") if is_test else item.reading,

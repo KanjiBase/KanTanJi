@@ -39,6 +39,8 @@ from app.repositories.classroom_repository import generate_join_code
 from app.repositories.deck_repository import DeckRepository
 from app.services.deck_catalog import DeckCatalog
 from app.exercises.base import credit_for
+from app.exercises.items import ref_of
+from app.exercises.registry import get_exercise
 from app.services.kana import contains_kanji, diff_readings, is_typable_reading, normalise_reading, optional_forms
 from app.services.mistakes import classify_choice, classify_typed, kanji_of, reading_forms
 
@@ -234,6 +236,9 @@ def _event(
         deck_id=deck.db_id,
         mode=mode,
         vocab_id=uuid.UUID(item.id),
+        kb_entity_id=item.kb_entity_id,
+        item=str(ref_of(item)),
+        skill=get_exercise(mode).skill,
         word=item.surface,
         reading=item.reading,
         meaning=item.imi,
