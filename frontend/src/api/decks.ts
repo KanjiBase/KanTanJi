@@ -19,6 +19,7 @@ export async function listDecks(signal?: AbortSignal): Promise<DeckMeta[]> {
  * server cannot be reached at all, like every other read.
  */
 export async function fetchDeck(deckId: string, signal?: AbortSignal): Promise<DeckDetail> {
+  const store = storage.currentStore();
   const key = deckKey(deckId);
   const local = await storage.read<DeckDetail>(key);
   try {
@@ -29,12 +30,12 @@ export async function fetchDeck(deckId: string, signal?: AbortSignal): Promise<D
     );
     if (!answer.changed && local) return local.data;
     if (answer.changed) {
-      await storage.write(key, answer.data, answer.etag);
+      await storage.write(key, answer.data, answer.etag, store);
       return answer.data;
     }
     // A 304 for a copy we no longer have: ask again, unconditionally.
     const fresh = await apiRequest<DeckDetail>(`/decks/${encodeURIComponent(deckId)}`, { signal });
-    await storage.write(key, fresh);
+    await storage.write(key, fresh, null, store);
     return fresh;
   } catch (error) {
     if (error instanceof ApiError && error.isNetworkError && local) return local.data;

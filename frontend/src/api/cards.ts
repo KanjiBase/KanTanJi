@@ -50,17 +50,18 @@ export type CardCollection = {
  * when the server cannot be reached at all.
  */
 export async function fetchCollection(signal?: AbortSignal): Promise<CardCollection> {
+  const store = storage.currentStore();
   const local = await storage.read<CardCollection>(CARDS_KEY);
   try {
     const answer = await apiConditionalGet<CardCollection>('/cards', local?.etag ?? null, signal);
     if (!answer.changed && local) return local.data;
     if (answer.changed) {
-      await storage.write(CARDS_KEY, answer.data, answer.etag);
+      await storage.write(CARDS_KEY, answer.data, answer.etag, store);
       return answer.data;
     }
     // A 304 for a copy we no longer have: ask again, unconditionally.
     const fresh = await apiRequest<CardCollection>('/cards', { signal });
-    await storage.write(CARDS_KEY, fresh);
+    await storage.write(CARDS_KEY, fresh, null, store);
     return fresh;
   } catch (error) {
     if (error instanceof ApiError && error.isNetworkError && local) return local.data;
@@ -79,7 +80,7 @@ export async function cachedCollection(): Promise<{ collection: CardCollection; 
  * Without an ETag, so the next sync fetches the server's own version.
  */
 export async function keepCollection(collection: CardCollection): Promise<void> {
-  await storage.write(CARDS_KEY, collection);
+  await storage.write(CARDS_KEY, collection, null, storage.currentStore());
 }
 
 /** `combine_count` copies at `rarity` become one copy at the next rarity. */

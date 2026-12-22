@@ -301,7 +301,7 @@ export function GardenProvider({ children }: { children: React.ReactNode }) {
     setBase((current) => {
       if (!current) return current;
       const next = { ...current, bamboo };
-      void storage.write(GARDEN_KEY, next);
+      void storage.write(GARDEN_KEY, next, null, storage.currentStore());
       return next;
     });
   }, []);

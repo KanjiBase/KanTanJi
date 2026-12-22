@@ -79,6 +79,7 @@ function wire(op: OutboxOp): Record<string, unknown> {
 async function push(report: SyncReport): Promise<void> {
   // Re-read the queue after every batch: the learner may be adding to it.
   for (let guard = 0; guard < 50; guard += 1) {
+    const store = storage.currentStore();
     const queue = (await pending()).slice(0, BATCH);
     if (queue.length === 0) return;
 
@@ -113,7 +114,7 @@ async function push(report: SyncReport): Promise<void> {
 
     // The garden in the response already reflects every applied entry, so it
     // replaces the local copy in the same step the entries leave the queue.
-    await storage.write(GARDEN_KEY, response.garden);
+    await storage.write(GARDEN_KEY, response.garden, null, store);
     const settled = queue.filter((op) => answered.has(op.op_id));
     await acknowledge(settled);
     report.pushedWork ||= settled.some(isWork);
@@ -139,7 +140,7 @@ async function pull(userId: string | null, isStudent: boolean): Promise<void> {
 
   if (!userId) return;
   // Which class's progress to save depends on both.
-  const [classrooms] = await Promise.all([listClassrooms(), pullPreferences()]);
+  const [classrooms] = await Promise.all([listClassrooms(), pullPreferences(userId)]);
   const focused = focusedClass(classrooms, await readPreference('focus', userId));
   await Promise.all([
     fetchGarden(),

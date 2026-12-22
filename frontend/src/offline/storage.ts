@@ -1,4 +1,5 @@
 import { localStore } from './db';
+import type { LocalStore } from './store/types';
 
 /**
  * A small typed helper over the local store's cache, for server data.
@@ -34,9 +35,23 @@ export async function readData<T>(key: string): Promise<T | null> {
   return (await read<T>(key))?.data ?? null;
 }
 
-export async function write<T>(key: string, data: T, etag: string | null = null): Promise<boolean> {
+/**
+ * The store of whoever is using the app now. Taken before a request and handed
+ * to `write` with its answer: should somebody else have signed in meanwhile,
+ * this one is closed and refuses it, rather than theirs taking it in.
+ */
+export function currentStore(): Promise<LocalStore> {
+  return localStore();
+}
+
+export async function write<T>(
+  key: string,
+  data: T,
+  etag: string | null,
+  store: Promise<LocalStore>,
+): Promise<boolean> {
   try {
-    await (await localStore()).putCache(key, data, etag);
+    await (await store).putCache(key, data, etag);
     return true;
   } catch {
     return false;

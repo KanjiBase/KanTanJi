@@ -43,9 +43,9 @@ export async function savedMyStats(q: MyStatsQuery): Promise<{ report: StatsRepo
 /**
  * Save *My progress* for every period, across all decks and for the class being
  * studied for (if any) — the sync's part, so the page opens offline on whatever
- * period is chosen. One deck's views are
- * saved only when opened (see `fetchMyStats`): every deck times every period
- * would be too many requests for each sync.
+ * period is chosen. One deck's views are saved only when opened (see
+ * `fetchMyStats`): every deck times every period would be too many requests for
+ * each sync.
  *
  * One at a time, to be gentle on the server: each is a handful of queries over
  * every answer the learner has given. A report the server cannot make (an
@@ -56,9 +56,10 @@ export async function refreshMyStats(classroomId: string | null): Promise<void> 
     classroomId ? [{ days }, { days, classroomId }] : [{ days }],
   );
   for (const view of views) {
+    const store = storage.currentStore();
     try {
       const report = await apiRequest<StatsReport>(`/stats/me?${query(view)}`);
-      await storage.write(myStatsKey(view.days, view), report);
+      await storage.write(myStatsKey(view.days, view), report, null, store);
     } catch (error) {
       if (error instanceof ApiError && (error.isNetworkError || error.status === 401)) throw error;
     }

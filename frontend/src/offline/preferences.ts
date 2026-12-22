@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { apiRequest } from '../api/client';
 import { legacyPracticeChoice, type PreferenceKey, type PreferenceValue } from '../lib/preferences';
-import { localStore } from './db';
+import { storeOf } from './db';
 import { newId, queueChanged } from './outbox';
 import { readStored, store, takePulled, type PulledPreference } from './preferenceStore';
 
@@ -21,8 +21,10 @@ export function writePreference<K extends PreferenceKey>(
   userId: string | null,
   changedAt: number = Date.now(),
 ): Promise<void> {
+  const local = storeOf(userId);
   return inTurn(async () => {
-    await store(await localStore(), key, value, new Date(changedAt).toISOString(), userId ? newId() : null);
+    if (!local) return;
+    await store(await local, key, value, new Date(changedAt).toISOString(), userId ? newId() : null);
     if (userId) queueChanged({ quiet: true });
   });
 }
@@ -34,13 +36,16 @@ export async function readPreference<K extends PreferenceKey>(
 ): Promise<PreferenceValue<K> | null> {
   if ((key as PreferenceKey) === 'practice:all') await importLegacyChoice(userId);
   await last;
-  return (await readStored(await localStore(), key))?.value ?? null;
+  const local = await storeOf(userId);
+  return local ? ((await readStored(local, key))?.value ?? null) : null;
 }
 
 /** Fetch the account's choices; part of every sync's pull. */
-export async function pullPreferences(): Promise<void> {
+export async function pullPreferences(userId: string): Promise<void> {
+  const local = storeOf(userId);
+  if (!local) return;
   const { preferences } = await apiRequest<{ preferences: PulledPreference[] }>('/preferences');
-  await inTurn(async () => takePulled(await localStore(), preferences));
+  await inTurn(async () => takePulled(await local, preferences));
 }
 
 /** Where the Practise page's choice was kept before accounts had preferences. */
@@ -50,8 +55,10 @@ async function importLegacyChoice(userId: string | null): Promise<void> {
   const legacyKey = `${LEGACY_PREFIX}${userId ?? 'guest'}`;
   const raw = await AsyncStorage.getItem(legacyKey);
   if (raw === null) return;
+  const local = await storeOf(userId);
+  if (!local) return;
   const legacy = legacyPracticeChoice(raw);
-  if (legacy && (await readStored(await localStore(), 'practice:all')) === null) {
+  if (legacy && (await readStored(local, 'practice:all')) === null) {
     await writePreference('practice:all', legacy.value, userId, legacy.at);
   }
   await AsyncStorage.removeItem(legacyKey);

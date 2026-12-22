@@ -14,9 +14,10 @@ import * as storage from './storage';
  * server and must be reported, not papered over with stale data.
  */
 export async function cached<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
+  const store = storage.currentStore();
   try {
     const fresh = await fetcher();
-    await storage.write(key, fresh);
+    await storage.write(key, fresh, null, store);
     return fresh;
   } catch (error) {
     if (error instanceof ApiError && error.isNetworkError) {
