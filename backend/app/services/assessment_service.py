@@ -789,13 +789,7 @@ class AssessmentService:
         """Check the chosen lessons exist in the deck. Empty means "all"."""
         if not keys:
             return None
-        known = set(
-            await self._session.scalars(
-                select(models.DeckLesson.key).where(models.DeckLesson.deck_id == deck.id)
-            )
-        )
-        unknown = [key for key in keys if key not in known]
-        if unknown:
+        if await self._decks.unknown_lessons(deck, keys):
             raise AssessmentError("Some of the chosen lessons are not in that deck.")
         return list(dict.fromkeys(keys))
 

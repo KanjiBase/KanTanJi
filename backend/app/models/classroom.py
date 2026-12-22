@@ -52,6 +52,19 @@ class ClassroomMember(BaseModel):
     joined_at: datetime
 
 
+class ClassStudy(BaseModel):
+    """A deck a class studies, and the lessons of it that it covers."""
+
+    deck_id: str
+    title: str
+    #: A course's name per language, where it has one.
+    titles: dict[str, str] = {}
+    #: ``None``: the whole deck. A key the deck no longer has is still listed.
+    lesson_keys: list[str] | None = None
+    #: False for a course that has left the catalogue: no longer in deck lists.
+    available: bool = True
+
+
 class Classroom(BaseModel):
     id: str
     name: str
@@ -65,13 +78,15 @@ class Classroom(BaseModel):
     meaning_language: str | None = None
     member_count: int = 0
     assignment_count: int = 0
+    #: What the class studies, in the teacher's order.
+    studies: list[ClassStudy] = []
+    #: Public ids of the decks shared with this class.
+    deck_ids: list[str] = []
     created_at: datetime
 
 
 class ClassroomDetail(Classroom):
     members: list[ClassroomMember] = []
-    #: Public ids of the decks shared with this class.
-    deck_ids: list[str] = []
 
 
 # --------------------------------------------------------------------------

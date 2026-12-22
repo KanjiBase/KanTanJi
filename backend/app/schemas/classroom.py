@@ -43,6 +43,18 @@ class JoinClassroomRequest(BaseModel):
     join_code: str = Field(min_length=4, max_length=12)
 
 
+class ClassStudyInput(BaseModel):
+    deck_id: str = Field(min_length=1, max_length=128)
+    #: Omit (or leave empty) for the whole deck.
+    lesson_keys: list[Annotated[str, Field(max_length=64)]] | None = Field(default=None, max_length=200)
+
+
+class SetStudiesRequest(BaseModel):
+    """Everything the class studies, in order; replaces what it studied before."""
+
+    studies: list[ClassStudyInput] = Field(max_length=20)
+
+
 class ClassroomDetailResponse(ClassroomDetail):
     """Same shape as the domain model; the join code is already withheld
     from anyone who is not the teacher."""

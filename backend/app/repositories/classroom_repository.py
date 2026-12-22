@@ -8,10 +8,10 @@ import uuid
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.db import models
-from app.models.classroom import Classroom, ClassroomDetail, ClassroomMember
+from app.models.classroom import Classroom, ClassroomDetail, ClassroomMember, ClassStudy
 
 #: No O/0 or I/1 — join codes get read aloud and copied off a whiteboard.
 _CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -189,15 +189,49 @@ class ClassroomRepository:
             value: (members.get(value, 0), assignments.get(value, 0)) for value in classroom_ids
         }
 
-    async def shared_deck_ids(self, classroom_id: uuid.UUID) -> list[str]:
+    # -- decks: what is studied and what is shared -------------------------
+    async def shared_deck_ids(self, classroom_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[str]]:
+        """Public ids of the decks shared with each class."""
         links = models.deck_classrooms.c
         stmt = (
-            select(models.Deck.id, models.Deck.slug)
+            select(links.classroom_id, models.Deck.id, models.Deck.slug)
             .join(models.deck_classrooms, links.deck_id == models.Deck.id)
-            .where(links.classroom_id == classroom_id)
+            .where(links.classroom_id.in_(classroom_ids))
             .order_by(links.shared_at)
         )
-        return [slug or str(deck_id) for deck_id, slug in await self._session.execute(stmt)]
+        shared: dict[uuid.UUID, list[str]] = {value: [] for value in classroom_ids}
+        for classroom_id, deck_id, slug in await self._session.execute(stmt):
+            shared[classroom_id].append(slug or str(deck_id))
+        return shared
+
+    async def studies(
+        self, classroom_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, list[models.ClassroomStudy]]:
+        """What each class studies, in the teacher's order, with the decks loaded."""
+        stmt = (
+            select(models.ClassroomStudy)
+            .where(models.ClassroomStudy.classroom_id.in_(classroom_ids))
+            .options(joinedload(models.ClassroomStudy.deck))
+            .order_by(models.ClassroomStudy.position)
+        )
+        studied: dict[uuid.UUID, list[models.ClassroomStudy]] = {value: [] for value in classroom_ids}
+        for row in await self._session.scalars(stmt):
+            studied[row.classroom_id].append(row)
+        return studied
+
+    async def set_studies(
+        self, classroom_id: uuid.UUID, studies: list[tuple[models.Deck, list[str] | None]]
+    ) -> None:
+        await self._session.execute(
+            delete(models.ClassroomStudy).where(models.ClassroomStudy.classroom_id == classroom_id)
+        )
+        self._session.add_all(
+            models.ClassroomStudy(
+                classroom_id=classroom_id, deck_id=deck.id, position=position, lesson_keys=lesson_keys
+            )
+            for position, (deck, lesson_keys) in enumerate(studies)
+        )
+        await self._session.flush()
 
     async def share_deck(self, classroom_id: uuid.UUID, deck_id: uuid.UUID) -> None:
         """Share a deck with a class too. Sharing it again changes nothing."""
@@ -208,7 +242,14 @@ class ClassroomRepository:
         )
 
     async def unshare_deck(self, classroom_id: uuid.UUID, deck_id: uuid.UUID) -> bool:
-        """Stop sharing a deck with one class; its other classes keep it."""
+        """Stop sharing a deck with one class, which then no longer studies it
+        either; its other classes keep it."""
+        await self._session.execute(
+            delete(models.ClassroomStudy).where(
+                models.ClassroomStudy.deck_id == deck_id,
+                models.ClassroomStudy.classroom_id == classroom_id,
+            )
+        )
         links = models.deck_classrooms.c
         result = await self._session.execute(
             delete(models.deck_classrooms).where(
@@ -218,37 +259,34 @@ class ClassroomRepository:
         return result.rowcount > 0
 
     # -- mapping ---------------------------------------------------------
-    @staticmethod
-    def to_domain(
-        classroom: models.Classroom,
-        *,
-        include_code: bool,
-        member_count: int = 0,
-        assignment_count: int = 0,
-    ) -> Classroom:
-        return Classroom(
-            id=str(classroom.id),
-            name=classroom.name,
-            description=classroom.description,
-            teacher_id=str(classroom.teacher_id),
-            teacher_name=classroom.teacher.display_name if classroom.teacher else "",
-            # The join code is a secret: anybody holding it can enrol.
-            join_code=classroom.join_code if include_code else None,
-            archived=classroom.archived,
-            meaning_language=classroom.meaning_language,
-            member_count=member_count,
-            assignment_count=assignment_count,
-            created_at=classroom.created_at,
-        )
+    async def to_domain(
+        self, classrooms: list[models.Classroom], *, include_code: bool
+    ) -> list[Classroom]:
+        ids = [classroom.id for classroom in classrooms]
+        counts = await self.counts(ids)
+        studies = await self.studies(ids)
+        shared = await self.shared_deck_ids(ids)
+        return [
+            Classroom(
+                id=str(classroom.id),
+                name=classroom.name,
+                description=classroom.description,
+                teacher_id=str(classroom.teacher_id),
+                teacher_name=classroom.teacher.display_name if classroom.teacher else "",
+                # The join code is a secret: anybody holding it can enrol.
+                join_code=classroom.join_code if include_code else None,
+                archived=classroom.archived,
+                meaning_language=classroom.meaning_language,
+                member_count=counts[classroom.id][0],
+                assignment_count=counts[classroom.id][1],
+                studies=[_study(row) for row in studies[classroom.id]],
+                deck_ids=shared[classroom.id],
+                created_at=classroom.created_at,
+            )
+            for classroom in classrooms
+        ]
 
-    @staticmethod
-    def to_detail(
-        classroom: models.Classroom,
-        *,
-        include_code: bool,
-        deck_ids: list[str],
-        assignment_count: int = 0,
-    ) -> ClassroomDetail:
+    async def to_detail(self, classroom: models.Classroom, *, include_code: bool) -> ClassroomDetail:
         members = [
             ClassroomMember(
                 student_id=str(member.student_id),
@@ -258,10 +296,15 @@ class ClassroomRepository:
             )
             for member in sorted(classroom.members, key=lambda m: m.joined_at)
         ]
-        base = ClassroomRepository.to_domain(
-            classroom,
-            include_code=include_code,
-            member_count=len(members),
-            assignment_count=assignment_count,
-        )
-        return ClassroomDetail(**base.model_dump(), members=members, deck_ids=deck_ids)
+        [base] = await self.to_domain([classroom], include_code=include_code)
+        return ClassroomDetail(**base.model_dump(), members=members)
+
+
+def _study(row: models.ClassroomStudy) -> ClassStudy:
+    return ClassStudy(
+        deck_id=row.deck.slug or str(row.deck.id),
+        title=row.deck.title,
+        titles=dict(row.deck.titles or {}),
+        lesson_keys=row.lesson_keys,
+        available=row.deck.archived_at is None,
+    )

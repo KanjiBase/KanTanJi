@@ -84,6 +84,15 @@ class DeckRepository:
         stmt = select(models.Deck).where(condition).order_by(models.Deck.created_at)
         return list(await self._session.scalars(stmt))
 
+    async def unknown_lessons(self, deck: models.Deck, keys: list[str]) -> list[str]:
+        """Those of ``keys`` that are not lessons of the deck."""
+        known = set(
+            await self._session.scalars(
+                select(models.DeckLesson.key).where(models.DeckLesson.deck_id == deck.id)
+            )
+        )
+        return [key for key in keys if key not in known]
+
     async def is_shared_with(self, deck: models.Deck, user_id: uuid.UUID) -> bool:
         """True when a class the user belongs to (or teaches) has this deck."""
         links = models.deck_classrooms.c

@@ -485,6 +485,28 @@ deck_classrooms = Table(
 )
 
 
+class ClassroomStudy(Base):
+    """A deck a class studies, and which of its lessons it covers.
+
+    A deck of the teacher's own is also shared with the class
+    (``deck_classrooms``), or its students could not open it.
+    """
+
+    __tablename__ = "classroom_studies"
+
+    classroom_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("classrooms.id", ondelete="CASCADE"), primary_key=True
+    )
+    deck_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("decks.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    #: ``DeckLesson.key``s, as homework keeps them; null = the whole deck.
+    lesson_keys: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
+
+    deck: Mapped["Deck"] = relationship()
+
+
 #: Which classes a test has been set for. A test with no rows here is a
 #: **template**: the teacher keeps it to copy from, and no student can see it.
 test_classrooms = Table(

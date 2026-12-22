@@ -10,6 +10,7 @@ from app.schemas.classroom import (
     ClassroomListResponse,
     CreateClassroomRequest,
     JoinClassroomRequest,
+    SetStudiesRequest,
     UpdateClassroomRequest,
 )
 from app.services.classroom_service import ClassroomError
@@ -151,6 +152,25 @@ async def remove_member(
         raise _failed(exc) from exc
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.put("/{classroom_id}/studies", response_model=Classroom)
+async def set_studies(
+    classroom_id: str,
+    payload: SetStudiesRequest,
+    classrooms: ClassroomServiceDep,
+    session: SessionDep,
+    teacher: TeacherDep,
+) -> Classroom:
+    """What the class studies, in order. Your own decks in it are shared with the class."""
+    try:
+        classroom = await classrooms.set_studies(
+            classroom_id, teacher, [(study.deck_id, study.lesson_keys) for study in payload.studies]
+        )
+    except ClassroomError as exc:
+        raise _failed(exc) from exc
+    await session.commit()
+    return classroom
 
 
 @router.put("/{classroom_id}/decks/{deck_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -47,3 +47,81 @@ async def classroom(api, register):
     joined = await api.post("/classrooms/join", json={"join_code": room["join_code"]}, headers=student)
     assert joined.status_code == 200, joined.text
     return {"id": room["id"], "teacher": teacher, "student": student}
+
+
+@pytest.fixture
+async def course(api):
+    """Makes a library course: ``{lesson key: [(surface, reading, meaning), ...]}``,
+    a word's first character being the kanji it belongs to."""
+    from sqlalchemy import delete, select
+
+    from app.db import models
+    from app.db.session import session_scope
+
+    made = []
+
+    async def make(lessons: dict[str, list[tuple[str, str, str]]], **fields) -> dict:
+        async with session_scope() as session:
+            deck = models.Deck(
+                slug=f"course-{uuid.uuid4().hex[:8]}", title="Course", kind=models.DeckKind.library,
+                coverage=[{"language": "cs", "percent": 100}], **{"titles": {"en": "Course"}, **fields},
+            )
+            session.add(deck)
+            await session.flush()
+            made.append(deck.id)
+            words = {}
+            for position, (key, taught) in enumerate(lessons.items()):
+                lesson = models.DeckLesson(deck_id=deck.id, key=key, name=f"Lesson {key}", position=position)
+                session.add(lesson)
+                await session.flush()
+                for surface, reading, meaning in taught:
+                    kanji = await session.scalar(
+                        select(models.Kanji).where(models.Kanji.character == surface[0])
+                    )
+                    if kanji is None:
+                        kanji = models.Kanji(character=surface[0])
+                        session.add(kanji)
+                        await session.flush()
+                    entry = models.DeckKanji(
+                        deck_id=deck.id, kanji_id=kanji.id, position=len(words), lesson_id=lesson.id
+                    )
+                    session.add(entry)
+                    await session.flush()
+                    word = models.VocabItem(
+                        deck_kanji_id=entry.id, position=0, tango_raw=surface, surface=surface,
+                        reading=reading, imi=meaning, meanings={"cs": meaning},
+                        segments=[{"text": surface, "ruby": reading}], kb_entity_id=str(uuid.uuid4()),
+                    )
+                    session.add(word)
+                    await session.flush()
+                    words[surface] = str(word.id)
+            return {"slug": deck.slug, "id": deck.id, "words": words}
+
+    yield make
+    async with session_scope() as session:
+        await session.execute(delete(models.Deck).where(models.Deck.id.in_(made)))
+
+
+@pytest.fixture
+def own_deck(api):
+    """Imports a deck for its owner, with lessons L1 and L2, one kanji each,
+    and a word without kanji in L2; returns its id."""
+
+    async def make(owner: dict) -> str:
+        entries = [
+            {"kanji": "山", "kunyomi": ["やま"], "onyomi": [], "lesson": "L1",
+             "vocab": [{"tango": "山<やま>", "imi": "hora"}]},
+            {"kanji": "川", "kunyomi": ["かわ"], "onyomi": [], "lesson": "L2",
+             "vocab": [{"tango": "川<かわ>", "imi": "řeka"}]},
+            {"kanji": "", "vocab": [
+                {"tango": "それ", "imi": "tamto", "lesson": "L1"},
+                {"tango": "これ", "imi": "tohle", "lesson": "L2"},
+            ]},
+        ]
+        response = await api.post(
+            "/decks/import", json={"slug": "own", "title": "Own", "entries": entries}, headers=owner
+        )
+        assert response.status_code == 201, response.text
+        return response.json()["deck"]["id"]
+
+    return make

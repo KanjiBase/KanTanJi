@@ -54,6 +54,10 @@ class ClassroomService:
             return classroom, False
         raise ClassroomError("Class was not found.")
 
+    async def _one(self, classroom: models.Classroom, *, include_code: bool) -> Classroom:
+        [result] = await self._classrooms.to_domain([classroom], include_code=include_code)
+        return result
+
     # -- reading ---------------------------------------------------------
     async def list_for(self, user: User) -> list[Classroom]:
         user_id = as_uuid(user.id)
@@ -62,34 +66,13 @@ class ClassroomService:
 
         if user.can_teach:
             rows = await self._classrooms.for_teacher(user_id)
-            counts = await self._classrooms.counts([row.id for row in rows])
-            return [
-                ClassroomRepository.to_domain(
-                    row, include_code=True, member_count=counts[row.id][0],
-                    assignment_count=counts[row.id][1],
-                )
-                for row in rows
-            ]
-
-        rows = await self._classrooms.for_student(user_id)
-        counts = await self._classrooms.counts([row.id for row in rows])
-        return [
-            ClassroomRepository.to_domain(
-                row, include_code=False, member_count=counts[row.id][0],
-                assignment_count=counts[row.id][1],
-            )
-            for row in rows
-        ]
+        else:
+            rows = await self._classrooms.for_student(user_id)
+        return await self._classrooms.to_domain(rows, include_code=user.can_teach)
 
     async def detail(self, classroom_id: str, user: User) -> ClassroomDetail:
         classroom, is_teacher = await self._visible(classroom_id, user)
-        counts = await self._classrooms.counts([classroom.id])
-        return ClassroomRepository.to_detail(
-            classroom,
-            include_code=is_teacher,
-            deck_ids=await self._classrooms.shared_deck_ids(classroom.id),
-            assignment_count=counts[classroom.id][1],
-        )
+        return await self._classrooms.to_detail(classroom, include_code=is_teacher)
 
     # -- teacher actions -------------------------------------------------
     async def create(
@@ -105,7 +88,7 @@ class ClassroomService:
             meaning_language=meaning_language,
         )
         classroom.teacher = await self._session.get(models.User, teacher_id)
-        return ClassroomRepository.to_domain(classroom, include_code=True)
+        return await self._one(classroom, include_code=True)
 
     async def update(
         self,
@@ -132,11 +115,7 @@ class ClassroomService:
             classroom.join_code = generate_join_code()
         await self._session.flush()
 
-        counts = await self._classrooms.counts([classroom.id])
-        return ClassroomRepository.to_domain(
-            classroom, include_code=True, member_count=counts[classroom.id][0],
-            assignment_count=counts[classroom.id][1],
-        )
+        return await self._one(classroom, include_code=True)
 
     async def delete(self, classroom_id: str, teacher: User) -> None:
         await self._classrooms.delete(await self._owned(classroom_id, teacher))
@@ -163,11 +142,7 @@ class ClassroomService:
         if not await self._classrooms.add_member(classroom, student_id):
             raise ClassroomError("You are already in this class.")
 
-        counts = await self._classrooms.counts([classroom.id])
-        return ClassroomRepository.to_domain(
-            classroom, include_code=False, member_count=counts[classroom.id][0],
-            assignment_count=counts[classroom.id][1],
-        )
+        return await self._one(classroom, include_code=False)
 
     async def leave(self, classroom_id: str, student: User) -> None:
         parsed_class = as_uuid(classroom_id)
@@ -176,6 +151,36 @@ class ClassroomService:
             raise ClassroomError("Class was not found.")
         if not await self._classrooms.remove_member(parsed_class, parsed_student):
             raise ClassroomError("You are not in this class.")
+
+    # -- what the class studies ------------------------------------------
+    async def set_studies(
+        self, classroom_id: str, teacher: User, studies: list[tuple[str, list[str] | None]]
+    ) -> Classroom:
+        """Replace what the class studies: decks in order, each with its lessons.
+
+        A course is open to everybody; a deck of the teacher's own is shared
+        with the class too, or its students could not open it.
+        """
+        classroom = await self._owned(classroom_id, teacher)
+        before = {row.deck_id for row in (await self._classrooms.studies([classroom.id]))[classroom.id]}
+        chosen: list[tuple[models.Deck, list[str] | None]] = []
+        for deck_id, lesson_keys in studies:
+            deck = await self._decks.resolve(deck_id)
+            is_course = deck is not None and deck.kind is models.DeckKind.library
+            if deck is None or not (is_course or str(deck.owner_id) == teacher.id):
+                raise ClassroomError("A class can study courses and decks you own.")
+            if deck.archived_at is not None and deck.id not in before:
+                raise ClassroomError(f"{deck.title} is no longer offered.")
+            if any(deck.id == other.id for other, _ in chosen):
+                raise ClassroomError(f"{deck.title} is listed twice.")
+            keys = list(dict.fromkeys(lesson_keys or []))
+            if await self._decks.unknown_lessons(deck, keys):
+                raise ClassroomError(f"Some of the chosen lessons are not in {deck.title}.")
+            if not is_course:
+                await self._classrooms.share_deck(classroom.id, deck.id)
+            chosen.append((deck, keys or None))
+        await self._classrooms.set_studies(classroom.id, chosen)
+        return await self._one(classroom, include_code=True)
 
     # -- deck sharing ----------------------------------------------------
     async def share_deck(self, classroom_id: str, teacher: User, deck_id: str) -> None:
