@@ -32,7 +32,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.db import models
+from app.exercises.items import ref_of
 from app.exercises.registry import available_exercises
+from app.models.classroom import Classroom
 from app.models.deck import Deck
 from app.models.user import User
 from app.repositories.classroom_repository import ClassroomRepository, as_uuid
@@ -105,23 +107,52 @@ class StatsError(Exception):
 
 
 @dataclass
+class _Part:
+    """A deck, or the lessons of it that count."""
+
+    deck: Deck
+    lesson_keys: list[str] | None = None
+
+    def covers(self, lesson: str | None) -> bool:
+        return self.lesson_keys is None or lesson in self.lesson_keys
+
+
+@dataclass
 class _Scope:
     """Whose answers, from when, and about which kanji."""
 
     #: (user id, earliest answer that counts) per learner.
     users: list[tuple[uuid.UUID, datetime]]
     window_start: datetime | None
-    deck: Deck | None
+    #: Only what these teach; none = everything.
+    parts: list[_Part]
+
+    @property
+    def only(self) -> _Part | None:
+        """The one deck in question, whose lessons can be told apart."""
+        return self.parts[0] if len(self.parts) == 1 else None
 
     def params(self, *, windowed: bool = True) -> dict:
         start = self.window_start if windowed else None
-        kanji = sorted({e.kanji for e in self.deck.entries if e.kanji}) if self.deck else []
+        entries = [(part, entry) for part in self.parts for entry in part.deck.entries]
         return {
             "uids": [user for user, _ in self.users],
             "sinces": [max(since, start) if start else since for _, since in self.users],
-            "deck_filter": self.deck is not None,
-            "deck_kanji": kanji,
-            "deck_db_id": self.deck.db_id if self.deck else None,
+            "deck_filter": bool(self.parts),
+            "deck_kanji": sorted(
+                {entry.kanji for part, entry in entries if entry.kanji and part.covers(entry.lesson)}
+            ),
+            "whole_decks": [part.deck.db_id for part in self.parts if part.lesson_keys is None],
+            # Words without kanji: of some lessons, only the word tells them apart.
+            "deck_items": sorted(
+                {
+                    str(ref_of(word))
+                    for part, entry in entries
+                    if entry.kana and part.lesson_keys is not None
+                    for word in entry.vocab
+                    if part.covers(entry.lesson_of(word))
+                }
+            ),
         }
 
 
@@ -135,7 +166,8 @@ ev AS (
     JOIN scope ON e.user_id = scope.uid AND e.answered_at >= scope.since
     WHERE NOT CAST(:deck_filter AS boolean)
        OR e.kanji && CAST(:deck_kanji AS text[])
-       OR e.deck_id = CAST(:deck_db_id AS uuid)
+       OR e.deck_id = ANY(CAST(:whole_decks AS uuid[]))
+       OR e.item = ANY(CAST(:deck_items AS text[]))
 )
 """
 #: Limits an unnested kanji ``k`` to the chosen deck's.
@@ -153,11 +185,27 @@ class StatsService:
         self._catalog = catalog
 
     # -- entry points ----------------------------------------------------------
-    async def for_me(self, user: User, *, days: int | None, deck_id: str | None) -> StatsReport:
-        deck = await self._deck(deck_id, user)
-        scope = _Scope([(uuid.UUID(user.id), _EPOCH)], _window(days), deck)
+    async def for_me(
+        self, user: User, *, days: int | None, deck_id: str | None, classroom_id: str | None = None
+    ) -> StatsReport:
+        """Everything, or only one deck's, or only what one of your classes studies."""
         subject = Subject(kind="me", id=user.id, name=user.display_name)
-        return await self._report(subject, scope, days, single=True)
+        me = [(uuid.UUID(user.id), _EPOCH)]
+        if classroom_id is None:
+            scope = _Scope(me, _window(days), await self._parts(deck_id, user))
+            return await self._report(subject, scope, days, single=True)
+        classroom = await self._joined(classroom_id, user)
+        parts = [
+            _Part(await self._deck(study.deck_id, user), study.lesson_keys) for study in classroom.studies
+        ]
+        report = await self._report(subject, _Scope(me, _window(days), parts), days, single=True)
+        report.scope = report.scope.model_copy(
+            update={
+                "classroom_id": classroom.id, "studies": classroom.studies,
+                "deck_id": None, "deck_title": None, "deck_titles": {},
+            }
+        )
+        return report
 
     async def for_student(
         self, teacher: User, classroom_id: str, student_id: str, *, days: int | None, deck_id: str | None
@@ -166,8 +214,8 @@ class StatsService:
         member = next((m for m in classroom.members if str(m.student_id) == student_id), None)
         if member is None:
             raise StatsError("That student is not in this class.")
-        deck = await self._deck(deck_id, teacher)
-        scope = _Scope([(member.student_id, _aware(member.joined_at))], _window(days), deck)
+        parts = await self._parts(deck_id, teacher)
+        scope = _Scope([(member.student_id, _aware(member.joined_at))], _window(days), parts)
         subject = Subject(
             kind="student",
             id=str(member.student_id),
@@ -180,10 +228,10 @@ class StatsService:
         self, teacher: User, classroom_id: str, *, days: int | None, deck_id: str | None
     ) -> StatsReport:
         classroom = await self._owned(classroom_id, teacher)
-        deck = await self._deck(deck_id, teacher)
+        parts = await self._parts(deck_id, teacher)
         members = sorted(classroom.members, key=lambda m: m.student.display_name.lower())
         scope = _Scope(
-            [(m.student_id, _aware(m.joined_at)) for m in members], _window(days), deck
+            [(m.student_id, _aware(m.joined_at)) for m in members], _window(days), parts
         )
         subject = Subject(
             kind="classroom",
@@ -289,9 +337,21 @@ class StatsService:
             raise StatsError("Class was not found.")
         return classroom
 
-    async def _deck(self, deck_id: str | None, viewer: User) -> Deck | None:
-        if not deck_id:
-            return None
+    async def _joined(self, classroom_id: str, user: User) -> Classroom:
+        """A class the user is in, or teaches."""
+        row = await self._classrooms.get(classroom_id)
+        user_id = uuid.UUID(user.id)
+        if row is None or not (
+            row.teacher_id == user_id or await self._classrooms.is_member(row.id, user_id)
+        ):
+            raise StatsError("Class was not found.")
+        [classroom] = await self._classrooms.to_domain([row], include_code=False)
+        return classroom
+
+    async def _parts(self, deck_id: str | None, viewer: User) -> list[_Part]:
+        return [_Part(await self._deck(deck_id, viewer))] if deck_id else []
+
+    async def _deck(self, deck_id: str, viewer: User) -> Deck:
         deck = await self._catalog.resolve(deck_id, viewer.id)
         if deck is None:
             raise StatsError("That deck was not found.")
@@ -306,15 +366,17 @@ class StatsService:
         if single:
             totals.streak = await self._streak(scope)
         bucket = "day" if days is not None and days <= 31 else "week"
-        kanji = await self._kanji(params, scope.deck)
+        only = scope.only
+        deck = only.deck if only else None
+        kanji = await self._kanji(params, deck)
         report = StatsReport(
             subject=subject,
             scope=StatsScope(
                 days=days,
                 since=scope.window_start,
-                deck_id=scope.deck.id if scope.deck else None,
-                deck_title=scope.deck.title if scope.deck else None,
-                deck_titles=scope.deck.titles if scope.deck else {},
+                deck_id=deck.id if deck else None,
+                deck_title=deck.title if deck else None,
+                deck_titles=deck.titles if deck else {},
             ),
             thresholds=THRESHOLDS,
             totals=totals,
@@ -327,7 +389,7 @@ class StatsService:
             # answers, which the test may not have shown yet.
             mistakes=await self._mistakes(params, test_examples=subject.kind != "me"),
             confusions=await self._confusions(params),
-            lessons=_lessons(scope.deck, kanji),
+            lessons=_lessons(only, kanji),
         )
         return report
 
@@ -672,13 +734,15 @@ def _modes_answered_with(field: str) -> list[str]:
     return [exercise.key for exercise in available_exercises() if exercise.expected_field == field]
 
 
-def _lessons(deck: Deck | None, kanji: list[KanjiStat]) -> list[LessonStat]:
+def _lessons(part: _Part | None, kanji: list[KanjiStat]) -> list[LessonStat]:
     """A course's lessons, each with how its kanji are going."""
-    if deck is None or not deck.lessons:
+    if part is None:
         return []
     by_char = {stat.kanji: stat for stat in kanji}
     lessons = []
-    for position, lesson in enumerate(deck.lessons):
+    for position, lesson in enumerate(part.deck.lessons):
+        if not part.covers(lesson.key):
+            continue
         stats = [by_char[char] for char in lesson.kanji if char in by_char]
         answers = sum(s.answers for s in stats)
         lessons.append(

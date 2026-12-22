@@ -13,6 +13,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from app.models.classroom import ClassStudy
+
 KanjiStatus = Literal["weak", "learning", "strong", "few"]
 StudentFlag = Literal["inactive", "low", "dropping"]
 
@@ -49,6 +51,10 @@ class StatsScope(BaseModel):
     deck_title: str | None = None
     #: A course's name per language, where it has one.
     deck_titles: dict[str, str] = {}
+    #: *My progress* for a class: which one, and what it studies. A class that
+    #: studies nothing yet limits nothing.
+    classroom_id: str | None = None
+    studies: list[ClassStudy] = []
 
 
 class Subject(BaseModel):

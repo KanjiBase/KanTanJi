@@ -37,9 +37,16 @@ async def my_stats(
     stats: StatsServiceDep,
     days: int = DaysQuery,
     deck_id: str | None = DeckQuery,
+    classroom_id: str | None = Query(
+        None, max_length=64, description="Only what this class of yours studies. Not with ``deck_id``."
+    ),
 ) -> StatsReport:
+    if deck_id and classroom_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Choose a deck or a class, not both."
+        )
     try:
-        return await stats.for_me(user, days=_days(days), deck_id=deck_id)
+        return await stats.for_me(user, days=_days(days), deck_id=deck_id, classroom_id=classroom_id)
     except StatsError as exc:
         raise _not_found(exc) from exc
 
