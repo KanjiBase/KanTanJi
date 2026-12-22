@@ -46,7 +46,7 @@ Each item is one line:
 ## In progress
 
 - [ ] **Bot protection** — rate limiting, captcha / honeypot on sign-up and forms `effort:M` `area:backend` `status:planned`
-- [ ] **Multilanguage support** — ensure app supports more languages and has a way of synchronizing `effort:M` `area:backend,frontend` `status:planned`
+- [ ] **Multilanguage support** — ensure app supports more languages and has a way of synchronizing; the app now syncs and uses every KanjiBase language, suggesting translations from the app is left `effort:M` `area:backend,frontend` `status:wip`
 
 ## Done
 

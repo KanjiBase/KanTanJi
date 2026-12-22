@@ -129,7 +129,9 @@ should state which step they cover.
 **Why:** KanTanJi was started to give Czech learners full kanji information in Czech.
 
 **In practice:** UI strings are typed so missing translations fail the build. Content (meanings,
-notes, radical names) is localised per language, not machine-translated on the fly.
+notes, radical names) is localised per language, not machine-translated on the fly. A course word
+without a meaning in the chosen language is left out rather than shown in another one, and the course
+says how complete it is.
 
 **Today:** `holds` for UI (EN/CS) and radicals; content is mostly Czech.
 

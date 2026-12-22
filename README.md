@@ -251,9 +251,23 @@ becomes one library deck, with its **lessons as sections**:
   the id of its KanjiBase word (`kb_entity_id` in a deck's JSON) for this.
 - In the deck builder, a whole lesson can be ticked in one go. Every word sits in its own lesson:
   an imported deck's words without kanji show up lesson by lesson, not in one pile.
-- Every word carries **Czech and English** meanings. Settings → *Meanings shown in* picks the
-  language: by default the app's own, but English UI with Czech meanings (or the reverse) works too.
-  Practice is graded in the language it was shown in.
+- Every word carries its meanings in **each of KanjiBase's languages** (Czech, English, Croatian).
+  Settings → *Meanings shown in* picks one: by default the app's own, but any language the courses
+  have will do, whether or not the interface is translated into it. Practice is graded in the
+  language it was shown in.
+- Languages are **strict**: a course word without a meaning in the chosen language does not exist in
+  it. It is not asked, not offered as an answer and not accepted from a device; the same goes for
+  its notes and examples. A word of a deck of your own falls back to its own meaning. The rule is
+  `VocabItem.meaning_in` and `meaningOf`, held together by `data/meaning-fixtures.json`. Course and
+  lesson **names** are labels, so a missing one shows the primary name.
+- A course that is not complete in the chosen language says so with a badge ("Croatian 62 %"). With
+  too few words to practise, it cannot be started, and the page says why.
+- **Homework has a default meaning language**, or leaves it to each student. The student can switch
+  it on the homework's card, which says how many of the words the other language is missing. Those
+  are not asked, so the paper can be shorter: the teacher sees the points it was out of. The server
+  refuses a language the deck's courses are not kept in.
+- Once a word is answered, practice and deck homework show its KanjiBase **notes and example
+  sentences**, when there are any in that language. A teacher's test never does.
 
 **Every merge reaches students.** The app polls KanjiBase (every 15 minutes by default) and applies
 a course whenever something new has been merged there, so a reviewed edit reaches students within
@@ -383,7 +397,8 @@ and an imported deck is edited here with the same review-and-edit view as the im
 
 The editor of an imported deck has:
 - readings and meaning per kanji, with KanjiBase's beside them, to follow or copy from;
-- meanings in **Czech, or Czech and English**: kanji and words alike;
+- meanings in the library's primary language, or in it **and any other** language of the courses,
+  kanji and words alike. Languages not on screen are kept as they are;
 - words, editable, added or removed, with their tags (KanjiBase's nine a tap away);
 - kanji, and the words without kanji, added or removed. A kanji typed in is **looked up in KanjiBase**
   at once, so it follows KanjiBase's readings and meaning and offers its words. Kana that looks
@@ -427,7 +442,7 @@ the file's** for each one it has — also where they are the same. For readings 
   *Copy into mine* fills the fields with KanjiBase's, to edit from there.
 
 KanjiBase's **words** the file lacks can be ticked in, one by one or all at once; they are copied in
-with both languages' meanings. Buttons apply a choice to every kanji at once.
+with every language's meanings. Buttons apply a choice to every kanji at once.
 
 The import matches the library again itself, so only the server's own data is ever taken.
 
@@ -1274,7 +1289,7 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
 | `KANTANJI_KANJIBASE_FOLLOW` | `latest` | What the library follows: `latest`, every merged change, or `release`, only tagged releases |
 | `KANTANJI_KANJIBASE_POLL_SECONDS` | `900` | How often to look for new merges (or a new release) |
 | `KANTANJI_KANJIBASE_REQUIRE_RELEASE` | `true` | With `FOLLOW=release`: only sync tagged releases (`false`: latest data while nothing is released) |
-| `KANTANJI_LIBRARY_PRIMARY_LANGUAGE` | `cs` | Which meaning fills the single `imi` field older clients read |
+| `KANTANJI_LIBRARY_PRIMARY_LANGUAGE` | `cs` | Which meaning fills the single `imi` field (empty when a word has none in it) |
 
 ---
 
@@ -1299,7 +1314,9 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
   `requiresAuth: true` gates it behind sign-in, and `roles: ['teacher', 'admin']` restricts both the
   route and its menu entry.
 - **New language** — add a dictionary next to `frontend/src/i18n/en.ts` typed as `Dictionary`, and
-  register it in `LANGUAGES`. TypeScript then lists any key you missed.
+  register it in `LANGUAGES`. TypeScript then lists any key you missed. A new language for the
+  *meanings* needs no code: KanjiBase's `KANJIBASE_LANGUAGES` decides, and the app offers it after the
+  next sync. Give it a name in `src/lib/languages.ts`, or its code is shown.
 - **Changing an error message** — a form mistake the server finds (HTTP 422): the wording is in the
   `errors.*` keys of `frontend/src/i18n/en.ts` and `cs.ts`, and the tables at the top of
   `frontend/src/lib/apiErrors.ts` say which message fits which field (`OVERRIDES`, keyed
@@ -1449,9 +1466,11 @@ python stats_test.py
 # Chests and cards: buying, the streak and practice chests, the collection and its ETag, combining.
 python cards_test.py
 # The library from KanjiBase: stable ids across changes, following releases or the latest merge,
-# lessons, both languages, archiving.
+# lessons, every language's meanings, names, notes, examples and coverage, archiving.
 python library_sync_test.py
-# KanjiBase itself (and the combined server), on SQLite by default.
+# KanjiBase itself (and the combined server), on SQLite by default, and KanTanJi's own pytest suites
+# (tests/kantanji). Those that need the database are skipped without KANTANJI_DATABASE_URL, and need
+# it migrated: python -m alembic upgrade head
 python -m pytest
 ```
 
@@ -1459,14 +1478,14 @@ python -m pytest
 # The device side. check:grading, check:garden, check:garden-images, check:builder, check:tags, check:payout and check:errors need nothing; the rest need the stack up.
 cd frontend
 npm run check:offline      # all ten below but check:pwa
-npm run check:grading      # TS grading vs the shared fixtures
+npm run check:grading      # TS grading, and meanings per language, vs the shared fixtures
 npm run check:quiz         # generators + grading invariants, distractor fixtures, the outbox payload
 npm run check:analyzer     # offline furigana vs the server's own analyser
 npm run check:garden       # TS garden rules vs data/care-fixtures.json, and queue replay
 npm run check:garden-images # the PNG garden pictures are registered (npm run garden:images)
 npm run check:sync         # sessions played by the TS engine, re-graded by the real server
-npm run check:builder      # the deck builder's lessons, what ticking them picks, and a built deck's own lessons
-npm run check:tags         # tag groups and the filter vs data/tag-filter-fixtures.json, names, counts
+npm run check:builder      # the deck builder's lessons, what ticking them picks, a built deck's own lessons, languages and coverage
+npm run check:tags         # tag groups and the filter vs data/tag-filter-fixtures.json, names, counts; homework languages, notes
 npm run check:payout       # the combo and the penalties vs data/practice-payout-fixtures.json
 npm run check:errors       # how a server's 422 is worded per field, in English and Czech
 npm run check:pwa          # headless Chrome: install, stop the server, practise, read the saved copies, recover
