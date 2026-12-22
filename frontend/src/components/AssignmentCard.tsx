@@ -1,21 +1,26 @@
-import React from 'react';
-import { StyleSheet, Text, type ViewStyle } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { StyleSheet, Text, View, type ViewStyle } from 'react-native';
 
 import * as teaching from '../api/teaching';
 import { useI18n } from '../i18n';
-import { titleOf } from '../lib/languages';
+import { homeworkLanguage, homeworkWords } from '../lib/homeworkLanguage';
+import { languageName, titleOf } from '../lib/languages';
 import { isPast, shortWhen } from '../lib/when';
 import { useTheme } from '../theme';
-import { assignmentClasses, type Assignment } from '../types';
+import { assignmentClasses, type Assignment, type DeckDetail } from '../types';
 import AttemptsPanel from './AttemptsPanel';
 import Button from './Button';
+import OptionRow from './OptionRow';
 import TaskCard, { Badge } from './TaskCard';
 import { attemptsNote, releaseNote, rulesNote } from './TestCards';
 
 type Props = {
   assignment: Assignment;
   isTeacher: boolean;
-  onStart?: () => void;
+  /** With the language chosen on the card, for deck homework that offers one. */
+  onStart?: (language?: string) => void;
+  /** The deck it practises, where the device has it: what each language would ask. */
+  deck?: DeckDetail | null;
   /** Opens your answers: homework that sets a test, once handed in. */
   onResults?: () => void;
   onEdit?: () => void;
@@ -40,6 +45,7 @@ export default function AssignmentCard({
   assignment,
   isTeacher,
   onStart,
+  deck = null,
   onResults,
   onEdit,
   onDelete,
@@ -57,6 +63,17 @@ export default function AssignmentCard({
   const isTest = assignment.kind === 'test';
   const attemptsLine = isTest && !isTeacher ? attemptsNote(assignment.release, t) : null;
   const waiting = isTest && submission ? releaseNote(assignment.release, t, language) : null;
+
+  const [switchedTo, setSwitchedTo] = useState<string | null>(null);
+  const languages = !isTeacher && assignment.kind === 'deck_practice' ? (deck?.languages ?? []) : [];
+  const chosen =
+    switchedTo && languages.includes(switchedTo)
+      ? switchedTo
+      : homeworkLanguage(assignment, languages, meaningLanguage);
+  const words = useMemo(
+    () => (deck && chosen ? homeworkWords(deck, assignment, chosen) : null),
+    [deck, assignment, chosen],
+  );
 
   return (
     <TaskCard
@@ -81,7 +98,8 @@ export default function AssignmentCard({
               <Button
                 size="sm"
                 label={submission ? t('homework.retake') : t('homework.start')}
-                onPress={onStart}
+                disabled={words !== null && !words.canStart}
+                onPress={() => onStart(chosen ?? undefined)}
               />
             ) : null}
             {onResults ? (
@@ -157,6 +175,35 @@ export default function AssignmentCard({
         </TaskCard.Meta>
       )}
 
+      {chosen && onStart ? (
+        <View style={styles.language}>
+          {languages.length > 1 ? (
+            <>
+              <TaskCard.Meta>{t('homework.meaningsIn')}</TaskCard.Meta>
+              <OptionRow<string>
+                size="sm"
+                selected={chosen}
+                onSelect={setSwitchedTo}
+                choices={languages.map((code) => ({ value: code, label: languageName(code, t) }))}
+              />
+            </>
+          ) : null}
+          {words && !words.canStart ? (
+            <TaskCard.Meta tone="warning">
+              {t('homework.nothingInLanguage', { language: languageName(chosen, t) })}
+            </TaskCard.Meta>
+          ) : words && words.missing > 0 ? (
+            <TaskCard.Meta tone="warning">
+              {t('homework.missingInLanguage', {
+                missing: words.missing,
+                total: words.total,
+                language: languageName(chosen, t),
+              })}
+            </TaskCard.Meta>
+          ) : null}
+        </View>
+      ) : null}
+
       {isTest && isTeacher ? <TaskCard.Meta>{rulesNote(assignment, t)}</TaskCard.Meta> : null}
       {attemptsLine ? <TaskCard.Meta tone="primary">{attemptsLine}</TaskCard.Meta> : null}
       {waiting ? <TaskCard.Meta tone="primary">{waiting}</TaskCard.Meta> : null}
@@ -171,4 +218,5 @@ export default function AssignmentCard({
 
 const styles = StyleSheet.create({
   instructions: { fontSize: 14, lineHeight: 20 },
+  language: { gap: 6 },
 });

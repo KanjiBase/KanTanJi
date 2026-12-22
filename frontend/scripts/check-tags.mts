@@ -13,6 +13,7 @@
 
 import { readFileSync } from 'node:fs';
 
+import { homeworkLanguage, homeworkWords } from '../src/lib/homeworkLanguage.ts';
 import { countTags, matchesTags, shortTagName, sortTags, tagGroup, tagName } from '../src/lib/tags.ts';
 import { deckVocab } from '../src/offline/generators.ts';
 import type { DeckDetail, VocabItem } from '../src/types/index.ts';
@@ -104,6 +105,40 @@ const all = counts([]);
 const l2 = counts(['L2']);
 check(all.godan === 2 && all['genki:L01'] === 1 && all.meishi === 1, 'every lesson: godan 2, Genki L1 1, noun 1');
 check(l2.godan === 1 && l2['genki:L02'] === 2 && l2['genki:L01'] === undefined, 'lesson 2 only: godan 1, Genki L2 2, no Genki L1');
+
+console.log('homework in another language');
+const courseWord = (id: string, meanings: Record<string, string>): VocabItem => ({
+  ...word(id, [], 'L1'),
+  imi: meanings.cs ?? '',
+  meanings,
+  library: true,
+});
+const course: DeckDetail = {
+  ...deckOf(
+    [
+      courseWord('a', { cs: 'jedna', hr: 'jedan' }),
+      courseWord('b', { cs: 'dva', hr: 'dva' }),
+      courseWord('c', { cs: 'tři' }),
+      courseWord('d', { hr: 'četiri' }),
+    ],
+    ['L1'],
+  ),
+  languages: ['cs', 'hr', 'en'],
+};
+const homework = { mode: 'tango_to_imi', meaning_language: 'cs' };
+const inCroatian = homeworkWords(course, homework, 'hr');
+check(inCroatian.missing === 1 && inCroatian.total === 3 && inCroatian.canStart, "Croatian misses 1 of the teacher's 3 Czech words");
+check(homeworkWords(course, homework, 'cs').missing === 0, "the teacher's language misses none");
+check(!homeworkWords(course, homework, 'en').canStart, 'a language without words cannot be started');
+const own = homeworkWords(course, { mode: 'tango_to_imi', meaning_language: null }, 'cs');
+check(own.missing === 1 && own.total === 4, "without a teacher's language: against the words of every language");
+check(
+  homeworkLanguage(homework, ['cs', 'hr'], 'hr') === 'cs' &&
+    homeworkLanguage({ meaning_language: null }, ['cs', 'hr'], 'hr') === 'hr' &&
+    homeworkLanguage({ meaning_language: null }, ['cs', 'hr'], 'en') === 'cs' &&
+    homeworkLanguage({ meaning_language: null }, [], 'en') === null,
+  "starts in the teacher's language, else the student's own, else the deck's first",
+);
 
 if (failures) {
   console.log(`\n${failures} check(s) failed`);

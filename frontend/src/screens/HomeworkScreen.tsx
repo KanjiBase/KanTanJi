@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../api/client';
+import { fetchDeck } from '../api/decks';
 import * as teaching from '../api/teaching';
 import AssignmentCard, { isAssignmentDone } from '../components/AssignmentCard';
 import Banner from '../components/Banner';
@@ -24,7 +25,7 @@ import { useSync } from '../context/SyncContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { isPast } from '../lib/when';
-import { cachedAssignments, cachedTests } from '../offline/cache';
+import { cachedAssignments, cachedTests, getOfflineDeck } from '../offline/cache';
 import { pending } from '../offline/outbox';
 import { useNavigation } from '../navigation/NavigationContext';
 import { spacing, useTheme } from '../theme';
@@ -33,6 +34,7 @@ import {
   canTeach,
   isTemplate,
   type Assignment,
+  type DeckDetail,
   type TestForStudent,
   type TestForTeacher,
 } from '../types';
@@ -161,7 +163,34 @@ export default function HomeworkScreen({ tab }: Props) {
     return () => controller.abort();
   }, [load, version]);
 
-  const startAssignment = async (assignment: Assignment) => {
+  // The decks a student's homework practises, each read once: what a card says
+  // about its languages comes from the words themselves.
+  const [homeworkDecks, setHomeworkDecks] = useState<Record<string, DeckDetail>>({});
+  const deckIds = teacher
+    ? ''
+    : [...new Set((assignments ?? []).map((item) => (item.kind === 'deck_practice' ? item.deck_id : null)))]
+        .filter(Boolean)
+        .sort()
+        .join('\t');
+  useEffect(() => {
+    if (!deckIds) return;
+    const controller = new AbortController();
+    void Promise.all(
+      deckIds.split('\t').map(async (id) => {
+        // A copy from before decks named their languages says nothing about them.
+        const local = await getOfflineDeck(id);
+        if (local?.languages) return local;
+        // Without the deck the card offers no languages; starting reports what is wrong.
+        return fetchDeck(id, controller.signal).catch(() => local);
+      }),
+    ).then((decks) => {
+      if (controller.signal.aborted) return;
+      setHomeworkDecks(Object.fromEntries(decks.flatMap((deck) => (deck ? [[deck.id, deck]] : []))));
+    });
+    return () => controller.abort();
+  }, [deckIds, version]);
+
+  const startAssignment = async (assignment: Assignment, language?: string) => {
     setError(null);
     // Deck homework is played on the device, connection or not.
     if (assignment.kind === 'deck_practice' && assignment.deck_id) {
@@ -174,6 +203,7 @@ export default function HomeworkScreen({ tab }: Props) {
         lessonKeys: assignment.lesson_keys ?? undefined,
         maxLevel: assignment.max_level ?? undefined,
         labels: assignment.labels ?? undefined,
+        meaningLanguage: language ?? assignment.meaning_language ?? undefined,
       });
       return;
     }
@@ -370,13 +400,14 @@ export default function HomeworkScreen({ tab }: Props) {
                       ? t('homework.testNeedsConnection')
                       : null
                 }
+                deck={item.deck_id ? homeworkDecks[item.deck_id] : null}
                 onStart={
                   teacher ||
                   starting ||
                   (!isOnline && item.kind === 'test') ||
                   (item.kind === 'test' && (testHomeworkClosed(item) || attemptsLeft(item.release) === 0))
                     ? undefined
-                    : () => startAssignment(item)
+                    : (chosen) => startAssignment(item, chosen)
                 }
                 // A test's papers are kept on the server; deck practice keeps none.
                 // Offered once the test's rule lets them out.

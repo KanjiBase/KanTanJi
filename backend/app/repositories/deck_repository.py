@@ -32,6 +32,11 @@ def _as_uuid(value: str) -> uuid.UUID | None:
         return None
 
 
+def _languages(decks: list[models.Deck]) -> list[str]:
+    """Every language these courses have coverage in, in KanjiBase's order."""
+    return list(dict.fromkeys(item["language"] for deck in decks for item in deck.coverage or []))
+
+
 def public_id(deck: models.Deck) -> str:
     return deck.slug or str(deck.id)
 
@@ -143,6 +148,7 @@ class DeckRepository:
             release=deck.kb_release,
             titles=dict(deck.titles or {}),
             coverage=list(deck.coverage or []),
+            languages=_languages([deck]),
             is_custom=deck.kind is not DeckKind.library,
             kind=deck.kind.value,
         )
@@ -222,6 +228,7 @@ class DeckRepository:
             kind=deck.kind.value,
             source_deck_ids=source_ids,
             source_deck_id=source_ids[0] if source_ids else None,
+            languages=_languages(readable),
         )
 
     async def _apply_custom_lessons(self, deck: models.Deck, entries: list[KanjiEntry]) -> list[Lesson]:
@@ -342,6 +349,10 @@ class DeckRepository:
             .order_by(models.deck_sources.c.position)
         )
         return list(await self._session.scalars(stmt))
+
+    async def languages_of(self, deck: models.Deck) -> list[str]:
+        """The languages of the course, or of the courses a custom deck is built from."""
+        return _languages([deck] if deck.kind in models.CONTENT_KINDS else await self.sources_of(deck))
 
     async def set_sources(self, deck: models.Deck, sources: list[models.Deck]) -> None:
         """Make these the deck's sources, in this order.

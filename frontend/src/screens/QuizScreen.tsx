@@ -54,6 +54,8 @@ type Props = {
   labels?: string[];
   /** Meaning → word, written: a word with kanji counts only typed with them. */
   requireKanji?: boolean;
+  /** The language meanings are shown in (missing = the one chosen in Settings). */
+  meaningLanguage?: string;
 };
 
 export default function QuizScreen({
@@ -66,6 +68,7 @@ export default function QuizScreen({
   maxLevel,
   labels,
   requireKanji = false,
+  meaningLanguage,
 }: Props) {
   const { palette } = useTheme();
   const { t, language } = useI18n();
@@ -97,6 +100,7 @@ export default function QuizScreen({
     maxLevel,
     labels,
     requireKanji,
+    meaningLanguage,
   });
   const isHomework = Boolean(assignmentId ?? quiz.session?.assignment_id);
   const [confirmingSubmit, setConfirmingSubmit] = useState(false);

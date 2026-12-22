@@ -582,6 +582,7 @@ class AssessmentRepository:
             lesson_keys=list(assignment.lesson_keys) if assignment.lesson_keys else None,
             max_level=assignment.max_level,
             labels=list(assignment.labels) if assignment.labels else None,
+            meaning_language=assignment.meaning_language,
             test_id=str(assignment.test_id) if assignment.test_id else None,
             test_title=assignment.test.title if assignment.test else None,
             max_attempts=assignment.test.max_attempts if assignment.test else None,

@@ -308,6 +308,11 @@ class SyncService:
             raise Rejected("This attempt practised different lessons than the homework set.")
         if set(assignment.labels or []) != set(op.labels or []):
             raise Rejected("This attempt practised different tags than the homework set.")
+        # The student may switch the language, but only to one the deck's courses
+        # are kept in: any other would leave out every course word, and with them
+        # most of the paper.
+        if op.meaning_language and deck.languages and op.meaning_language not in deck.languages:
+            raise Rejected("This homework's deck has no meanings in that language, so it was not filed.")
         if completed_at < _as_utc(assignment.created_at):
             raise Rejected("This attempt is dated before the homework was set.")
 

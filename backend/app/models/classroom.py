@@ -308,6 +308,8 @@ class Assignment(BaseModel):
     max_level: int | None = None
     #: Only words with one of these tags (``None`` = any word).
     labels: list[str] | None = None
+    #: The language meanings are shown in by default (``None`` = the student's own).
+    meaning_language: str | None = None
     test_id: str | None = None
     test_title: str | None = None
     due_at: datetime | None = None

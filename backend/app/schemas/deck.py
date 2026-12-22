@@ -54,6 +54,8 @@ class DeckDetailResponse(DeckSummary):
     entries: list[KanjiEntry]
     #: The course's lessons, in order. Empty for decks that have none.
     lessons: list[Lesson] = []
+    #: The languages of the courses its words come from. Empty when it has none.
+    languages: list[str] = []
 
     @classmethod
     def from_deck(cls, deck: Deck) -> "DeckDetailResponse":
@@ -64,6 +66,7 @@ class DeckDetailResponse(DeckSummary):
             **DeckSummary.from_meta(deck.meta).model_dump(),
             entries=deck.entries,
             lessons=deck.lessons,
+            languages=deck.languages,
         )
 
 

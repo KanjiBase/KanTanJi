@@ -117,6 +117,8 @@ export type DeckDetail = DeckMeta & {
   entries: KanjiEntry[];
   /** The course's lessons, in order. Empty or missing for decks without any. */
   lessons?: Lesson[];
+  /** The languages of the courses its words come from; empty when it has none. */
+  languages?: string[];
 };
 
 /** A saved custom deck, together with the selections that produced it. */
@@ -571,6 +573,8 @@ export type Assignment = {
   max_level?: number | null;
   /** Only words with one of these tags (null = any word). */
   labels?: string[] | null;
+  /** The language meanings start in (null = the student's own); the student may switch it. */
+  meaning_language?: string | null;
   test_id: string | null;
   test_title: string | null;
   /** Homework that sets a test: the test's limit on attempts and when answers show. */

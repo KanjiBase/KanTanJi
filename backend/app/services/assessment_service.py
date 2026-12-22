@@ -470,6 +470,7 @@ class AssessmentService:
         lesson_keys: list[str] | None = None,
         max_level: int | None = None,
         labels: list[str] | None = None,
+        meaning_language: str | None = None,
         test_id: str | None = None,
         due_at: datetime | None = None,
         min_pass_rate: float = 0.6,
@@ -496,6 +497,7 @@ class AssessmentService:
                 lesson_keys=lesson_keys,
                 max_level=max_level,
                 labels=labels,
+                meaning_language=meaning_language,
                 test_id=test_id,
             )
         )
@@ -520,6 +522,7 @@ class AssessmentService:
         lesson_keys: list[str] | None = None,
         max_level: int | None = None,
         labels: list[str] | None = None,
+        meaning_language: str | None = None,
         test_id: str | None = None,
         due_at: datetime | None = None,
         clear_due_at: bool = False,
@@ -551,6 +554,7 @@ class AssessmentService:
                 lesson_keys=lesson_keys,
                 max_level=max_level,
                 labels=labels,
+                meaning_language=meaning_language,
                 test_id=test_id,
             )
             for name, value in exercise.items():
@@ -590,6 +594,7 @@ class AssessmentService:
         lesson_keys: list[str] | None,
         max_level: int | None,
         labels: list[str] | None,
+        meaning_language: str | None,
         test_id: str | None,
     ) -> dict:
         """The columns that say what the homework is, checked.
@@ -603,6 +608,8 @@ class AssessmentService:
                 raise AssessmentError("Choose a deck for this homework.")
             if get_generator(mode or "") is None:
                 raise AssessmentError(f"Unknown exercise type '{mode}'.")
+            if meaning_language and meaning_language not in await self._decks.languages_of(deck):
+                raise AssessmentError("That deck has no meanings in the chosen language.")
             return {
                 "kind": models.AssignmentKind.deck_practice,
                 "deck_id": deck.id,
@@ -611,6 +618,7 @@ class AssessmentService:
                 "lesson_keys": await self._lesson_keys(deck, lesson_keys),
                 "max_level": max_level,
                 "labels": clean_labels(labels) or None,
+                "meaning_language": meaning_language or None,
                 "test_id": None,
             }
         test = await self._owned_test(test_id or "", teacher)
@@ -624,6 +632,7 @@ class AssessmentService:
             "lesson_keys": None,
             "max_level": None,
             "labels": None,
+            "meaning_language": None,
             "test_id": test.id,
         }
 

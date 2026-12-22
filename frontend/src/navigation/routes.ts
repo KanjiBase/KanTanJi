@@ -45,6 +45,8 @@ export type RouteParamList = {
         labels?: string[];
         /** Meaning → word, written: a word with kanji counts only typed with them. */
         requireKanji?: boolean;
+        /** The language meanings are shown in (missing = the one chosen in Settings). */
+        meaningLanguage?: string;
       }
     | undefined;
   reader: undefined;

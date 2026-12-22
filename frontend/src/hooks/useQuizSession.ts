@@ -52,6 +52,8 @@ export type UseQuizSessionOptions = {
   labels?: string[];
   /** Meaning → word, written: a word with kanji counts only typed with them. */
   requireKanji?: boolean;
+  /** The language meanings are shown in (missing = the one chosen in Settings). */
+  meaningLanguage?: string;
 };
 
 /**
@@ -103,11 +105,13 @@ export function useQuizSession({
   maxLevel,
   labels,
   requireKanji = false,
+  meaningLanguage: sessionLanguage,
 }: UseQuizSessionOptions) {
   const { syncBalance, rules } = useGarden();
   const { isAuthenticated } = useAuth();
   const { requestSync } = useSync();
-  const { t, meaningLanguage } = useI18n();
+  const { t, meaningLanguage: ownLanguage } = useI18n();
+  const meaningLanguage = sessionLanguage ?? ownLanguage;
   //-- A stable key for the lesson choice, so a new array with the same lessons
   //-- does not rebuild the session.
   const lessonKey = lessonKeys && lessonKeys.length > 0 ? [...lessonKeys].sort().join('|') : '';
