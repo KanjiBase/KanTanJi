@@ -92,12 +92,17 @@ class ClassroomService:
         )
 
     # -- teacher actions -------------------------------------------------
-    async def create(self, teacher: User, *, name: str, description: str = "") -> Classroom:
+    async def create(
+        self, teacher: User, *, name: str, description: str = "", meaning_language: str | None = None
+    ) -> Classroom:
         teacher_id = as_uuid(teacher.id)
         if teacher_id is None:
             raise ClassroomError("Not signed in.")
         classroom = await self._classrooms.create(
-            teacher_id=teacher_id, name=_clean(name), description=description.strip()
+            teacher_id=teacher_id,
+            name=_clean(name),
+            description=description.strip(),
+            meaning_language=meaning_language,
         )
         classroom.teacher = await self._session.get(models.User, teacher_id)
         return ClassroomRepository.to_domain(classroom, include_code=True)
@@ -110,6 +115,7 @@ class ClassroomService:
         name: str | None = None,
         description: str | None = None,
         archived: bool | None = None,
+        meaning_language: str | None = None,
         regenerate_code: bool = False,
     ) -> Classroom:
         classroom = await self._owned(classroom_id, teacher)
@@ -119,6 +125,8 @@ class ClassroomService:
             classroom.description = description.strip()
         if archived is not None:
             classroom.archived = archived
+        if meaning_language is not None:
+            classroom.meaning_language = meaning_language
         if regenerate_code:
             # Locks out anyone who was passed the old code.
             classroom.join_code = generate_join_code()

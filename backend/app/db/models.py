@@ -440,6 +440,9 @@ class Classroom(Base, TimestampMixin):
     #: Short code students type to join. Unique, and regenerable by the teacher.
     join_code: Mapped[str] = mapped_column(String(12), nullable=False, unique=True, index=True)
     archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    #: The language its homework is in unless the teacher says otherwise there.
+    #: Null: the one the homework's course is written in.
+    meaning_language: Mapped[str | None] = mapped_column(String(16))
 
     teacher: Mapped[User] = relationship(back_populates="classrooms_taught")
     members: Mapped[list["ClassroomMember"]] = relationship(

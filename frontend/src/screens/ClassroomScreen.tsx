@@ -7,6 +7,7 @@ import * as teaching from '../api/teaching';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
+import ClassLanguage from '../components/ClassLanguage';
 import ConfirmDialog from '../components/ConfirmDialog';
 import Screen from '../components/Screen';
 import { useAuth } from '../context/AuthContext';
@@ -162,6 +163,15 @@ export default function ClassroomScreen({ classroomId }: Props) {
               }
             />
           </View>
+        </Card>
+      ) : null}
+
+      {isTeacher ? (
+        <Card>
+          <ClassLanguage
+            selected={classroom.meaning_language ?? null}
+            onSelect={(code) => run(() => teaching.updateClassroom(classroom.id, { meaning_language: code }))}
+          />
         </Card>
       ) : null}
 

@@ -141,6 +141,32 @@ async def test_only_the_course_language_is_allowed_unless_the_teacher_says_so(ap
     assert (await _hand_in(api, classroom, course, homework, "cs", "山川空"))["status"] == "applied"
 
 
+async def test_homework_follows_the_language_of_its_classes(api, course, classroom):
+    teacher = classroom["teacher"]
+    made = await api.post("/classrooms", json={"name": "Croatian", "meaning_language": "hr"}, headers=teacher)
+    assert made.status_code == 201 and made.json()["meaning_language"] == "hr", made.text
+    croatian = {**classroom, "id": made.json()["id"]}
+
+    homework = (await _set(api, croatian, course)).json()
+    assert homework["meaning_languages"] == ["hr"]
+    # For two classes, both languages; the class without one follows the course.
+    both = await _set(api, croatian, course, classroom_ids=[classroom["id"], croatian["id"]])
+    assert both.json()["meaning_languages"] == ["cs", "hr"]
+    # The teacher's own choice wins.
+    chosen = await _set(api, croatian, course, meaning_languages=["cs"])
+    assert chosen.json()["meaning_languages"] == ["cs"]
+
+    # Another language for the class leaves what is set alone, and one the
+    # course does not have falls back to the course's.
+    changed = await api.patch(f"/classrooms/{croatian['id']}", json={"meaning_language": "en"}, headers=teacher)
+    assert changed.json()["meaning_language"] == "en"
+    kept = (await api.get(f"/assignments/{homework['id']}", headers=teacher)).json()
+    assert kept["meaning_languages"] == ["hr"]
+    assert (await _set(api, croatian, course)).json()["meaning_languages"] == ["cs"]
+    renamed = await api.patch(f"/classrooms/{croatian['id']}", json={"name": "Renamed"}, headers=teacher)
+    assert renamed.json()["meaning_language"] == "en"
+
+
 async def test_changing_the_languages(api, course, classroom):
     homework = (await _set(api, classroom, course, meaning_languages=["hr"])).json()
     url = f"/assignments/{homework['id']}"

@@ -418,6 +418,8 @@ export type Classroom = {
   /** Only ever sent to the teacher who owns the class. */
   join_code: string | null;
   archived: boolean;
+  /** What its new homework is in (null = the language of the homework's course). */
+  meaning_language?: string | null;
   member_count: number;
   assignment_count: number;
   created_at: string;

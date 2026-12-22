@@ -26,8 +26,11 @@ export function fetchClassroom(id: string, signal?: AbortSignal): Promise<Classr
   return apiRequest<ClassroomDetail>(`/classrooms/${encodeURIComponent(id)}`, { signal });
 }
 
-export function createClassroom(name: string, description = ''): Promise<Classroom> {
-  return apiRequest<Classroom>('/classrooms', { method: 'POST', body: { name, description } });
+export function createClassroom(name: string, description: string, meaningLanguage: string): Promise<Classroom> {
+  return apiRequest<Classroom>('/classrooms', {
+    method: 'POST',
+    body: { name, description, meaning_language: meaningLanguage },
+  });
 }
 
 export function joinClassroom(joinCode: string): Promise<Classroom> {
@@ -41,6 +44,7 @@ export type ClassroomPatch = {
   name?: string;
   description?: string;
   archived?: boolean;
+  meaning_language?: string;
   regenerate_code?: boolean;
 };
 

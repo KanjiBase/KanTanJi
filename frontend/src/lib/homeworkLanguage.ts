@@ -1,5 +1,5 @@
 import { canPractise, exercisePool } from '../offline/generators';
-import type { Assignment, DeckDetail } from '../types';
+import type { Assignment, Classroom, DeckDetail } from '../types';
 
 export type HomeworkWords = {
   /** The words the homework covers. */
@@ -16,6 +16,18 @@ export function allowedLanguages(
   deck: Pick<DeckDetail, 'languages'> | null,
 ): string[] {
   return assignment.meaning_languages ?? deck?.languages ?? [];
+}
+
+/**
+ * The languages new homework allows until the teacher chooses: those of its
+ * classes. A class without one, or with one the deck does not have, follows the
+ * deck's first. The same rule as `_meaning_languages` on the server.
+ */
+export function defaultLanguages(classes: Pick<Classroom, 'meaning_language'>[], languages: string[]): string[] {
+  const wanted = new Set(
+    classes.map(({ meaning_language: own }) => (own && languages.includes(own) ? own : languages[0])),
+  );
+  return wanted.size > 0 ? languages.filter((code) => wanted.has(code)) : languages.slice(0, 1);
 }
 
 /**

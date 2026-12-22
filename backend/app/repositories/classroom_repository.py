@@ -93,7 +93,7 @@ class ClassroomRepository:
 
     # -- writing ---------------------------------------------------------
     async def create(
-        self, *, teacher_id: uuid.UUID, name: str, description: str
+        self, *, teacher_id: uuid.UUID, name: str, description: str, meaning_language: str | None = None
     ) -> models.Classroom:
         # Codes are short, so a collision is unlikely but not impossible.
         for _ in range(10):
@@ -107,6 +107,7 @@ class ClassroomRepository:
             teacher_id=teacher_id,
             name=name,
             description=description,
+            meaning_language=meaning_language,
             join_code=code,
             members=[],
         )
@@ -234,6 +235,7 @@ class ClassroomRepository:
             # The join code is a secret: anybody holding it can enrol.
             join_code=classroom.join_code if include_code else None,
             archived=classroom.archived,
+            meaning_language=classroom.meaning_language,
             member_count=member_count,
             assignment_count=assignment_count,
             created_at=classroom.created_at,

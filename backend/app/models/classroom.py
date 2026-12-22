@@ -61,6 +61,8 @@ class Classroom(BaseModel):
     #: Only ever sent to the teacher who owns the class.
     join_code: str | None = None
     archived: bool = False
+    #: What its new homework is in (``None`` = the language of the homework's course).
+    meaning_language: str | None = None
     member_count: int = 0
     assignment_count: int = 0
     created_at: datetime

@@ -490,6 +490,7 @@ class AssessmentService:
         fields.update(
             await self._exercise(
                 teacher,
+                rooms=rooms,
                 kind=kind,
                 deck_id=deck_id,
                 mode=mode,
@@ -547,6 +548,7 @@ class AssessmentService:
         if kind is not None:
             exercise = await self._exercise(
                 teacher,
+                rooms=assignment.classrooms,
                 kind=kind,
                 deck_id=deck_id,
                 mode=mode,
@@ -587,6 +589,7 @@ class AssessmentService:
         self,
         teacher: User,
         *,
+        rooms: list[models.Classroom],
         kind: AssignmentKind,
         deck_id: str | None,
         mode: str | None,
@@ -616,7 +619,7 @@ class AssessmentService:
                 "lesson_keys": await self._lesson_keys(deck, lesson_keys),
                 "max_level": max_level,
                 "labels": clean_labels(labels) or None,
-                "meaning_languages": await self._meaning_languages(deck, meaning_languages),
+                "meaning_languages": await self._meaning_languages(deck, meaning_languages, rooms),
                 "test_id": None,
             }
         test = await self._owned_test(test_id or "", teacher)
@@ -793,12 +796,21 @@ class AssessmentService:
             raise AssessmentError("Some of the chosen lessons are not in that deck.")
         return list(dict.fromkeys(keys))
 
-    async def _meaning_languages(self, deck: models.Deck, chosen: list[str] | None) -> list[str] | None:
-        """The languages allowed, in the deck's order: only its first, the one
-        its courses are written in, unless the teacher chose."""
+    async def _meaning_languages(
+        self, deck: models.Deck, chosen: list[str] | None, rooms: list[models.Classroom]
+    ) -> list[str] | None:
+        """The languages allowed, in the deck's order. Unless the teacher chose,
+        those of the classes; for a class without one, or with one the deck does
+        not have, the deck's first, which its courses are written in.
+        ``defaultLanguages`` in the app's homework editor is the same rule."""
         languages = await self._decks.languages_of(deck)
+        if not languages and not chosen:
+            return None
         if not chosen:
-            return languages[:1] or None
+            chosen = [
+                room.meaning_language if room.meaning_language in languages else languages[0]
+                for room in rooms
+            ]
         if not set(chosen) <= set(languages):
             raise AssessmentError("That deck has no meanings in one of the chosen languages.")
         return [language for language in languages if language in chosen]

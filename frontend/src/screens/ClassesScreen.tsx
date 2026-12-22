@@ -5,6 +5,7 @@ import { ApiError } from '../api/client';
 import * as teaching from '../api/teaching';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
+import ClassLanguage from '../components/ClassLanguage';
 import Dialog from '../components/Dialog';
 import PageHeader from '../components/PageHeader';
 import Screen from '../components/Screen';
@@ -19,7 +20,7 @@ import { canTeach, type Classroom } from '../types';
 
 export default function ClassesScreen() {
   const { palette } = useTheme();
-  const { t } = useI18n();
+  const { t, meaningLanguage } = useI18n();
   const { isWide } = useResponsive();
   const { navigate } = useNavigation();
   const { user } = useAuth();
@@ -29,6 +30,9 @@ export default function ClassesScreen() {
   const [dialog, setDialog] = useState<'create' | 'join' | null>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  //-- The new class's language: the teacher's own until another is picked.
+  const [pickedLanguage, setPickedLanguage] = useState<string | null>(null);
+  const language = pickedLanguage ?? meaningLanguage;
   const [joinCode, setJoinCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,9 +59,10 @@ export default function ClassesScreen() {
     setDialogError(null);
     setBusy(true);
     try {
-      const created = await teaching.createClassroom(name.trim(), description.trim());
+      const created = await teaching.createClassroom(name.trim(), description.trim(), language);
       setName('');
       setDescription('');
+      setPickedLanguage(null);
       setDialog(null);
       setNotice(t('classes.created', { name: created.name }));
       await refresh();
@@ -199,6 +204,7 @@ export default function ClassesScreen() {
           onChangeText={setDescription}
           editable={!busy}
         />
+        <ClassLanguage selected={language} onSelect={setPickedLanguage} />
       </Dialog>
 
       <Dialog

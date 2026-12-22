@@ -25,12 +25,16 @@ class ClassroomListResponse(BaseModel):
 class CreateClassroomRequest(BaseModel):
     name: str = Field(min_length=1, max_length=96)
     description: str = ""
+    #: The language its homework is in by default.
+    meaning_language: str | None = Field(default=None, min_length=1, max_length=16)
 
 
 class UpdateClassroomRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=96)
     description: str | None = None
     archived: bool | None = None
+    #: For homework set from now on; what is set keeps its own languages.
+    meaning_language: str | None = Field(default=None, min_length=1, max_length=16)
     #: Issues a new join code, locking out anyone holding the old one.
     regenerate_code: bool = False
 
@@ -190,8 +194,8 @@ class CreateAssignmentRequest(BaseModel):
     max_level: int | None = Field(default=None, ge=0, le=2)
     #: Only words with one of these tags (omit for any word).
     labels: list[str] | None = Field(default=None, max_length=50)
-    #: The languages a student may see the meanings in (omit for only the one the
-    #: deck's courses are written in).
+    #: The languages a student may see the meanings in (omit for the languages of
+    #: its classes that the deck has, else the one its courses are written in).
     meaning_languages: list[Annotated[str, Field(max_length=16)]] | None = Field(default=None, min_length=1, max_length=50)
     #: test
     test_id: str | None = None

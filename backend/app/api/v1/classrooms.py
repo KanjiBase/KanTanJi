@@ -45,7 +45,10 @@ async def create_classroom(
 ) -> Classroom:
     try:
         classroom = await classrooms.create(
-            teacher, name=payload.name, description=payload.description
+            teacher,
+            name=payload.name,
+            description=payload.description,
+            meaning_language=payload.meaning_language,
         )
     except ClassroomError as exc:
         raise _failed(exc) from exc
@@ -93,6 +96,7 @@ async def update_classroom(
             name=payload.name,
             description=payload.description,
             archived=payload.archived,
+            meaning_language=payload.meaning_language,
             regenerate_code=payload.regenerate_code,
         )
     except ClassroomError as exc:

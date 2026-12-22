@@ -20,6 +20,7 @@ import SearchSelect from '../components/SearchSelect';
 import TextField from '../components/TextField';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
+import { defaultLanguages } from '../lib/homeworkLanguage';
 import { languageName, titleOf } from '../lib/languages';
 import { badWhen, inputWhen, parseWhen } from '../lib/when';
 import { useNavigation, useUnsavedChanges } from '../navigation/NavigationContext';
@@ -85,8 +86,8 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
   //-- The chosen deck in full, to count its tags over the chosen lessons.
   const [deckDetail, setDeckDetail] = useState<DeckDetail | null>(null);
   const [labels, setLabels] = useState<string[]>([]);
-  //-- The languages a student may see meanings in; until chosen, only the one
-  //-- the deck's courses are written in.
+  //-- The languages a student may see meanings in; until chosen, those of
+  //-- the classes.
   const [pickedLanguages, setPickedLanguages] = useState<string[] | null>(null);
   const [testId, setTestId] = useState<string | null>(null);
   const [dueAt, setDueAt] = useState('');
@@ -184,7 +185,10 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
 
   const languages = deckDetail?.languages ?? [];
   const picked = languages.filter((code) => pickedLanguages?.includes(code));
-  const allowed = picked.length > 0 ? picked : languages.slice(0, 1);
+  const allowed =
+    picked.length > 0
+      ? picked
+      : defaultLanguages(classrooms.filter((item) => classIds.includes(item.id)), languages);
   const allowedKey = allowed.join();
   const wordsPerLanguage = useMemo(
     () =>

@@ -14,6 +14,7 @@ import TextField from '../components/TextField';
 import TypedAnswerFields from '../components/TypedAnswerFields';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
+import { languageName } from '../lib/languages';
 import { badWhen, inputWhen, parseWhen } from '../lib/when';
 import { useNavigation, useUnsavedChanges } from '../navigation/NavigationContext';
 import { spacing, useTheme } from '../theme';
@@ -267,6 +268,14 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
     );
   }
 
+  const classLanguages = [
+    ...new Set(
+      classrooms
+        .filter((item) => selectedClasses.includes(item.id))
+        .flatMap((item) => (item.meaning_language ? [item.meaning_language] : [])),
+    ),
+  ];
+
   return (
     <Screen>
       <View style={styles.titleBlock}>
@@ -318,6 +327,14 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
               disabled={busy}
             />
           )}
+
+          {classLanguages.length > 0 ? (
+            <Text style={[styles.hint, { color: palette.textMuted }]}>
+              {t('tests.classLanguage', {
+                languages: classLanguages.map((code) => languageName(code, t)).join(', '),
+              })}
+            </Text>
+          ) : null}
 
           {/* Picking no class is a real choice, not an oversight, so it is
               named rather than left as an empty selection. */}

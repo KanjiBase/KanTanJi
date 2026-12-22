@@ -13,7 +13,7 @@
 
 import { readFileSync } from 'node:fs';
 
-import { allowedLanguages, homeworkLanguage, homeworkWords } from '../src/lib/homeworkLanguage.ts';
+import { allowedLanguages, defaultLanguages, homeworkLanguage, homeworkWords } from '../src/lib/homeworkLanguage.ts';
 import { aboutWord } from '../src/lib/wordAbout.ts';
 import { buildOfflineSession, gradeOffline } from '../src/offline/session.ts';
 import { countTags, matchesTags, shortTagName, sortTags, tagGroup, tagName } from '../src/lib/tags.ts';
@@ -142,6 +142,16 @@ check(
 check(
   homeworkLanguage(['cs', 'hr'], 'hr') === 'hr' && homeworkLanguage(['cs', 'hr'], 'en') === 'cs' && homeworkLanguage([], 'en') === null,
   "starts in the student's own language if allowed, else in the first allowed",
+);
+
+const deckLanguages = ['cs', 'en', 'hr'];
+check(
+  defaultLanguages([{ meaning_language: 'hr' }], deckLanguages).join() === 'hr' &&
+    defaultLanguages([{ meaning_language: 'hr' }, { meaning_language: null }], deckLanguages).join() === 'cs,hr' &&
+    defaultLanguages([{ meaning_language: 'de' }], deckLanguages).join() === 'cs' &&
+    defaultLanguages([], deckLanguages).join() === 'cs' &&
+    defaultLanguages([{ meaning_language: 'hr' }], []).length === 0,
+  "new homework follows its classes' languages, else the course's",
 );
 
 console.log('notes and examples');

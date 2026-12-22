@@ -262,8 +262,11 @@ becomes one library deck, with its **lessons as sections**:
   lesson **names** are labels, so a missing one shows the primary name.
 - A course that is not complete in the chosen language says so with a badge ("Croatian 62 %"). With
   too few words to practise, it cannot be started, and the page says why.
-- **The teacher sets which languages homework allows**: only the one the course is written in, unless
-  others are ticked. The editor says how many words each has to ask. The student chooses among them
+- **A class has a language**, chosen when it is made and changed on its page. New homework follows it
+  (for several classes, each one's); for a class without one, or a course not kept in it, the language
+  the course is written in. A test is typed by the teacher, so its editor only names the class's
+  language. Changing it leaves homework already set alone.
+- **The teacher sets which languages homework allows**: the class's, unless others are ticked. The editor says how many words each has to ask. The student chooses among them
   on the homework's card, which says how many of the words a language is missing; those are not
   asked. The server refuses an attempt in any other language. Homework set before there was a choice
   allows every language of its deck.
