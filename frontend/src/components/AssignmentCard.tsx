@@ -3,7 +3,7 @@ import { StyleSheet, Text, View, type ViewStyle } from 'react-native';
 
 import * as teaching from '../api/teaching';
 import { useI18n } from '../i18n';
-import { homeworkLanguage, homeworkWords } from '../lib/homeworkLanguage';
+import { allowedLanguages, homeworkLanguage, homeworkWords } from '../lib/homeworkLanguage';
 import { languageName, titleOf } from '../lib/languages';
 import { isPast, shortWhen } from '../lib/when';
 import { useTheme } from '../theme';
@@ -65,11 +65,11 @@ export default function AssignmentCard({
   const waiting = isTest && submission ? releaseNote(assignment.release, t, language) : null;
 
   const [switchedTo, setSwitchedTo] = useState<string | null>(null);
-  const languages = !isTeacher && assignment.kind === 'deck_practice' ? (deck?.languages ?? []) : [];
+  const languages = !isTeacher && assignment.kind === 'deck_practice' ? allowedLanguages(assignment, deck) : [];
   const chosen =
     switchedTo && languages.includes(switchedTo)
       ? switchedTo
-      : homeworkLanguage(assignment, languages, meaningLanguage);
+      : homeworkLanguage(languages, meaningLanguage);
   const words = useMemo(
     () => (deck && chosen ? homeworkWords(deck, assignment, chosen) : null),
     [deck, assignment, chosen],

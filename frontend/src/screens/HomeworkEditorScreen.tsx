@@ -11,6 +11,7 @@ import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
 import ConfirmDialog from '../components/ConfirmDialog';
+import LanguagePicker from '../components/LanguagePicker';
 import LessonPicker from '../components/LessonPicker';
 import OptionRow from '../components/OptionRow';
 import PageHeader from '../components/PageHeader';
@@ -32,9 +33,6 @@ import {
   type Lesson,
   type TestForTeacher,
 } from '../types';
-
-/** The choice of no default language: every student sees their own. */
-const OWN_LANGUAGE = '';
 
 type Props = {
   /** Editing this homework. Without it, new homework is written. */
@@ -87,9 +85,9 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
   //-- The chosen deck in full, to count its tags over the chosen lessons.
   const [deckDetail, setDeckDetail] = useState<DeckDetail | null>(null);
   const [labels, setLabels] = useState<string[]>([]);
-  //-- The language meanings start in; OWN_LANGUAGE leaves it to each student.
-  //-- Until chosen it is the teacher's own, where the deck has it.
-  const [pickedLanguage, setPickedLanguage] = useState<string | null>(null);
+  //-- The languages a student may see meanings in; until chosen, only the one
+  //-- the deck's courses are written in.
+  const [pickedLanguages, setPickedLanguages] = useState<string[] | null>(null);
   const [testId, setTestId] = useState<string | null>(null);
   const [dueAt, setDueAt] = useState('');
   const [passMark, setPassMark] = useState('60');
@@ -100,7 +98,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
   // The form as it was opened: leaving with anything else loses work.
   const snapshot = JSON.stringify([
     title, instructions, classIds, kind, deckId, mode, questionCount,
-    lessonKeys, readableOnly, labels, pickedLanguage, testId, dueAt, passMark,
+    lessonKeys, readableOnly, labels, pickedLanguages, testId, dueAt, passMark,
   ]);
   const [opened, setOpened] = useState<string | null>(null);
   useEffect(() => {
@@ -138,7 +136,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
           setLessonKeys(existing.lesson_keys ?? []);
           setReadableOnly(existing.max_level === 0);
           setLabels(existing.labels ?? []);
-          setPickedLanguage(existing.meaning_language ?? OWN_LANGUAGE);
+          setPickedLanguages(existing.meaning_languages ?? null);
           setTestId(existing.test_id);
           setDueAt(inputWhen(existing.due_at));
           setPassMark(String(Math.round(existing.min_pass_rate * 100)));
@@ -185,23 +183,26 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
   };
 
   const languages = deckDetail?.languages ?? [];
-  const homeworkLanguage =
-    [pickedLanguage, meaningLanguage].find(
-      (code) => code === OWN_LANGUAGE || (code !== null && languages.includes(code)),
-    ) ?? OWN_LANGUAGE;
-  const wordsToAsk = useMemo(
+  const picked = languages.filter((code) => pickedLanguages?.includes(code));
+  const allowed = picked.length > 0 ? picked : languages.slice(0, 1);
+  const allowedKey = allowed.join();
+  const wordsPerLanguage = useMemo(
     () =>
-      deckDetail && homeworkLanguage !== OWN_LANGUAGE
-        ? exercisePool(deckDetail, mode, {
-            lessonKeys,
-            maxLevel: isCourse && readableOnly ? 0 : null,
-            labels,
-            language: homeworkLanguage,
-          }).length
-        : null,
-    [deckDetail, mode, lessonKeys, isCourse, readableOnly, labels, homeworkLanguage],
+      (deckDetail && allowedKey ? allowedKey.split(',') : []).map((language) => ({
+        language,
+        words: exercisePool(deckDetail!, mode, {
+          lessonKeys,
+          maxLevel: isCourse && readableOnly ? 0 : null,
+          labels,
+          language,
+        }).length,
+      })),
+    [deckDetail, mode, lessonKeys, isCourse, readableOnly, labels, allowedKey],
   );
-  const nothingToAsk = kind === 'deck_practice' && wordsToAsk !== null && !canPractise(mode, wordsToAsk);
+  // A language a student may choose has to have something to ask.
+  const tooFew =
+    kind === 'deck_practice' ? wordsPerLanguage.find((item) => !canPractise(mode, item.words)) : undefined;
+  const tagLanguage = allowed[0] ?? meaningLanguage;
 
   // Tags of the words the chosen lessons and level put in play.
   const tagsInPlay = useMemo(
@@ -211,11 +212,11 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
             deckVocab(deckDetail, {
               lessonKeys,
               maxLevel: isCourse && readableOnly ? 0 : null,
-              language: homeworkLanguage || meaningLanguage,
+              language: tagLanguage,
             }),
           )
         : [],
-    [deckDetail, lessonKeys, isCourse, readableOnly, homeworkLanguage, meaningLanguage],
+    [deckDetail, lessonKeys, isCourse, readableOnly, tagLanguage],
   );
 
   const save = async () => {
@@ -310,7 +311,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
       labels: deck && labels.some((tag) => deckTagList.some((item) => item.tag === tag))
         ? labels.filter((tag) => deckTagList.some((item) => item.tag === tag))
         : null,
-      meaning_language: deck && homeworkLanguage !== OWN_LANGUAGE ? homeworkLanguage : null,
+      meaning_languages: deck && allowed.length > 0 ? allowed : null,
       test_id: deck ? null : testId,
       due_at: parseWhen(dueAt),
       min_pass_rate: Math.max(0, Math.min(100, Number(passMark) || 0)) / 100,
@@ -333,7 +334,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
   const canSave =
     title.trim().length > 0 &&
     classIds.length > 0 &&
-    !nothingToAsk &&
+    !tooFew &&
     (kind === 'deck_practice' ? Boolean(deckId) : Boolean(testId));
 
   return (
@@ -463,21 +464,16 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
               ) : null}
               {languages.length > 0 ? (
                 <View style={styles.field}>
-                  <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>{t('homework.meaningsIn')}</Text>
-                  <OptionRow<string>
-                    selected={homeworkLanguage}
-                    onSelect={setPickedLanguage}
-                    choices={[
-                      { value: OWN_LANGUAGE, label: t('homework.ownLanguage') },
-                      ...languages.map((code) => ({ value: code, label: languageName(code, t) })),
-                    ]}
-                  />
-                  <Text style={[styles.hint, { color: nothingToAsk ? palette.danger : palette.textMuted }]}>
-                    {wordsToAsk === null
-                      ? t('homework.ownLanguageHint')
-                      : nothingToAsk
-                        ? t('homework.nothingInLanguage', { language: languageName(homeworkLanguage, t) })
-                        : t('homework.languageHint', { count: wordsToAsk })}
+                  <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>{t('homework.allowedLanguages')}</Text>
+                  <LanguagePicker languages={languages} selected={allowed} onChange={setPickedLanguages} />
+                  <Text style={[styles.hint, { color: tooFew ? palette.danger : palette.textMuted }]}>
+                    {tooFew
+                      ? t('homework.nothingInLanguage', { language: languageName(tooFew.language, t) })
+                      : t('homework.languagesHint', {
+                          words: wordsPerLanguage
+                            .map((item) => `${languageName(item.language, t)} ${item.words}`)
+                            .join(', '),
+                        })}
                   </Text>
                 </View>
               ) : null}

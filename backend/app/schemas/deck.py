@@ -54,7 +54,8 @@ class DeckDetailResponse(DeckSummary):
     entries: list[KanjiEntry]
     #: The course's lessons, in order. Empty for decks that have none.
     lessons: list[Lesson] = []
-    #: The languages of the courses its words come from. Empty when it has none.
+    #: The languages of the courses its words come from, the primary one first.
+    #: Empty when it has none.
     languages: list[str] = []
 
     @classmethod

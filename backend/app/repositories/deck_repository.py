@@ -16,6 +16,7 @@ from sqlalchemy import String, cast, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.config import get_settings
 from app.db import models
 from app.db.models import DeckKind
 from app.models.deck import Deck, DeckMeta, Example, KanjiEntry, Lesson, RubySegment, VocabItem
@@ -33,8 +34,11 @@ def _as_uuid(value: str) -> uuid.UUID | None:
 
 
 def _languages(decks: list[models.Deck]) -> list[str]:
-    """Every language these courses have coverage in, in KanjiBase's order."""
-    return list(dict.fromkeys(item["language"] for deck in decks for item in deck.coverage or []))
+    """Every language these courses have coverage in: the primary one, which the
+    courses are written in, then the others in KanjiBase's order."""
+    primary = get_settings().library_primary_language
+    found = dict.fromkeys(item["language"] for deck in decks for item in deck.coverage or [])
+    return sorted(found, key=lambda language: language != primary)
 
 
 def public_id(deck: models.Deck) -> str:

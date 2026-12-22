@@ -673,9 +673,10 @@ class Assignment(Base, TimestampMixin):
     #: the highest word importance level in play (null = every word).
     lesson_keys: Mapped[list[str] | None] = mapped_column(JSONB)
     max_level: Mapped[int | None] = mapped_column(SmallInteger)
-    #: The language the teacher set the meanings in; the student may switch.
-    #: Null: each student's own setting.
-    meaning_language: Mapped[str | None] = mapped_column(String(16))
+    #: The languages the teacher allows the meanings in; the student picks among
+    #: them. Null: a deck without course languages, or homework from before
+    #: there was a choice (any language of its deck goes).
+    meaning_languages: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
     #: Only words with one of these tags (null = any word).
     labels: Mapped[list[str] | None] = mapped_column(JSONB)
     #: Fraction of the available points needed to pass, 0..1.

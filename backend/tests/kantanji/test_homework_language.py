@@ -1,4 +1,4 @@
-"""Homework has a default meaning language, and a student may switch it.
+"""The teacher sets which languages homework allows; a student switches among them.
 
 Needs Postgres, migrated to head: ``KANTANJI_DATABASE_URL``.
 """
@@ -123,44 +123,70 @@ async def _hand_in(api, classroom, course, homework: dict, language: str | None,
     return response.json()["results"][0]
 
 
-async def test_the_teachers_language_reaches_the_student(api, course, classroom):
-    created = await _set(api, classroom, course, meaning_language="hr")
+async def test_the_allowed_languages_reach_the_student(api, course, classroom):
+    created = await _set(api, classroom, course, meaning_languages=["hr", "cs"])
     assert created.status_code == 201, created.text
     [seen] = (await api.get("/assignments", headers=classroom["student"])).json()["assignments"]
-    assert seen["meaning_language"] == "hr"
+    assert seen["meaning_languages"] == ["cs", "hr"]
     assert seen["deck_titles"]["hr"] == "Tečaj"
     detail = (await api.get(f"/decks/{course['slug']}", headers=classroom["student"])).json()
     assert detail["languages"] == ["cs", "hr"]
 
 
-async def test_changing_and_leaving_out_the_language(api, course, classroom):
-    homework = (await _set(api, classroom, course, meaning_language="hr")).json()
+async def test_only_the_course_language_is_allowed_unless_the_teacher_says_so(api, course, classroom):
+    homework = (await _set(api, classroom, course)).json()
+    assert homework["meaning_languages"] == ["cs"]
+    result = await _hand_in(api, classroom, course, homework, "hr", "山川")
+    assert result["status"] == "rejected" and "language" in result["reason"], result
+    assert (await _hand_in(api, classroom, course, homework, "cs", "山川空"))["status"] == "applied"
+
+
+async def test_changing_the_languages(api, course, classroom):
+    homework = (await _set(api, classroom, course, meaning_languages=["hr"])).json()
     url = f"/assignments/{homework['id']}"
     renamed = await api.patch(url, json={"title": "Renamed"}, headers=classroom["teacher"])
-    assert renamed.json()["meaning_language"] == "hr"
+    assert renamed.json()["meaning_languages"] == ["hr"]
     exercise = {"kind": "deck_practice", "deck_id": course["slug"], "mode": "tango_to_reading"}
-    changed = await api.patch(url, json={**exercise, "meaning_language": "cs"}, headers=classroom["teacher"])
-    assert changed.json()["meaning_language"] == "cs"
+    changed = await api.patch(url, json={**exercise, "meaning_languages": ["cs", "hr"]}, headers=classroom["teacher"])
+    assert changed.json()["meaning_languages"] == ["cs", "hr"]
     cleared = await api.patch(url, json=exercise, headers=classroom["teacher"])
-    assert cleared.json()["meaning_language"] is None
+    assert cleared.json()["meaning_languages"] == ["cs"]
 
 
 async def test_a_language_the_course_does_not_have_is_refused(api, course, classroom):
-    refused = await _set(api, classroom, course, meaning_language="de")
+    refused = await _set(api, classroom, course, meaning_languages=["cs", "de"])
     assert refused.status_code == 400, refused.text
+    assert (await _set(api, classroom, course, meaning_languages=[])).status_code == 422
 
 
-async def test_a_student_may_switch_to_another_language_of_the_course(api, course, classroom):
-    homework = (await _set(api, classroom, course, meaning_language="cs")).json()
+async def test_a_student_may_switch_to_an_allowed_language(api, course, classroom):
+    homework = (await _set(api, classroom, course, meaning_languages=["cs", "hr"])).json()
     result = await _hand_in(api, classroom, course, homework, "hr", "山川")
     assert (result["status"], result["score"]) == ("applied", 2.0), result
 
 
 async def test_the_whole_paper_is_needed_in_the_language_used(api, course, classroom):
-    homework = (await _set(api, classroom, course, meaning_language="hr")).json()
+    homework = (await _set(api, classroom, course, meaning_languages=["cs", "hr"])).json()
     assert (await _hand_in(api, classroom, course, homework, "cs", "山川"))["status"] == "rejected"
     assert (await _hand_in(api, classroom, course, homework, "hr", "山"))["status"] == "rejected"
     assert (await _hand_in(api, classroom, course, homework, "cs", "山川空"))["status"] == "applied"
+
+
+async def test_homework_from_before_the_choice_allows_any_language_of_its_deck(api, course, classroom):
+    from sqlalchemy import update
+
+    from app.db import models
+    from app.db.session import session_scope
+
+    homework = (await _set(api, classroom, course)).json()
+    async with session_scope() as session:
+        await session.execute(
+            update(models.Assignment)
+            .where(models.Assignment.id == uuid.UUID(homework["id"]))
+            .values(meaning_languages=None)
+        )
+    assert (await _hand_in(api, classroom, course, homework, "xx", "山川"))["status"] == "rejected"
+    assert (await _hand_in(api, classroom, course, homework, "hr", "山川"))["status"] == "applied"
 
 
 async def test_a_language_the_deck_is_not_kept_in_cannot_shorten_the_paper(api, course, classroom):

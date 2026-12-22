@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Annotated
 
 from pydantic import BaseModel, Field
 
@@ -189,9 +190,9 @@ class CreateAssignmentRequest(BaseModel):
     max_level: int | None = Field(default=None, ge=0, le=2)
     #: Only words with one of these tags (omit for any word).
     labels: list[str] | None = Field(default=None, max_length=50)
-    #: The language meanings are shown in (omit for each student's own). A student
-    #: may still switch to another language of the deck's courses.
-    meaning_language: str | None = Field(default=None, max_length=16)
+    #: The languages a student may see the meanings in (omit for only the one the
+    #: deck's courses are written in).
+    meaning_languages: list[Annotated[str, Field(max_length=16)]] | None = Field(default=None, min_length=1, max_length=50)
     #: test
     test_id: str | None = None
     due_at: datetime | None = None
@@ -216,7 +217,7 @@ class UpdateAssignmentRequest(BaseModel):
     lesson_keys: list[str] | None = Field(default=None, max_length=200)
     max_level: int | None = Field(default=None, ge=0, le=2)
     labels: list[str] | None = Field(default=None, max_length=50)
-    meaning_language: str | None = Field(default=None, max_length=16)
+    meaning_languages: list[Annotated[str, Field(max_length=16)]] | None = Field(default=None, min_length=1, max_length=50)
     test_id: str | None = None
     due_at: datetime | None = None
     #: Set when the deadline should be removed.

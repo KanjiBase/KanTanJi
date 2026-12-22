@@ -237,8 +237,8 @@ export type AssignmentDraft = {
   max_level?: number | null;
   /** Only words with one of these tags (null = any word). */
   labels?: string[] | null;
-  /** The language meanings start in (null = each student's own). */
-  meaning_language?: string | null;
+  /** The languages a student may see meanings in (null = only the deck's own, its first). */
+  meaning_languages?: string[] | null;
   test_id?: string | null;
   due_at?: string | null;
   min_pass_rate: number;

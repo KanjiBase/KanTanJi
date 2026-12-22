@@ -192,7 +192,7 @@ class Deck(BaseModel):
     titles: dict[str, str] = {}
     coverage: list[LanguageCoverage] = []
     #: The languages of the course, or of the courses a custom deck is built
-    #: from. Empty for a deck of the user's own words only.
+    #: from, the primary one first. Empty for a deck of the user's own words only.
     languages: list[str] = []
 
     @property

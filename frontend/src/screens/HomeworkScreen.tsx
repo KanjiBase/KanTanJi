@@ -203,7 +203,7 @@ export default function HomeworkScreen({ tab }: Props) {
         lessonKeys: assignment.lesson_keys ?? undefined,
         maxLevel: assignment.max_level ?? undefined,
         labels: assignment.labels ?? undefined,
-        meaningLanguage: language ?? assignment.meaning_language ?? undefined,
+        meaningLanguage: language,
       });
       return;
     }

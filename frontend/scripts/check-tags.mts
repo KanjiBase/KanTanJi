@@ -13,7 +13,7 @@
 
 import { readFileSync } from 'node:fs';
 
-import { homeworkLanguage, homeworkWords } from '../src/lib/homeworkLanguage.ts';
+import { allowedLanguages, homeworkLanguage, homeworkWords } from '../src/lib/homeworkLanguage.ts';
 import { aboutWord } from '../src/lib/wordAbout.ts';
 import { buildOfflineSession, gradeOffline } from '../src/offline/session.ts';
 import { countTags, matchesTags, shortTagName, sortTags, tagGroup, tagName } from '../src/lib/tags.ts';
@@ -127,19 +127,21 @@ const course: DeckDetail = {
   ),
   languages: ['cs', 'hr', 'en'],
 };
-const homework = { mode: 'tango_to_imi', meaning_language: 'cs' };
+const homework = { mode: 'tango_to_imi', meaning_languages: ['cs', 'hr'] };
 const inCroatian = homeworkWords(course, homework, 'hr');
-check(inCroatian.missing === 1 && inCroatian.total === 3 && inCroatian.canStart, "Croatian misses 1 of the teacher's 3 Czech words");
-check(homeworkWords(course, homework, 'cs').missing === 0, "the teacher's language misses none");
+check(inCroatian.missing === 1 && inCroatian.total === 4 && inCroatian.canStart, 'Croatian misses 1 of the 4 words of the allowed languages');
+const czechOnly = { mode: 'tango_to_imi', meaning_languages: ['cs'] };
+check(homeworkWords(course, czechOnly, 'cs').missing === 0, 'the only allowed language misses none');
 check(!homeworkWords(course, homework, 'en').canStart, 'a language without words cannot be started');
-const own = homeworkWords(course, { mode: 'tango_to_imi', meaning_language: null }, 'cs');
-check(own.missing === 1 && own.total === 4, "without a teacher's language: against the words of every language");
 check(
-  homeworkLanguage(homework, ['cs', 'hr'], 'hr') === 'cs' &&
-    homeworkLanguage({ meaning_language: null }, ['cs', 'hr'], 'hr') === 'hr' &&
-    homeworkLanguage({ meaning_language: null }, ['cs', 'hr'], 'en') === 'cs' &&
-    homeworkLanguage({ meaning_language: null }, [], 'en') === null,
-  "starts in the teacher's language, else the student's own, else the deck's first",
+  allowedLanguages(czechOnly, course).join() === 'cs' &&
+    allowedLanguages({ meaning_languages: null }, course).join() === 'cs,hr,en' &&
+    allowedLanguages({ meaning_languages: null }, null).length === 0,
+  "a student chooses among the teacher's languages; homework from before the choice, among the deck's",
+);
+check(
+  homeworkLanguage(['cs', 'hr'], 'hr') === 'hr' && homeworkLanguage(['cs', 'hr'], 'en') === 'cs' && homeworkLanguage([], 'en') === null,
+  "starts in the student's own language if allowed, else in the first allowed",
 );
 
 console.log('notes and examples');

@@ -262,10 +262,11 @@ becomes one library deck, with its **lessons as sections**:
   lesson **names** are labels, so a missing one shows the primary name.
 - A course that is not complete in the chosen language says so with a badge ("Croatian 62 %"). With
   too few words to practise, it cannot be started, and the page says why.
-- **Homework has a default meaning language**, or leaves it to each student. The student can switch
-  it on the homework's card, which says how many of the words the other language is missing. Those
-  are not asked, so the paper can be shorter: the teacher sees the points it was out of. The server
-  refuses a language the deck's courses are not kept in.
+- **The teacher sets which languages homework allows**: only the one the course is written in, unless
+  others are ticked. The editor says how many words each has to ask. The student chooses among them
+  on the homework's card, which says how many of the words a language is missing; those are not
+  asked. The server refuses an attempt in any other language. Homework set before there was a choice
+  allows every language of its deck.
 - Once a word is answered, practice and deck homework show its KanjiBase **notes and example
   sentences**, when there are any in that language. A teacher's test never does.
 
