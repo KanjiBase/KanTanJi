@@ -519,7 +519,7 @@ async function main(): Promise<void> {
       (writtenOp?.answers ?? []).every((answer: any) => typeof answer.text === 'string'),
     'each answer is sent as typed',
   );
-  check(!('require_kanji' in (writtenOp ?? {})), 'a session that takes kana is sent without require_kanji');
+  check(!('options' in (writtenOp ?? {})), 'a session that takes kana is sent without switches');
 
   // ----------------------------------- meaning -> word, written, kanji asked --
   console.log('\n--- imi_to_reading, kanji required ---');
@@ -542,7 +542,7 @@ async function main(): Promise<void> {
     `the answer shown is the word as written, with its kanji (${strictCredits.filter((c) => c.index % 2 === 1 && c.kanji && !containsKanji(c.shown)).map((c) => c.shown).join(', ')})`,
   );
   const strictOp = finishedOperation(strict.id) as Record<string, any> | null;
-  check(strictOp?.require_kanji === true, 'the session is sent with require_kanji');
+  check(strictOp?.options?.require_kanji === true, 'the session is sent with require_kanji');
   // One kanji off is still half; a one-kana reading of a one-kanji word (め for 目) is not.
   const oneOff = buildOfflineSession(deck, 'imi_to_reading', 500, 4, { options: { require_kanji: true } });
   const long = oneOff.questions.find((q) => {

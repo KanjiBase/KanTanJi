@@ -16,7 +16,7 @@
 
 import { courseLanguages } from '../src/lib/languages.ts';
 import { canPractise, exercisePool } from '../src/exercises/registry.ts';
-import { buildOfflineSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
+import { buildMixedSession, buildOfflineSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
 import { creditFor } from '../src/offline/kana.ts';
 import { payoutRules } from '../src/offline/payout.ts';
 import { matchesTags, tagGroup } from '../src/lib/tags.ts';
@@ -184,6 +184,57 @@ async function main(): Promise<void> {
   const withKana = await json<DeckDetail>(`/decks/${encodeURIComponent(kanaDeck.deck.id)}`, { token });
   check(withKana.entries.some((entry) => entry.kana && entry.kanji === ''), 'the kana words arrive as the kana section');
   await playRounds(withKana, ', with kana words');
+
+  // One session of both decks and every exercise: the combo runs across them.
+  console.log('--- several decks and exercises in one session ---');
+  for (const every of [1, 2, 4]) {
+    const session = buildMixedSession(
+      [deck, withKana].map((from) => ({
+        deck: from,
+        exercises: MODES.map((mode) => ({ mode, questionCount: 5 })),
+      })),
+      4,
+      { payout, options: { require_kanji: true } },
+    );
+    const words = new Map(
+      [deck, withKana].flatMap((from) => from.entries.flatMap((entry) => entry.vocab)).map((item) => [item.id, item]),
+    );
+    session.questions.forEach((question, index) => {
+      const item = words.get(question.prompt.vocab_id)!;
+      const wrong = every > 1 && index % every === 0;
+      const mode = question.mode!;
+      const shows = mode === 'imi_to_tango' ? item.surface : item.imi;
+      const text = mode === 'imi_to_reading' ? item.surface : item.reading;
+      gradeOffline(
+        session.id,
+        question.id,
+        isTyped(mode)
+          ? { text: wrong ? 'x' : text }
+          : { optionId: question.options.find((option) => (option.text === shows) !== wrong)!.id },
+      );
+    });
+    const op = finishedOperation(session.id)!;
+    const payload = Object.fromEntries(Object.entries(op).filter(([key]) => !key.startsWith('local_')));
+    const response = await json<{ results: { status: string; score: number; bamboo_awarded: number; reason: string | null }[] }>(
+      '/sync',
+      {
+        method: 'POST',
+        token,
+        body: JSON.stringify({
+          operations: [{ ...payload, op_id: uuid(), kind: 'practice.finished', created_at: new Date().toISOString() }],
+        }),
+      },
+    );
+    const outcome = response.results[0];
+    check(
+      outcome.status === 'applied' &&
+        outcome.score === op.local_score &&
+        outcome.bamboo_awarded === op.local_bamboo &&
+        new Set(session.questions.map((question) => question.mode)).size === MODES.length,
+      `${session.questions.length} questions: device ${op.local_score} pts / ${op.local_bamboo} bamboo, server ${outcome.score} / ${outcome.bamboo_awarded}${outcome.reason ? ` (${outcome.reason})` : ''}`,
+    );
+    rounds += 1;
+  }
 
   // A KanjiBase course, when the server has one: a session limited to one
   // lesson and to words readable at that point, with meanings asked in

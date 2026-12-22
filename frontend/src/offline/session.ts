@@ -1,6 +1,7 @@
 import type { AnswerInput } from '../api/quiz';
-import type { AboutWord, AnswerResult, DeckDetail, QuizSession, SessionProgress } from '../types';
+import type { AboutWord, AnswerResult, DeckDetail, QuizQuestion, QuizSession, SessionProgress } from '../types';
 import type { Exercise, ExerciseOptions, RawAnswer } from '../exercises/base';
+import { itemRef } from '../exercises/items';
 import { getExercise, optionsFor } from '../exercises/registry';
 import type { AnswerKey, PoolOptions } from './generators';
 import { titleOf } from '../lib/languages';
@@ -27,11 +28,12 @@ import { settle, step, type PayoutRules, type PayoutState } from './payout';
  */
 
 type LocalState = {
-  deckId: string;
-  exercise: Exercise;
+  parts: SessionPart[];
+  /** What each question is about, and the deck and exercise it came from. */
+  asked: Map<string, { deckId: string; exercise: Exercise; item: string }>;
   assignmentId: string | null;
-  pool: PoolOptions;
-  /** The exercise's switches that are on. */
+  language: string | null;
+  /** The exercises' switches that are on. */
   options: ExerciseOptions;
   /** What each answer pays, fixed when the session is built. */
   payout: PayoutRules | null;
@@ -66,7 +68,9 @@ let current: { sessionId: string; state: LocalState } | null = null;
 
 export class OfflineQuizError extends Error {}
 
-export type LocalSessionOptions = PoolOptions & {
+type SharedOptions = {
+  /** Which language's meanings are used. Left out: the primary one. */
+  language?: string | null;
   /** Set for an attempt at homework: the result is filed when it syncs. */
   assignmentId?: string | null;
   /**
@@ -74,67 +78,119 @@ export type LocalSessionOptions = PoolOptions & {
    * out — a guest, who has no wallet — nothing is shown as paid or taken.
    */
   payout?: PayoutRules | null;
-  /** The exercise's own switches; those it does not have are ignored. */
+  /** The exercises' switches; each takes only its own. */
   options?: ExerciseOptions;
 };
 
+export type LocalSessionOptions = PoolOptions & SharedOptions;
+
+/** One deck of a session: the part of it in play, and what is asked of it. */
+export type SessionPart = {
+  deck: DeckDetail;
+  pool?: Omit<PoolOptions, 'language'>;
+  exercises: { mode: string; questionCount: number }[];
+};
+
+/** A session of one deck and one exercise. */
 export function buildOfflineSession(
   deck: DeckDetail,
   mode: string,
   questionCount: number,
   choiceCount: number,
-  options: LocalSessionOptions = {},
+  { lessonKeys, maxLevel, labels, ...shared }: LocalSessionOptions = {},
 ): QuizSession {
-  const pool: PoolOptions = {
-    lessonKeys: options.lessonKeys && options.lessonKeys.length > 0 ? options.lessonKeys : null,
-    maxLevel: options.maxLevel ?? null,
-    language: options.language ?? null,
-    labels: options.labels && options.labels.length > 0 ? options.labels : null,
-  };
-  const exercise = getExercise(mode);
-  if (!exercise) throw new OfflineQuizError('offline.unknownExercise');
-  const exerciseOptions = optionsFor(exercise, options.options ?? {});
-  const generated = exercise.build({ deck, pool, questionCount, choiceCount, options: exerciseOptions });
+  const part = { deck, pool: { lessonKeys, maxLevel, labels }, exercises: [{ mode, questionCount }] };
+  return buildMixedSession([part], choiceCount, shared);
+}
 
-  if (generated.questions.length === 0) {
+/**
+ * A session of any decks and exercises, asked in the order given. The server
+ * takes an item once per exercise, so one that several decks have is asked
+ * only from the first.
+ */
+export function buildMixedSession(
+  given: SessionPart[],
+  choiceCount: number,
+  shared: SharedOptions = {},
+): QuizSession {
+  const language = shared.language ?? null;
+  const parts = given.map(({ deck, pool, exercises }) => ({
+    deck,
+    exercises,
+    pool: {
+      lessonKeys: pool?.lessonKeys?.length ? pool.lessonKeys : null,
+      maxLevel: pool?.maxLevel ?? null,
+      labels: pool?.labels?.length ? pool.labels : null,
+    },
+  }));
+
+  const questions: QuizQuestion[] = [];
+  const keys: LocalState['keys'] = new Map();
+  const asked: LocalState['asked'] = new Map();
+  const kanjibase = new Map<string, string>();
+  const about = new Map<string, AboutWord>();
+  const taken = new Set<string>();
+  let options: ExerciseOptions = {};
+  for (const { deck, pool, exercises } of parts) {
+    const words = new Map(deck.entries.flatMap((entry) => entry.vocab.map((word) => [word.id, word] as const)));
+    for (const { mode, questionCount } of exercises) {
+      const exercise = getExercise(mode);
+      if (!exercise) throw new OfflineQuizError('offline.unknownExercise');
+      const own = optionsFor(exercise, shared.options ?? {});
+      options = { ...options, ...own };
+      const generated = exercise.build({
+        deck,
+        pool: { ...pool, language },
+        questionCount,
+        choiceCount,
+        options: own,
+      });
+      const before = new Set(taken);
+      for (const question of generated.questions) {
+        const key = generated.keys.get(question.id)!;
+        const word = words.get(key.vocabId)!;
+        const item = itemRef(word);
+        if (before.has(`${mode} ${item}`)) continue;
+        taken.add(`${mode} ${item}`);
+        questions.push({ ...question, index: questions.length, mode });
+        keys.set(question.id, key);
+        asked.set(question.id, { deckId: deck.id, exercise, item });
+        if (word.kb_entity_id) kanjibase.set(question.id, word.kb_entity_id);
+        const shown = aboutWord(word, language);
+        if (shown) about.set(question.id, shown);
+      }
+    }
+  }
+
+  if (questions.length === 0) {
     throw new OfflineQuizError('offline.notEnoughData');
   }
 
   const sessionId = `offline-${Date.now().toString(36)}`;
-  const maxScore = generated.questions.reduce((total, q) => total + q.points, 0);
-  const words = new Map(deck.entries.flatMap((entry) => entry.vocab.map((item) => [item.id, item] as const)));
-  const kanjibase = new Map<string, string>();
-  const about = new Map<string, AboutWord>();
-  for (const [questionId, key] of generated.keys) {
-    const item = words.get(key.vocabId);
-    if (!item) continue;
-    if (item.kb_entity_id) kanjibase.set(questionId, item.kb_entity_id);
-    const shown = aboutWord(item, pool.language ?? null);
-    if (shown) about.set(questionId, shown);
-  }
+  const maxScore = questions.reduce((total, q) => total + q.points, 0);
 
   current = {
     sessionId,
     state: {
-      deckId: deck.id,
-      exercise,
-      assignmentId: options.assignmentId ?? null,
-      pool,
-      options: exerciseOptions,
-      payout: options.payout ?? null,
+      parts,
+      asked,
+      assignmentId: shared.assignmentId ?? null,
+      language,
+      options,
+      payout: shared.payout ?? null,
       run: { combo: 0, misses: 0 },
       paid: new Map(),
       startedAt: new Date().toISOString(),
-      keys: generated.keys,
+      keys,
       kanjibase,
       about,
       optionText: new Map(
-        generated.questions.map((q) => [q.id, new Map(q.options.map((o) => [o.id, o.text]))]),
+        questions.map((q) => [q.id, new Map(q.options.map((o) => [o.id, o.text]))]),
       ),
-      order: generated.questions.map((q) => q.id),
+      order: questions.map((q) => q.id),
       answered: new Map(),
       raw: new Map(),
-      total: generated.questions.length,
+      total: questions.length,
       maxScore,
       completedAt: null,
     },
@@ -142,18 +198,18 @@ export function buildOfflineSession(
 
   return {
     id: sessionId,
-    deck_id: deck.id,
-    deck_title: titleOf(deck, pool.language ?? ''),
-    mode,
-    answer_type: generated.questions[0].answer_type,
-    assignment_id: options.assignmentId ?? null,
-    questions: generated.questions,
+    deck_id: parts[0].deck.id,
+    deck_title: parts.map(({ deck }) => titleOf(deck, language ?? '')).join(' · '),
+    mode: questions[0].mode!,
+    answer_type: questions[0].answer_type,
+    assignment_id: shared.assignmentId ?? null,
+    questions,
     progress: {
       answered: 0,
       correct: 0,
       score: 0,
       max_score: maxScore,
-      total: generated.questions.length,
+      total: questions.length,
       finished: false,
     },
   };
@@ -197,11 +253,17 @@ export function gradeOffline(
   if (key.answerType === 'choice' && !('optionId' in input)) {
     throw new OfflineQuizError('offline.sessionExpired');
   }
-  const { credit, expectedText, diff, readings } = state.exercise.grade(input, key);
+  const { deckId, exercise, item } = state.asked.get(questionId)!;
+  const { credit, expectedText, diff, readings } = exercise.grade(input, key);
   // Sent as what was shown or typed, not as an id the server never saw.
   const given =
     'optionId' in input ? (state.optionText.get(questionId)?.get(input.optionId) ?? '') : input.text;
-  state.raw.set(questionId, { vocab_id: key.vocabId, ...state.exercise.raw(given) });
+  state.raw.set(questionId, {
+    vocab_id: key.vocabId,
+    item,
+    ...(isMixed(state) ? { deck_id: deckId, mode: exercise.key } : {}),
+    ...exercise.raw(given),
+  });
 
   state.answered.set(questionId, credit);
   if (state.answered.size === state.total) state.completedAt = new Date().toISOString();
@@ -237,6 +299,15 @@ export function gradeOffline(
   };
 }
 
+const isMixed = ({ parts }: LocalState) => parts.length > 1 || parts[0].exercises.length > 1;
+
+const partSent = ({ deck, pool }: SessionPart) => ({
+  deck_id: deck.id,
+  lesson_keys: pool?.lessonKeys ?? null,
+  max_level: pool?.maxLevel ?? null,
+  labels: pool?.labels ?? null,
+});
+
 /**
  * The finished session as a `practice.finished` operation for the outbox, or
  * `null` while it is still being played. Raw answers in the order asked; no
@@ -251,17 +322,16 @@ export function finishedOperation(sessionId: string): Record<string, unknown> | 
   const estimate = settle([...state.paid.values()]).net;
 
   return {
-    deck_id: state.deckId,
-    mode: state.exercise.key,
-    assignment_id: state.assignmentId,
     // What the session drew from, so the server re-grades against the same
-    // pool — and, for homework, checks it is the part the teacher set.
-    lesson_keys: state.pool.lessonKeys,
-    max_level: state.pool.maxLevel,
-    labels: state.pool.labels ?? null,
-    meaning_language: state.pool.language,
-    // Only when asked for, so the server grades the same forms the device did.
-    ...state.options,
+    // pool — and, for homework, checks it is the part the teacher set. One
+    // deck and exercise are named once, several with every answer.
+    ...(isMixed(state)
+      ? { decks: state.parts.map(partSent) }
+      : { ...partSent(state.parts[0]), mode: state.parts[0].exercises[0].mode }),
+    assignment_id: state.assignmentId,
+    meaning_language: state.language,
+    // Only when any is on, so the server grades the same forms the device did.
+    ...(Object.keys(state.options).length > 0 ? { options: state.options } : {}),
     started_at: state.startedAt,
     completed_at: state.completedAt,
     // Minutes east of UTC when it was finished, so the streak counts the

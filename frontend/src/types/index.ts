@@ -212,6 +212,8 @@ export type QuizOption = {
 export type QuizQuestion = {
   id: string;
   index: number;
+  /** The exercise it belongs to, when a session has several: else the session's. */
+  mode?: string;
   answer_type: AnswerType;
   /** What this question is worth. 1 for generated exercises. */
   points: number;

@@ -22,6 +22,9 @@ from app.models.garden import Ground, StreakOutcome
 #: How many operations one request may carry. The device sends in batches.
 MAX_OPERATIONS = 200
 
+#: How many decks one practice may draw from: each is loaded to grade it.
+MAX_DECKS = 20
+
 
 class _Operation(BaseModel):
     op_id: uuid.UUID
@@ -37,7 +40,14 @@ class PracticeAnswer(BaseModel):
     points, and an old client with a grading bug cannot mint bamboo.
     """
 
-    vocab_id: str
+    #: The deck's row for the word. Left out by a client that knows only the item.
+    vocab_id: str | None = None
+    #: What was asked, named the same in every deck (``app.exercises.items``).
+    item: str | None = Field(default=None, max_length=100)
+    #: Which of the session's decks and exercises it belongs to. Left out when
+    #: the session has one: then they are the operation's.
+    deck_id: str | None = None
+    mode: str | None = Field(default=None, max_length=32)
     #: Word → meaning: the meaning the learner picked, as it was shown.
     chosen_meaning: str | None = Field(default=None, max_length=500)
     #: Word → reading: what the learner typed. Empty means "left unanswered".
@@ -46,33 +56,77 @@ class PracticeAnswer(BaseModel):
     chosen_word: str | None = Field(default=None, max_length=100)
 
 
-class PracticeFinished(_Operation):
-    kind: Literal["practice.finished"]
+class PracticeDeck(BaseModel):
+    """A deck a session drew from, and which part of it."""
+
     deck_id: str
-    mode: str
-    #: Set when the session was an attempt at a piece of homework.
-    assignment_id: str | None = None
-    started_at: datetime | None = None
-    #: When the device says the last answer was given. Used for the garden's
-    #: care clock and for homework lateness, within the limits the service sets.
-    completed_at: datetime
     #: Course decks: which lessons and which importance level the session drew
     #: from. Omitted by older clients, which means "the whole deck".
     lesson_keys: list[str] | None = Field(default=None, max_length=200)
     max_level: int | None = Field(default=None, ge=0, le=9)
     #: Only words with one of these tags. Omitted by older clients: any word.
     labels: list[str] | None = Field(default=None, max_length=100)
+
+
+class PracticeFinished(_Operation):
+    """A finished session, of one deck and exercise or of several.
+
+    A session of one may name them once, on the operation, with the part of the
+    deck beside them. Validation turns that into the general form: ``decks``
+    lists every deck, every answer names its own deck and exercise, ``options``
+    holds every switch. Nothing past it reads the short form.
+    """
+
+    kind: Literal["practice.finished"]
+    deck_id: str | None = None
+    mode: str | None = None
+    decks: list[PracticeDeck] = Field(default_factory=list, max_length=MAX_DECKS)
+    #: The exercises' switches that were on (``Exercise.options``).
+    options: dict[str, bool] = Field(default_factory=dict, max_length=20)
+    #: Set when the session was an attempt at a piece of homework.
+    assignment_id: str | None = None
+    started_at: datetime | None = None
+    #: When the device says the last answer was given. Used for the garden's
+    #: care clock and for homework lateness, within the limits the service sets.
+    completed_at: datetime
+    #: The short form of ``PracticeDeck``.
+    lesson_keys: list[str] | None = Field(default=None, max_length=200)
+    max_level: int | None = Field(default=None, ge=0, le=9)
+    labels: list[str] | None = Field(default=None, max_length=100)
     #: The language the meanings were shown in (word <-> meaning). Omitted by
     #: older clients, which means the library's primary language.
     meaning_language: str | None = Field(default=None, max_length=16)
-    #: Meaning → word, written, with kanji asked for: a word written with kanji
-    #: counted only typed with them. Omitted by older clients: kana is enough.
+    #: How clients from before ``options`` sent its one switch.
     require_kanji: bool = False
     answers: list[PracticeAnswer] = Field(min_length=1, max_length=100)
     #: The device's offset from UTC when it finished, in minutes (+60 for
     #: Prague in winter), so the streak counts the learner's own day. Omitted
     #: by older clients, which means the UTC day.
     utc_offset_minutes: int | None = Field(default=None, ge=-14 * 60, le=14 * 60)
+
+    @model_validator(mode="after")
+    def in_general_form(self) -> "PracticeFinished":
+        if not self.decks:
+            if self.deck_id is None:
+                raise ValueError("Name the deck, or list the decks.")
+            self.decks = [
+                PracticeDeck(
+                    deck_id=self.deck_id,
+                    lesson_keys=self.lesson_keys,
+                    max_level=self.max_level,
+                    labels=self.labels,
+                )
+            ]
+        for answer in self.answers:
+            answer.deck_id = answer.deck_id or self.deck_id
+            answer.mode = answer.mode or self.mode
+            if answer.deck_id is None or answer.mode is None:
+                raise ValueError("An answer names no deck or no exercise.")
+            if answer.vocab_id is None and answer.item is None:
+                raise ValueError("An answer names no word.")
+        if self.require_kanji:
+            self.options = {**self.options, "require_kanji": True}
+        return self
 
 
 # -- garden -----------------------------------------------------------------

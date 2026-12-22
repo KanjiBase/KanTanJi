@@ -35,10 +35,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.db import models
-from app.exercises.base import GeneratorContext, GradeScope
-from app.exercises.imi_to_reading import REQUIRE_KANJI
+from app.exercises.base import Exercise, GeneratorContext, GradeScope
+from app.exercises.items import ItemRef, names, ref_of
 from app.exercises.registry import DEFAULT_MODE, get_exercise
-from app.models.deck import Deck
+from app.models.deck import Deck, VocabItem
 from app.models.sync import (
     GardenClear,
     GardenGround,
@@ -46,6 +46,7 @@ from app.models.sync import (
     GardenRemove,
     GardenUpdate,
     OperationResult,
+    PracticeAnswer,
     PracticeFinished,
     SyncOperation,
 )
@@ -181,39 +182,7 @@ class SyncService:
         # Never later than the moment it arrived, whatever the device's clock says.
         completed_at = min(completed_at, now)
 
-        exercise = get_exercise(op.mode)
-        if exercise is None or not exercise.offline:
-            raise Rejected("That exercise cannot be played offline.")
-
-        deck = await self._decks.resolve(op.deck_id, user.id)
-        if deck is None:
-            raise Rejected("The deck this practice used is no longer available.")
-
-        ids = [answer.vocab_id for answer in op.answers]
-        if len(set(ids)) != len(ids):
-            raise Rejected("This practice asked the same word twice, so it was not counted.")
-        if len(ids) > self._settings.max_question_count:
-            raise Rejected("This practice had more questions than allowed.")
-
-        context = GeneratorContext(
-            lesson_keys=op.lesson_keys,
-            max_level=op.max_level,
-            language=op.meaning_language,
-            labels=op.labels,
-            options={REQUIRE_KANJI: op.require_kanji},
-        )
-        pool = {item.id: item for item in exercise.pool(deck, context)}
-        scope = GradeScope(deck, list(pool.values()), context)
-        graded: list[GradedAnswer] = []
-        for answer in op.answers:
-            item = pool.get(answer.vocab_id)
-            if item is None:
-                # Either it was never in this deck, or the deck has changed since.
-                # Both mean the session can no longer be checked honestly.
-                raise Rejected("The deck has changed since this practice, so it was not counted.")
-            graded.append(
-                GradedAnswer(answer, item, exercise.grade(item, answer, scope), exercise, scope)
-            )
+        graded = await self._grade(user, op)
         credits = [entry.grade.credit for entry in graded]
 
         score = float(sum(credits))
@@ -222,7 +191,7 @@ class SyncService:
         # Homework is checked before anything is paid, so a refusal costs nothing.
         assignment = None
         if op.assignment_id:
-            assignment = await self._homework_for(user, op, deck, len(pool), completed_at)
+            assignment = await self._homework_for(user, op, graded, completed_at)
 
         # Paid answer by answer in the order given, as the device showed it:
         # right answers in a row multiply, mistakes cost (`practice_payout`).
@@ -250,9 +219,6 @@ class SyncService:
         await self._stats.practice(
             user_id=uuid.UUID(user.id),
             attempt_id=op.op_id,
-            deck=deck,
-            mode=op.mode,
-            language=op.meaning_language,
             graded=graded,
             answered_at=completed_at,
             assignment_id=assignment.id if assignment is not None else None,
@@ -270,12 +236,56 @@ class SyncService:
             chest_awarded=chest,
         )
 
+    async def _grade(self, user: User, op: PracticeFinished) -> list[GradedAnswer]:
+        """Every answer graded against its own deck and exercise, in the order given."""
+        if len(op.answers) > self._settings.max_question_count:
+            raise Rejected("This practice had more questions than allowed.")
+        modes = {answer.mode: get_exercise(answer.mode or "") for answer in op.answers}
+        if any(exercise is None or not exercise.offline for exercise in modes.values()):
+            raise Rejected("That exercise cannot be played offline.")
+
+        decks: dict[str, tuple[Deck, GeneratorContext]] = {}
+        for part in op.decks:
+            deck = await self._decks.resolve(part.deck_id, user.id)
+            if deck is None:
+                raise Rejected("The deck this practice used is no longer available.")
+            if any(deck.db_id == other.db_id for other, _ in decks.values()):
+                raise Rejected("This practice listed the same deck twice, so it was not counted.")
+            decks[part.deck_id] = deck, GeneratorContext(
+                lesson_keys=part.lesson_keys,
+                max_level=part.max_level,
+                language=op.meaning_language,
+                labels=part.labels,
+                options=op.options,
+            )
+
+        scopes: dict[tuple[str, str], GradeScope] = {}
+        rows: set[tuple[str, str]] = set()
+        items: dict[tuple[str, ItemRef], str] = {}
+        graded: list[GradedAnswer] = []
+        for answer in op.answers:
+            deck_id, mode, exercise = answer.deck_id, answer.mode, modes[answer.mode]
+            if deck_id not in decks:
+                raise Rejected("This practice used a deck it did not list, so it was not counted.")
+            if (deck_id, mode) not in scopes:
+                deck, context = decks[deck_id]
+                scopes[deck_id, mode] = GradeScope(deck, exercise.pool(deck, context), context)
+            scope = scopes[deck_id, mode]
+            item = _asked(answer, exercise, scope)
+            # Once per exercise: by its row, and whatever the deck by its item.
+            if (mode, item.id) in rows or items.setdefault((mode, ref_of(item)), deck_id) != deck_id:
+                raise Rejected("This practice asked the same word twice, so it was not counted.")
+            rows.add((mode, item.id))
+            graded.append(
+                GradedAnswer(answer, item, exercise.grade(item, answer, scope), exercise, scope)
+            )
+        return graded
+
     async def _homework_for(
         self,
         user: User,
         op: PracticeFinished,
-        deck: Deck,
-        pool_size: int,
+        graded: list[GradedAnswer],
         completed_at: datetime,
     ) -> models.Assignment:
         try:
@@ -285,16 +295,20 @@ class SyncService:
 
         if assignment.kind.value != "deck_practice":
             raise Rejected("This homework needs a connection.")
-        if assignment.deck_id != deck.db_id or (assignment.mode or DEFAULT_MODE) != op.mode:
+        if len(op.decks) > 1 or len({entry.exercise.key for entry in graded}) > 1:
+            raise Rejected("Homework is one deck and one exercise, so this was not filed.")
+        [part], exercise, scope = op.decks, graded[0].exercise, graded[0].scope
+        deck = scope.deck
+        if assignment.deck_id != deck.db_id or (assignment.mode or DEFAULT_MODE) != exercise.key:
             raise Rejected("This homework has changed since it was done, so it was not filed.")
         # The lessons and level the teacher set, not a friendlier choice of the
         # student's. Compared as sets: the order the device lists them in is
         # not part of the homework.
-        if set(assignment.lesson_keys or []) != set(op.lesson_keys or []) or (
-            assignment.max_level != op.max_level
+        if set(assignment.lesson_keys or []) != set(part.lesson_keys or []) or (
+            assignment.max_level != part.max_level
         ):
             raise Rejected("This attempt practised different lessons than the homework set.")
-        if set(assignment.labels or []) != set(op.labels or []):
+        if set(assignment.labels or []) != set(part.labels or []):
             raise Rejected("This attempt practised different tags than the homework set.")
         # How many words there are to ask depends on the language, so only one the
         # teacher allows counts: a sparsely translated one would be a short paper.
@@ -311,11 +325,31 @@ class SyncService:
         expected = min(
             assignment.question_count or self._settings.default_question_count,
             self._settings.max_question_count,
-            pool_size,
+            len(scope.pool),
         )
         if len(op.answers) != expected:
             raise Rejected("This homework attempt is incomplete, so it was not filed.")
         return assignment
+
+
+def _asked(answer: PracticeAnswer, exercise: Exercise, scope: GradeScope) -> VocabItem:
+    """The word an answer is about, among those its exercise could have asked."""
+    ref = None
+    if answer.item is not None:
+        try:
+            ref = ItemRef.parse(answer.item)
+        except ValueError as exc:
+            raise Rejected("This practice asked something unknown, so it was not counted.") from exc
+        if ref.type not in exercise.item_types:
+            raise Rejected("That exercise does not ask this kind of thing, so it was not counted.")
+    for word in scope.pool:
+        if answer.vocab_id is not None and word.id != answer.vocab_id:
+            continue
+        if ref is None or names(ref, word):
+            return word
+    # Either it was never in this deck, or the deck has changed since. Both
+    # mean the session can no longer be checked honestly.
+    raise Rejected("The deck has changed since this practice, so it was not counted.")
 
 
 def _as_utc(value: datetime) -> datetime:

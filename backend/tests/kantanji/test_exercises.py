@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from app.exercises.base import GeneratorContext, GradeScope
-from app.exercises.registry import get_exercise
+from app.exercises.registry import DEFAULT_MODE, available_exercises, get_exercise
 from app.models.deck import Deck, KanjiEntry, Lesson, RubySegment, VocabItem
 from app.models.sync import PracticeAnswer
 
@@ -51,6 +51,18 @@ def _scope(case: dict) -> GradeScope:
         labels=case.get("labels"), options=case.get("options", {}),
     )
     return GradeScope(deck, get_exercise(case["mode"]).pool(deck, context), context)
+
+
+def test_the_exercises_are_those_the_device_has():
+    assert [
+        {
+            "key": exercise.key, "skill": exercise.skill, "answer_type": exercise.answer_type,
+            "item_types": list(exercise.item_types), "options": list(exercise.options),
+            "offline": exercise.offline, "homework": exercise.homework,
+        }
+        for exercise in available_exercises()
+    ] == FIXTURES["exercises"]
+    assert DEFAULT_MODE == FIXTURES["exercises"][0]["key"]
 
 
 @pytest.mark.parametrize("case", FIXTURES["pools"], ids=lambda c: f"{c['mode']}-{len(c['words'])}")

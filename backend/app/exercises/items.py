@@ -34,3 +34,9 @@ class ItemRef:
 
 def ref_of(word: VocabItem) -> ItemRef:
     return ItemRef("word", word.kb_entity_id or word.id)
+
+
+def names(ref: ItemRef, word: VocabItem) -> bool:
+    """Whether ``ref`` means this word. By its row too: a device whose copy of
+    the deck predates the word's KanjiBase id knows no other name for it."""
+    return ref in (ref_of(word), ItemRef("word", word.id))

@@ -50,6 +50,11 @@ export type Graded = {
 /** One answer exactly as given — what the server re-grades. */
 export type RawAnswer = {
   vocab_id: string;
+  /** What was asked (`items.ts`). */
+  item: string;
+  /** Its deck and exercise, in a session of several. */
+  deck_id?: string;
+  mode?: string;
   /** Word → meaning: the meaning picked, as shown. */
   chosen_meaning?: string;
   /** Meaning → word: the word picked, as written. */
@@ -79,5 +84,5 @@ export type Exercise = {
   build(input: BuildInput): GeneratedOffline;
   grade(input: AnswerInput, key: AnswerKey): Graded;
   /** What was given, in the field the server reads it from. */
-  raw(given: string): Omit<RawAnswer, 'vocab_id'>;
+  raw(given: string): Pick<RawAnswer, 'chosen_meaning' | 'chosen_word' | 'text'>;
 };

@@ -10,8 +10,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { exercisePool } from '../src/exercises/registry.ts';
-import { buildOfflineSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
+import { DEFAULT_MODE, exercisePool, EXERCISES } from '../src/exercises/registry.ts';
+import { buildMixedSession, buildOfflineSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
 import type { DeckDetail, VocabItem } from '../src/types/index.ts';
 
 let failures = 0;
@@ -46,6 +46,7 @@ type Answer = Pool & {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = JSON.parse(readFileSync(join(here, '..', '..', 'data', 'exercise-fixtures.json'), 'utf8')) as {
+  exercises: { key: string }[];
   deck: { title: string; languages: string[]; lessons: string[]; entries: { kanji: string; lesson?: string; words: FixtureWord[] }[] };
   pools: (Pool & { words: string[] })[];
   answers: Answer[];
@@ -95,7 +96,20 @@ const poolOf = (item: Pool) => ({
   labels: item.labels ?? null,
 });
 
-console.log(`--- words asked: ${fixtures.pools.length} pools ---`);
+console.log('--- the registry ---');
+const registered = EXERCISES.map((exercise) => ({
+  key: exercise.key,
+  skill: exercise.skill,
+  answer_type: exercise.answerType,
+  item_types: exercise.itemTypes,
+  options: exercise.options.map((option) => option.key),
+  offline: exercise.offline,
+  homework: exercise.homework,
+}));
+check(JSON.stringify(registered) === JSON.stringify(fixtures.exercises), 'the exercises are those the server has');
+check(DEFAULT_MODE === fixtures.exercises[0].key, `the default is ${DEFAULT_MODE}`);
+
+console.log(`\n--- words asked: ${fixtures.pools.length} pools ---`);
 for (const fixture of fixtures.pools) {
   const got = exercisePool(deck, fixture.mode, poolOf(fixture)).map((item) => item.id);
   check(JSON.stringify(got) === JSON.stringify(fixture.words), `${fixture.mode} ${JSON.stringify(poolOf(fixture))}: ${got.join(' ')}`);
@@ -122,6 +136,56 @@ for (const fixture of fixtures.answers) {
   check(ok, `${label}: ${result.score}, compared with ${result.expected_text}${fixture.why ? `   (${fixture.why})` : ''}`);
 }
 check(finishedOperation('offline-unknown') === null, 'an unknown session is not handed in');
+
+console.log('\n--- what is handed in ---');
+function handIn(session: ReturnType<typeof buildOfflineSession>): any {
+  for (const question of session.questions) {
+    gradeOffline(session.id, question.id, question.options.length ? { optionId: question.options[0].id } : { text: 'x' });
+  }
+  return finishedOperation(session.id);
+}
+const one = handIn(buildOfflineSession(deck, 'tango_to_reading', 100, 4, { language: 'cs', lessonKeys: ['L1'] }));
+check(
+  one.deck_id === 'd' && one.mode === 'tango_to_reading' && one.lesson_keys[0] === 'L1' && !('decks' in one),
+  'one deck and one exercise are named once',
+);
+check(
+  one.answers.every((answer: any) => answer.vocab_id && answer.item && !answer.mode && !answer.deck_id) &&
+    one.answers.some((answer: any) => answer.vocab_id === 'school' && answer.item === 'word:kb-school') &&
+    one.answers.some((answer: any) => answer.vocab_id === 'minutes' && answer.item === 'word:minutes'),
+  'an item goes by its KanjiBase id, a word of my own by its row',
+);
+const copy = {
+  ...deck,
+  id: 'copy',
+  entries: deck.entries.map((entry) => ({
+    ...entry,
+    vocab: entry.vocab.map((word) => ({ ...word, id: `copy-${word.id}` })),
+  })),
+} as DeckDetail;
+const mixed = buildMixedSession(
+  [
+    { deck, exercises: [{ mode: 'tango_to_reading', questionCount: 100 }, { mode: 'imi_to_tango', questionCount: 3 }] },
+    { deck: copy, pool: { lessonKeys: ['L1'] }, exercises: [{ mode: 'tango_to_reading', questionCount: 100 }] },
+  ],
+  4,
+  { language: 'cs' },
+);
+const several = handIn(mixed);
+check(
+  JSON.stringify(several.decks.map((part: any) => [part.deck_id, part.lesson_keys])) === '[["d",null],["copy",["L1"]]]' &&
+    !('mode' in several) && !('deck_id' in several),
+  'several decks are listed, each with its part',
+);
+check(
+  several.answers.every((answer: any, index: number) => answer.deck_id && answer.mode === mixed.questions[index].mode),
+  'and every answer names its deck and exercise, in the order asked',
+);
+const asked = several.answers.map((answer: any) => `${answer.mode} ${answer.item}`);
+check(
+  new Set(asked).size === asked.length && several.answers.some((answer: any) => answer.deck_id === 'copy'),
+  'an item two decks have is asked once per exercise',
+);
 
 console.log(failures === 0 ? '\nOK' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

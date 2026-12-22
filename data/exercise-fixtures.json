@@ -1,5 +1,11 @@
 {
-  "_comment": "Shared by backend/tests/kantanji/test_exercises.py and frontend/scripts/check-exercises.mts. Every exercise exists twice, in Python (app/exercises/) and in TypeScript (src/exercises/), because practice runs on the device and is graded again on the server. `pools` says which words an exercise asks, `answers` what an answer is worth and which form it was compared with (left out where the two may show different ones: an empty answer). `chosen` is the text of the option picked. Add a case with every new exercise and every change to one.",
+  "_comment": "Shared by backend/tests/kantanji/test_exercises.py and frontend/scripts/check-exercises.mts. Every exercise exists twice, in Python (app/exercises/) and in TypeScript (src/exercises/), because practice runs on the device and is graded again on the server. `exercises` is the registry both sides must have, `pools` says which words an exercise asks, `answers` what an answer is worth and which form it was compared with (left out where the two may show different ones: an empty answer). `chosen` is the text of the option picked. Add a case with every new exercise and every change to one.",
+  "exercises": [
+    { "key": "tango_to_imi", "skill": "meaning", "answer_type": "choice", "item_types": ["word"], "options": [], "offline": true, "homework": true },
+    { "key": "tango_to_reading", "skill": "reading", "answer_type": "text", "item_types": ["word"], "options": [], "offline": true, "homework": true },
+    { "key": "imi_to_tango", "skill": "recall", "answer_type": "choice", "item_types": ["word"], "options": [], "offline": true, "homework": true },
+    { "key": "imi_to_reading", "skill": "recall", "answer_type": "text", "item_types": ["word"], "options": ["require_kanji"], "offline": true, "homework": true }
+  ],
   "deck": {
     "title": "Exercises",
     "languages": ["cs", "en"],

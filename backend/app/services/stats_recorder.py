@@ -23,7 +23,7 @@ from app.db import models
 from app.exercises.base import Exercise, Grade, GradeScope
 from app.exercises.items import ref_of
 from app.exercises.registry import get_exercise
-from app.models.deck import Deck, VocabItem
+from app.models.deck import VocabItem
 from app.services.mistakes import Classified, classify_choice, classify_typed, kanji_of
 
 if TYPE_CHECKING:
@@ -57,9 +57,6 @@ class StatsRecorder:
         *,
         user_id: uuid.UUID,
         attempt_id: uuid.UUID,
-        deck: Deck,
-        mode: str,
-        language: str | None,
         graded: list[GradedAnswer],
         answered_at: datetime,
         assignment_id: uuid.UUID | None,
@@ -72,11 +69,11 @@ class StatsRecorder:
                 answered_at=answered_at,
                 source="homework" if assignment_id else "practice",
                 attempt_id=attempt_id,
-                deck_id=deck.db_id,
+                deck_id=entry.scope.deck.db_id,
                 assignment_id=assignment_id,
-                mode=mode,
+                mode=entry.exercise.key,
                 item=item,
-                language=language,
+                language=entry.scope.context.language,
                 credit=entry.grade.credit,
                 given=given,
                 classified=classified,

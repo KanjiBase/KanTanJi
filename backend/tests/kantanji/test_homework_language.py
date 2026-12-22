@@ -25,32 +25,6 @@ WORDS = [
 
 
 @pytest.fixture
-async def api(monkeypatch):
-    monkeypatch.setenv("KANTANJI_LIBRARY_SYNC_ENABLED", "false")
-    from app.core.config import get_settings
-    from app.main import create_app
-    from common import db
-
-    get_settings.cache_clear()
-    await db.dispose_all()
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=create_app()), base_url="http://test/api/v1"
-    ) as client:
-        yield client
-    await db.dispose_all()
-    get_settings.cache_clear()
-
-
-async def _register(api: httpx.AsyncClient, role: str) -> dict:
-    response = await api.post(
-        "/auth/register",
-        json={"username": f"{role}_{uuid.uuid4().hex[:8]}", "password": "password123", "role": role},
-    )
-    assert response.status_code == 201, response.text
-    return {"Authorization": f"Bearer {response.json()['access_token']}"}
-
-
-@pytest.fixture
 async def course(api):
     """A library course in Czech and, partly, Croatian; the ids of its words by surface."""
     from sqlalchemy import delete, select
@@ -86,15 +60,6 @@ async def course(api):
     yield {"slug": slug, "ids": ids}
     async with session_scope() as session:
         await session.execute(delete(models.Deck).where(models.Deck.slug == slug))
-
-
-@pytest.fixture
-async def classroom(api):
-    teacher, student = await _register(api, "teacher"), await _register(api, "student")
-    room = (await api.post("/classrooms", json={"name": "Class"}, headers=teacher)).json()
-    joined = await api.post("/classrooms/join", json={"join_code": room["join_code"]}, headers=student)
-    assert joined.status_code == 200, joined.text
-    return {"id": room["id"], "teacher": teacher, "student": student}
 
 
 async def _set(api, classroom, course, **fields) -> httpx.Response:

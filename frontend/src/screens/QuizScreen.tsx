@@ -344,7 +344,7 @@ export default function QuizScreen({
 
   const { question, result, isTest } = quiz;
   const answered = result !== null;
-  const exercise = isTest ? undefined : getExercise(quiz.session!.mode);
+  const exercise = isTest ? undefined : getExercise(question.mode ?? quiz.session!.mode);
   const view = exercise ? viewOf(exercise.key) : undefined;
   const Question = view?.Question ?? TestQuestion;
   // Whose furigana can be toggled: the options' when the prompt is a meaning.
