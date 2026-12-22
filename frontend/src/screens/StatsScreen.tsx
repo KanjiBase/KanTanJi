@@ -32,6 +32,7 @@ import WordList from '../components/stats/WordList';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import { useI18n, type TranslationKey } from '../i18n';
+import { titleOf } from '../lib/languages';
 import { useNavigation } from '../navigation/NavigationContext';
 import { pending } from '../offline/outbox';
 import { radius, spacing, useTheme } from '../theme';
@@ -86,7 +87,7 @@ export default function StatsScreen({ classroomId, studentId, testId }: Props) {
 
 function Report({ classroomId, studentId }: { classroomId?: string; studentId?: string }) {
   const { palette } = useTheme();
-  const { t, language } = useI18n();
+  const { t, language, meaningLanguage } = useI18n();
   const { navigate } = useNavigation();
   const { version } = useSync();
   const { isOnline } = useNetwork();
@@ -215,7 +216,7 @@ function Report({ classroomId, studentId }: { classroomId?: string; studentId?: 
     { value: '', label: t('stats.allDecks') },
     ...decks.map((deck) => ({
       value: deck.id,
-      label: deck.title,
+      label: titleOf(deck, meaningLanguage),
       hint: deck.lesson_count ? t('stats.deckLessons', { count: deck.lesson_count }) : undefined,
     })),
   ];
@@ -390,7 +391,12 @@ function Report({ classroomId, studentId }: { classroomId?: string; studentId?: 
               <Card>
                 <View style={styles.block}>
                   <Text style={[styles.sectionTitle, { color: palette.text }]}>
-                    {t('stats.lessonsTitle', { deck: report.scope.deck_title ?? '' })}
+                    {t('stats.lessonsTitle', {
+                      deck: titleOf(
+                        { title: report.scope.deck_title ?? '', titles: report.scope.deck_titles },
+                        meaningLanguage,
+                      ),
+                    })}
                   </Text>
                   <LessonBars lessons={report.lessons} thresholds={report.thresholds} />
                 </View>

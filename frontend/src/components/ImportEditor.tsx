@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { lookupLibraryKanji, type KanjiMatch } from "../api/decks";
+import { useMeaningLanguages } from "../hooks/useMeaningLanguages";
 import { useI18n } from "../i18n";
 import {
   differs,
@@ -12,13 +13,13 @@ import {
   lessonOfWord,
   newDraft,
   newWord,
-  secondLanguage,
-  usesSecondLanguage,
+  otherLanguages,
   type DeckDraft,
   type Draft,
   type DraftLesson,
   type DraftWord,
 } from "../lib/importDraft";
+import { languageName as nameOfLanguage } from "../lib/languages";
 import { KANJIBASE_TAGS, tagName } from "../lib/tags";
 import { radius, spacing, useTheme } from "../theme";
 import Button from "./Button";
@@ -102,10 +103,19 @@ export default function ImportEditor({
   const [lessonFilter, setLessonFilter] = useState<LessonFilter>(ALL_LESSONS);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
-  const [showSecond, setShowSecond] = useState(() =>
-    usesSecondLanguage(drafts),
+  // The second language meanings are edited in. A deck can have more; those
+  // not shown are kept as they are.
+  const [second, setSecond] = useState<string | null>(
+    () => otherLanguages(drafts)[0] ?? null,
   );
-  const second = secondLanguage(language);
+  const courseLanguages = useMeaningLanguages();
+  const secondChoices = [
+    ...new Set([
+      ...courseLanguages,
+      ...otherLanguages(drafts),
+      ...(second ? [second] : []),
+    ]),
+  ].filter((code) => code !== language);
 
   const allMatches = useMemo(() => [...matches, ...found], [matches, found]);
   const byKanji = useMemo(
@@ -328,12 +338,7 @@ export default function ImportEditor({
         ]
       : []),
   ];
-  const languageName = (code: string) =>
-    code === "cs"
-      ? t("import.edit.lang.cs")
-      : code === "en"
-        ? t("import.edit.lang.en")
-        : code;
+  const languageName = (code: string) => nameOfLanguage(code, t);
 
   return (
     <View style={styles.wrapper}>
@@ -348,19 +353,19 @@ export default function ImportEditor({
         <Text style={[styles.label, { color: palette.textMuted }]}>
           {t("import.edit.meaningsIn")}
         </Text>
-        <OptionRow<"one" | "both">
+        <OptionRow<string>
           size="sm"
-          selected={showSecond ? "both" : "one"}
-          onSelect={(choice) => setShowSecond(choice === "both")}
+          selected={second ?? language}
+          onSelect={(code) => setSecond(code === language ? null : code)}
           choices={[
-            { value: "one", label: languageName(language) },
-            {
-              value: "both",
+            { value: language, label: languageName(language) },
+            ...secondChoices.map((code) => ({
+              value: code,
               label: t("import.edit.bothLanguages", {
                 first: languageName(language),
-                second: languageName(second),
+                second: languageName(code),
               }),
-            },
+            })),
           ]}
         />
       </View>
@@ -529,7 +534,7 @@ export default function ImportEditor({
             draft={draft}
             match={byKanji.get(draft.kanji)}
             language={language}
-            second={showSecond ? second : null}
+            second={second}
             languageName={languageName}
             lessons={lessons}
             onlyLesson={onlyLesson}

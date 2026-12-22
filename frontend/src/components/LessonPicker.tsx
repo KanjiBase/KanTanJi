@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n } from '../i18n';
+import { lessonNameOf } from '../lib/languages';
 import { radius, spacing, useTheme } from '../theme';
 import type { Lesson } from '../types';
 
@@ -69,7 +70,7 @@ function LessonChip({
   onPress: () => void;
 }) {
   const { palette } = useTheme();
-  const { t } = useI18n();
+  const { t, meaningLanguage } = useI18n();
   // How the tooltip was opened: a mouse leaving closes a hover tip, a finger
   // lifting closes a long-press one — and a click does not close either.
   const [tip, setTip] = useState<'hover' | 'press' | null>(null);
@@ -100,7 +101,7 @@ function LessonChip({
         delayLongPress={350}
         style={({ hovered }: any) => [styles.chip, chipColors(palette, active, hovered)]}
       >
-        <Text style={[styles.chipText, { color: palette.text }]}>{lesson.name}</Text>
+        <Text style={[styles.chipText, { color: palette.text }]}>{lessonNameOf(lesson, meaningLanguage)}</Text>
       </Pressable>
       {tip && kanji ? (
         <View

@@ -19,6 +19,7 @@ import WordPickerDialog from '../components/WordPickerDialog';
 import { useDeckSelection } from '../hooks/useDeckSelection';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
+import { lessonNameOf, titleOf } from '../lib/languages';
 import { groupEntries, groupWordCount, lessonGroups, NO_LESSON, type LessonGroup } from '../lib/builderLessons';
 import {
   assign,
@@ -248,7 +249,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
     () =>
       sourceDecks.map((deck) => ({
         value: deck.id,
-        label: deck.title,
+        label: titleOf(deck, meaningLanguage),
         hint: [
           t('decks.lessonCounts', { kanji: deck.kanji_count, words: deck.vocab_count }),
           deck.is_owner ? t('home.yours') : null,
@@ -256,7 +257,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
           .filter(Boolean)
           .join(' · '),
       })),
-    [sourceDecks, t],
+    [sourceDecks, t, meaningLanguage],
   );
   const changeSources = (ids: string[]) => {
     const changed = [
@@ -337,7 +338,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
 
   /** A lesson's name; a deck without lessons is one group with none. */
   const groupName = (deck: DeckDetail, group: LessonGroup) =>
-    group.lesson?.name ??
+    (group.lesson ? lessonNameOf(group.lesson, meaningLanguage) : null) ??
     ((deck.lessons ?? []).length > 0 && group.key === NO_LESSON ? t('lessons.notInLesson') : t('decks.wholeDeck'));
   const hasLessons = (deck: DeckDetail) => (deck.lessons ?? []).length > 0;
 
@@ -594,7 +595,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
 
   const sourceTitle = (deck: DeckDetail) =>
     sources.length > 1 ? (
-      <Text style={[styles.sourceTitle, { color: palette.text }]}>{deck.title}</Text>
+      <Text style={[styles.sourceTitle, { color: palette.text }]}>{titleOf(deck, meaningLanguage)}</Text>
     ) : null;
 
   /**
@@ -609,7 +610,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={deck.title}
+        accessibilityLabel={titleOf(deck, meaningLanguage)}
         accessibilityState={{ expanded: !folded }}
         // react-native-web writes only this one to the page (as KanjiGrid does).
         aria-expanded={!folded}
@@ -617,7 +618,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
         style={[styles.deckHeader, { backgroundColor: palette.surfaceAlt, borderColor: palette.border }]}
       >
         <View style={styles.lessonText}>
-          <Text style={[styles.deckTitle, { color: palette.text }]}>{deck.title}</Text>
+          <Text style={[styles.deckTitle, { color: palette.text }]}>{titleOf(deck, meaningLanguage)}</Text>
           <Text style={[styles.lessonCounts, { color: palette.textMuted }]}>
             {t('decks.lessonCounts', { kanji, words })}
             {picked > 0 ? ` · ${t('decks.lessonPicked', { count: picked })}` : ''}
@@ -726,7 +727,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
             ) : active ? (
               <View style={styles.lessonSection}>
                 {sources.length > 1 ? (
-                  <Text style={[styles.muted, { color: palette.textMuted }]}>{active.view.deck.title}</Text>
+                  <Text style={[styles.muted, { color: palette.textMuted }]}>{titleOf(active.view.deck, meaningLanguage)}</Text>
                 ) : null}
                 {lessonHeader(active.view, active.group, {})}
                 {lessonBody(active.view, active.group)}
@@ -792,7 +793,7 @@ export default function DeckBuilderScreen({ editDeckId }: Props) {
       <ConfirmDialog
         visible={removingSource !== null}
         title={t('decks.removeSourceTitle')}
-        message={t('decks.removeSourceConfirm', { title: removingSource?.title ?? '' })}
+        message={t('decks.removeSourceConfirm', { title: removingSource ? titleOf(removingSource, meaningLanguage) : '' })}
         confirmLabel={t('decks.removeSource')}
         destructive
         onCancel={() => setRemovingSource(null)}

@@ -243,6 +243,18 @@ export function writtenWordPool(deck: DeckDetail, pool: PoolOptions = {}): Vocab
   return deckVocab(deck, pool).filter((item) => isTypableWord(item.reading));
 }
 
+/** The words an exercise asks for, whichever it is. */
+export function exercisePool(deck: DeckDetail, mode: string, pool: PoolOptions = {}): VocabItem[] {
+  if (mode === 'tango_to_reading') return readingPool(deck, pool);
+  if (mode === 'imi_to_reading') return writtenWordPool(deck, pool);
+  return deckVocab(deck, pool);
+}
+
+/** Whether that many words make an exercise: a choice needs something to choose from. */
+export function canPractise(mode: string, words: number): boolean {
+  return words >= (mode === 'tango_to_reading' || mode === 'imi_to_reading' ? 1 : 2);
+}
+
 /** How a word is written: its kanji spelling, or its kana for a word without. */
 function writtenForms(item: VocabItem): string[] {
   return optionalForms(containsKanji(item.surface) ? item.surface : item.reading);
@@ -332,17 +344,24 @@ export function imiToReading(
   return { questions, keys };
 }
 
+/**
+ * The words word → reading asks for: only those that have kanji to decode and
+ * whose reading is pure kana — some entries mix in katakana loanwords or
+ * punctuation, which would be unfair. A reading with an optional part, (お)みず,
+ * is right with it and without.
+ */
+function readingPool(deck: DeckDetail, options: PoolOptions): VocabItem[] {
+  return deckVocab(deck, options).filter(
+    (item) => containsKanji(item.surface) && isTypableReading(item.reading),
+  );
+}
+
 export function tangoToReading(
   deck: DeckDetail,
   questionCount: number,
   options: PoolOptions = {},
 ): GeneratedOffline {
-  // Only words that have kanji to decode and whose reading is pure kana — some
-  // entries mix in katakana loanwords or punctuation, which would be unfair. A
-  // reading with an optional part, (お)みず, is right with it and without.
-  const pool = deckVocab(deck, options).filter(
-    (item) => containsKanji(item.surface) && isTypableReading(item.reading),
-  );
+  const pool = readingPool(deck, options);
   const keys = new Map<string, AnswerKey>();
   if (pool.length === 0) return { questions: [], keys };
   // Every entry of the deck, not only the pool: a word written the same as

@@ -47,6 +47,8 @@ class StatsScope(BaseModel):
     since: datetime | None = None
     deck_id: str | None = None
     deck_title: str | None = None
+    #: A course's name per language, where it has one.
+    deck_titles: dict[str, str] = {}
 
 
 class Subject(BaseModel):
@@ -149,6 +151,7 @@ class Confusion(BaseModel):
 class LessonStat(BaseModel):
     key: str
     name: str
+    names: dict[str, str] = {}
     position: int
     kanji_count: int
     #: Kanji of the lesson asked at least once.

@@ -298,6 +298,8 @@ class Assignment(BaseModel):
     kind: AssignmentKind
     deck_id: str | None = None
     deck_title: str | None = None
+    #: A course's name per language, where it has one.
+    deck_titles: dict[str, str] = {}
     mode: str | None = None
     question_count: int | None = None
     #: Course decks: the lessons it covers (``None`` = all) and the highest

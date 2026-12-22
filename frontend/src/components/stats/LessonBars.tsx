@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { useI18n } from '../../i18n';
+import { lessonNameOf } from '../../lib/languages';
 import { spacing, useTheme } from '../../theme';
 import type { LessonStat, StatsThresholds } from '../../types';
 import { percent } from './format';
@@ -16,14 +17,14 @@ export default function LessonBars({
   thresholds: StatsThresholds;
 }) {
   const { palette } = useTheme();
-  const { t, language } = useI18n();
+  const { t, language, meaningLanguage } = useI18n();
 
   return (
     <View style={styles.wrapper}>
       {lessons.map((lesson) => (
         <View key={lesson.key} style={styles.row} accessible>
           <View style={styles.head}>
-            <Text style={[styles.name, { color: palette.text }]}>{lesson.name}</Text>
+            <Text style={[styles.name, { color: palette.text }]}>{lessonNameOf(lesson, meaningLanguage)}</Text>
             <Text style={[styles.value, { color: palette.text }]}>{percent(lesson.accuracy, language)}</Text>
           </View>
           <Meter value={lesson.accuracy} tone={toneFor(lesson.accuracy, thresholds)} />

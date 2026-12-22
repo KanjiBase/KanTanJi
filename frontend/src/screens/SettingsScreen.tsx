@@ -13,7 +13,9 @@ import { useAuth } from '../context/AuthContext';
 import { useNavigation } from '../navigation/NavigationContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync, type SyncPolicy, type SyncProblem } from '../context/SyncContext';
+import { useMeaningLanguages } from '../hooks/useMeaningLanguages';
 import { LANGUAGES, useI18n, type Language, type MeaningPreference, type TranslationKey } from '../i18n';
+import { languageName, titleOf } from '../lib/languages';
 import { listSavedDecks, type SavedDeck } from '../offline/cache';
 import { localStore, requestPersistence, storageEstimate } from '../offline/db';
 import { totalBytes } from '../offline/storage';
@@ -77,7 +79,8 @@ type StorageInfo = {
 
 export default function SettingsScreen() {
   const { palette } = useTheme();
-  const { t, language, setLanguage, meaningPreference, setMeaningPreference } = useI18n();
+  const { t, language, setLanguage, meaningLanguage, meaningPreference, setMeaningPreference } = useI18n();
+  const meaningLanguages = useMeaningLanguages();
   const { mode, setMode, themeName, setThemeName } = useAppTheme();
   const { user, setDisplayName, changePassword, deleteAccount } = useAuth();
   const { reset } = useNavigation();
@@ -206,7 +209,10 @@ export default function SettingsScreen() {
             onSelect={setMeaningPreference}
             choices={[
               { value: 'auto', label: t('settings.meaningAuto') },
-              ...LANGUAGES.map((item) => ({ value: item.code, label: t(item.labelKey) })),
+              // The chosen one stays on offer even when no course has it (any more).
+              ...[...new Set([...meaningLanguages, ...(meaningPreference === 'auto' ? [] : [meaningPreference])])].map(
+                (code) => ({ value: code, label: languageName(code, t) }),
+              ),
             ]}
           />
           <Text style={[styles.savedMeta, { color: palette.textMuted }]}>
@@ -353,7 +359,7 @@ export default function SettingsScreen() {
                 saved.map((deck) => (
                   <View key={deck.id} style={styles.savedRow}>
                     <View style={styles.savedText}>
-                      <Text style={[styles.savedTitle, { color: palette.text }]}>{deck.title}</Text>
+                      <Text style={[styles.savedTitle, { color: palette.text }]}>{titleOf(deck, meaningLanguage)}</Text>
                       <Text style={[styles.savedMeta, { color: palette.textMuted }]}>
                         {t('offline.savedOn', {
                           date: new Date(deck.savedAt).toLocaleDateString(

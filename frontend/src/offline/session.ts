@@ -8,6 +8,7 @@ import {
   type AnswerKey,
   type PoolOptions,
 } from './generators';
+import { titleOf } from '../lib/languages';
 import { containsKanji, gradeAgainstForms, normaliseReading } from './kana';
 import { readingsShown } from './readings';
 import { settle, step, type PayoutRules, type PayoutState } from './payout';
@@ -162,7 +163,7 @@ export function buildOfflineSession(
   return {
     id: sessionId,
     deck_id: deck.id,
-    deck_title: deck.title,
+    deck_title: titleOf(deck, pool.language ?? ''),
     mode,
     answer_type: generated.questions[0].answer_type,
     assignment_id: options.assignmentId ?? null,

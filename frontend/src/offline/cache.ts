@@ -46,6 +46,7 @@ export type Shop = { plants: Plant[]; rules: GardenRules | null };
 export type SavedDeck = {
   id: string;
   title: string;
+  titles?: Record<string, string>;
   savedAt: number;
   /** Approximate bytes on disk. */
   bytes: number;
@@ -64,13 +65,12 @@ export async function downloadedDeckIds(): Promise<Set<string>> {
 /** The downloaded decks, with age and size, for the Settings screen. */
 export async function listSavedDecks(): Promise<SavedDeck[]> {
   const rows = await storage.entries(DECK_PREFIX);
-  const titles = new Map((await cachedDeckList())?.map((deck) => [deck.id, deck.title]) ?? []);
+  const listed = new Map((await cachedDeckList())?.map((deck) => [deck.id, deck]) ?? []);
   const decks: SavedDeck[] = [];
   for (const row of rows) {
     const id = row.key.slice(DECK_PREFIX.length);
-    let title = titles.get(id);
-    if (!title) title = (await getOfflineDeck(id))?.title ?? id;
-    decks.push({ id, title, savedAt: row.savedAt, bytes: row.bytes });
+    const deck = listed.get(id) ?? (await getOfflineDeck(id));
+    decks.push({ id, title: deck?.title ?? id, titles: deck?.titles, savedAt: row.savedAt, bytes: row.bytes });
   }
   return decks.sort((a, b) => a.title.localeCompare(b.title));
 }

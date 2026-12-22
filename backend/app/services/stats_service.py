@@ -313,6 +313,7 @@ class StatsService:
                 since=scope.window_start,
                 deck_id=scope.deck.id if scope.deck else None,
                 deck_title=scope.deck.title if scope.deck else None,
+                deck_titles=scope.deck.titles if scope.deck else {},
             ),
             thresholds=THRESHOLDS,
             totals=totals,
@@ -675,6 +676,7 @@ def _lessons(deck: Deck | None, kanji: list[KanjiStat]) -> list[LessonStat]:
             LessonStat(
                 key=lesson.key,
                 name=lesson.name,
+                names=lesson.names,
                 position=position,
                 kanji_count=len(lesson.kanji),
                 practised=len(stats),

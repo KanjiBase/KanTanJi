@@ -3,6 +3,7 @@ import { StyleSheet, Text, type ViewStyle } from 'react-native';
 
 import * as teaching from '../api/teaching';
 import { useI18n } from '../i18n';
+import { titleOf } from '../lib/languages';
 import { isPast, shortWhen } from '../lib/when';
 import { useTheme } from '../theme';
 import { assignmentClasses, type Assignment } from '../types';
@@ -47,7 +48,7 @@ export default function AssignmentCard({
   style,
 }: Props) {
   const { palette } = useTheme();
-  const { t, language } = useI18n();
+  const { t, language, meaningLanguage } = useI18n();
 
   const submission = assignment.my_submission;
   const overdue = isPast(assignment.due_at) && !submission?.passed;
@@ -122,7 +123,10 @@ export default function AssignmentCard({
       <TaskCard.Meta>
         {assignment.kind === 'test'
           ? `${t('homework.kindTest')}: ${assignment.test_title ?? ''}`
-          : `${t('homework.kindDeck')}: ${assignment.deck_title ?? ''}`}
+          : `${t('homework.kindDeck')}: ${titleOf(
+              { title: assignment.deck_title ?? '', titles: assignment.deck_titles },
+              meaningLanguage,
+            )}`}
         {' · '}
         {t('homework.passMarkValue', { percent: Math.round(assignment.min_pass_rate * 100) })}
       </TaskCard.Meta>

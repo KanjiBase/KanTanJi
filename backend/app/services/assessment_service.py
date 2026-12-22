@@ -29,7 +29,7 @@ from app.models.classroom import (
 from app.models.user import User
 from app.repositories.assessment_repository import AssessmentRepository
 from app.repositories.classroom_repository import ClassroomRepository, as_uuid
-from app.repositories.deck_repository import DeckRepository, public_id
+from app.repositories.deck_repository import DeckRepository
 from app.schemas.classroom import (
     AnswerPreviewResponse,
     GuessedReadingPublic,
@@ -729,7 +729,7 @@ class AssessmentService:
             )
             class_sizes = {key: value[0] for key, value in counts.items()}
 
-        decks = await self._deck_names(assignments)
+        decks = await self._decks_of(assignments)
 
         result: list[Assignment] = []
         now = datetime.now(timezone.utc)
@@ -744,8 +744,7 @@ class AssessmentService:
             result.append(
                 AssessmentRepository.assignment_to_domain(
                     item,
-                    deck_title=decks[item.deck_id][0] if item.deck_id in decks else None,
-                    deck_public_id=decks[item.deck_id][1] if item.deck_id in decks else None,
+                    deck=decks.get(item.deck_id) if item.deck_id else None,
                     my_submission=None if is_teacher else mine,
                     release=release,
                     submissions=rows if is_teacher else None,
@@ -760,17 +759,17 @@ class AssessmentService:
             )
         return result
 
-    async def _deck_names(
+    async def _decks_of(
         self, assignments: list[models.Assignment]
-    ) -> dict[uuid.UUID, tuple[str, str]]:
-        """Title and public id of every deck these assignments practise."""
+    ) -> dict[uuid.UUID, models.Deck]:
+        """Every deck these assignments practise."""
         deck_ids = {item.deck_id for item in assignments if item.deck_id}
-        names: dict[uuid.UUID, tuple[str, str]] = {}
+        decks: dict[uuid.UUID, models.Deck] = {}
         for deck_id in deck_ids:
             row = await self._session.get(models.Deck, deck_id)
             if row is not None:
-                names[deck_id] = (row.title, public_id(row))
-        return names
+                decks[deck_id] = row
+        return decks
 
     # -- helpers ---------------------------------------------------------
     async def _lesson_keys(self, deck: models.Deck, keys: list[str] | None) -> list[str] | None:

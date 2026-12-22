@@ -130,6 +130,10 @@ export const en = {
     'Word → reading, typed in hiragana. One character off still earns half a point. 一年生 → いちねんせい',
   'practice.start': 'Start practice',
   'practice.startOn': 'Ready: {deck} · {mode}',
+  'practice.coverage': '{language} {percent} %',
+  'practice.wordsInLanguage': '{count} words with a meaning in: {language}.',
+  'practice.noneInLanguage': 'None of these words can be practised in this language: {language}. Choose another language for meanings in Settings, or other lessons.',
+  'practice.openSettings': 'Open settings',
   'practice.pickFirst': 'Choose a deck above to get started.',
   'practice.offlineOnlySaved':
     'Offline — decks downloaded to this device can be practised; your results sync later.',
@@ -853,6 +857,9 @@ export const en = {
   'homework.chooseLessons': 'Lessons',
   'homework.allLessons': 'No lesson chosen: the whole course.',
   'homework.someLessons': '{count} lesson(s) chosen.',
+  'language.cs': 'Czech',
+  'language.en': 'English',
+  'language.hr': 'Croatian',
   'settings.meaningLanguage': 'Meanings shown in',
   'settings.meaningAuto': 'Same as the app',
   'settings.meaningHint':
@@ -1060,8 +1067,6 @@ export const en = {
   'deckEditor.discard': 'Discard changes',
   'deckEditor.noChanges': 'No changes yet.',
 
-  'import.edit.lang.cs': 'Czech',
-  'import.edit.lang.en': 'English',
   'import.edit.meaningsIn': 'Meanings in:',
   'import.edit.bothLanguages': '{first} and {second}',
   'import.edit.meaningOfIn': 'Meaning of {kanji} ({language})',

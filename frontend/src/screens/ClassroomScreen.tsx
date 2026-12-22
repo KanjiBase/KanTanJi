@@ -11,6 +11,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import Screen from '../components/Screen';
 import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../i18n';
+import { titleOf } from '../lib/languages';
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
 import { canTeach, type ClassroomDetail, type DeckMeta } from '../types';
@@ -19,7 +20,7 @@ type Props = { classroomId?: string };
 
 export default function ClassroomScreen({ classroomId }: Props) {
   const { palette } = useTheme();
-  const { t } = useI18n();
+  const { t, meaningLanguage } = useI18n();
   const { navigate, goBack } = useNavigation();
   const { user } = useAuth();
 
@@ -181,7 +182,7 @@ export default function ClassroomScreen({ classroomId }: Props) {
                   style={[styles.chip, { backgroundColor: palette.surfaceAlt }]}
                 >
                   <Text style={[styles.chipText, { color: palette.text }]}>
-                    {deck?.title ?? id}
+                    {deck ? titleOf(deck, meaningLanguage) : id}
                   </Text>
                   {isTeacher ? (
                     <Pressable
@@ -190,7 +191,7 @@ export default function ClassroomScreen({ classroomId }: Props) {
                         setPending({
                           title: t('decks.stopSharing'),
                           message: t('classes.stopSharingConfirm', {
-                            title: deck?.title ?? id,
+                            title: deck ? titleOf(deck, meaningLanguage) : id,
                           }),
                           action: () => teaching.unshareDeck(classroom.id, id),
                           confirmLabel: t('decks.stopSharing'),
@@ -217,7 +218,7 @@ export default function ClassroomScreen({ classroomId }: Props) {
                 .map((deck) => (
                   <Button
                     key={deck.id}
-                    label={deck.title}
+                    label={titleOf(deck, meaningLanguage)}
                     variant="secondary"
                     onPress={() => run(() => teaching.shareDeck(classroom.id, deck.id))}
                   />

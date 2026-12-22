@@ -19,6 +19,7 @@ import SearchSelect from '../components/SearchSelect';
 import TextField from '../components/TextField';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
+import { titleOf } from '../lib/languages';
 import { badWhen, inputWhen, parseWhen } from '../lib/when';
 import { useNavigation, useUnsavedChanges } from '../navigation/NavigationContext';
 import { spacing, useTheme } from '../theme';
@@ -51,7 +52,7 @@ type Props = {
  */
 export default function HomeworkEditorScreen({ assignmentId, classroomId }: Props) {
   const { palette } = useTheme();
-  const { t } = useI18n();
+  const { t, meaningLanguage } = useI18n();
   const { isWide } = useResponsive();
   const { navigate } = useNavigation();
 
@@ -300,6 +301,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
     );
   }
 
+  const chosenDeck = decks.find((item) => item.id === deckId);
   const canSave =
     title.trim().length > 0 &&
     classIds.length > 0 &&
@@ -375,7 +377,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
               <SearchSelect
                 multiple={false}
                 label={t('homework.chooseDeck')}
-                options={decks.map((deck) => ({ value: deck.id, label: deck.title }))}
+                options={decks.map((deck) => ({ value: deck.id, label: titleOf(deck, meaningLanguage) }))}
                 selected={deckId ? [deckId] : []}
                 onChange={(values) => chooseDeck(values[0] ?? null)}
                 placeholder={t('select.chooseDeck')}
@@ -528,7 +530,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
         visible={unshared !== null}
         title={t('homework.unsharedTitle')}
         message={t('homework.unsharedBody', {
-          deck: decks.find((item) => item.id === deckId)?.title ?? '',
+          deck: chosenDeck ? titleOf(chosenDeck, meaningLanguage) : '',
           classes: (unshared ?? []).map((item) => item.name).join(', '),
         })}
         confirmLabel={t('homework.shareAndSave')}

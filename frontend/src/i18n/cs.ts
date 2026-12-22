@@ -128,6 +128,10 @@ export const cs: Dictionary = {
     'Slovo → čtení, napsané v hiraganě. Odchylka v jednom znaku stále získá půl bodu. 一年生 → いちねんせい',
   'practice.start': 'Začít procvičovat',
   'practice.startOn': 'Připraveno: {deck} · {mode}',
+  'practice.coverage': '{language} {percent} %',
+  'practice.wordsInLanguage': 'Slov s významem ({language}): {count}.',
+  'practice.noneInLanguage': 'Žádné z těchto slov nelze procvičovat v tomto jazyce: {language}. Zvolte v nastavení jiný jazyk významů, nebo jiné lekce.',
+  'practice.openSettings': 'Otevřít nastavení',
   'practice.pickFirst': 'Nejdřív si výše vyberte balíček.',
   'practice.offlineOnlySaved':
     'Offline — procvičovat lze balíčky stažené do tohoto zařízení; výsledky se synchronizují později.',
@@ -851,6 +855,9 @@ export const cs: Dictionary = {
   'homework.chooseLessons': 'Lekce',
   'homework.allLessons': 'Žádná lekce nevybrána: celý kurz.',
   'homework.someLessons': 'Vybráno lekcí: {count}.',
+  'language.cs': 'česky',
+  'language.en': 'anglicky',
+  'language.hr': 'chorvatsky',
   'settings.meaningLanguage': 'Významy zobrazovat v jazyce',
   'settings.meaningAuto': 'Stejně jako aplikace',
   'settings.meaningHint':
@@ -1058,8 +1065,6 @@ export const cs: Dictionary = {
   'deckEditor.discard': 'Zahodit změny',
   'deckEditor.noChanges': 'Zatím žádné změny.',
 
-  'import.edit.lang.cs': 'česky',
-  'import.edit.lang.en': 'anglicky',
   'import.edit.meaningsIn': 'Významy:',
   'import.edit.bothLanguages': '{first} i {second}',
   'import.edit.meaningOfIn': 'Význam {kanji} ({language})',

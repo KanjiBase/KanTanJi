@@ -16,9 +16,10 @@ export type Language = 'en' | 'cs';
  * Which language the vocabulary's meanings are shown in. Independent of the
  * interface language, so a Czech speaker can run the app in English and still
  * learn with Czech meanings, or the other way round. ``auto`` follows the
- * interface.
+ * interface; anything else is the code of a KanjiBase language, which the app
+ * itself need not be translated into (see ``useMeaningLanguages``).
  */
-export type MeaningPreference = 'auto' | Language;
+export type MeaningPreference = string;
 
 export const LANGUAGES: { code: Language; labelKey: TranslationKey }[] = [
   { code: 'en', labelKey: 'settings.language.en' },
@@ -34,7 +35,7 @@ export type I18nValue = {
   setLanguage: (language: Language) => void;
   t: (key: TranslationKey, vars?: TranslateVars) => string;
   /** The language meanings are actually shown in, after resolving ``auto``. */
-  meaningLanguage: Language;
+  meaningLanguage: string;
   meaningPreference: MeaningPreference;
   setMeaningPreference: (preference: MeaningPreference) => void;
 };
@@ -76,7 +77,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
         ]);
         if (cancelled) return;
         if (stored === 'en' || stored === 'cs') setLanguageState(stored);
-        if (meaning === 'auto' || meaning === 'en' || meaning === 'cs') setMeaningPreferenceState(meaning);
+        if (meaning) setMeaningPreferenceState(meaning);
       } catch {
         // Keep the detected language.
       }

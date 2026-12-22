@@ -562,6 +562,8 @@ export type Assignment = {
   kind: AssignmentKind;
   deck_id: string | null;
   deck_title: string | null;
+  /** A course's name per language, where it has one. */
+  deck_titles?: Record<string, string>;
   mode: string | null;
   question_count: number | null;
   /** Course decks: the lessons it covers (null = all) and the word level in play. */
@@ -838,6 +840,8 @@ export type Confusion = {
 export type LessonStat = {
   key: string;
   name: string;
+  /** Per language that has one, as in `Lesson`. */
+  names?: Record<string, string>;
   position: number;
   kanji_count: number;
   practised: number;
@@ -869,7 +873,13 @@ export type StatsReport = {
     joined_at: string | null;
     member_count: number | null;
   };
-  scope: { days: number | null; since: string | null; deck_id: string | null; deck_title: string | null };
+  scope: {
+    days: number | null;
+    since: string | null;
+    deck_id: string | null;
+    deck_title: string | null;
+    deck_titles?: Record<string, string>;
+  };
   thresholds: StatsThresholds;
   totals: StatsTotals;
   bucket: 'day' | 'week';

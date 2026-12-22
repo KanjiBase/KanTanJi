@@ -24,6 +24,7 @@ from app.models.classroom import (
     TestResultSummary,
 )
 from app.repositories.classroom_repository import as_uuid
+from app.repositories.deck_repository import public_id
 from app.services.answer_release import rule_of
 
 
@@ -554,8 +555,7 @@ class AssessmentRepository:
     def assignment_to_domain(
         assignment: models.Assignment,
         *,
-        deck_title: str | None = None,
-        deck_public_id: str | None = None,
+        deck: models.Deck | None = None,
         my_submission: SubmissionSummary | None = None,
         submissions: list[SubmissionSummary] | None = None,
         class_size: int | None = None,
@@ -572,9 +572,11 @@ class AssessmentRepository:
             kind=AssignmentKind(assignment.kind.value),
             # The deck's *public* id — the slug for a library deck — so it is the
             # same id the deck list and the device's offline copies use.
-            deck_id=deck_public_id
-            or (str(assignment.deck_id) if assignment.deck_id else None),
-            deck_title=deck_title,
+            deck_id=public_id(deck)
+            if deck is not None
+            else (str(assignment.deck_id) if assignment.deck_id else None),
+            deck_title=deck.title if deck is not None else None,
+            deck_titles=dict(deck.titles or {}) if deck is not None else {},
             mode=assignment.mode,
             question_count=assignment.question_count,
             lesson_keys=list(assignment.lesson_keys) if assignment.lesson_keys else None,

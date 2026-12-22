@@ -19,9 +19,10 @@ import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n, type TranslationKey } from '../i18n';
+import { coverageIn, languageName, titleOf } from '../lib/languages';
 import { loadPracticeChoice, savePracticeChoice, type DeckChoice, type PracticeChoice } from '../lib/practiceChoice';
 import { countTags } from '../lib/tags';
-import { deckVocab } from '../offline/generators';
+import { canPractise, deckVocab, exercisePool } from '../offline/generators';
 import { cachedDeckList, downloadedDeckIds, getOfflineDeck } from '../offline/cache';
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
@@ -244,6 +245,24 @@ export default function DeckLibraryScreen() {
     [deckDetail, chosenLessons, maxLevel, meaningLanguage],
   );
 
+  // The words the exercise can ask with everything chosen above. A course word
+  // without a meaning in the chosen language is not among them, so a course
+  // hardly translated yet may have none: that is said before starting.
+  // A deck built from courses has no coverage of its own, so what the primary
+  // language would ask is compared too.
+  const [wordsToAsk, wordsInPrimary] = useMemo(() => {
+    if (!deckDetail) return [null, 0];
+    const pool = { lessonKeys: chosenLessons, maxLevel, labels: chosenTags };
+    return [
+      exercisePool(deckDetail, mode, { ...pool, language: meaningLanguage }).length,
+      exercisePool(deckDetail, mode, pool).length,
+    ];
+  }, [deckDetail, mode, chosenLessons, maxLevel, chosenTags, meaningLanguage]);
+  const coverage = selectedDeck ? coverageIn(selectedDeck, meaningLanguage) : null;
+  const untranslated =
+    wordsToAsk !== null && (wordsToAsk < wordsInPrimary || (coverage !== null && coverage < 100));
+  const nothingToAsk = untranslated && !canPractise(mode, wordsToAsk);
+
   // A deck's lessons (a course's, or a personal deck's own) and its word tags
   // come with the deck itself. The device's copy shows at once (and is all
   // there is offline); then the server's, which `fetchDeck` revalidates by
@@ -333,7 +352,7 @@ export default function DeckLibraryScreen() {
   const shownDecks = (decks ?? []).filter(
     (deck) =>
       (inSource === 'all' || sourceOf(deck) === inSource) &&
-      (!needle || deck.title.toLocaleLowerCase().includes(needle)),
+      (!needle || titleOf(deck, meaningLanguage).toLocaleLowerCase().includes(needle)),
   );
 
   return (
@@ -463,6 +482,7 @@ export default function DeckLibraryScreen() {
             {shownDecks.map((deck) => {
               const active = deck.id === selected;
               const available = usable(deck.id);
+              const translated = coverageIn(deck, meaningLanguage);
               return (
                 // A plain View, with the radio inside it: the per-deck buttons
                 // must not be nested inside a radio, on the page or in the
@@ -492,7 +512,7 @@ export default function DeckLibraryScreen() {
                     <View style={styles.deckHead}>
                       <Checkbox state={active ? 'checked' : 'unchecked'} size={20} />
                       <Text style={[styles.deckTitle, { color: palette.text }]} numberOfLines={2}>
-                        {deck.title}
+                        {titleOf(deck, meaningLanguage)}
                       </Text>
                     </View>
 
@@ -504,6 +524,15 @@ export default function DeckLibraryScreen() {
                       {deck.is_owner ? <Tag label={t('home.yours')} tone="primary" /> : null}
                       {deck.lesson_count ? (
                         <Tag label={t('decks.lessonCount', { count: deck.lesson_count })} tone="muted" />
+                      ) : null}
+                      {translated !== null && translated < 100 ? (
+                        <Tag
+                          label={t('practice.coverage', {
+                            language: languageName(meaningLanguage, t),
+                            percent: translated,
+                          })}
+                          tone="warning"
+                        />
                       ) : null}
                       {deck.is_custom && !deck.is_owner ? (
                         <Tag label={t('decks.sharedTag')} tone="muted" />
@@ -604,7 +633,7 @@ export default function DeckLibraryScreen() {
           <Text style={[styles.startSummary, { color: palette.textMuted }]}>
             {selectedDeck
               ? t('practice.startOn', {
-                  deck: selectedDeck.title,
+                  deck: titleOf(selectedDeck, meaningLanguage),
                   mode:
                     mode === 'imi_to_reading' && requireKanji
                       ? `${t(selectedMode.labelKey)} · ${t('practice.kanjiRequired')}`
@@ -612,12 +641,32 @@ export default function DeckLibraryScreen() {
                 })
               : t('practice.pickFirst')}
           </Text>
+          {nothingToAsk ? (
+            <>
+              <Banner tone="info">
+                {t('practice.noneInLanguage', { language: languageName(meaningLanguage, t) })}
+              </Banner>
+              <Button
+                size="sm"
+                variant="secondary"
+                label={t('practice.openSettings')}
+                onPress={() => navigate('settings')}
+              />
+            </>
+          ) : untranslated ? (
+            <Text style={[styles.deckMeta, { color: palette.textMuted }]}>
+              {t('practice.wordsInLanguage', {
+                count: wordsToAsk,
+                language: languageName(meaningLanguage, t),
+              })}
+            </Text>
+          ) : null}
           {isAuthenticated && comboHint ? (
             <Text style={[styles.deckMeta, { color: palette.textMuted }]}>{comboHint}</Text>
           ) : null}
           <Button
             label={t('practice.start')}
-            disabled={selected === null}
+            disabled={selected === null || nothingToAsk}
             onPress={start}
             fullWidth={!isWide}
           />
