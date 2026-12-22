@@ -1,0 +1,78 @@
+"""What an account has chosen in the app, kept the same on every device.
+
+One entry per key, each with the moment it was changed on a device: the newest
+change wins. ``focus`` is the class being studied for; ``practice:<scope>`` and
+``progress:<scope>`` are what the Practise and My progress pages last had
+chosen, for one class (its id) or for ``all`` of the learner's study.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Annotated, Any
+
+from pydantic import BaseModel, Field
+
+DeckId = Annotated[str, Field(max_length=128)]
+_LessonKeys = Annotated[list[Annotated[str, Field(max_length=64)]], Field(max_length=200)]
+
+
+class FocusChoice(BaseModel):
+    #: ``None``: all my study, chosen on purpose.
+    classroom_id: uuid.UUID | None
+
+
+class DeckChoice(BaseModel):
+    """The part of one deck last practised."""
+
+    lessons: _LessonKeys | None = None
+    tags: list[Annotated[str, Field(max_length=128)]] | None = Field(default=None, max_length=100)
+    #: The lessons the class covered when these were picked: once the teacher
+    #: changes them, the class's apply again.
+    class_lessons: _LessonKeys | None = None
+    #: When it was last changed (ms), so a device drops the oldest first.
+    at: int = 0
+
+
+class PracticeChoice(BaseModel):
+    mode: str | None = Field(default=None, max_length=32)
+    deck_id: DeckId | None = None
+    source: str | None = Field(default=None, max_length=16)
+    options: dict[Annotated[str, Field(max_length=64)], bool] = Field(default_factory=dict, max_length=20)
+    decks: dict[DeckId, DeckChoice] = Field(default_factory=dict, max_length=40)
+
+
+class ProgressChoice(BaseModel):
+    days: int = Field(ge=0, le=365)
+    deck_id: DeckId | None = None
+
+
+_PER_SCOPE: dict[str, type[BaseModel]] = {"practice": PracticeChoice, "progress": ProgressChoice}
+
+
+def check_preference(key: str, value: dict[str, Any]) -> dict[str, Any]:
+    """The value as it is stored; ``ValueError`` for a key or value that is not one."""
+    name, separator, scope = key.partition(":")
+    if key == "focus":
+        model: type[BaseModel] = FocusChoice
+    elif separator and name in _PER_SCOPE and _is_scope(scope):
+        model = _PER_SCOPE[name]
+    else:
+        raise ValueError(f"Not a preference: {key!r}")
+    return model.model_validate(value).model_dump(mode="json")
+
+
+def _is_scope(scope: str) -> bool:
+    if scope == "all":
+        return True
+    try:
+        return str(uuid.UUID(scope)) == scope
+    except ValueError:
+        return False
+
+
+class Preference(BaseModel):
+    key: str
+    value: dict[str, Any]
+    changed_at: datetime

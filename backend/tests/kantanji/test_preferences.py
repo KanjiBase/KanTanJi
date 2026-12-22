@@ -1,0 +1,123 @@
+"""What an account chose, kept the same on its devices: the newest change wins.
+
+Needs Postgres, migrated to head: ``KANTANJI_DATABASE_URL``.
+"""
+
+from __future__ import annotations
+
+import os
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("KANTANJI_DATABASE_URL"), reason="KANTANJI_DATABASE_URL is not set"
+)
+
+NOW = datetime.now(timezone.utc)
+
+
+def _set(key: str, value: dict, *, at: datetime = NOW) -> dict:
+    return {
+        "op_id": str(uuid.uuid4()), "kind": "preference.set",
+        "key": key, "value": value, "changed_at": at.isoformat(),
+    }
+
+
+async def _sync(api, auth, *operations: dict) -> list[dict]:
+    response = await api.post("/sync", json={"operations": list(operations)}, headers=auth)
+    assert response.status_code == 200, response.text
+    return response.json()["results"]
+
+
+async def _stored(api, auth) -> dict[str, dict]:
+    response = await api.get("/preferences", headers=auth)
+    assert response.status_code == 200, response.text
+    return {item["key"]: item for item in response.json()["preferences"]}
+
+
+@pytest.mark.parametrize("newest_first", [False, True])
+async def test_the_newest_change_wins_whatever_order_it_arrives_in(api, register, newest_first):
+    auth = await register("student")
+    older = _set("progress:all", {"days": 7}, at=NOW - timedelta(hours=1))
+    newer = _set("progress:all", {"days": 90})
+    for operation in (newer, older) if newest_first else (older, newer):
+        [result] = await _sync(api, auth, operation)
+        # Overtaken is not an error: there is nothing to tell the learner.
+        assert result["status"] == "applied", result
+    assert (await _stored(api, auth))["progress:all"]["value"] == {"days": 90, "deck_id": None}
+
+
+async def test_each_key_is_its_own_choice(api, register):
+    auth, other = await register("student"), await register("student")
+    room = str(uuid.uuid4())
+    await _sync(
+        api, auth,
+        _set("focus", {"classroom_id": room}),
+        _set("practice:all", {"mode": "tango_to_imi", "options": {"require_kanji": True}}),
+        _set(f"practice:{room}", {
+            "deck_id": "kb-x",
+            "decks": {"kb-x": {"lessons": ["5"], "tags": [], "class_lessons": ["1", "5"], "at": 3}},
+        }),
+    )
+    stored = await _stored(api, auth)
+    assert set(stored) == {"focus", "practice:all", f"practice:{room}"}
+    assert stored["focus"]["value"] == {"classroom_id": room}
+    assert stored["practice:all"]["value"]["options"] == {"require_kanji": True}
+    assert stored[f"practice:{room}"]["value"]["decks"]["kb-x"]["class_lessons"] == ["1", "5"]
+    assert await _stored(api, other) == {}
+    assert (await api.get("/preferences")).status_code == 401
+
+
+async def test_all_my_study_is_a_choice_too(api, register):
+    auth = await register("student")
+    await _sync(api, auth, _set("focus", {"classroom_id": None}))
+    assert (await _stored(api, auth))["focus"]["value"] == {"classroom_id": None}
+
+
+async def test_a_clock_running_ahead_does_not_win_forever(api, register):
+    auth = await register("student")
+    await _sync(api, auth, _set("progress:all", {"days": 7}, at=NOW + timedelta(days=400)))
+    assert datetime.fromisoformat((await _stored(api, auth))["progress:all"]["changed_at"]) <= datetime.now(timezone.utc)
+    await _sync(api, auth, _set("progress:all", {"days": 30}, at=datetime.now(timezone.utc)))
+    assert (await _stored(api, auth))["progress:all"]["value"]["days"] == 30
+
+
+async def test_sending_it_again_changes_nothing(api, register):
+    auth = await register("student")
+    first = _set("progress:all", {"days": 7}, at=NOW - timedelta(minutes=2))
+    await _sync(api, auth, first, _set("progress:all", {"days": 90}, at=NOW - timedelta(minutes=1)))
+    [again] = await _sync(api, auth, first)
+    assert (again["status"], again["replayed"]) == ("applied", True)
+    assert (await _stored(api, auth))["progress:all"]["value"]["days"] == 90
+
+
+async def test_what_is_not_a_preference_is_refused_without_holding_up_the_rest(api, register):
+    auth = await register("student")
+    refused = [
+        _set("theme", {"dark": True}),
+        _set("practice", {}),
+        _set("practice:somebody", {}),
+        _set("focus", {}),
+        _set("focus", {"classroom_id": "3.B"}),
+        _set("progress:all", {"days": "often"}),
+        _set("practice:all", {"decks": {f"d{n}": {} for n in range(41)}}),
+    ]
+    results = await _sync(api, auth, *refused, _set("progress:all", {"days": 7}))
+    assert [r["status"] for r in results] == ["rejected"] * len(refused) + ["applied"]
+    assert [r["op_id"] for r in results[:-1]] == [op["op_id"] for op in refused]
+    assert set(await _stored(api, auth)) == {"progress:all"}
+
+
+async def test_an_account_can_store_only_so_many(api, register, monkeypatch):
+    from app.services import preference_service
+
+    monkeypatch.setattr(preference_service, "MAX_PREFERENCES", 2)
+    auth = await register("student")
+    results = await _sync(
+        api, auth,
+        *(_set(f"progress:{uuid.uuid4()}", {"days": 7}) for _ in range(2)),
+        _set("progress:all", {"days": 7}),
+    )
+    assert [r["status"] for r in results] == ["applied", "applied", "rejected"]

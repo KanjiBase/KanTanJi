@@ -1025,6 +1025,20 @@ class SyncReceipt(Base):
     )
 
 
+class UserPreference(Base):
+    """One thing an account chose in the app (``app.models.preference``)."""
+
+    __tablename__ = "user_preferences"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    #: When a device changed it; the newest change wins.
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 # --------------------------------------------------------------------------
 # Statistics
 # --------------------------------------------------------------------------

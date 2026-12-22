@@ -48,6 +48,7 @@ from app.models.sync import (
     OperationResult,
     PracticeAnswer,
     PracticeFinished,
+    PreferenceSet,
     SyncOperation,
 )
 from app.models.user import User
@@ -55,6 +56,7 @@ from app.repositories.sync_repository import SyncRepository
 from app.services.assessment_service import AssessmentError, AssessmentService
 from app.services.deck_catalog import DeckCatalog
 from app.services.garden_service import GardenError, GardenService
+from app.services.preference_service import PreferenceError, PreferenceService
 from app.services.practice_payout import session_payout
 from app.services.stats_recorder import GradedAnswer, StatsRecorder
 
@@ -81,6 +83,7 @@ class SyncService:
         decks: DeckCatalog,
         garden: GardenService,
         assessments: AssessmentService,
+        preferences: PreferenceService,
         settings: Settings,
         stats: StatsRecorder | None = None,
     ) -> None:
@@ -90,6 +93,7 @@ class SyncService:
         self._decks = decks
         self._garden = garden
         self._assessments = assessments
+        self._preferences = preferences
         self._settings = settings
 
     async def apply(self, user: User, operations: list[dict]) -> list[OperationResult]:
@@ -120,7 +124,7 @@ class SyncService:
             # One savepoint per operation: a rejection undoes only itself.
             async with self._session.begin_nested():
                 result = await self._dispatch(user, operation)
-        except (Rejected, GardenError, AssessmentError) as exc:
+        except (Rejected, GardenError, AssessmentError, PreferenceError) as exc:
             result = OperationResult(
                 op_id=str(operation.op_id),
                 kind=operation.kind,
@@ -168,6 +172,10 @@ class SyncService:
             await self._garden.set_ground(user.id, operation.ground)
         elif isinstance(operation, GardenClear):
             await self._garden.clear_all(user.id)
+        elif isinstance(operation, PreferenceSet):
+            await self._preferences.set(
+                user, operation.key, operation.value, changed_at=_as_utc(operation.changed_at)
+            )
 
         return OperationResult(op_id=str(operation.op_id), kind=operation.kind, status="applied")
 

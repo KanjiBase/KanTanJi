@@ -12,12 +12,13 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal, Union
+from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, Field, model_validator
 
 from app.models.classroom import SubmissionSummary
 from app.models.garden import Ground, StreakOutcome
+from app.models.preference import check_preference
 
 #: How many operations one request may carry. The device sends in batches.
 MAX_OPERATIONS = 200
@@ -183,8 +184,26 @@ class GardenClear(_Operation):
     kind: Literal["garden.clear"]
 
 
+# -- preferences --------------------------------------------------------------
+class PreferenceSet(_Operation):
+    """The learner chose something the app remembers on every device."""
+
+    kind: Literal["preference.set"]
+    key: str = Field(max_length=64)
+    value: dict[str, Any]
+    #: When it was chosen, by the device's clock: the newest change wins.
+    changed_at: datetime
+
+    @model_validator(mode="after")
+    def of_its_key(self) -> "PreferenceSet":
+        self.value = check_preference(self.key, self.value)
+        return self
+
+
 SyncOperation = Annotated[
-    Union[PracticeFinished, GardenPlace, GardenUpdate, GardenRemove, GardenGround, GardenClear],
+    Union[
+        PracticeFinished, GardenPlace, GardenUpdate, GardenRemove, GardenGround, GardenClear, PreferenceSet
+    ],
     Field(discriminator="kind"),
 ]
 
