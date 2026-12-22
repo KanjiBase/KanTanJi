@@ -11,6 +11,7 @@ import { focusedClass } from '../lib/focus';
 import { acknowledge, isWork, pending, type OutboxOp } from './outbox';
 import { pullPreferences, readPreference } from './preferences';
 import * as storage from './storage';
+import { syncTurns, type SyncRequest } from './syncTurns';
 
 /**
  * Sync: hand in what the device did, then bring its copies up to date.
@@ -157,22 +158,12 @@ async function pull(userId: string | null, isStudent: boolean): Promise<void> {
   await pruneMyStats(deckIds, new Set(classrooms.map((room) => room.id)));
 }
 
-let running: Promise<SyncReport> | null = null;
-
 /**
- * Run one sync. Concurrent calls share the one already in flight, and in a
- * browser the Web Locks API keeps two tabs from syncing the same account at
- * once (where it is available — it is an optimisation, not a requirement,
- * since replays are harmless).
+ * Run one sync, in turn (`syncTurns`). In a browser the Web Locks API keeps two
+ * tabs from syncing the same account at once (where it is available — it is an
+ * optimisation, not a requirement, since replays are harmless).
  */
-export function runSync(options: {
-  pull: boolean;
-  /** Null for a guest, who has nothing to hand in. */
-  userId: string | null;
-  isStudent: boolean;
-}): Promise<SyncReport> {
-  if (running) return running;
-
+export const runSync = syncTurns((options: SyncRequest): Promise<SyncReport> => {
   const work = async (): Promise<SyncReport> => {
     const report: SyncReport = {
       pushed: 0,
@@ -199,14 +190,11 @@ export function runSync(options: {
 
   const locks = (globalThis as { navigator?: { locks?: LockManagerLike } }).navigator?.locks;
   const store = localStore();
-  running = (async () => {
+  return (async () => {
     const name = `kantanji-sync-${(await store).name}`;
     return locks ? locks.request(name, work) : work();
-  })().finally(() => {
-    running = null;
-  });
-  return running;
-}
+  })();
+});
 
 type LockManagerLike = {
   request<T>(name: string, callback: () => Promise<T>): Promise<T>;

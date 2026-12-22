@@ -9,6 +9,7 @@ import { classDecks, focusedClass, pickedLessons, startingDeck, studyOf } from '
 import { legacyPracticeChoice, withDeckChoice, type PracticeChoice } from '../src/lib/preferences.ts';
 import { draftOf, lessonsGone, moved, studiesToSave } from '../src/lib/studies.ts';
 import { readStored, store, takePulled } from '../src/offline/preferenceStore.ts';
+import { syncTurns, type SyncRequest } from '../src/offline/syncTurns.ts';
 import { memoryStore } from '../src/offline/store/memory.ts';
 import type { Classroom, DeckMeta } from '../src/types/index.ts';
 
@@ -103,6 +104,41 @@ same((await readStored(local, 'progress:all'))?.value, { days: 30 }, 'once hande
 const guest = memoryStore('guest');
 await store(guest, 'practice:all', { mode: 'm' }, at(1), null);
 same([(await readStored(guest, 'practice:all'))?.value, await guest.listOutbox()], [{ mode: 'm' }, []], 'a guest keeps it, with nothing to hand in');
+
+console.log('--- syncs take turns ---');
+const begun: SyncRequest[] = [];
+const finish: ((failed?: boolean) => void)[] = [];
+const sync = syncTurns((request) => {
+  begun.push(request);
+  return new Promise<number>((resolve, reject) => {
+    const nth = begun.length;
+    finish.push((failed) => (failed ? reject(new Error('offline')) : resolve(nth)));
+  });
+});
+const ask = (pull: boolean, userId = 'u') => sync({ pull, userId, isStudent: true });
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const full = ask(true);
+const changes = [ask(false), ask(true)];
+await settle();
+same(begun.length, 1, 'one at a time');
+finish[0]();
+same(await full, 1, 'the first is its own');
+await settle();
+same(begun.map((request) => request.pull), [true, false], 'a change made meanwhile is handed in right after, without fetching twice');
+finish[1]();
+same(await Promise.all(changes), [2, 2], 'by one sync for all of them');
+const failing = ask(true).catch(() => 'failed');
+const [ofOld, ofNew] = [ask(false), ask(true, 'somebody else')];
+finish[2](true);
+same(await failing, 'failed', 'one that fails');
+await settle();
+same(
+  begun.slice(3).map((request) => [request.userId, request.pull]),
+  [['somebody else', true]],
+  'does not stop the next, which is for whoever is signed in by then',
+);
+finish[3]();
+await Promise.all([ofOld, ofNew]);
 
 console.log('--- the Practise page’s choice ---');
 let many: PracticeChoice = {};
