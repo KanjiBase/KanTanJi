@@ -29,7 +29,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Sequence
 
-from app.services.generators.base import FULL_CREDIT
+from app.exercises.base import FULL_CREDIT
 
 
 @dataclass(frozen=True)

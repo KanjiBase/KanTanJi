@@ -29,7 +29,7 @@ from typing import Callable, Iterable, Literal
 import regex
 
 from app.models.deck import VocabItem
-from app.services.generators.base import FULL_CREDIT, credit_for
+from app.exercises.base import FULL_CREDIT, credit_for
 from app.services.kana import (
     DiffCell,
     diff_readings,

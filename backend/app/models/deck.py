@@ -208,7 +208,7 @@ class Deck(BaseModel):
         """The words in play for a choice of lessons, importance level and tags.
 
         The one definition of "which words does this exercise draw from",
-        shared by the generators and by the re-grading of synced sessions —
+        shared by the exercises and by the re-grading of synced sessions —
         and mirrored by ``deckVocab`` in ``frontend/src/offline/generators.ts``.
         ``None`` means "all lessons", "every level" and "any tags"; with tags,
         a word needs one of the chosen tags from each group they are in

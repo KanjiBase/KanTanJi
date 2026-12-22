@@ -21,13 +21,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
-from app.models.deck import Deck, RubySegment, VocabItem
-from app.services.kana import normalise_reading, optional_forms
+from app.exercises.base import Exercise, Grade, GradeScope
+from app.exercises.registry import get_exercise
+from app.models.deck import Deck, VocabItem
 from app.services.mistakes import Classified, classify_choice, classify_typed, kanji_of
 
 if TYPE_CHECKING:
+    from app.exercises.base import GeneratedQuestion
     from app.models.sync import PracticeAnswer
-    from app.services.generators.base import GeneratedQuestion
     from app.services.quiz_service import QuizSession
 
 #: The longest answer kept; the sync accepts no longer one anyway.
@@ -40,9 +41,10 @@ class GradedAnswer:
 
     answer: "PracticeAnswer"
     item: VocabItem
-    credit: float
-    #: The form a typed answer was compared with (the reading, or a synonym).
-    compared_with: str | None = None
+    grade: Grade
+    exercise: Exercise
+    #: What it was graded against.
+    scope: GradeScope
 
 
 class StatsRecorder:
@@ -62,44 +64,10 @@ class StatsRecorder:
         answered_at: datetime,
         assignment_id: uuid.UUID | None,
     ) -> None:
-        readings = {
-            entry.kanji: [*entry.onyomi, *entry.kunyomi] for entry in deck.entries if entry.kanji
-        }
-        by_surface: dict[str, VocabItem] = {}
-        by_meaning: dict[str, VocabItem] = {}
-        for word in deck.vocab:
-            by_surface.setdefault(word.surface, word)
-            by_meaning.setdefault(_meaning(word.meaning_in(language)), word)
-
         kb_ids = await self._kb_ids([entry.item.id for entry in graded])
         for entry in graded:
-            item, answer = entry.item, entry.answer
-            if mode in ("tango_to_imi", "imi_to_tango"):
-                if mode == "imi_to_tango":
-                    given = (answer.chosen_word or "").strip()
-                    picked = by_surface.get(given)
-                else:
-                    given = (answer.chosen_meaning or "").strip()
-                    picked = by_meaning.get(_meaning(given))
-                if picked is not None and picked.surface == item.surface:
-                    picked = None
-                classified = classify_choice(
-                    entry.credit,
-                    word=item.surface,
-                    reading=item.reading,
-                    picked_word=picked.surface if picked else None,
-                    picked_reading=picked.reading if picked else None,
-                )
-            else:
-                given = answer.text or ""
-                classified = classify_typed(
-                    given,
-                    entry.compared_with or item.reading,
-                    entry.credit,
-                    word=item.surface,
-                    segments=_segments_read(item, entry.compared_with, deck.vocab),
-                    readings=readings,
-                )
+            item = entry.item
+            given, classified = entry.exercise.classify(item, entry.answer, entry.grade, entry.scope)
             self._add(
                 user_id=user_id,
                 answered_at=answered_at,
@@ -110,7 +78,7 @@ class StatsRecorder:
                 mode=mode,
                 item=item,
                 language=language,
-                credit=entry.credit,
+                credit=entry.grade.credit,
                 given=given,
                 classified=classified,
                 kb_entity_id=kb_ids.get(item.id),
@@ -247,6 +215,7 @@ def classify_question(
     (``app.services.test_review``), so the two never disagree.
     """
     prompt = question.prompt
+    exercise = get_exercise(mode)
     right = next((o.text for o in question.options if o.id == question.correct_option_id), "")
     if question.answer_type == "choice":
         given = next((o.text for o in question.options if o.id == question.answered_option_id), "")
@@ -262,7 +231,7 @@ def classify_question(
                 question.credit,
                 word=prompt.surface,
                 reading=prompt.reading,
-                picked_word=given if mode == "imi_to_tango" else None,
+                picked_word=given if exercise and exercise.expected_field == "word" else None,
             )
         return given, classified
     given = question.answered_text or ""
@@ -276,30 +245,6 @@ def classify_question(
         extra_kanji=f"{question.expected_text or ''}{right}" if is_test else "",
     )
     return given, classified
-
-
-def _segments_read(
-    item: VocabItem, compared_with: str | None, vocab: list[VocabItem]
-) -> list[RubySegment]:
-    """The furigana of the reading a typed answer was compared with.
-
-    The word's own, or, when the answer was compared with the reading of
-    another entry written the same (十分 asked as じゅっぷん, answered near
-    じゅうぶん), that entry's: so the mistake is still pinned on one kanji.
-    """
-    if compared_with:
-        target = normalise_reading(compared_with)
-        for word in (item, *vocab):
-            if word.surface == item.surface and any(
-                normalise_reading(form) == target for form in optional_forms(word.reading)
-            ):
-                return word.segments
-    return item.segments
-
-
-def _meaning(value: str) -> str:
-    """Meanings compared the way the sync compares them."""
-    return " ".join(value.lower().split())
 
 
 def _uuid(value: str | None) -> uuid.UUID | None:

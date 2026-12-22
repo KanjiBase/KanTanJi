@@ -38,7 +38,7 @@ type Answer = Pool & {
   word: string;
   text?: string;
   chosen?: string;
-  require_kanji?: boolean;
+  options?: Record<string, boolean>;
   credit: number;
   compared?: string | null;
   why?: string;
@@ -106,7 +106,7 @@ for (const fixture of fixtures.answers) {
   // Every word is asked, with every option there is, so any answer can be given.
   const session = buildOfflineSession(deck, fixture.mode, 100, 100, {
     ...poolOf(fixture),
-    requireKanji: fixture.require_kanji,
+    requireKanji: fixture.options?.require_kanji,
   });
   const question = session.questions.find((item) => item.prompt.vocab_id === fixture.word)!;
   const option = question.options.find((item) => item.text === fixture.chosen);

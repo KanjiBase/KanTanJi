@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
+from app.exercises.base import GeneratorContext, usable_vocab
+from app.exercises.registry import available_exercises
 from app.models.deck import Deck, KanjiEntry, VocabItem
-from app.services.generators.base import GeneratorContext, usable_vocab
-from app.services.generators.registry import available_generators
 
 FIXTURES = json.loads(
     (Path(__file__).resolve().parents[3] / "data" / "meaning-fixtures.json").read_text(encoding="utf-8")
@@ -30,8 +30,8 @@ def test_shared_fixtures(case):
     assert word.meaning_in(case["language"]) == case["meaning"]
 
 
-@pytest.mark.parametrize("generator", available_generators(), ids=lambda g: g.key)
-def test_a_custom_deck_asks_only_what_exists_in_the_language(generator):
+@pytest.mark.parametrize("exercise", available_exercises(), ids=lambda e: e.key)
+def test_a_custom_deck_asks_only_what_exists_in_the_language(exercise):
     words = [
         _word("一", "いち", "jedna", {"cs": "jedna", "hr": "jedan"}),
         _word("二", "に", "dva", {"cs": "dva", "hr": "dva"}),
@@ -44,6 +44,6 @@ def test_a_custom_deck_asks_only_what_exists_in_the_language(generator):
     )
     context = GeneratorContext(question_count=10, choice_count=4, language="hr")
     assert [item.surface for item in usable_vocab(deck, context)] == ["一", "二", "四"]
-    questions = generator.generate(deck, context)
+    questions = exercise.generate(deck, context)
     assert {q.prompt.surface for q in questions} == {"一", "二", "四"}
     assert "tři" not in {option.text for q in questions for option in q.options}

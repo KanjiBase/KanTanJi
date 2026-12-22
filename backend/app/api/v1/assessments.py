@@ -11,6 +11,7 @@ from app.api.deps import (
     SessionDep,
     TeacherDep,
 )
+from app.exercises.registry import DEFAULT_MODE
 from app.models.classroom import (
     Assignment,
     AttemptRecord,
@@ -394,7 +395,7 @@ async def start_attempt(
         else:
             session = await quiz.create_session(
                 str(assignment.deck_id),
-                mode=assignment.mode or "tango_to_imi",
+                mode=assignment.mode or DEFAULT_MODE,
                 question_count=assignment.question_count,
                 owner_id=user.id,
                 assignment_id=str(assignment.id),

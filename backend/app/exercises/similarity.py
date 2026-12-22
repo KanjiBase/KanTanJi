@@ -8,7 +8,7 @@ far is a shared kanji (火曜日 among 月曜日, 水曜日, 木曜日). A word 
 (テレビ) gets words written the same way instead: katakana among katakana, kana
 among kana, so the script does not give the answer away.
 
-The same rule is ported to ``frontend/src/offline/generators.ts``, which builds
+The same rule is ported to ``frontend/src/offline/similarity.ts``, which builds
 every practice session on the device. ``data/distractor-fixtures.json`` holds
 cases both sides check, so the two cannot drift apart.
 

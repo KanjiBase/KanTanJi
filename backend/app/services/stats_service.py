@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.db import models
+from app.exercises.registry import available_exercises
 from app.models.deck import Deck
 from app.models.user import User
 from app.repositories.classroom_repository import ClassroomRepository, as_uuid
@@ -533,8 +534,8 @@ class StatsService:
             f"""
             SELECT m, word, expected, given, n FROM (
                 SELECT m, word,
-                       CASE WHEN mode = 'tango_to_imi' THEN meaning
-                            WHEN mode = 'imi_to_tango' THEN word
+                       CASE WHEN mode = ANY(CAST(:meaning_modes AS text[])) THEN meaning
+                            WHEN mode = ANY(CAST(:word_modes AS text[])) THEN word
                             ELSE reading END AS expected,
                        given, count(*) AS n,
                        row_number() OVER (
@@ -547,7 +548,11 @@ class StatsService:
             ) ranked WHERE rank <= {EXAMPLES}
             ORDER BY m, rank
             """,
-            params,
+            {
+                **params,
+                "meaning_modes": _modes_answered_with("meaning"),
+                "word_modes": _modes_answered_with("word"),
+            },
         )
         by_kind: dict[str, list[MistakeExample]] = defaultdict(list)
         for row in examples:
@@ -663,6 +668,10 @@ class StatsService:
 
 
 # -- helpers -----------------------------------------------------------------------
+def _modes_answered_with(field: str) -> list[str]:
+    return [exercise.key for exercise in available_exercises() if exercise.expected_field == field]
+
+
 def _lessons(deck: Deck | None, kanji: list[KanjiStat]) -> list[LessonStat]:
     """A course's lessons, each with how its kanji are going."""
     if deck is None or not deck.lessons:

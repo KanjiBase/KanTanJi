@@ -35,7 +35,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.db import models
-from app.models.deck import Deck, VocabItem
+from app.exercises.base import GeneratorContext, GradeScope
+from app.exercises.imi_to_reading import REQUIRE_KANJI
+from app.exercises.registry import DEFAULT_MODE, get_exercise
+from app.models.deck import Deck
 from app.models.sync import (
     GardenClear,
     GardenGround,
@@ -48,28 +51,13 @@ from app.models.sync import (
 )
 from app.models.user import User
 from app.repositories.sync_repository import SyncRepository
-from app.services.answer_matching import (
-    grade_typed,
-    grade_word_reading,
-    reading_answers,
-    word_readings,
-)
 from app.services.assessment_service import AssessmentError, AssessmentService
 from app.services.deck_catalog import DeckCatalog
 from app.services.garden_service import GardenError, GardenService
-from app.services.generators import FULL_CREDIT
 from app.services.practice_payout import session_payout
-from app.services.generators.base import GeneratorContext, usable_vocab
-from app.services.generators.imi_to_reading import accepted_forms, written_model, written_word_pool
-from app.services.generators.imi_to_tango import meaning_to_word_pool
-from app.services.kana import contains_kanji, is_typable_reading, normalise_reading
 from app.services.stats_recorder import GradedAnswer, StatsRecorder
 
 logger = logging.getLogger(__name__)
-
-#: The exercises a device can play on its own. Tests are not among them: their
-#: answer key never leaves the server.
-OFFLINE_MODES = ("tango_to_imi", "tango_to_reading", "imi_to_tango", "imi_to_reading")
 
 #: How far ahead of the server's clock a device may be and still be believed.
 CLOCK_SKEW = timedelta(minutes=5)
@@ -193,7 +181,8 @@ class SyncService:
         # Never later than the moment it arrived, whatever the device's clock says.
         completed_at = min(completed_at, now)
 
-        if op.mode not in OFFLINE_MODES:
+        exercise = get_exercise(op.mode)
+        if exercise is None or not exercise.offline:
             raise Rejected("That exercise cannot be played offline.")
 
         deck = await self._decks.resolve(op.deck_id, user.id)
@@ -206,7 +195,15 @@ class SyncService:
         if len(ids) > self._settings.max_question_count:
             raise Rejected("This practice had more questions than allowed.")
 
-        pool = _eligible(deck, op.mode, op.lesson_keys, op.max_level, op.meaning_language, op.labels)
+        context = GeneratorContext(
+            lesson_keys=op.lesson_keys,
+            max_level=op.max_level,
+            language=op.meaning_language,
+            labels=op.labels,
+            options={REQUIRE_KANJI: op.require_kanji},
+        )
+        pool = {item.id: item for item in exercise.pool(deck, context)}
+        scope = GradeScope(deck, list(pool.values()), context)
         graded: list[GradedAnswer] = []
         for answer in op.answers:
             item = pool.get(answer.vocab_id)
@@ -214,19 +211,10 @@ class SyncService:
                 # Either it was never in this deck, or the deck has changed since.
                 # Both mean the session can no longer be checked honestly.
                 raise Rejected("The deck has changed since this practice, so it was not counted.")
-            credit, compared_with = _grade(
-                item,
-                op.mode,
-                answer.chosen_meaning,
-                answer.text,
-                op.meaning_language,
-                chosen_word=answer.chosen_word,
-                pool=list(pool.values()),
-                vocab=deck.vocab,
-                require_kanji=op.require_kanji,
+            graded.append(
+                GradedAnswer(answer, item, exercise.grade(item, answer, scope), exercise, scope)
             )
-            graded.append(GradedAnswer(answer, item, credit, compared_with))
-        credits = [entry.credit for entry in graded]
+        credits = [entry.grade.credit for entry in graded]
 
         score = float(sum(credits))
         max_score = float(len(credits))
@@ -297,7 +285,7 @@ class SyncService:
 
         if assignment.kind.value != "deck_practice":
             raise Rejected("This homework needs a connection.")
-        if assignment.deck_id != deck.db_id or (assignment.mode or "tango_to_imi") != op.mode:
+        if assignment.deck_id != deck.db_id or (assignment.mode or DEFAULT_MODE) != op.mode:
             raise Rejected("This homework has changed since it was done, so it was not filed.")
         # The lessons and level the teacher set, not a friendlier choice of the
         # student's. Compared as sets: the order the device lists them in is
@@ -328,112 +316,6 @@ class SyncService:
         if len(op.answers) != expected:
             raise Rejected("This homework attempt is incomplete, so it was not filed.")
         return assignment
-
-
-def _eligible(
-    deck: Deck,
-    mode: str,
-    lesson_keys: list[str] | None = None,
-    max_level: int | None = None,
-    language: str | None = None,
-    labels: list[str] | None = None,
-) -> dict[str, VocabItem]:
-    """The words this exercise could have asked — the generators' own rule."""
-    context = GeneratorContext(
-        question_count=0,
-        choice_count=0,
-        lesson_keys=lesson_keys,
-        max_level=max_level,
-        language=language,
-        labels=labels,
-    )
-    if mode == "imi_to_tango":
-        return {item.id: item for item in meaning_to_word_pool(deck, context)}
-    if mode == "imi_to_reading":
-        return {item.id: item for item in written_word_pool(deck, context)}
-    pool = usable_vocab(deck, context)
-    if mode == "tango_to_reading":
-        pool = [
-            item
-            for item in pool
-            if contains_kanji(item.surface) and is_typable_reading(item.reading)
-        ]
-    return {item.id: item for item in pool}
-
-
-def _grade(
-    item: VocabItem,
-    mode: str,
-    chosen: str | None,
-    typed: str | None,
-    language: str | None = None,
-    *,
-    chosen_word: str | None = None,
-    pool: list[VocabItem] | None = None,
-    vocab: list[VocabItem] | None = None,
-    require_kanji: bool = False,
-) -> tuple[float, str | None]:
-    """The credit for one answer, and the form a typed answer was compared
-    with (``None`` for a choice) — which the statistics need to tell what kind
-    of mistake it was.
-
-    ``pool`` is what the exercise could ask, ``vocab`` the whole deck: word →
-    reading accepts the reading of any entry written the same. ``require_kanji``
-    is meaning → word, written, with a word's kanji asked for."""
-    # A reading with an optional part, (お)みず, is right with it and without;
-    # the full form is the model.
-    model, _ = reading_answers(item.reading)
-    if mode == "imi_to_reading":
-        # The word written in kana: its reading, its kanji, or a word meaning
-        # the same — the forms the generator accepted (``accepted_forms``). With
-        # kanji asked for, a word that has them counts only written with them.
-        model = written_model(item, require_kanji=require_kanji)
-        if not normalise_reading(typed or ""):
-            return 0.0, model
-        grade = grade_typed(
-            typed or "",
-            model,
-            accepted=accepted_forms(
-                item,
-                pool or [item],
-                lambda word: word.meaning_in(language),
-                require_kanji=require_kanji,
-            ),
-        )
-        # With kanji asked for, an answer with none is not "one character off"
-        # (め for 目): unless it is an accepted form outright, it earns nothing,
-        # compared with the word as written (as the device shows it).
-        if (
-            require_kanji
-            and contains_kanji(item.surface)
-            and grade.credit < FULL_CREDIT
-            and not contains_kanji(typed or "")
-        ):
-            return 0.0, model
-        return grade.credit, grade.compared_with
-    if mode == "imi_to_tango":
-        # The options were words; the right one is written the same as the word
-        # asked for. By surface, not by row: the same word listed under another
-        # of its kanji is just as right.
-        return (FULL_CREDIT if chosen_word and chosen_word.strip() == item.surface else 0.0), None
-    if mode == "tango_to_imi":
-        # The options were meanings, in the language the learner chose; one is
-        # right exactly when it means the same as the word. Compared the way
-        # the generator keeps them distinct.
-        expected = item.meaning_in(language)
-        return (FULL_CREDIT if chosen and _meaning(chosen) == _meaning(expected) else 0.0), None
-
-    if not normalise_reading(typed or ""):
-        return 0.0, model
-    # Word → reading: only the word was shown, so the reading of another entry
-    # written the same (十分: じゅっぷん, じゅうぶん) is right too.
-    readings = word_readings(item, vocab or [item], lambda word: word.meaning_in(language))
-    grade = grade_word_reading(typed or "", readings)
-    return grade.credit, grade.compared_with
-
-
-def _meaning(value: str) -> str:
-    return " ".join(value.lower().split())
 
 
 def _as_utc(value: datetime) -> datetime:

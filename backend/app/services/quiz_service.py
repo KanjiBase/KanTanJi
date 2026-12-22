@@ -16,17 +16,11 @@ from typing import Protocol
 
 from app.core.config import Settings
 from app.db import models
+from app.exercises.base import FULL_CREDIT, GeneratedQuestion, GeneratorContext, QuestionOption
+from app.exercises.registry import DEFAULT_MODE, get_exercise
 from app.models.deck import RubySegment, VocabItem
 from app.services.answer_matching import AcceptedAnswer, grade_typed, typed_input_for
 from app.services.deck_catalog import DeckCatalog
-from app.services.generators import (
-    DEFAULT_MODE,
-    FULL_CREDIT,
-    GeneratedQuestion,
-    GeneratorContext,
-    QuestionOption,
-    get_generator,
-)
 from app.services.kana import normalise_reading
 from app.services.practice_payout import PayoutRules, PayoutState, step
 
@@ -172,8 +166,8 @@ class QuizService:
         if deck is None:
             raise QuizError("That deck was not found.")
 
-        generator = get_generator(mode)
-        if generator is None:
+        exercise = get_exercise(mode)
+        if exercise is None:
             raise QuizError(f"Unknown quiz mode '{mode}'.")
 
         context = GeneratorContext(
@@ -188,7 +182,7 @@ class QuizService:
             labels=labels,
             language=language,
         )
-        questions = generator.generate(deck, context)
+        questions = exercise.generate(deck, context)
         if not questions:
             raise QuizError("That deck does not contain enough words for this exercise.")
 

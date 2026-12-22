@@ -38,7 +38,7 @@ from app.models.deck import Deck, VocabItem
 from app.repositories.classroom_repository import generate_join_code
 from app.repositories.deck_repository import DeckRepository
 from app.services.deck_catalog import DeckCatalog
-from app.services.generators.base import credit_for
+from app.exercises.base import credit_for
 from app.services.kana import contains_kanji, diff_readings, is_typable_reading, normalise_reading, optional_forms
 from app.services.mistakes import classify_choice, classify_typed, kanji_of, reading_forms
 

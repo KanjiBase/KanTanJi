@@ -20,28 +20,29 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable, ClassVar
 
-from app.models.deck import Deck, VocabItem
-from app.services.generators.base import (
+from app.exercises.base import (
+    FULL_CREDIT,
     AnswerType,
+    Exercise,
     GeneratedQuestion,
     GeneratorContext,
+    Grade,
+    GradeScope,
     new_question_id,
     usable_vocab,
 )
-from app.services.generators.similarity import meanings_too_close
-from app.services.kana import contains_kanji, is_typable_word, optional_forms
+from app.exercises.shared import classify_written
+from app.exercises.similarity import meanings_too_close
+from app.models.deck import Deck, VocabItem
+from app.services.answer_matching import AcceptedAnswer, grade_typed
+from app.services.kana import contains_kanji, is_typable_word, normalise_reading, optional_forms
 
-if TYPE_CHECKING:  # answer_matching imports the generators package
-    from app.services.answer_matching import AcceptedAnswer
+if TYPE_CHECKING:
+    from app.models.sync import PracticeAnswer
+    from app.services.mistakes import Classified
 
-
-def written_word_pool(deck: Deck, context: GeneratorContext) -> list[VocabItem]:
-    """The words this exercise asks for: those a learner can type.
-
-    Shared with the re-grading of synced sessions (``sync_service._eligible``)
-    and mirrored by ``imiToReading`` on the device.
-    """
-    return [item for item in usable_vocab(deck, context) if is_typable_word(item.reading)]
+#: Asks for the kanji of a word that has them; its reading no longer counts.
+REQUIRE_KANJI = "require_kanji"
 
 
 def _written_forms(item: VocabItem) -> list[str]:
@@ -71,10 +72,8 @@ def accepted_forms(
     that has kanji (a synonym written in kana, がくせい beside 学生, would let
     the reading in). In pool order, so
     the device lists them the same way (``acceptedForms`` in
-    ``frontend/src/offline/generators.ts``).
+    ``frontend/src/exercises/imi_to_reading``).
     """
-    from app.services.answer_matching import AcceptedAnswer
-
     # A word written without kanji is asked in kana either way, synonyms and all.
     require_kanji = require_kanji and contains_kanji(prompt.surface)
 
@@ -97,17 +96,25 @@ def accepted_forms(
     return [AcceptedAnswer(text=form) for form in unique]
 
 
-class ImiToReadingGenerator:
+class ImiToReading(Exercise):
     key: ClassVar[str] = "imi_to_reading"
     label: ClassVar[str] = "Meaning → word, written"
     description: ClassVar[str] = "Read the meaning and write the word in kana."
     answer_type: ClassVar[AnswerType] = "text"
+    skill = "recall"
+    expected_field = "reading"
+    options = (REQUIRE_KANJI,)
+
+    def pool(self, deck: Deck, context: GeneratorContext) -> list[VocabItem]:
+        """The words a learner can type."""
+        return [item for item in usable_vocab(deck, context) if is_typable_word(item.reading)]
 
     def generate(self, deck: Deck, context: GeneratorContext) -> list[GeneratedQuestion]:
-        pool = written_word_pool(deck, context)
+        pool = self.pool(deck, context)
         if not pool:
             return []
         language = context.language
+        require_kanji = context.options.get(REQUIRE_KANJI, False)
 
         def meaning(item: VocabItem) -> str:
             return item.meaning_in(language)
@@ -122,10 +129,36 @@ class ImiToReadingGenerator:
                 prompt_kind="meaning",
                 prompt_meaning=meaning(prompt),
                 # (お)みず: the full form; みず is among the accepted ones.
-                expected_text=written_model(prompt, require_kanji=context.require_kanji),
+                expected_text=written_model(prompt, require_kanji=require_kanji),
                 accepted_answers=accepted_forms(
-                    prompt, pool, meaning, require_kanji=context.require_kanji
+                    prompt, pool, meaning, require_kanji=require_kanji
                 ),
             )
             for prompt in prompts
         ]
+
+    def grade(self, item: VocabItem, answer: PracticeAnswer, scope: GradeScope) -> Grade:
+        typed = answer.text or ""
+        require_kanji = scope.context.options.get(REQUIRE_KANJI, False)
+        model = written_model(item, require_kanji=require_kanji)
+        if not normalise_reading(typed):
+            return Grade(0.0, model)
+        accepted = accepted_forms(item, scope.pool, scope.meaning, require_kanji=require_kanji)
+        grade = grade_typed(typed, model, accepted=accepted)
+        # With kanji asked for, an answer with none is not "one character off"
+        # (め for 目): unless it is an accepted form outright, it earns nothing,
+        # compared with the word as written (as the device shows it).
+        if (
+            require_kanji
+            and contains_kanji(item.surface)
+            and grade.credit < FULL_CREDIT
+            and not contains_kanji(typed)
+        ):
+            return Grade(0.0, model)
+        return Grade(grade.credit, grade.compared_with)
+
+    def classify(
+        self, item: VocabItem, answer: PracticeAnswer, grade: Grade, scope: GradeScope
+    ) -> tuple[str, Classified]:
+        given = answer.text or ""
+        return given, classify_written(item, given, grade, scope)

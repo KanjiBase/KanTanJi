@@ -29,7 +29,7 @@ from app.schemas.quiz import (
     WordReadingPublic,
 )
 from app.services.assessment_service import AssessmentError
-from app.services.generators import available_generators
+from app.exercises.registry import available_exercises
 from app.services.quiz_service import QuizError
 from app.services.test_review import review_of, stored
 
@@ -43,9 +43,14 @@ async def list_modes() -> QuizModesResponse:
     return QuizModesResponse(
         modes=[
             QuizModeInfo(
-                key=g.key, label=g.label, description=g.description, answer_type=g.answer_type
+                key=exercise.key,
+                label=exercise.label,
+                description=exercise.description,
+                answer_type=exercise.answer_type,
+                skill=exercise.skill,
+                options=list(exercise.options),
             )
-            for g in available_generators()
+            for exercise in available_exercises()
         ]
     )
 

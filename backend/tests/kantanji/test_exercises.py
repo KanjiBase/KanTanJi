@@ -8,8 +8,10 @@ from pathlib import Path
 
 import pytest
 
+from app.exercises.base import GeneratorContext, GradeScope
+from app.exercises.registry import get_exercise
 from app.models.deck import Deck, KanjiEntry, Lesson, RubySegment, VocabItem
-from app.services.sync_service import _eligible, _grade
+from app.models.sync import PracticeAnswer
 
 FIXTURES = json.loads(
     (Path(__file__).resolve().parents[3] / "data" / "exercise-fixtures.json").read_text(encoding="utf-8")
@@ -42,29 +44,31 @@ def fixture_deck() -> Deck:
     )
 
 
-def _pool(deck: Deck, case: dict) -> dict[str, VocabItem]:
-    return _eligible(
-        deck, case["mode"], case.get("lesson_keys"), case.get("max_level"), case["language"], case.get("labels")
+def _scope(case: dict) -> GradeScope:
+    deck = fixture_deck()
+    context = GeneratorContext(
+        lesson_keys=case.get("lesson_keys"), max_level=case.get("max_level"), language=case["language"],
+        labels=case.get("labels"), options=case.get("options", {}),
     )
+    return GradeScope(deck, get_exercise(case["mode"]).pool(deck, context), context)
 
 
 @pytest.mark.parametrize("case", FIXTURES["pools"], ids=lambda c: f"{c['mode']}-{len(c['words'])}")
 def test_an_exercise_asks_the_words_it_should(case):
-    assert list(_pool(fixture_deck(), case)) == case["words"]
+    assert [item.id for item in _scope(case).pool] == case["words"]
 
 
 @pytest.mark.parametrize(
     "case", FIXTURES["answers"], ids=lambda c: f"{c['mode']}-{c['word']}-{c.get('text', c.get('chosen'))}"
 )
 def test_an_answer_is_graded(case):
-    deck = fixture_deck()
-    pool = _pool(deck, case)
+    scope = _scope(case)
+    item = next(item for item in scope.pool if item.id == case["word"])
     chosen = case.get("chosen")
-    credit, compared = _grade(
-        pool[case["word"]], case["mode"], chosen, case.get("text"), case["language"],
-        chosen_word=chosen, pool=list(pool.values()), vocab=deck.vocab,
-        require_kanji=case.get("require_kanji", False),
+    answer = PracticeAnswer(
+        vocab_id=item.id, text=case.get("text"), chosen_meaning=chosen, chosen_word=chosen
     )
-    assert credit == case["credit"]
+    grade = get_exercise(case["mode"]).grade(item, answer, scope)
+    assert grade.credit == case["credit"]
     if "compared" in case:
-        assert compared == case["compared"]
+        assert grade.compared_with == case["compared"]

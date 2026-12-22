@@ -81,11 +81,11 @@
     { "mode": "imi_to_reading", "language": "cs", "word": "tv", "text": "てれび", "credit": 0, "compared": "テレビ" },
     { "mode": "imi_to_reading", "language": "cs", "word": "eye", "text": "", "credit": 0 },
 
-    { "mode": "imi_to_reading", "language": "cs", "word": "school", "require_kanji": true, "text": "学校", "credit": 1, "compared": "学校" },
-    { "mode": "imi_to_reading", "language": "cs", "word": "school", "require_kanji": true, "text": "がっこう", "credit": 0, "compared": "学校", "why": "kana no longer counts" },
-    { "mode": "imi_to_reading", "language": "cs", "word": "eye", "require_kanji": true, "text": "め", "credit": 0, "compared": "目", "why": "not one character off" },
-    { "mode": "imi_to_reading", "language": "cs", "word": "water", "require_kanji": true, "text": "水", "credit": 1, "compared": "水" },
-    { "mode": "imi_to_reading", "language": "cs", "word": "school", "require_kanji": true, "text": "学交", "credit": 0.5, "compared": "学校" },
-    { "mode": "imi_to_reading", "language": "cs", "word": "tv", "require_kanji": true, "text": "テレビ", "credit": 1, "compared": "テレビ", "why": "a word without kanji is asked in kana either way" }
+    { "mode": "imi_to_reading", "language": "cs", "word": "school", "options": { "require_kanji": true }, "text": "学校", "credit": 1, "compared": "学校" },
+    { "mode": "imi_to_reading", "language": "cs", "word": "school", "options": { "require_kanji": true }, "text": "がっこう", "credit": 0, "compared": "学校", "why": "kana no longer counts" },
+    { "mode": "imi_to_reading", "language": "cs", "word": "eye", "options": { "require_kanji": true }, "text": "め", "credit": 0, "compared": "目", "why": "not one character off" },
+    { "mode": "imi_to_reading", "language": "cs", "word": "water", "options": { "require_kanji": true }, "text": "水", "credit": 1, "compared": "水" },
+    { "mode": "imi_to_reading", "language": "cs", "word": "school", "options": { "require_kanji": true }, "text": "学交", "credit": 0.5, "compared": "学校" },
+    { "mode": "imi_to_reading", "language": "cs", "word": "tv", "options": { "require_kanji": true }, "text": "テレビ", "credit": 1, "compared": "テレビ", "why": "a word without kanji is asked in kana either way" }
   ]
 }

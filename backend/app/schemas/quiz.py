@@ -10,9 +10,11 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.exercises.base import AnswerType, GeneratedQuestion, Skill
+from app.exercises.registry import DEFAULT_MODE
 from app.models.classroom import ResultsRelease, ReviewQuestion, SubmissionSummary
 from app.models.deck import RubySegment
-from app.services.generators import DEFAULT_MODE, AnswerType, GeneratedQuestion
+from app.services.answer_matching import readings_shown
 from app.services.kana import DiffCell, DiffStatus
 from app.services.quiz_service import QuizSession
 
@@ -22,6 +24,10 @@ class QuizModeInfo(BaseModel):
     label: str
     description: str
     answer_type: AnswerType
+    #: What it trains.
+    skill: Skill
+    #: Switches the learner may turn on.
+    options: list[str] = []
 
 
 class QuizModesResponse(BaseModel):
@@ -263,9 +269,6 @@ class WordReadingPublic(BaseModel):
     def all_of(cls, question: GeneratedQuestion) -> "list[WordReadingPublic] | None":
         """Every reading, the one the answer was compared with first; ``None``
         for a word with one."""
-        # answer_matching imports the generators package, as this module does.
-        from app.services.answer_matching import readings_shown
-
         if not question.readings:
             return None
         shown = readings_shown(question.readings, question.shown_answer or question.expected_text)

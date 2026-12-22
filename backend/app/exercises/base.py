@@ -1,32 +1,40 @@
-"""Question generation contract.
+"""What an exercise is.
 
-A generator turns a deck into a list of questions. Adding a new exercise type
-means writing one class here and registering it in ``registry.py``; nothing else
-in the app changes.
+An exercise says which words of a deck it asks, turns them into questions,
+grades an answer a device sends, and tells what kind of mistake it was. A new
+one is a module here with a line in ``registry.py``, and its twin in
+``frontend/src/exercises/``; the rest of the app asks the registry.
 
 Two answer types are supported:
 
 ``choice``
-    The learner picks one of several options (see ``TangoToImiGenerator``).
+    The learner picks one of several options (see ``TangoToImi``).
 ``text``
     The learner types the answer, which is graded against ``expected_text``
-    (see ``TangoToReadingGenerator``).
+    (see ``TangoToReading``).
 """
 
 from __future__ import annotations
 
 import random
 import uuid
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Callable, ClassVar, Literal, Protocol, runtime_checkable
+from functools import cached_property
+from typing import TYPE_CHECKING, Callable, ClassVar, Literal, Mapping
 
+from app.exercises.items import ItemType
 from app.models.deck import Deck, RubySegment, VocabItem
 from app.services.kana import DiffCell
 
 if TYPE_CHECKING:  # answer_matching imports this module
+    from app.models.sync import PracticeAnswer
     from app.services.answer_matching import AcceptedAnswer, WordReading
+    from app.services.mistakes import Classified
 
 AnswerType = Literal["choice", "text"]
+#: What an exercise trains. Exercises of one skill share an item's progress.
+Skill = Literal["meaning", "reading", "recall", "writing"]
 
 #: Full credit, and the partial credit given when the answer is one character off.
 FULL_CREDIT = 1.0
@@ -122,10 +130,10 @@ class GeneratedQuestion:
 
 @dataclass
 class GeneratorContext:
-    """Everything a generator needs beyond the deck itself."""
+    """Everything an exercise needs beyond the deck itself."""
 
-    question_count: int
-    choice_count: int
+    question_count: int = 0
+    choice_count: int = 0
     rng: random.Random = field(default_factory=random.Random)
     #: Course decks: draw only from these lessons (``None`` = all of them)...
     lesson_keys: list[str] | None = None
@@ -135,19 +143,88 @@ class GeneratorContext:
     language: str | None = None
     #: Only words with at least one of these tags (``None`` = any word).
     labels: list[str] | None = None
-    #: Meaning → word, written: a word written with kanji must be typed with
-    #: them (its reading no longer counts). Words without kanji are unaffected.
-    require_kanji: bool = False
+    #: The exercise's own switches (``Exercise.options``) that are on.
+    options: Mapping[str, bool] = field(default_factory=dict)
 
 
-@runtime_checkable
-class QuestionGenerator(Protocol):
+@dataclass(frozen=True)
+class Grade:
+    credit: float
+    #: The form a typed answer was compared with, which tells what kind of
+    #: mistake it was; ``None`` for a choice.
+    compared_with: str | None = None
+
+
+@dataclass
+class GradeScope:
+    """What an answer from a device is graded against."""
+
+    deck: Deck
+    #: The words the exercise could have asked (``Exercise.pool``).
+    pool: list[VocabItem]
+    context: GeneratorContext
+
+    def meaning(self, item: VocabItem) -> str:
+        return item.meaning_in(self.context.language)
+
+    @cached_property
+    def by_surface(self) -> dict[str, VocabItem]:
+        words: dict[str, VocabItem] = {}
+        for word in self.deck.vocab:
+            words.setdefault(word.surface, word)
+        return words
+
+    @cached_property
+    def by_meaning(self) -> dict[str, VocabItem]:
+        words: dict[str, VocabItem] = {}
+        for word in self.deck.vocab:
+            words.setdefault(same_meaning_key(self.meaning(word)), word)
+        return words
+
+    @cached_property
+    def kanji_readings(self) -> dict[str, list[str]]:
+        return {
+            entry.kanji: [*entry.onyomi, *entry.kunyomi] for entry in self.deck.entries if entry.kanji
+        }
+
+
+class Exercise(ABC):
     key: ClassVar[str]
     label: ClassVar[str]
     description: ClassVar[str]
     answer_type: ClassVar[AnswerType]
+    skill: ClassVar[Skill]
+    #: Which part of the word is the answer, for showing what was expected.
+    expected_field: ClassVar[Literal["meaning", "word", "reading"]]
+    item_types: ClassVar[tuple[ItemType, ...]] = ("word",)
+    #: Switches the learner may turn on, by key.
+    options: ClassVar[tuple[str, ...]] = ()
+    #: Whether a device plays it on its own and hands it in later.
+    offline: ClassVar[bool] = True
+    #: Whether a teacher may set it.
+    homework: ClassVar[bool] = True
 
+    @abstractmethod
+    def pool(self, deck: Deck, context: GeneratorContext) -> list[VocabItem]:
+        """The words it asks: what questions are made of, and what a session
+        a device played is checked against."""
+
+    @abstractmethod
     def generate(self, deck: Deck, context: GeneratorContext) -> list[GeneratedQuestion]: ...
+
+    @abstractmethod
+    def grade(self, item: VocabItem, answer: PracticeAnswer, scope: GradeScope) -> Grade: ...
+
+    @abstractmethod
+    def classify(
+        self, item: VocabItem, answer: PracticeAnswer, grade: Grade, scope: GradeScope
+    ) -> tuple[str, Classified]:
+        """What was given, as text, and what kind of mistake it was."""
+
+
+def same_meaning_key(value: str) -> str:
+    """Meanings are compared by this: case and spacing ignored."""
+    return " ".join(value.lower().split())
 
 
 def new_question_id() -> str:
@@ -158,9 +235,8 @@ def usable_vocab(deck: Deck, context: GeneratorContext | None = None) -> list[Vo
     """The words an exercise may ask about.
 
     The same rule the device applies (``deckVocab`` in
-    ``frontend/src/offline/generators.ts``) and the one synced sessions are
-    re-graded against (``sync_service._eligible``): within the chosen lessons
-    and importance level, and with a meaning in the chosen language.
+    ``frontend/src/offline/generators.ts``): within the chosen lessons and
+    importance level, and with a meaning in the chosen language.
     """
     language = context.language if context else None
     pool = deck.vocab_in(context.lesson_keys, context.max_level, context.labels) if context else deck.vocab

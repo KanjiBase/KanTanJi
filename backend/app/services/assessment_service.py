@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
+from app.exercises.registry import get_exercise
 from app.models.classroom import (
     Assignment,
     AssignmentKind,
@@ -45,7 +46,6 @@ from app.services.answer_matching import (
     grade_typed,
 )
 from app.services.deck_io import clean_labels
-from app.services.generators import get_generator
 from app.services.kana import contains_kanji, normalise_reading
 from app.services.test_review import attempt_of
 from app.services.text_analyzer import TextAnalyzer
@@ -609,8 +609,11 @@ class AssessmentService:
             deck = await self._decks.resolve(deck_id or "")
             if deck is None:
                 raise AssessmentError("Choose a deck for this homework.")
-            if get_generator(mode or "") is None:
+            exercise = get_exercise(mode or "")
+            if exercise is None:
                 raise AssessmentError(f"Unknown exercise type '{mode}'.")
+            if not exercise.homework:
+                raise AssessmentError("That exercise cannot be set as homework.")
             return {
                 "kind": models.AssignmentKind.deck_practice,
                 "deck_id": deck.id,

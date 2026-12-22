@@ -2,41 +2,47 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
-from app.models.deck import Deck, VocabItem
-from app.services.generators.base import (
+from app.exercises.base import (
+    FULL_CREDIT,
     AnswerType,
+    Exercise,
     GeneratedQuestion,
     GeneratorContext,
+    Grade,
+    GradeScope,
     QuestionOption,
     lesson_lookup,
     new_question_id,
     usable_vocab,
 )
-from app.services.generators.similarity import pick_distractors
+from app.exercises.shared import classify_picked
+from app.exercises.similarity import pick_distractors
+from app.models.deck import Deck, VocabItem
+
+if TYPE_CHECKING:
+    from app.models.sync import PracticeAnswer
+    from app.services.mistakes import Classified
 
 
-def meaning_to_word_pool(deck: Deck, context: GeneratorContext) -> list[VocabItem]:
-    """The words this exercise asks for: every usable word.
-
-    Words written in kana (ちょっと) are asked too; the look-alike rule gives
-    them kana options, so the script does not give the answer away. Shared
-    with the re-grading of synced sessions (``sync_service._eligible``) and
-    mirrored by ``imiToTango`` on the device.
-    """
-    return usable_vocab(deck, context)
-
-
-class ImiToTangoGenerator:
+class ImiToTango(Exercise):
     key: ClassVar[str] = "imi_to_tango"
     label: ClassVar[str] = "Meaning → word"
     description: ClassVar[str] = "Read the meaning and choose the word that says it."
     answer_type: ClassVar[AnswerType] = "choice"
+    skill = "recall"
+    expected_field = "word"
+
+    def pool(self, deck: Deck, context: GeneratorContext) -> list[VocabItem]:
+        """Every usable word. Words written in kana (ちょっと) are asked too; the
+        look-alike rule gives them kana options, so the script does not give
+        the answer away."""
+        return usable_vocab(deck, context)
 
     def generate(self, deck: Deck, context: GeneratorContext) -> list[GeneratedQuestion]:
         rng = context.rng
-        pool = meaning_to_word_pool(deck, context)
+        pool = self.pool(deck, context)
         language = context.language
         if len(pool) < 2:
             return []
@@ -77,3 +83,16 @@ class ImiToTangoGenerator:
                 )
             )
         return questions
+
+    def grade(self, item: VocabItem, answer: PracticeAnswer, scope: GradeScope) -> Grade:
+        # The options were words; the right one is written the same as the word
+        # asked for. By surface, not by row: the same word listed under another
+        # of its kanji is just as right.
+        chosen = answer.chosen_word
+        return Grade(FULL_CREDIT if chosen and chosen.strip() == item.surface else 0.0)
+
+    def classify(
+        self, item: VocabItem, answer: PracticeAnswer, grade: Grade, scope: GradeScope
+    ) -> tuple[str, Classified]:
+        given = (answer.chosen_word or "").strip()
+        return given, classify_picked(item, scope.by_surface.get(given), grade)
