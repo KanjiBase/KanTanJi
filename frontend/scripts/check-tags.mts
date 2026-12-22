@@ -14,6 +14,8 @@
 import { readFileSync } from 'node:fs';
 
 import { homeworkLanguage, homeworkWords } from '../src/lib/homeworkLanguage.ts';
+import { aboutWord } from '../src/lib/wordAbout.ts';
+import { buildOfflineSession, gradeOffline } from '../src/offline/session.ts';
 import { countTags, matchesTags, shortTagName, sortTags, tagGroup, tagName } from '../src/lib/tags.ts';
 import { deckVocab } from '../src/offline/generators.ts';
 import type { DeckDetail, VocabItem } from '../src/types/index.ts';
@@ -139,6 +141,34 @@ check(
     homeworkLanguage({ meaning_language: null }, [], 'en') === null,
   "starts in the teacher's language, else the student's own, else the deck's first",
 );
+
+console.log('notes and examples');
+const noted: VocabItem = {
+  ...courseWord('水', { cs: 'voda', hr: 'voda' }),
+  reading: 'みず',
+  notes: {
+    cs: [
+      { label: 'dál', text: 'méně důležité', significance: 1 },
+      { label: '', text: 'první', significance: 0 },
+    ],
+    hr: [],
+  },
+  examples: [
+    { text: '水を飲む', segments: [{ text: '水', ruby: 'みず' }, { text: 'を飲む', ruby: null }], translations: { cs: 'pít vodu' } },
+    { text: '水', segments: [{ text: '水', ruby: 'みず' }], translations: { en: 'water' } },
+  ],
+};
+const about = aboutWord(noted, 'cs');
+check(
+  about?.notes.map((note) => note.text).join('|') === 'první|méně důležité',
+  'notes in order of importance',
+);
+check(about?.examples.map((item) => item.translation).join() === 'pít vodu', 'an example without a translation is not shown');
+check(aboutWord(noted, 'hr') === null, 'nothing is borrowed from another language');
+const played = buildOfflineSession(deckOf([noted], ['L1']), 'tango_to_reading', 1, 4, { language: 'cs' });
+check(!JSON.stringify(played).includes('pít vodu'), 'an unanswered question does not carry them');
+const answer = gradeOffline(played.id, played.questions[0].id, { text: 'みず' });
+check(answer.is_correct && answer.about?.examples.length === 1, 'the answer does');
 
 if (failures) {
   console.log(`\n${failures} check(s) failed`);

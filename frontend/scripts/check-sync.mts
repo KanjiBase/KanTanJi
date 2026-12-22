@@ -14,6 +14,8 @@
  *   npm run check:sync -- http://host:3000
  */
 
+import { courseLanguages } from '../src/lib/languages.ts';
+import { canPractise, exercisePool } from '../src/offline/generators.ts';
 import { buildOfflineSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
 import { creditFor } from '../src/offline/kana.ts';
 import { payoutRules } from '../src/offline/payout.ts';
@@ -185,24 +187,33 @@ async function main(): Promise<void> {
 
   // A KanjiBase course, when the server has one: a session limited to one
   // lesson and to words readable at that point, with meanings asked in
-  // English. The server must agree on the pool (a word outside it would be
-  // rejected) and on the grading in that language.
+  // another language than the primary one where the course has enough of them.
+  // The server must agree on the pool (a word outside it would be rejected)
+  // and on the grading in that language.
   const course = (await json<{ decks: { id: string; lesson_count?: number }[] }>('/decks', { token })).decks.find(
     (item) => (item.lesson_count ?? 0) > 0,
   );
   if (course) {
-    console.log('--- a KanjiBase course, one lesson, English meanings ---');
     const courseDeck = await json<DeckDetail>(`/decks/${encodeURIComponent(course.id)}`, { token });
-    const firstLesson = courseDeck.lessons?.[0]?.key;
+    const part = [...courseLanguages([courseDeck])]
+      .reverse()
+      .flatMap((language) => (courseDeck.lessons ?? []).map((lesson) => ({ language, lesson: lesson.key })))
+      .find(({ language, lesson }) =>
+        MODES.every((mode) =>
+          canPractise(mode, exercisePool(courseDeck, mode, { lessonKeys: [lesson], maxLevel: 0, language }).length),
+        ),
+      );
+    if (!part) throw new Error('no lesson of the course can be practised in any language');
+    console.log(`--- a KanjiBase course, one lesson, meanings in ${part.language} ---`);
     const courseVocab = new Map(
       courseDeck.entries.flatMap((entry) => entry.vocab).map((item) => [item.id, item]),
     );
     for (const mode of MODES) {
       const session = buildOfflineSession(courseDeck, mode, 8, 4, {
         payout,
-        lessonKeys: firstLesson ? [firstLesson] : null,
+        lessonKeys: [part.lesson],
         maxLevel: 0,
-        language: 'en',
+        language: part.language,
       });
       let shownScore = 0;
       session.questions.forEach((question, index) => {
@@ -225,7 +236,7 @@ async function main(): Promise<void> {
       const outcome = response.results[0];
       check(
         outcome.status === 'applied' && outcome.score === shownScore,
-        `${mode}, lesson ${firstLesson}: device ${shownScore}, server ${outcome.score}${outcome.reason ? ` (${outcome.reason})` : ''}`,
+        `${mode}, lesson ${part.lesson}: device ${shownScore}, server ${outcome.score}${outcome.reason ? ` (${outcome.reason})` : ''}`,
       );
       rounds += 1;
     }

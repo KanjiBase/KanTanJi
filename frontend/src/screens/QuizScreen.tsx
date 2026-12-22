@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import AboutWordCard from '../components/AboutWordCard';
 import AnswerOption, { type AnswerState } from '../components/AnswerOption';
 import BambooBadge from '../components/Bamboo';
 import Banner from '../components/Banner';
@@ -675,6 +676,9 @@ export default function QuizScreen({
                   })}
             </Banner>
           )}
+
+          {/* Only a session played on the device has it: never a teacher's test. */}
+          {result.about ? <AboutWordCard about={result.about} /> : null}
 
           {result.bamboo_awarded !== 0 || result.kb_entity_id ? (
             <View style={styles.afterAnswer}>

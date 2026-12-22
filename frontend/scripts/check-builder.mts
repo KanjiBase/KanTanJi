@@ -228,7 +228,7 @@ console.log('--- names and coverage ---');
 const course = {
   title: 'Kurz',
   titles: { cs: 'Kurz', hr: 'Tečaj' },
-  coverage: [{ language: 'cs', percent: 100 }, { language: 'hr', percent: 62 }],
+  coverage: [{ language: 'cs', percent: 100 }, { language: 'hr', percent: 62.9 }],
 };
 check(titleOf(course, 'hr') === 'Tečaj' && titleOf(course, 'en') === 'Kurz', 'a name falls back to the primary one');
 check(lessonNameOf({ name: 'Lekce 1' }, 'hr') === 'Lekce 1', "a personal deck's lesson keeps its only name");

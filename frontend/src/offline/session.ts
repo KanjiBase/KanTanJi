@@ -1,5 +1,5 @@
 import type { AnswerInput } from '../api/quiz';
-import type { AnswerResult, DeckDetail, QuizSession, SessionProgress } from '../types';
+import type { AboutWord, AnswerResult, DeckDetail, QuizSession, SessionProgress } from '../types';
 import {
   imiToReading,
   imiToTango,
@@ -9,6 +9,7 @@ import {
   type PoolOptions,
 } from './generators';
 import { titleOf } from '../lib/languages';
+import { aboutWord } from '../lib/wordAbout';
 import { containsKanji, gradeAgainstForms, normaliseReading } from './kana';
 import { readingsShown } from './readings';
 import { settle, step, type PayoutRules, type PayoutState } from './payout';
@@ -59,6 +60,8 @@ type LocalState = {
   keys: Map<string, AnswerKey>;
   /** The KanjiBase word behind each question, where it has one: shown as a link once answered. */
   kanjibase: Map<string, string>;
+  /** Notes and examples of the word behind each question, where it has any: shown once answered. */
+  about: Map<string, AboutWord>;
   /** Option text by option id, per question — a choice is sent as its text. */
   optionText: Map<string, Map<string, string>>;
   /** Question ids in the order they were asked. */
@@ -124,14 +127,15 @@ export function buildOfflineSession(
 
   const sessionId = `offline-${Date.now().toString(36)}`;
   const maxScore = generated.questions.reduce((total, q) => total + q.points, 0);
-  const kanjibaseOf = new Map<string, string>();
-  for (const entry of deck.entries) {
-    for (const item of entry.vocab) if (item.kb_entity_id) kanjibaseOf.set(item.id, item.kb_entity_id);
-  }
+  const words = new Map(deck.entries.flatMap((entry) => entry.vocab.map((item) => [item.id, item] as const)));
   const kanjibase = new Map<string, string>();
+  const about = new Map<string, AboutWord>();
   for (const [questionId, key] of generated.keys) {
-    const entityId = kanjibaseOf.get(key.vocabId);
-    if (entityId) kanjibase.set(questionId, entityId);
+    const item = words.get(key.vocabId);
+    if (!item) continue;
+    if (item.kb_entity_id) kanjibase.set(questionId, item.kb_entity_id);
+    const shown = aboutWord(item, pool.language ?? null);
+    if (shown) about.set(questionId, shown);
   }
 
   current = {
@@ -148,6 +152,7 @@ export function buildOfflineSession(
       startedAt: new Date().toISOString(),
       keys: generated.keys,
       kanjibase,
+      about,
       optionText: new Map(
         generated.questions.map((q) => [q.id, new Map(q.options.map((o) => [o.id, o.text]))]),
       ),
@@ -284,6 +289,7 @@ export function gradeOffline(
     answer_word: key.word ?? null,
     readings,
     kb_entity_id: state.kanjibase.get(questionId) ?? null,
+    about: state.about.get(questionId) ?? null,
     progress: progressOf(state),
     // A preview of what the server will pay (or take) when this syncs.
     bamboo_awarded: paid.amount,

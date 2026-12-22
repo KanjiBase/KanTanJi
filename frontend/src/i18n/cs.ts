@@ -181,6 +181,7 @@ export const cs: Dictionary = {
   'quiz.notQuite': 'Ne tak úplně',
   'quiz.readingMeans': '{word} — {reading}: „{meaning}“',
   'quiz.alsoRead': 'Čte se také {reading}: „{meaning}“',
+  'quiz.examples': 'Příklady',
   'quiz.alsoReadOnly': 'Čte se také {reading}',
   'quiz.correctFeedback': 'Správně — {word} ({reading})',
   'quiz.wrongWordFeedback': 'Ne tak úplně. „{meaning}“ je {word} ({reading}).',

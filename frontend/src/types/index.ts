@@ -45,6 +45,12 @@ export type LanguageCoverage = { language: string; percent: number };
 /** A KanjiBase note on a word or kanji, in one language. */
 export type WordNote = { label: string; text: string; format?: string; significance?: number };
 
+/** What is shown about a word once it is answered, in the session's language. */
+export type AboutWord = {
+  notes: { label: string; text: string }[];
+  examples: { segments: RubySegment[]; translation: string }[];
+};
+
 export type WordExample = {
   /** Furigana markup, like `tango_raw`. */
   text: string;
@@ -371,6 +377,8 @@ export type AnswerResult = {
    * `expected_text` is a form of first. Any of them was right.
    */
   readings?: { reading: string; meaning: string }[] | null;
+  /** Device practice only: the word's notes and examples. Never part of a question. */
+  about?: AboutWord | null;
   /**
    * The KanjiBase word asked about, revealed once answered, for a link to it
    * there. Set by practice on the device; missing for a word not from

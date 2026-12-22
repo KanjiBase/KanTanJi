@@ -18,10 +18,13 @@ export function courseLanguages(decks: Pick<DeckMeta, 'coverage'>[]): string[] {
   return [...new Set(decks.flatMap((deck) => (deck.coverage ?? []).map((item) => item.language)))];
 }
 
-/** How complete a course is in a language, in percent; `null` for a deck that is not a course. */
+/**
+ * How complete a course is in a language, in whole percent; `null` for a deck
+ * that is not a course. Rounded down: 100 means nothing is missing.
+ */
 export function coverageIn(deck: Pick<DeckMeta, 'coverage'>, language: string): number | null {
   if (!deck.coverage?.length) return null;
-  return deck.coverage.find((item) => item.language === language)?.percent ?? 0;
+  return Math.floor(deck.coverage.find((item) => item.language === language)?.percent ?? 0);
 }
 
 /**
