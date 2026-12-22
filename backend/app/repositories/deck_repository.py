@@ -18,8 +18,9 @@ from sqlalchemy.orm import selectinload
 
 from app.db import models
 from app.db.models import DeckKind
-from app.models.deck import Deck, DeckMeta, KanjiEntry, Lesson, RubySegment, VocabItem
+from app.models.deck import Deck, DeckMeta, Example, KanjiEntry, Lesson, RubySegment, VocabItem
 from app.services.deck_io import ParsedDeck, ParsedLesson
+from app.services.furigana import parse_tango
 
 logger = logging.getLogger(__name__)
 
@@ -130,7 +131,7 @@ class DeckRepository:
             .order_by(models.DeckLesson.position)
         )
         lessons = [
-            Lesson(key=row.key, name=row.name, kanji=by_lesson.get(row.key, []))
+            Lesson(key=row.key, name=row.name, names=dict(row.names or {}), kanji=by_lesson.get(row.key, []))
             for row in lesson_rows
         ]
         return Deck(
@@ -140,6 +141,8 @@ class DeckRepository:
             entries=entries,
             lessons=lessons,
             release=deck.kb_release,
+            titles=dict(deck.titles or {}),
+            coverage=list(deck.coverage or []),
             is_custom=deck.kind is not DeckKind.library,
             kind=deck.kind.value,
         )
@@ -302,6 +305,7 @@ class DeckRepository:
             meanings=dict(_own(row.meanings, kanji.meanings if kanji else None) or {}),
             # KanjiBase's, from the shared row: a deck never keeps its own.
             tags=list(kanji.tags or []) if kanji is not None else [],
+            notes=dict(kanji.notes or {}) if kanji is not None else {},
             lesson=row.lesson.key if row.lesson is not None else None,
             vocab=[self._to_domain_vocab(item, character, deck_public) for item in items],
         )
@@ -322,6 +326,8 @@ class DeckRepository:
             kb_entity_id=item.kb_entity_id,
             lesson=item.lesson.key if item.lesson is not None else None,
             level=item.level or 0,
+            notes=dict(item.notes or {}),
+            examples=[_example(example) for example in item.examples or []],
         )
 
     # -- sources ---------------------------------------------------------
@@ -438,6 +444,8 @@ class DeckRepository:
                     source_deck_id=source_ids[0] if source_ids else None,
                     lesson_count=lesson_counts.get(deck.id, 0),
                     release=deck.kb_release,
+                    titles=dict(deck.titles or {}),
+                    coverage=list(deck.coverage or []),
                 )
             )
         return metas
@@ -1156,6 +1164,11 @@ class EditorEntry:
     #: The kanji's lesson key; ``None`` outside lessons (and for the kana
     #: section, whose words name their own).
     lesson: str | None = None
+
+
+def _example(stored: dict) -> Example:
+    text = stored["text"]
+    return Example(text=text, segments=parse_tango(text), translations=stored.get("translations", {}))
 
 
 def _as_uuid(value: str | None) -> uuid.UUID | None:

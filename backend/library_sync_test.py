@@ -64,6 +64,7 @@ from kanjibase.core.config import get_settings as get_kb_settings  # noqa: E402
 from kanjibase.db import session as kb_session  # noqa: E402
 from kanjibase.db.base import Base as KbBase  # noqa: E402
 from kanjibase.db.models import UserRole as KbRole  # noqa: E402
+from kanjibase.domain.translations import translation_id  # noqa: E402
 from kanjibase.main import create_app as create_kb_app  # noqa: E402
 from kanjibase.repositories import UserRepository as KbUsers  # noqa: E402
 from kanjibase.services.auth import AuthService as KbAuth  # noqa: E402
@@ -94,6 +95,12 @@ async def entities(kb: httpx.AsyncClient, kind: str) -> list[dict]:
 def kanji(char: str, cs: str, en: str, tags: list[str] | None = None) -> dict:
     data = {"char": char, "meaning": {"cs": cs, "en": en}, "onyomi": ["オン"], "kunyomi": ["くん"]}
     return {"op": "create", "entity_type": "kanji", "data": {**data, **({"tags": tags} if tags else {})}}
+
+
+def texts(kind: str, target_id: str, lang: str, **fields) -> dict:
+    """A proposal for one entry's text in one language."""
+    data = {"target_type": kind, "target_id": target_id, "lang": lang, **fields}
+    return {"op": "create", "entity_type": "translation", "entity_id": translation_id(target_id, lang), "data": data}
 
 
 def word(kanji_char: str, tango: str, cs: str, en: str, labels: list[str] | None = None, tags: list[str] | None = None) -> dict:
@@ -396,9 +403,66 @@ async def main() -> None:
         assert "ちょっと" not in {item["surface"] for entry in deck["entries"] for item in entry["vocab"]}
         ok("an anchored kana word arrives under its anchor, in its lesson; an unanchored one does not")
 
+        # ------------------------------------------ every language's texts --
+        print("\n--- names, notes, examples and coverage per language ---")
+        kb_words = {item["data"]["tango"]: item for item in await entities(kb, "vocab")}
+        kb_kanji = {item["data"]["char"]: item for item in await entities(kb, "kanji")}
+        course_now = (await entities(kb, "collection"))[0]
+        san_kb = kb_words["三<さん>"]
+        await propose_and_merge(
+            kb,
+            reviewer,
+            [
+                {"op": "update", "entity_type": "vocab", "entity_id": san_kb["id"],
+                 "data": {**san_kb["data"], "notes": [{"label": "Pozn.", "text": "číslo"}],
+                          "examples": [{"text": "三<さん>まで。", "translation": "Do tří."}]}},
+            ],
+        )
+        await propose_and_merge(
+            kb,
+            reviewer,
+            [
+                texts("kanji", kb_kanji["三"]["id"], "hr", meaning="tri"),
+                texts("vocab", san_kb["id"], "hr", meaning="tri", notes=[{"label": "Bilj.", "text": "broj"}],
+                      examples=[{"text": "三<さん>まで。", "translation": "Do tri."}]),
+                texts("collection", course_now["id"], "hr", name="Tečaj", lessons=[{"key": "1", "name": "Prva"}]),
+            ],
+        )
+        assert (await kb.post("/releases", json={"tag": "t2c"}, headers=admin)).status_code == 201
+        summary = await sync()
+        assert summary.error is None, summary
+        response = await api.get(f"/decks/{slug}")
+        deck = response.json()
+        words = {item["tango_raw"]: item for entry in deck["entries"] for item in entry["vocab"]}
+        assert deck["titles"] == {"cs": course_now["data"]["name"], "hr": "Tečaj"}, deck["titles"]
+        assert [row["language"] for row in deck["coverage"]] == ["cs", "en", "hr"], deck["coverage"]
+        coverage = {row["language"]: row["percent"] for row in deck["coverage"]}
+        assert coverage["cs"] == coverage["en"] == 100.0 and 0 < coverage["hr"] < 100, coverage
+        assert [lesson["names"] for lesson in deck["lessons"]] == [{"cs": "Lekce 1", "hr": "Prva"}, {"cs": "Lekce 2"}]
+        san = words["三<さん>"]
+        assert {lang: notes[0]["text"] for lang, notes in san["notes"].items()} == {"cs": "číslo", "hr": "broj"}, san["notes"]
+        [example] = san["examples"]
+        assert example["translations"] == {"cs": "Do tří.", "hr": "Do tri."} and example["segments"][0]["ruby"] == "さん"
+        listed = next(item for item in (await api.get("/decks")).json()["decks"] if item["id"] == slug)
+        assert listed["coverage"] == deck["coverage"] and listed["titles"] == deck["titles"]
+        ok("names, notes, examples and coverage arrive in every language that has them")
+
+        # What the migration that added them does: forget the revision, so the
+        # same release is fetched again and fills the courses in place.
+        async with session_scope() as session:
+            library_deck = await session.scalar(select(models.Deck).where(models.Deck.kb_collection_id == course_id))
+            library_deck.kb_revision_id = None
+            library_deck.titles, library_deck.coverage = {}, []
+        summary = await sync()
+        result = summary.courses[0]
+        assert (result["words_added"], result["words_removed"]) == (0, 0), result
+        refilled = (await api.get(f"/decks/{slug}")).json()
+        assert refilled == deck, "refilled in place, with the same word ids"
+        ok("a course whose revision was cleared is filled again, in place")
+
         # ------------------------------------ following the latest merge --
         print("\n--- following the latest merge, without a release ---")
-        # Nothing merged since t2b: built from the latest data, the course is
+        # Nothing merged since t2c: built from the latest data, the course is
         # exactly what KanjiBase's app.json serves.
         async with latest_client() as client:
             built_catalog = await client.catalog()
@@ -406,7 +470,7 @@ async def main() -> None:
         served_catalog = (await kb.get("/catalog")).json()
         served = (await kb.get(f"/catalog/collections/{course_id}/app.json")).json()
         assert json.loads(json.dumps(built)) == served, "the course built from /export differs from app.json"
-        assert (built_catalog["release"], built_catalog["revision_id"]) == ("t2b", served_catalog["revision_id"]), built_catalog
+        assert (built_catalog["release"], built_catalog["revision_id"]) == ("t2c", served_catalog["revision_id"]), built_catalog
         assert [c["id"] for c in built_catalog["collections"]] == [c["id"] for c in served_catalog["collections"]]
         ok("built from KanjiBase's latest data, the course equals its app.json")
 

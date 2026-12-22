@@ -19,6 +19,7 @@ from kanjibase.api.deps import (
 )
 from kanjibase.core.errors import InvalidData, NotFound
 from kanjibase.db.models import JobStatus
+from kanjibase.domain.coverage import coverage_percent
 from kanjibase.domain.documents import CONTENT_TYPES, EntityType
 from kanjibase.domain.translations import TRANSLATION
 from kanjibase.external.reference import ATTRIBUTION
@@ -26,7 +27,7 @@ from kanjibase.generators.json_deck import app_library_document, deck_document
 from kanjibase.generators.material import Format, GenerateOptions, Selection, build_material
 from kanjibase.services.generation import EXTENSIONS, GenerationService, job_out, run_job, state_for
 from kanjibase.services.limits import BuildBudget, pack_kanji_limit
-from kanjibase.services.publishing import coverage_percent, downloads_of, ordering_language
+from kanjibase.services.publishing import downloads_of, ordering_language
 from kanjibase.services.storage import LocalStorage
 
 router = APIRouter(tags=["generate"])
@@ -271,7 +272,7 @@ async def app_library(collection_id: str, request: Request, content: ContentRepo
 
     The integration point the mobile backend syncs from (see
     ``app/services/library_sync.py`` there). Carries stable ids, every
-    language's meaning, lessons and word importance levels, and an ETag per
+    language's texts and coverage, lessons and word importance levels, and an ETag per
     revision so an unchanged course costs a 304. Like ``/catalog``, it serves
     the latest release, or the latest data while nothing has been released yet
     (``release`` is then ``null``, and the app may choose to wait).
@@ -279,7 +280,7 @@ async def app_library(collection_id: str, request: Request, content: ContentRepo
     releases = await content.releases()
     if not await content.head_revision():
         raise NotFound("There is no data yet.")
-    state, revision = await state_for(content, releases[0].revision_id if releases else None)
+    revision = releases[0].revision_id if releases else (await content.head_revision()).id
     etag = f'W/"kb-{revision}"'
     headers = {"ETag": etag, "Cache-Control": "no-cache"}
     if etag in {part.strip() for part in (request.headers.get("if-none-match") or "").split(",")}:
@@ -288,6 +289,8 @@ async def app_library(collection_id: str, request: Request, content: ContentRepo
     key = (collection_id, revision)
     document = _APP_DOCUMENTS.get(key)
     if document is None:
+        # The primary language first, so an unknown course is refused after one load.
+        state, _ = await state_for(content, revision)
         collection = state.get(collection_id)
         if collection is None or collection.type is not EntityType.collection or not collection.data.get("published", True):
             raise NotFound("Collection not found.")
@@ -300,7 +303,18 @@ async def app_library(collection_id: str, request: Request, content: ContentRepo
             material = build_material(state, options, every_language=True)
         except ValueError as exc:
             raise NotFound(str(exc)) from exc
-        document = app_library_document(material, collection, release=releases[0].tag if releases else None, revision_id=revision)
+        states = {
+            lang: state if lang == content.primary else (await state_for(content, revision, lang))[0]
+            for lang in content.languages
+        }
+        document = app_library_document(
+            material,
+            collection,
+            states=states,
+            primary=content.primary,
+            release=releases[0].tag if releases else None,
+            revision_id=revision,
+        )
         if len(_APP_DOCUMENTS) >= _APP_DOCUMENTS_MAX:
             _APP_DOCUMENTS.pop(next(iter(_APP_DOCUMENTS)))
         _APP_DOCUMENTS[key] = document

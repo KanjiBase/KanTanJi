@@ -3,8 +3,8 @@
 KanjiBase (``backend/kanjibase``, mounted at ``/db`` by ``server.py``) is
 where the kanji and vocabulary are edited, reviewed and released. This
 service mirrors each of its published courses into one library deck here,
-with the course's lessons as sections, every language's meaning, and each
-word's importance level:
+with the course's lessons as sections, every language's texts (meanings,
+names, notes, examples) and coverage, and each word's importance level:
 
 1. Read ``/catalog``: which courses are published, and the current release.
 2. For each course whose release changed, fetch its app document

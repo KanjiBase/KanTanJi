@@ -49,6 +49,7 @@ from kanjibase.core.config import Settings
 from kanjibase.core.errors import Conflict, InvalidData
 from kanjibase.db.models import JobStatus, Publication
 from kanjibase.db.session import session_scope
+from kanjibase.domain.coverage import coverage_percent
 from kanjibase.domain.slugs import DOWNLOAD_FORMATS, collection_slugs, unique_lessons
 from kanjibase.domain.state import ContentState, Item
 from kanjibase.generators.material import Material, Selection, build_material
@@ -113,21 +114,6 @@ class Target:
 
 def _visible(collection: Item) -> list[dict[str, Any]]:
     return [lesson for lesson in unique_lessons(collection.data.get("lessons", [])) if not lesson.get("hidden")]
-
-
-def coverage_percent(state: ContentState, lessons: list[dict[str, Any]], language: str) -> float:
-    """Share of the kanji and words in these lessons that have a meaning in ``language``.
-
-    The same entries the Translations page counts, so its number is the one that
-    decides publishing.
-    """
-    chars = {char for lesson in lessons for char in lesson.get("kanji", [])}
-    entries = [state.kanji_by_char[char] for char in chars if char in state.kanji_by_char]
-    entries += [word for char in chars for word in state.vocab_by_kanji.get(char, [])]
-    if not entries:
-        return 0.0
-    translated = sum(1 for entry in entries if (entry.data.get("meaning") or {}).get(language))
-    return round(100 * translated / len(entries), 1)
 
 
 def _unpublished_reason(collection: Item, lessons: list[dict[str, Any]], percent: float, threshold: float) -> str | None:

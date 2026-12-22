@@ -4,7 +4,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from app.models.deck import Deck, DeckMeta, KanjiEntry, Lesson
+from app.models.deck import Deck, DeckMeta, KanjiEntry, LanguageCoverage, Lesson
 
 
 class DeckSummary(BaseModel):
@@ -32,6 +32,10 @@ class DeckSummary(BaseModel):
     #: Course decks synced from KanjiBase: lesson count and release tag.
     lesson_count: int = 0
     release: str | None = None
+    #: Courses: the name per language (``title`` is the primary language's), and
+    #: how much of the course has a meaning in each of KanjiBase's languages.
+    titles: dict[str, str] = {}
+    coverage: list[LanguageCoverage] = []
 
     @classmethod
     def from_meta(cls, meta: DeckMeta) -> "DeckSummary":

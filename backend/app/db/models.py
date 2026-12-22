@@ -141,6 +141,10 @@ class Kanji(Base):
     #: KanjiBase's tags on the kanji (``jlpt:N5``, ``wk:1``, free tags), from
     #: the library sync. Empty for kanji KanjiBase does not have.
     tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
+    #: KanjiBase's notes per language: ``{"cs": [{"label", "text", "format", "significance"}]}``.
+    notes: Mapped[dict[str, list[dict]]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
 
 
 #: The decks a custom deck draws from, in the order its builder lists them.
@@ -249,6 +253,16 @@ class Deck(Base, TimestampMixin):
     #: The KanjiBase release and revision the content was last synced from.
     kb_release: Mapped[str | None] = mapped_column(String(64))
     kb_revision_id: Mapped[int | None] = mapped_column(Integer)
+    #: The course's name per language, where it has one; ``title`` is the primary's.
+    titles: Mapped[dict[str, str]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
+    #: ``[{"language": "hr", "percent": 62.0}, ...]``: how much of the course has a
+    #: meaning in each of KanjiBase's languages, in KanjiBase's order. Also the
+    #: list of languages meanings can be shown in.
+    coverage: Mapped[list[dict]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
     #: Set when the course disappears from KanjiBase's catalogue. The deck is
     #: hidden from the list but kept, so custom decks built from it, homework
     #: and the history that points at its words still resolve.
@@ -294,6 +308,10 @@ class DeckLesson(Base):
     #: a personal deck); what homework stores.
     key: Mapped[str] = mapped_column(String(64), nullable=False)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
+    #: A course's lesson: its name per language, where it has one.
+    names: Mapped[dict[str, str]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
     deck: Mapped[Deck] = relationship(back_populates="lessons")
@@ -382,6 +400,14 @@ class VocabItem(Base):
         JSONB, nullable=False, default=dict, server_default="{}"
     )
     labels: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
+    #: KanjiBase's notes per language, as ``Kanji.notes``.
+    notes: Mapped[dict[str, list[dict]]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
+    #: ``[{"text": sentence with furigana markup, "translations": {"cs": ...}}]``.
+    examples: Mapped[list[dict]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
     #: KanjiBase's importance level within its course: 0 = every kanji in it is
     #: already taught, 1 = one comes later in the lesson, 2 = in a later lesson
     #: or not in the course. 0 for decks from other sources.
@@ -647,6 +673,9 @@ class Assignment(Base, TimestampMixin):
     #: the highest word importance level in play (null = every word).
     lesson_keys: Mapped[list[str] | None] = mapped_column(JSONB)
     max_level: Mapped[int | None] = mapped_column(SmallInteger)
+    #: The language the teacher set the meanings in; the student may switch.
+    #: Null: each student's own setting.
+    meaning_language: Mapped[str | None] = mapped_column(String(16))
     #: Only words with one of these tags (null = any word).
     labels: Mapped[list[str] | None] = mapped_column(JSONB)
     #: Fraction of the available points needed to pass, 0..1.

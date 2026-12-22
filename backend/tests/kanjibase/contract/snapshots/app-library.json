@@ -2,9 +2,27 @@
   "document": {
     "collection": {
       "description": "",
+      "descriptions": {},
       "id": "<collection:Japonský kurz>",
-      "name": "Japonský kurz"
+      "name": "Japonský kurz",
+      "names": {
+        "cs": "Japonský kurz"
+      }
     },
+    "coverage": [
+      {
+        "language": "cs",
+        "percent": 100.0
+      },
+      {
+        "language": "en",
+        "percent": 0.0
+      },
+      {
+        "language": "hr",
+        "percent": 0.0
+      }
+    ],
     "kanji": [
       {
         "char": "一",
@@ -16,28 +34,33 @@
         "meaning": {
           "cs": "jedna"
         },
+        "notes": {},
         "onyomi": [
           "イチ"
         ],
         "tags": [],
         "words": [
           {
+            "examples": [],
             "id": "<vocab:一>",
             "labels": [],
             "level": 0,
             "meaning": {
               "cs": "jedna"
             },
+            "notes": {},
             "tags": [],
             "tango": "一<いち>"
           },
           {
+            "examples": [],
             "id": "<vocab:一つ>",
             "labels": [],
             "level": 0,
             "meaning": {
               "cs": "jeden kus"
             },
+            "notes": {},
             "tags": [],
             "tango": "一<ひと>つ"
           }
@@ -53,28 +76,33 @@
         "meaning": {
           "cs": "dva"
         },
+        "notes": {},
         "onyomi": [
           "ニ"
         ],
         "tags": [],
         "words": [
           {
+            "examples": [],
             "id": "<vocab:一二>",
             "labels": [],
             "level": 0,
             "meaning": {
               "cs": "dvanáct"
             },
+            "notes": {},
             "tags": [],
             "tango": "一<いち>二<に>"
           },
           {
+            "examples": [],
             "id": "<vocab:二つ>",
             "labels": [],
             "level": 0,
             "meaning": {
               "cs": "dva kusy"
             },
+            "notes": {},
             "tags": [],
             "tango": "二<ふた>つ"
           }
@@ -90,18 +118,21 @@
         "meaning": {
           "cs": "tři"
         },
+        "notes": {},
         "onyomi": [
           "サン"
         ],
         "tags": [],
         "words": [
           {
+            "examples": [],
             "id": "<vocab:三>",
             "labels": [],
             "level": 0,
             "meaning": {
               "cs": "tři"
             },
+            "notes": {},
             "tags": [],
             "tango": "三<さん>"
           }
@@ -116,6 +147,9 @@
         ],
         "key": "1",
         "name": "Lekce 1",
+        "names": {
+          "cs": "Lekce 1"
+        },
         "order": 1
       },
       {
@@ -124,9 +158,13 @@
         ],
         "key": "2",
         "name": "Lekce 2",
+        "names": {
+          "cs": "Lekce 2"
+        },
         "order": 2
       }
     ],
+    "primary_language": "cs",
     "release": "2026.12",
     "revision_id": 1
   },

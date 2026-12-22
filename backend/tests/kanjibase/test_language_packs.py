@@ -6,13 +6,14 @@ from __future__ import annotations
 import json
 
 import pytest
-from conftest import ANON, DATA_DIR
+from conftest import ANON, DATA_DIR, kanji_doc, seed, vocab_doc
 from test_generators import _course_via_api
 from test_translation_workflow import _text
 
 from kanjibase.core.config import Settings
-from kanjibase.domain.documents import EntityType
+from kanjibase.domain.documents import EntityType, validate_document
 from kanjibase.domain.state import ContentState, Item
+from kanjibase.domain.translations import exported_in_language
 from kanjibase.external.reference import load_radicals
 from kanjibase.generators import json_deck, kanji_page, sheet
 from kanjibase.generators.material import Format, GenerateOptions, Selection, build_material
@@ -130,3 +131,98 @@ async def test_a_pack_in_croatian_through_the_api(client, reviewer_headers):
     unknown = {**body, "options": {**body["options"], "language": "de"}}
     assert (await client.post("/generate/preview", json=unknown)).status_code == 422
     assert (await client.post("/generate", json=unknown)).status_code == 422
+
+
+async def test_the_app_document_carries_every_languages_texts(client, reviewer_headers):
+    """Names, notes, examples and coverage per language; nothing borrowed."""
+    await seed(
+        client,
+        reviewer_headers,
+        [
+            {"op": "create", "entity_type": "kanji", "data": kanji_doc(notes=[{"label": "Pozn.", "text": "číslo"}])},
+            {"op": "create", "entity_type": "kanji", "data": kanji_doc("二", "dva")},
+            {
+                "op": "create",
+                "entity_type": "vocab",
+                "data": vocab_doc(
+                    examples=[{"text": "一<ひと>つ。", "translation": "Jeden kus."}, {"text": "一<いち>。", "translation": ""}],
+                    notes=[{"label": "", "text": "první"}],
+                ),
+            },
+            {
+                "op": "create",
+                "entity_type": "collection",
+                "data": {
+                    "name": "Kurz",
+                    "description": "Popis",
+                    "lessons": [
+                        {"key": "2", "name": "Druhá", "order": 2, "kanji": ["二"]},
+                        {"key": "x", "name": "Skrytá", "order": 0, "kanji": ["三"], "hidden": True},
+                        {"key": "1", "name": "První", "order": 1, "kanji": ["一"]},
+                    ],
+                },
+            },
+        ],
+    )
+    ids = {
+        kind: (await client.get("/entities", params={"type": kind})).json()["items"]
+        for kind in ("kanji", "vocab", "collection")
+    }
+    one = next(k["id"] for k in ids["kanji"] if k["data"]["char"] == "一")
+    [word], [course] = ids["vocab"], ids["collection"]
+
+    def hr(target: str, kind: str, **texts) -> dict:
+        return _text("create", {"target_type": kind, "target_id": target, "lang": "hr", **texts})
+
+    await seed(
+        client,
+        reviewer_headers,
+        [
+            hr(one, "kanji", meaning="jedan", notes=[{"label": "Bilj.", "text": "broj"}]),
+            hr(word["id"], "vocab", meaning="jedan", examples=[{"text": "一<ひと>つ。", "translation": "Jedna stvar."}]),
+            hr(course["id"], "collection", name="Tečaj", lessons=[{"key": "1", "name": "Prva"}]),
+        ],
+    )
+
+    doc = (await client.get(f"/catalog/collections/{course['id']}/app.json")).json()
+    assert doc["primary_language"] == "cs"
+    # 一, 二 and one word; the hidden lesson's kanji does not count.
+    assert doc["coverage"] == [
+        {"language": "cs", "percent": 100.0},
+        {"language": "en", "percent": 0.0},
+        {"language": "hr", "percent": 66.7},
+    ]
+    assert doc["collection"]["name"] == "Kurz" and doc["collection"]["names"] == {"cs": "Kurz", "hr": "Tečaj"}
+    assert doc["collection"]["descriptions"] == {"cs": "Popis"}
+    assert [(lesson["key"], lesson["names"]) for lesson in doc["lessons"]] == [
+        ("1", {"cs": "První", "hr": "Prva"}),
+        ("2", {"cs": "Druhá"}),
+    ]
+    first, second = doc["kanji"]
+    assert {lang: [n["text"] for n in notes] for lang, notes in first["notes"].items()} == {"cs": ["číslo"], "hr": ["broj"]}
+    assert second["notes"] == {}
+    [synced] = first["words"]
+    assert {lang: [n["text"] for n in notes] for lang, notes in synced["notes"].items()} == {"cs": ["první"]}
+    assert synced["examples"] == [
+        {"text": "一<ひと>つ。", "translations": {"cs": "Jeden kus.", "hr": "Jedna stvar."}},
+        {"text": "一<いち>。", "translations": {}},
+    ]
+
+
+def test_an_exported_entry_reads_in_any_language():
+    languages = ["cs", "en", "hr"]
+    exported = vocab_doc(
+        meaning="jedna", notes=[{"label": "", "text": "číslo"}], examples=[{"text": "一つ。", "translation": "Jeden kus."}]
+    )
+    exported = validate_document(EntityType.vocab, exported)
+    hr = {"target_type": "vocab", "target_id": "w", "lang": "hr", "meaning": "jedan", "notes": [{"label": "", "text": "broj"}]}
+
+    def read(lang: str, translations: dict) -> dict:
+        return exported_in_language(EntityType.vocab, exported, translations, lang, "cs", languages)
+
+    assert read("cs", {"hr": hr})["meaning"] == {"cs": "jedna", "hr": "jedan"}
+    assert read("hr", {"hr": hr})["notes"][0]["text"] == "broj"
+    assert read("hr", {"hr": hr})["examples"][0]["translation"] == ""
+    # Not split yet: no translation rows in the dump, the entry's own text is all there is.
+    assert read("cs", {}) == exported
+    assert read("hr", {})["notes"][0]["text"] == ""

@@ -21,6 +21,31 @@ class RubySegment(BaseModel):
     ruby: str | None = None
 
 
+class Note(BaseModel):
+    """A KanjiBase note on a word or kanji, in one language."""
+
+    label: str = ""
+    text: str
+    format: str = "plain"
+    significance: int = 0
+
+
+class Example(BaseModel):
+    """An example sentence, with its translation in the languages that have one."""
+
+    #: Furigana markup, like ``tango_raw``.
+    text: str
+    segments: list[RubySegment] = []
+    translations: dict[str, str] = {}
+
+
+class LanguageCoverage(BaseModel):
+    """How much of a course has a meaning in one language, in percent."""
+
+    language: str
+    percent: float
+
+
 class VocabItem(BaseModel):
     id: str = Field(description="Public id of the vocabulary row (a UUID).")
     deck_id: str = Field(description="Public id of the deck this word is stored in.")
@@ -59,6 +84,9 @@ class VocabItem(BaseModel):
         ),
     )
 
+    notes: dict[str, list[Note]] = Field(default_factory=dict, description="KanjiBase's notes, per language.")
+    examples: list[Example] = []
+
     def meaning_in(self, language: str | None) -> str:
         """The meaning in ``language``, falling back to the primary one."""
         return (self.meanings.get(language) if language else None) or self.imi
@@ -75,6 +103,7 @@ class KanjiEntry(BaseModel):
     meanings: dict[str, str] = {}
     #: KanjiBase's tags on the kanji itself (``jlpt:N5``, ``wk:1``, free tags).
     tags: list[str] = []
+    notes: dict[str, list[Note]] = {}
     #: Key of the lesson that teaches it, in a deck with lessons.
     lesson: str | None = None
     vocab: list[VocabItem] = []
@@ -89,6 +118,8 @@ class Lesson(BaseModel):
 
     key: str
     name: str
+    #: A course's lesson: its name per language, where it has one.
+    names: dict[str, str] = {}
     kanji: list[str] = []
 
 
@@ -118,6 +149,9 @@ class DeckMeta(BaseModel):
     #: tag for courses synced from KanjiBase.
     lesson_count: int = 0
     release: str | None = None
+    #: Courses: the name per language, and how complete each language is.
+    titles: dict[str, str] = {}
+    coverage: list[LanguageCoverage] = []
 
     @property
     def can_edit(self) -> bool:
@@ -143,6 +177,8 @@ class Deck(BaseModel):
     source_deck_id: str | None = None
     lessons: list[Lesson] = []
     release: str | None = None
+    titles: dict[str, str] = {}
+    coverage: list[LanguageCoverage] = []
 
     @property
     def vocab(self) -> list[VocabItem]:
@@ -188,4 +224,6 @@ class Deck(BaseModel):
             source_deck_id=self.source_deck_id,
             lesson_count=len(self.lessons),
             release=self.release,
+            titles=self.titles,
+            coverage=self.coverage,
         )

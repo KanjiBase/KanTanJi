@@ -320,6 +320,22 @@ def in_language(
     return join(entity_type, stored, translations, lang, languages)
 
 
+def exported_in_language(
+    entity_type: EntityType,
+    exported: dict[str, Any],
+    translations: dict[str, dict[str, Any]],
+    lang: str,
+    primary: str,
+    languages: list[str],
+) -> dict[str, Any]:
+    """:func:`in_language` for an entry of the ``/export`` dump, which holds the
+    composed document, given its translations from the same dump. An entry not
+    split yet has none there; its own text is used."""
+    base, own = split(entity_type, exported, "entry", {}, primary)
+    texts = {language: doc for language, doc in own.items() if doc is not None}
+    return join(entity_type, base, {**texts, **translations}, lang, languages)
+
+
 # -- gaps ----------------------------------------------------------------------
 @dataclass
 class LanguageGaps:

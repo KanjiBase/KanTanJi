@@ -54,10 +54,6 @@ class CourseResult:
     notes: list[str] = field(default_factory=list)
 
 
-def _meaning(meanings: dict[str, str], primary: str) -> str:
-    return meanings.get(primary) or next((value for value in meanings.values() if value), "")
-
-
 class LibraryRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -99,6 +95,8 @@ class LibraryRepository:
             await self._session.flush()
             result.created = True
         deck.title = collection["name"]
+        deck.titles = dict(collection.get("names", {}))
+        deck.coverage = list(document.get("coverage", []))
         deck.kb_release = document.get("release")
         deck.kb_revision_id = document.get("revision_id")
         deck.archived_at = None
@@ -132,6 +130,7 @@ class LibraryRepository:
                 self._session.add(row)
                 existing[key] = row
             row.name = lesson.get("name") or key
+            row.names = dict(lesson.get("names", {}))
             row.position = position
         await self._session.flush()
         gone = [row.id for key, row in existing.items() if key not in wanted]
@@ -161,6 +160,7 @@ class LibraryRepository:
             row.onyomi = list(entry.get("onyomi", []))
             row.meanings = dict(entry.get("meaning", {}))
             row.tags = list(entry.get("tags", []))
+            row.notes = dict(entry.get("notes", {}))
         await self._session.flush()
         return rows
 
@@ -242,12 +242,14 @@ class LibraryRepository:
                     "surface": surface_of(segments),
                     "reading": reading_of(segments),
                     "segments": [segment.model_dump() for segment in segments],
-                    "imi": _meaning(meanings, primary_language),
+                    "imi": meanings.get(primary_language, ""),
                     "meanings": meanings,
                     # One list of tags in the app: KanjiBase's grammar labels,
                     # then its source and free tags (genki:L03, jlpt:N5, …).
                     "labels": list(dict.fromkeys([*word.get("labels", []), *word.get("tags", [])])),
                     "level": int(word.get("level", 0)),
+                    "notes": dict(word.get("notes", {})),
+                    "examples": list(word.get("examples", [])),
                     "kb_entity_id": word["id"],
                 }
                 row = existing.get(row_id)
