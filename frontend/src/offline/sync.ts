@@ -3,11 +3,13 @@ import { ApiError, apiRequest } from '../api/client';
 import { fetchDeck, listDecks } from '../api/decks';
 import { fetchGarden, fetchShop, listChests } from '../api/garden';
 import { refreshMyStats } from '../api/stats';
-import { listAssignments, listAvailableTests } from '../api/teaching';
+import { listAssignments, listAvailableTests, listClassrooms } from '../api/teaching';
 import type { GardenState } from '../types';
 import { GARDEN_KEY, pruneDecks, pruneMyStats } from './cache';
 import { localStore } from './db';
-import { acknowledge, pending, type OutboxOp } from './outbox';
+import { focusedClass } from '../lib/focus';
+import { acknowledge, isWork, pending, type OutboxOp } from './outbox';
+import { pullPreferences, readPreference } from './preferences';
 import * as storage from './storage';
 
 /**
@@ -23,8 +25,10 @@ import * as storage from './storage';
  * **Pull** refreshes the snapshots: the deck list, every deck in it (each with
  * `If-None-Match`, so unchanged decks cost an empty 304), the garden and shop,
  * the kinds of chest and the card collection (also with `If-None-Match`), the
- * homework and test lists, and *My progress* for every period. Decks that left
- * the list are deleted, with the progress views saved for them.
+ * classes, the homework and test lists, what the account chose on its other
+ * devices, and *My progress* for every period, for all study and for the class
+ * being studied for. Decks that left the list are deleted, with the progress
+ * views saved for them.
  *
  * Push always runs before pull, so the garden that comes back already includes
  * what was just handed in.
@@ -38,6 +42,8 @@ export type SyncNotice = { opId: string; kind: string; reason: string };
 
 export type SyncReport = {
   pushed: number;
+  /** Whether anything but preferences was among them. */
+  pushedWork: boolean;
   rejected: SyncNotice[];
   pulled: boolean;
   /** Bamboo the server actually paid for synced practice. */
@@ -108,7 +114,9 @@ async function push(report: SyncReport): Promise<void> {
     // The garden in the response already reflects every applied entry, so it
     // replaces the local copy in the same step the entries leave the queue.
     await storage.write(GARDEN_KEY, response.garden);
-    await acknowledge(queue.map((op) => op.op_id).filter((id) => answered.has(id)));
+    const settled = queue.filter((op) => answered.has(op.op_id));
+    await acknowledge(settled);
+    report.pushedWork ||= settled.some(isWork);
     report.pushed += answered.size;
 
     // Nothing acknowledged would loop forever on the same batch.
@@ -116,7 +124,7 @@ async function push(report: SyncReport): Promise<void> {
   }
 }
 
-async function pull(signedIn: boolean, isStudent: boolean): Promise<void> {
+async function pull(userId: string | null, isStudent: boolean): Promise<void> {
   const decks = await listDecks();
   for (const deck of decks) {
     try {
@@ -129,7 +137,10 @@ async function pull(signedIn: boolean, isStudent: boolean): Promise<void> {
   const deckIds = new Set(decks.map((deck) => deck.id));
   await pruneDecks(deckIds);
 
-  if (!signedIn) return;
+  if (!userId) return;
+  // Which class's progress to save depends on both.
+  const [classrooms] = await Promise.all([listClassrooms(), pullPreferences()]);
+  const focused = focusedClass(classrooms, await readPreference('focus', userId));
   await Promise.all([
     fetchGarden(),
     fetchShop(),
@@ -140,9 +151,9 @@ async function pull(signedIn: boolean, isStudent: boolean): Promise<void> {
     listAssignments(),
     isStudent ? listAvailableTests() : Promise.resolve([]),
     // After the push above, so it already counts the practice just handed in.
-    refreshMyStats(),
+    refreshMyStats(focused?.id ?? null),
   ]);
-  await pruneMyStats(deckIds);
+  await pruneMyStats(deckIds, new Set(classrooms.map((room) => room.id)));
 }
 
 let running: Promise<SyncReport> | null = null;
@@ -155,7 +166,8 @@ let running: Promise<SyncReport> | null = null;
  */
 export function runSync(options: {
   pull: boolean;
-  signedIn: boolean;
+  /** Null for a guest, who has nothing to hand in. */
+  userId: string | null;
   isStudent: boolean;
 }): Promise<SyncReport> {
   if (running) return running;
@@ -163,6 +175,7 @@ export function runSync(options: {
   const work = async (): Promise<SyncReport> => {
     const report: SyncReport = {
       pushed: 0,
+      pushedWork: false,
       rejected: [],
       pulled: false,
       bambooAwarded: 0,
@@ -170,9 +183,9 @@ export function runSync(options: {
       chestsGiven: {},
     };
     try {
-      if (options.signedIn) await push(report);
+      if (options.userId) await push(report);
       if (options.pull) {
-        await pull(options.signedIn, options.isStudent);
+        await pull(options.userId, options.isStudent);
         report.pulled = true;
       }
       await (await localStore()).setMeta(LAST_SYNC_KEY, Date.now());

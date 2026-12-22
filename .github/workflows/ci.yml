@@ -105,3 +105,4 @@ jobs:
       - run: npm run typecheck
       - run: npm run check:grading
       - run: npm run check:exercises
+      - run: npm run check:focus

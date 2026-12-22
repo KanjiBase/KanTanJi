@@ -411,6 +411,17 @@ export type ClassroomMember = {
   joined_at: string;
 };
 
+/** A deck a class studies, and the lessons of it that it covers. */
+export type ClassStudy = {
+  deck_id: string;
+  title: string;
+  titles?: Record<string, string>;
+  /** Null: the whole deck. May name a lesson the deck no longer has. */
+  lesson_keys: string[] | null;
+  /** False for a course that has left the catalogue. */
+  available: boolean;
+};
+
 export type Classroom = {
   id: string;
   name: string;
@@ -424,12 +435,15 @@ export type Classroom = {
   meaning_language?: string | null;
   member_count: number;
   assignment_count: number;
+  /** What it studies, in the teacher's order. */
+  studies: ClassStudy[];
+  /** The decks shared with it. */
+  deck_ids: string[];
   created_at: string;
 };
 
 export type ClassroomDetail = Classroom & {
   members: ClassroomMember[];
-  deck_ids: string[];
 };
 
 export type TestOption = {
@@ -895,6 +909,9 @@ export type StatsReport = {
     deck_id: string | null;
     deck_title: string | null;
     deck_titles?: Record<string, string>;
+    /** My progress for a class, and what the class studies (nothing yet = nothing is left out). */
+    classroom_id?: string | null;
+    studies?: ClassStudy[];
   };
   thresholds: StatsThresholds;
   totals: StatsTotals;

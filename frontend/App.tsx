@@ -6,6 +6,7 @@ import AppHeader from './src/components/AppHeader';
 import AppSidebar from './src/components/AppSidebar';
 import OfflineBanner from './src/components/OfflineBanner';
 import { AuthProvider } from './src/context/AuthContext';
+import { FocusProvider } from './src/context/FocusContext';
 import { GardenProvider } from './src/context/GardenContext';
 import { NetworkProvider, useNetwork } from './src/context/NetworkContext';
 import { SyncProvider } from './src/context/SyncContext';
@@ -69,9 +70,11 @@ export default function App() {
                 is; the garden replays the sync queue, so it sits inside. */}
             <SyncProvider>
               <GardenProvider>
-                <NavigationProvider>
-                  <AppShell />
-                </NavigationProvider>
+                <FocusProvider>
+                  <NavigationProvider>
+                    <AppShell />
+                  </NavigationProvider>
+                </FocusProvider>
               </GardenProvider>
             </SyncProvider>
           </AuthProvider>

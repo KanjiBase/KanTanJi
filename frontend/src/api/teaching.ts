@@ -1,4 +1,4 @@
-import { HOMEWORK_KEY, TESTS_KEY } from '../offline/cache';
+import { CLASSES_KEY, HOMEWORK_KEY, TESTS_KEY } from '../offline/cache';
 import { cached } from '../offline/cached';
 import type {
   AcceptedAnswer,
@@ -17,9 +17,12 @@ import type {
 import { apiRequest } from './client';
 
 // --- classrooms ------------------------------------------------------------
-export async function listClassrooms(signal?: AbortSignal): Promise<Classroom[]> {
-  const response = await apiRequest<{ classrooms: Classroom[] }>('/classrooms', { signal });
-  return response.classrooms;
+/** Classes you teach, or are in; kept on the device, so there offline too. */
+export function listClassrooms(signal?: AbortSignal): Promise<Classroom[]> {
+  return cached(CLASSES_KEY, async () => {
+    const response = await apiRequest<{ classrooms: Classroom[] }>('/classrooms', { signal });
+    return response.classrooms;
+  });
 }
 
 export function fetchClassroom(id: string, signal?: AbortSignal): Promise<ClassroomDetail> {
@@ -52,6 +55,17 @@ export function updateClassroom(id: string, patch: ClassroomPatch): Promise<Clas
   return apiRequest<Classroom>(`/classrooms/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: patch,
+  });
+}
+
+/** Replace what a class studies, in order; no `lesson_keys` = the whole deck. */
+export function setStudies(
+  id: string,
+  studies: { deck_id: string; lesson_keys: string[] | null }[],
+): Promise<Classroom> {
+  return apiRequest<Classroom>(`/classrooms/${encodeURIComponent(id)}/studies`, {
+    method: 'PUT',
+    body: { studies },
   });
 }
 

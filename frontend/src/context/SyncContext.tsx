@@ -12,7 +12,7 @@ import { AppState, Platform } from 'react-native';
 
 import { ApiError } from '../api/client';
 import { onStoreChange } from '../offline/db';
-import { pending, subscribe } from '../offline/outbox';
+import { isWork, pending, subscribe } from '../offline/outbox';
 import { lastSyncedAt as readLastSyncedAt, runSync, SyncAuthError, type SyncNotice, type SyncReport } from '../offline/sync';
 import { useAuth } from './AuthContext';
 import { useNetwork, type ConnectionKind } from './NetworkContext';
@@ -37,7 +37,7 @@ type SyncValue = {
   setPolicy: (policy: SyncPolicy) => void;
   status: SyncStatus;
   problem: SyncProblem;
-  /** Changes waiting to be handed in. */
+  /** Changes waiting to be handed in, preferences aside. */
   pendingCount: number;
   lastSyncedAt: number | null;
   /** Whether the current connection lets a sync start by itself. */
@@ -50,7 +50,8 @@ type SyncValue = {
   dismissChests: () => void;
   /**
    * Bumped whenever the local copies may have changed — after a sync, or when
-   * the queue changes — so screens showing them know to read them again.
+   * the queue changes — so screens showing them know to read them again. Not
+   * for preferences alone: remembering a filter must not reload the page.
    */
   version: number;
   /** Sync now, whatever the policy. Resolves with what happened, or null if it could not run. */
@@ -103,11 +104,12 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
   const autoAllowed = allowsAuto(policy, connection, isExpensive, isOnline);
   const signedIn = isAuthenticated;
+  const userId = user?.id ?? null;
   const isStudent = user?.role === 'student';
 
   // The latest values, for callbacks that outlive a render (timers, AppState).
-  const live = useRef({ autoAllowed, isOnline, signedIn, isStudent });
-  live.current = { autoAllowed, isOnline, signedIn, isStudent };
+  const live = useRef({ autoAllowed, isOnline, signedIn, userId, isStudent });
+  live.current = { autoAllowed, isOnline, signedIn, userId, isStudent };
 
   useEffect(() => {
     AsyncStorage.getItem(POLICY_KEY)
@@ -123,15 +125,15 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Pending count and "local data changed", from the queue and the active store.
-  const refreshCounts = useCallback(async () => {
-    setPendingCount((await pending()).length);
+  const refreshCounts = useCallback(async (quiet = false) => {
+    setPendingCount((await pending()).filter(isWork).length);
     setLastSyncedAt(await readLastSyncedAt());
-    setVersion((current) => current + 1);
+    if (!quiet) setVersion((current) => current + 1);
   }, []);
 
   useEffect(() => {
     void refreshCounts();
-    const offQueue = subscribe(() => void refreshCounts());
+    const offQueue = subscribe(({ quiet }) => void refreshCounts(quiet));
     const offStore = onStoreChange(() => void refreshCounts());
     return () => {
       offQueue();
@@ -141,11 +143,13 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
   const run = useCallback(
     async (pull: boolean): Promise<SyncReport | null> => {
-      const { isOnline: online, signedIn: authed, isStudent: student } = live.current;
+      const { isOnline: online, userId: account, isStudent: student } = live.current;
       if (!online) return null;
       setStatus('syncing');
+      let quiet = false;
       try {
-        const report = await runSync({ pull, signedIn: authed, isStudent: student });
+        const report = await runSync({ pull, userId: account, isStudent: student });
+        quiet = !report.pulled && !report.pushedWork;
         if (report.rejected.length > 0) setNotices((current) => [...current, ...report.rejected]);
         if (report.chestsAwarded > 0) setChestsEarned((current) => current + report.chestsAwarded);
         setProblem(null);
@@ -162,7 +166,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         setStatus('error');
         return null;
       } finally {
-        await refreshCounts();
+        await refreshCounts(quiet);
       }
     },
     [refreshCounts],
