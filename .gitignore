@@ -37,3 +37,4 @@ kb-backup-*.tgz
 .coverage
 .coverage.*
 htmlcov/
+frontend/test-results/

@@ -18,7 +18,7 @@ A Japanese vocabulary trainer with a reader, a deck builder and a garden to grow
 
 The top bar holds no page links. Navigation lives in a **hideable sidebar** — docked open on a
 desktop window, a drawer with a backdrop on a phone, where a swipe from left to right opens it and
-one back closes it — grouped into Learn / Create / Classroom / More so a teacher's ten entries stay
+one back closes it — grouped into Learn / Create / Classroom / More so a teacher's nine entries stay
 readable. Under *Go to* at the bottom are links out: the original KanTanJi materials and KanjiBase.
 
 Practice starts from the **Practise** page, which asks for two things before starting: *which
@@ -29,7 +29,7 @@ flagged *Not on this device yet*.
 
 `src/navigation/routes.ts` is the only file that knows the menu: labels live with the menu entries
 rather than on the routes, so "is it in the menu" and "what is it called" are one decision instead
-of two that can disagree. `quiz`, `classroom`, `builder` (New deck, opened from the Deck builder),
+of of two that can disagree. `quiz`, `builder` (New deck, opened from the Deck builder),
 the homework and test editors and `login` are simply absent from it, and `reader` is commented out
 for now.
 
@@ -91,13 +91,26 @@ Typed answers are aligned against the correct reading, so the exact characters y
 highlighted — and so are the ones you left out. You can type romaji (`ichinensei`) and it is
 transliterated to kana as you go, so no Japanese IME is needed.
 
-**The Practise page remembers your last choice, on this device only:** the exercise, the deck and
-where it came from, the kanji switch, and for each deck the lessons and tags you picked last (for
-the 40 decks used most recently). They are filled in the next time until you change them. The
-choice is kept per account, and once for the guest, in the device's storage
-(`@kantanji/practiceChoice/…`, see `src/lib/practiceChoice.ts`); nothing is sent to the server, so
-another device starts from the defaults. A remembered lesson or tag the deck no longer has is
-dropped, and a remembered deck that is gone falls back to the first deck that can be practised.
+**The Practise page remembers your last choice** (see *The class you are studying for*): the
+exercise, the deck and where it came from, the kanji switch, and for each deck the lessons and tags
+you picked last (for the 40 decks used most recently). A remembered lesson or tag the deck no longer
+has is dropped, and a remembered deck that is gone falls back to the first deck that can be
+practised.
+
+### The class you are studying for
+
+*Studying for*, at the top of Practise, My progress and Classes, chooses a class or **All my
+study**. It is one choice for all three, and is not shown to somebody without classes.
+
+- **Never chosen:** your class, if you have exactly one that is not archived; otherwise all your
+  study. Joining or creating a class turns to it. A choice you make always wins.
+- **Practise** then lists only that class's decks, what it studies first, and opens on the lessons
+  it covers: all of 1–5 if it covers 1–5, only 5 if it covers 5. Your own pick of lessons is kept
+  until the teacher changes them.
+- **My progress** counts what the class studies: all its decks, and only those lessons.
+- **Choices are kept for each class and for all your study**, and follow the account to its other
+  devices with the next sync; the newest change wins. A guest's stay on the device. The rules are in
+  `src/lib/focus.ts`, the storage in `src/offline/preferences.ts`.
 
 ### Reader
 
@@ -137,11 +150,19 @@ stored and a student's standing is their **best** one, so retaking can only help
 stamped at submission time rather than derived later, so moving a deadline afterwards does not
 retroactively change who was late.
 
-**The teacher's Homework page** has the same two tabs a student's has, **Homework** and **Tests**,
-with the same class and status filters:
+**The Classes page** holds everything to do with a class, for students and teachers alike: the class
+switch, what the class studies, and tabs for **Homework**, **Tests** and **Decks**, plus **Students**
+(with the join code) and **Progress** for its teacher. With *All my classes* chosen, Homework and
+Tests show those of every class, and a teacher's test templates. Old links to the homework and class
+pages open it.
+
+**What a class studies** is set by its teacher on the Decks tab: courses or the teacher's own decks,
+in order, each whole or limited to the lessons the class covers. Studying a deck of your own also
+shares it with the class, and no longer sharing it takes it out of the studies.
+
+For a teacher:
 - **Writing** either one is a page of its own, opened from the button in the header ("New homework"
-  or "New test"). Homework lives only here: a class page shows the class's code, shared decks and
-  students.
+  or "New test").
 - **A personal deck not shared with every chosen class** is caught on saving: students only see a
   personal deck shared with their class, so the editor names the classes that lack it and offers
   **Share and save** (shares it with them, then saves) or **Keep editing** (nothing saved).
@@ -191,17 +212,19 @@ question of a test. From those answers the app works out how someone is doing.
     same way (橋 ↔ 箸).
 - **A mistake counts only against the kanji it fell on**: 一年生 read いちねんしょう is a miss for 生,
   not for 一 or 年, because the furigana say which part of the reading belongs to which kanji.
-- **A teacher sees each class**, from its page:
+- **A teacher sees each class**, on the Progress tab of the Classes page:
   - **kanji to revisit**: those at least a third of the students who practised them are weak on;
   - the class's common mistakes and mix-ups;
   - accuracy per **lesson** once a course is chosen;
   - one row per student, flagging anyone who has not practised for a week, has low accuracy, or is
     getting worse. Each student opens to their full statistics.
-- **A test's question analysis** (Homework → Tests) shows how each question went and the wrong
+- **A test's question analysis** (Classes → Tests) shows how each question went and the wrong
   answers given most often.
-- **Filters:** 7, 30 or 90 days, a year, or all time, and optionally one deck's kanji.
+- **Filters:** 7, 30 or 90 days, a year, or all time, and optionally one deck's kanji. My progress can
+  also be limited to what one class studies.
 - **Offline, My progress shows what the last sync saved**, with its date. Every sync saves each
-  period across all decks; a view of one deck is saved when it is opened online. A class's, a
+  period across all decks and for the class being studied for; a view of one deck is saved when it is
+  opened online. A class's, a
   student's and a test's statistics need a connection.
 
 **Who sees what.** A teacher sees a student's results **from the day they joined the class**, and
@@ -262,7 +285,7 @@ becomes one library deck, with its **lessons as sections**:
   lesson **names** are labels, so a missing one shows the primary name.
 - A course that is not complete in the chosen language says so with a badge ("Croatian 62 %"). With
   too few words to practise, it cannot be started, and the page says why.
-- **A class has a language**, chosen when it is made and changed on its page. New homework follows it
+- **A class has a language**, chosen when it is made and changed in its settings. New homework follows it
   (for several classes, each one's); for a class without one, or a course not kept in it, the language
   the course is written in. A test is typed by the teacher, so its editor only names the class's
   language. Changing it leaves homework already set alone.
@@ -468,22 +491,25 @@ student needs and syncs it.
 | --- | --- |
 | Every deck in your list — downloaded automatically, no "save" button | Teacher tests (the answer key never leaves the server) |
 | Practice, every exercise — and **it counts**: bamboo and garden care are paid when it syncs | Deck builder, JSON import |
-| Deck homework — filed with the teacher on sync, **dated when you finished it** | Classes, the teacher's Tests tab and the editors |
+| Deck homework — filed with the teacher on sync, **dated when you finished it** | Changing a class, its Students and Progress tabs, the teacher's Tests tab and the editors |
 | The garden — buy, place, move, change the ground; it wilts and recovers on the device | Signing in for the first time |
 | The Reader, from the downloaded decks | Opening and buying chests, combining cards (the server rolls the draw), claiming cards from practice |
 | The card collection, as of the last sync — browse, search, filter | A class's, a student's and a test's statistics |
-| *My progress*, as of the last sync — every period; one deck once opened online | |
+| *My progress*, as of the last sync — every period, for all study and the class studied for; one deck once opened online | |
+| Your classes, what they study, and changing the class you study for | |
 
 **How it fits together**
 
-- **Two kinds of local data.** *Snapshots* are copies of server data (decks, garden, homework list);
+- **Two kinds of local data.** *Snapshots* are copies of server data (decks, garden, classes, homework list);
   a sync overwrites them. The *outbox* is what you did on the device — a finished practice, a
-  lantern placed — in order, each with an id generated on the device.
+  lantern placed, a class chosen — in order, each with an id generated on the device. What you
+  chose is not counted in *N to sync*.
 - **Sync = push, then pull.** The outbox goes to `POST /api/v1/sync` in batches; the server keeps a
   receipt per id, so resending is harmless, and it **re-grades** practice from the raw answers rather
   than trusting a score. Then every deck, and the card collection, is re-checked with
-  `If-None-Match` — an unchanged one costs an empty `304` — and the garden, the chests, the
-  homework and test lists and *My progress* (each period) are fetched again.
+  `If-None-Match` — an unchanged one costs an empty `304` — and the garden, the chests, your
+  classes and choices, the homework and test lists and *My progress* (each period) are fetched
+  again. A change made while a sync runs is handed in by another right after it.
 - **When it syncs.** Settings → *Sync automatically*: **On Wi-Fi** (default), **On any connection**,
   or **Only when I ask**. On mobile data with the default, changes wait and the header shows
   *☁ N to sync* — tap it to sync now. Automatic syncs happen on reconnecting, on returning to the
@@ -514,11 +540,11 @@ That is enforced on the server, not just in the UI — `POST /quiz/sessions/{id}
 replies with the correct option) refuses a test session outright, so the key cannot be read one
 question at a time.
 
-The Tests tab of the teacher's Homework page shows who has sat each one — *4 of 12 have sat this*,
+The Tests tab of the teacher's Classes page shows who has sat each one — *4 of 12 have sat this*,
 then (folded away) each student's best score and attempt count, the same information homework
 gives. Re-sitting can only help: the standing is the best attempt.
 
-Students find tests on the **Tests** tab of the Homework page. Before a test opens they can see that
+Students find tests on the **Tests** tab of the Classes page. Before a test opens they can see that
 it exists and when, but cannot start it, and the same after it closes; both gates are enforced on
 the server, so knowing a test's id is not enough to read the questions early or sit them late.
 Results are recorded against the test, separately from homework submissions.
@@ -972,6 +998,7 @@ decks ──< deck_lesson_vocab >── vocab_items      …and its words withou
 users ──1 gardens ──< garden_items >── plants
              └──< garden_inventory >── plants      (items on the shelf)
 users ──< practice_days                            (streak, per local day)
+users ──< user_preferences                         (what the account chose, per key: class, filters)
 users ──< answer_events                            (every graded answer, for the statistics)
 users ──< chest_drops >── plants                   (what each chest gave)
 
@@ -980,6 +1007,8 @@ users ──< classrooms ──< classroom_members >── users
               │  └──< test_classrooms >── tests       (a test set for several classes)
               │  ▲
               │  └──< deck_classrooms >── decks       (a deck shared with several classes)
+              │  ▲
+              │  └──< classroom_studies >── decks     (what a class studies: decks in order, with their lessons)
               └──< assignment_classrooms >── assignments   (homework for several classes)
                         assignments ──< assignment_submissions >── users
                         └── tests ──< test_questions ──< test_options
@@ -1144,6 +1173,7 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | DELETE | `/classrooms/{id}` | teacher | Delete the class, and homework set for it alone, with its results |
 | DELETE | `/classrooms/{id}/leave` | ✔ | Leave a class |
 | DELETE | `/classrooms/{id}/members/{uid}` | teacher | Remove a student |
+| PUT | `/classrooms/{id}/studies` | teacher | Replace what the class studies: decks in order, each with its `lesson_keys` (null = all) |
 | PUT/DELETE | `/classrooms/{id}/decks/{deck}` | teacher | Share / unshare one of your decks |
 | GET/POST | `/tests` | teacher | List or write tests |
 | POST | `/tests/answer-preview` | teacher | For the test editor: the kana form a typed question accepts, any pattern that cannot be used, and what a sample answer would score |
@@ -1160,8 +1190,9 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | PATCH/DELETE | `/assignments/{id}` | teacher | Edit anything about it, or withdraw it |
 | GET | `/assignments/{id}/attempts?student_id=` | teacher | Every attempt one student made, newest first |
 | POST | `/assignments/{id}/attempts` | ✔ | Start an attempt at test homework (deck homework is played on the device) |
-| POST | `/sync` | ✔ | Hand in what a device queued offline: finished practice and homework, garden changes. One result per operation; safe to resend |
-| GET | `/stats/me?days=&deck_id=` | ✔ | Your own statistics (`days`: 7, 30, 90, 365, or 0 for all time) |
+| POST | `/sync` | ✔ | Hand in what a device queued offline: finished practice and homework, garden changes, preferences. One result per operation; safe to resend |
+| GET | `/preferences` | ✔ | What you chose in the app (class, filters), to take over on another device |
+| GET | `/stats/me?days=&deck_id=&classroom_id=` | ✔ | Your own statistics (`days`: 7, 30, 90, 365, or 0 for all time), for one deck or for what a class of yours studies |
 | GET | `/stats/classrooms/{id}?days=&deck_id=` | teacher | A class you teach: every current member since they joined |
 | GET | `/stats/classrooms/{id}/students/{uid}?days=&deck_id=` | teacher | One student of that class |
 | GET | `/stats/tests/{id}` | teacher | A test of yours, question by question, with the common wrong answers |
@@ -1248,7 +1279,7 @@ KanTanJi/
 │       │                             # and the on-device quiz, garden and reader engines
 │       ├── screens/                  # Home, Login, DeckLibrary, Quiz, Reader, DeckBuilder,
 │       │                             # DeckEditor, DeckImport, Garden, CardCollection, Stats,
-│       │                             # Classes, Classroom, Homework (+ its editor), TestEditor, Settings
+│       │                             # Classes, HomeworkEditor, TestEditor, Settings
 │       └── theme/                    # four themes × light/dark, provider
 └── docker-compose.yml
 ```
@@ -1485,7 +1516,7 @@ python -m pytest
 ```
 
 ```bash
-# The device side. check:grading, check:exercises, check:garden, check:garden-images, check:builder, check:tags, check:payout and check:errors need nothing; the rest need the stack up.
+# The device side. check:grading, check:exercises, check:garden, check:garden-images, check:builder, check:tags, check:focus, check:payout and check:errors need nothing; the rest need the stack up.
 cd frontend
 npm run check:offline      # all below but check:pwa
 npm run check:grading      # TS grading, and meanings per language, vs the shared fixtures
@@ -1497,9 +1528,16 @@ npm run check:garden-images # the PNG garden pictures are registered (npm run ga
 npm run check:sync         # sessions played by the TS engine, re-graded by the real server
 npm run check:builder      # the deck builder's lessons, what ticking them picks, a built deck's own lessons, languages and coverage
 npm run check:tags         # tag groups and the filter vs data/tag-filter-fixtures.json, names, counts; homework languages, notes
+npm run check:focus        # the class studied for, its decks and lessons, keeping and handing in choices, syncs taking turns
 npm run check:payout       # the combo and the penalties vs data/practice-payout-fixtures.json
 npm run check:errors       # how a server's 422 is worded per field, in English and Czech
 npm run check:pwa          # headless Chrome: install, stop the server, practise, read the saved copies, recover
+```
+
+```bash
+# The web app in a browser (Playwright), against a running stack. It makes its own accounts and decks.
+npx playwright install chromium   # once
+npm run e2e                       # http://localhost:3000, or set E2E_BASE_URL
 ```
 
 The device runs TypeScript ports of the grading, distractor, furigana, garden, payout, streak and

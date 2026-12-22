@@ -1,0 +1,125 @@
+import { expect, type APIRequestContext, type Page } from '@playwright/test';
+
+/** What a test starts from, made through the API: accounts, a deck, classes. */
+
+export type Account = { username: string; password: string; token: string; user: { id: string } };
+export type Room = { id: string; name: string; join_code: string };
+
+const KANJI = ['一', '二', '三', '四', '五'];
+
+export class World {
+  constructor(private readonly request: APIRequestContext) {}
+
+  private async call<T>(method: string, path: string, account: Account | null, data?: unknown): Promise<T> {
+    const response = await this.request.fetch(`/api/v1${path}`, {
+      method,
+      data,
+      headers: account ? { Authorization: `Bearer ${account.token}` } : {},
+    });
+    expect(response.ok(), `${method} ${path}: ${response.status()} ${await response.text()}`).toBe(true);
+    return (response.status() === 204 ? undefined : await response.json()) as T;
+  }
+
+  async account(role: 'student' | 'teacher'): Promise<Account> {
+    const username = `e2e-${crypto.randomUUID().slice(0, 12)}`;
+    const password = crypto.randomUUID();
+    const made = await this.call<{ access_token: string; user: { id: string } }>('POST', '/auth/register', null, {
+      username,
+      password,
+      display_name: username,
+      role,
+    });
+    return { username, password, token: made.access_token, user: made.user };
+  }
+
+  /** A deck of the teacher's with lessons "Lesson 1" to "Lesson 5"; their keys by number. */
+  async deck(teacher: Account, title = 'Numbers'): Promise<{ id: string; title: string; keys: string[] }> {
+    const { deck } = await this.call<{ deck: { id: string } }>('POST', '/decks/import', teacher, {
+      slug: 'numbers',
+      title,
+      entries: KANJI.map((kanji, index) => ({
+        kanji,
+        onyomi: [],
+        kunyomi: [],
+        lesson: `Lesson ${index + 1}`,
+        vocab: [
+          { tango: `${kanji}<${'あいうえお'[index]}>`, imi: `first ${index + 1}` },
+          { tango: `${kanji}日<${'かきくけこ'[index]}にち>`, imi: `second ${index + 1}` },
+        ],
+      })),
+    });
+    const { lessons } = await this.call<{ lessons: { key: string }[] }>('GET', `/decks/${deck.id}`, teacher);
+    return { id: deck.id, title, keys: lessons.map((lesson) => lesson.key) };
+  }
+
+  async room(teacher: Account, name: string, students: Account[] = []): Promise<Room> {
+    const room = await this.call<Room>('POST', '/classrooms', teacher, { name, description: '' });
+    for (const student of students) {
+      await this.call('POST', '/classrooms/join', student, { join_code: room.join_code });
+    }
+    return room;
+  }
+
+  async studies(teacher: Account, room: Room, deckId: string, lessonKeys: string[] | null): Promise<void> {
+    await this.call('PUT', `/classrooms/${room.id}/studies`, teacher, {
+      studies: [{ deck_id: deckId, lesson_keys: lessonKeys }],
+    });
+  }
+
+  async homework(teacher: Account, room: Room, deckId: string, title: string): Promise<void> {
+    await this.call('POST', '/assignments', teacher, {
+      classroom_ids: [room.id],
+      title,
+      kind: 'deck_practice',
+      deck_id: deckId,
+      mode: 'tango_to_imi',
+      question_count: 4,
+    });
+  }
+}
+
+/** Open the app already signed in, as somebody coming back to it. */
+export async function openAs(page: Page, account: Account, hash = '#/home'): Promise<void> {
+  await page.addInitScript(
+    ([token, user]) => {
+      if (!window.localStorage.getItem('@kantanji/session')) {
+        window.localStorage.setItem('@kantanji/session', JSON.stringify({ token, user: JSON.parse(user) }));
+      }
+    },
+    [account.token, JSON.stringify(account.user)],
+  );
+  await page.goto(`/${hash}`);
+}
+
+export async function signIn(page: Page, account: Account): Promise<void> {
+  await page.goto('/#/login');
+  await page.getByLabel('Username').fill(account.username);
+  await page.getByLabel('Password').fill(account.password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).last().click();
+}
+
+/** The class switch: "Studying for" on the learning pages, "Class" on Classes. */
+export const classSwitch = (page: Page, label = 'Studying for') =>
+  page.getByRole('button', { name: label, exact: true });
+
+export async function studyFor(page: Page, name: string, label?: string): Promise<void> {
+  await classSwitch(page, label).click();
+  await page.getByRole('radio', { name, exact: true }).click();
+}
+
+export async function expectLessons(page: Page, chosen: number[]): Promise<void> {
+  for (let lesson = 1; lesson <= 5; lesson += 1) {
+    await expect(page.getByRole('checkbox', { name: `Lesson ${lesson}`, exact: true })).toBeChecked({
+      checked: chosen.includes(lesson),
+    });
+  }
+}
+
+/** Resolves once a change of choice has reached the server. */
+export const handedIn = (page: Page) =>
+  page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/api/v1/sync') &&
+      (response.request().postData() ?? '').includes('preference.set') &&
+      response.ok(),
+  );

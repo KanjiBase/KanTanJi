@@ -1,0 +1,197 @@
+import { expect, test } from '@playwright/test';
+
+import { World, classSwitch, expectLessons, handedIn, openAs, signIn, studyFor } from './world';
+
+test('practise starts on the lessons the class covers, on every device', async ({ page, request, browser }) => {
+  const world = new World(request);
+  const [teacher, student] = [await world.account('teacher'), await world.account('student')];
+  const deck = await world.deck(teacher);
+  const five = await world.room(teacher, 'Only five', [student]);
+  const all = await world.room(teacher, 'One to five', [student]);
+  await world.studies(teacher, five, deck.id, [deck.keys[4]]);
+  await world.studies(teacher, all, deck.id, deck.keys);
+
+  await openAs(page, student, '#/decks');
+  await expect(classSwitch(page)).toContainText('All my study');
+
+  await studyFor(page, 'One to five');
+  await expectLessons(page, [1, 2, 3, 4, 5]);
+  const sent = handedIn(page);
+  await studyFor(page, 'Only five');
+  await expectLessons(page, [5]);
+  await sent;
+
+  await page.reload();
+  await expect(classSwitch(page)).toContainText('Only five');
+  await expectLessons(page, [5]);
+
+  const elsewhere = await (await browser.newContext()).newPage();
+  await openAs(elsewhere, student, '#/decks');
+  await expect(classSwitch(elsewhere)).toContainText('Only five');
+  await expectLessons(elsewhere, [5]);
+  await elsewhere.context().close();
+});
+
+test('a learner’s own lessons last until the teacher moves the class on', async ({ page, request }) => {
+  const world = new World(request);
+  const [teacher, student] = [await world.account('teacher'), await world.account('student')];
+  const deck = await world.deck(teacher);
+  const room = await world.room(teacher, 'The class', [student]);
+  await world.studies(teacher, room, deck.id, [deck.keys[4]]);
+
+  // Their only class: studied for without being chosen.
+  await openAs(page, student, '#/decks');
+  await expect(classSwitch(page)).toContainText('The class');
+  await expectLessons(page, [5]);
+
+  await page.getByRole('checkbox', { name: 'Lesson 2', exact: true }).click();
+  await expectLessons(page, [2, 5]);
+  await page.reload();
+  await expectLessons(page, [2, 5]);
+
+  await world.studies(teacher, room, deck.id, [deck.keys[3], deck.keys[4]]);
+  await page.reload();
+  await expectLessons(page, [4, 5]);
+});
+
+test('joining a class turns to it', async ({ page, request }) => {
+  const world = new World(request);
+  const [teacher, student] = [await world.account('teacher'), await world.account('student')];
+  await world.room(teacher, 'Earlier one', [student]);
+  const room = await world.room(teacher, 'Joined last');
+
+  await openAs(page, student, '#/classes');
+  await expect(classSwitch(page, 'Class')).toContainText('Earlier one');
+  await page.getByRole('button', { name: 'Join a class' }).click();
+  await page.getByLabel('Join code').fill(room.join_code);
+  await page.getByRole('button', { name: 'Join', exact: true }).click();
+  await expect(classSwitch(page, 'Class')).toContainText('Joined last');
+});
+
+test('an old link to homework opens the Classes page, which works offline', async ({ page, context, request }) => {
+  const world = new World(request);
+  const [teacher, student] = [await world.account('teacher'), await world.account('student')];
+  const deck = await world.deck(teacher);
+  const room = await world.room(teacher, 'The class', [student]);
+  const other = await world.room(teacher, 'The other', [student]);
+  await world.studies(teacher, room, deck.id, null);
+  await world.studies(teacher, other, deck.id, null);
+  await world.homework(teacher, room, deck.id, 'Count to five');
+  await world.homework(teacher, other, deck.id, 'Something else');
+
+  await openAs(page, student, '#/homework');
+  await expect(page).toHaveURL(/#\/classes$/);
+  await expect(page.getByText('Count to five')).toBeVisible();
+  await expect(page.getByText('Something else')).toBeVisible();
+  // The sync's last requests: by then everything is on the device.
+  await page.waitForLoadState('networkidle');
+
+  await page.goto('/#/home');
+  await context.setOffline(true);
+  await page.goto('/#/classes');
+  await studyFor(page, 'The class', 'Class');
+  await expect(page.getByText('Count to five')).toBeVisible();
+  await expect(page.getByText('Something else')).toBeHidden();
+
+  // Handed in once there is a connection again.
+  const sent = handedIn(page);
+  await context.setOffline(false);
+  await sent;
+});
+
+test('a teacher chooses what the class studies', async ({ page, request }) => {
+  const world = new World(request);
+  const [teacher, student] = [await world.account('teacher'), await world.account('student')];
+  await world.deck(teacher, 'Numbers to study');
+  await world.room(teacher, 'The class', [student]);
+
+  await openAs(page, teacher, '#/classes');
+  await page.getByRole('radio', { name: 'Decks', exact: true }).click();
+  await page.getByRole('button', { name: 'Add a deck to study' }).click();
+  await page.getByRole('radio', { name: /Numbers to study/ }).click();
+  await page.getByRole('checkbox', { name: 'Lesson 5', exact: true }).click();
+
+  // Not saved yet, so turning to another tab asks first.
+  await page.getByRole('radio', { name: 'Students', exact: true }).click();
+  await page.getByRole('button', { name: 'Keep editing' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(/^Studies: Numbers to study \(1 lessons\)$/)).toBeVisible();
+
+  await page.getByRole('radio', { name: 'Students', exact: true }).click();
+  await expect(page.getByText(`@${student.username}`)).toBeVisible();
+  await page.getByRole('radio', { name: 'Progress', exact: true }).click();
+  await expect(page.getByText('No answers from this class in this period yet.')).toBeVisible();
+
+  // On a phone the tabs wrap rather than run off the screen.
+  await page.setViewportSize({ width: 390, height: 800 });
+  const tab = await page.getByRole('radio', { name: 'Progress', exact: true }).boundingBox();
+  expect(tab!.x + tab!.width).toBeLessThanOrEqual(390);
+});
+
+test('my progress remembers its filters for each class', async ({ page, request }) => {
+  const world = new World(request);
+  const [teacher, student] = [await world.account('teacher'), await world.account('student')];
+  const deck = await world.deck(teacher);
+  const room = await world.room(teacher, 'The class', [student]);
+  await world.studies(teacher, room, deck.id, [deck.keys[4]]);
+
+  const asked = page.waitForRequest((sent) => sent.url().includes(`/stats/me?days=30&classroom_id=${room.id}`));
+  await openAs(page, student, '#/stats');
+  await asked;
+  await page.getByRole('radio', { name: '7 days' }).click();
+  await studyFor(page, 'All my study');
+  await expect(page.getByRole('radio', { name: '30 days' })).toBeChecked();
+  await studyFor(page, 'The class');
+  await expect(page.getByRole('radio', { name: '7 days' })).toBeChecked();
+});
+
+test('classes that arrive after signing out do not reach the next account', async ({ page, request }) => {
+  const world = new World(request);
+  const [teacher, first, second] = [
+    await world.account('teacher'),
+    await world.account('student'),
+    await world.account('student'),
+  ];
+  await world.room(teacher, 'Of the first', [first]);
+
+  await page.addInitScript(() => {
+    const writtenTo: string[] = [];
+    (window as unknown as { writtenTo: string[] }).writtenTo = writtenTo;
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value: unknown, key?: IDBValidKey) {
+      if (JSON.stringify(value).includes('Of the first')) writtenTo.push(this.transaction.db.name);
+      return key === undefined ? put.call(this, value) : put.call(this, value, key);
+    };
+  });
+
+  // Answers about the first learner's classes are held back until they are gone.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let holding = true;
+  const late: Promise<void>[] = [];
+  await page.route('**/api/v1/classrooms', async (route) => {
+    if (!holding) return route.continue();
+    const response = await route.fetch();
+    const answered = held.then(() => route.fulfill({ response }));
+    late.push(answered);
+    return answered;
+  });
+  await signIn(page, first);
+  await expect.poll(() => late.length).toBeGreaterThan(0);
+
+  await page.getByRole('button', { name: /Sign out$/ }).click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Sign out$/ })).toBeHidden();
+  holding = false;
+  await signIn(page, second);
+  await expect(page.getByRole('button', { name: `${second.username} · Sign out` })).toBeVisible();
+  await page.goto('/#/classes');
+  await expect(page.getByText('You are not in any class yet.')).toBeVisible();
+  release();
+  await Promise.all(late);
+
+  // Every store the first learner's class was written to; a later answer of the
+  // second's own would soon cover it up. Long enough for the write to happen.
+  await page.waitForTimeout(2_000);
+  expect(await page.evaluate(() => (window as unknown as { writtenTo: string[] }).writtenTo)).toEqual([]);
+});

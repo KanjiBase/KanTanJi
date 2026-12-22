@@ -20,6 +20,7 @@
     "react-native-web": "^0.21.4"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/react": "~19.3.0",
     "typescript": "~6.0.3",
     "workbox-cli": "7.4.1"
@@ -44,6 +45,7 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "build:web": "expo export --platform web --output-dir dist && workbox generateSW workbox-config.js",
+    "e2e": "playwright test",
     "typecheck": "tsc --noEmit",
     "check:exercises": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-exercises.mts",
     "check:grading": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-grading.mts",
