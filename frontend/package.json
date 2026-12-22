@@ -45,6 +45,7 @@
     "web": "expo start --web",
     "build:web": "expo export --platform web --output-dir dist && workbox generateSW workbox-config.js",
     "typecheck": "tsc --noEmit",
+    "check:exercises": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-exercises.mts",
     "check:grading": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-grading.mts",
     "check:analyzer": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-analyzer.mts",
     "check:quiz": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-offline-quiz.mts",
@@ -57,7 +58,7 @@
     "check:pwa": "node scripts/check-pwa.cjs",
     "garden:images": "node scripts/garden-images.mjs",
     "check:garden-images": "node scripts/garden-images.mjs --check",
-    "check:offline": "npm run check:grading && npm run check:quiz && npm run check:analyzer && npm run check:garden && npm run check:garden-images && npm run check:sync && npm run check:builder && npm run check:tags && npm run check:payout && npm run check:errors",
+    "check:offline": "npm run check:grading && npm run check:exercises && npm run check:quiz && npm run check:analyzer && npm run check:garden && npm run check:garden-images && npm run check:sync && npm run check:builder && npm run check:tags && npm run check:payout && npm run check:errors",
     "art:preview": "node scripts/render-art.cjs",
     "icons": "node scripts/make-icons.cjs"
   },

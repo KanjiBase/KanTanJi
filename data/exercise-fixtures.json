@@ -1,0 +1,91 @@
+{
+  "_comment": "Shared by backend/tests/kantanji/test_exercises.py and frontend/scripts/check-exercises.mts. Every exercise exists twice, in Python (app/exercises/) and in TypeScript (src/exercises/), because practice runs on the device and is graded again on the server. `pools` says which words an exercise asks, `answers` what an answer is worth and which form it was compared with (left out where the two may show different ones: an empty answer). `chosen` is the text of the option picked. Add a case with every new exercise and every change to one.",
+  "deck": {
+    "title": "Exercises",
+    "languages": ["cs", "en"],
+    "lessons": ["L1", "L2"],
+    "entries": [
+      { "kanji": "学", "lesson": "L1", "words": [
+        { "id": "school", "kb": "kb-school", "surface": "学校", "reading": "がっこう", "cs": "škola", "en": "school" }
+      ] },
+      { "kanji": "水", "lesson": "L1", "words": [
+        { "id": "water", "kb": "kb-water", "surface": "(お)水", "reading": "(お)みず", "cs": "voda", "en": "water", "labels": ["meishi"] }
+      ] },
+      { "kanji": "十", "lesson": "L1", "words": [
+        { "id": "minutes", "surface": "十分", "reading": "じゅっぷん", "cs": "deset minut", "en": "ten minutes" }
+      ] },
+      { "kanji": "分", "lesson": "L2", "words": [
+        { "id": "enough", "surface": "十分", "reading": "じゅうぶん", "cs": "dostatek, dost", "en": "enough", "level": 1 }
+      ] },
+      { "kanji": "少", "lesson": "L2", "words": [
+        { "id": "few", "surface": "少し", "reading": "すこし", "cs": "trochu", "en": "a little" }
+      ] },
+      { "kanji": "目", "lesson": "L2", "words": [
+        { "id": "eye", "surface": "目", "reading": "め", "cs": "oko", "en": "eye", "labels": ["meishi"] }
+      ] },
+      { "kanji": "山", "lesson": "L2", "words": [
+        { "id": "mountain", "surface": "山", "reading": "やま", "cs": "hora" }
+      ] },
+      { "kanji": "人", "lesson": "L2", "words": [
+        { "id": "czech", "surface": "チェコ人", "reading": "チェコじん", "cs": "Čech", "en": "Czech person", "level": 2 }
+      ] },
+      { "kanji": "足", "lesson": "L2", "words": [
+        { "id": "pairs", "surface": "～足", "reading": "～そく", "cs": "počítání bot", "en": "counter for shoes" }
+      ] },
+      { "kanji": "空", "lesson": "L2", "words": [
+        { "id": "sky", "surface": "空", "reading": "そら", "imi": "nebe", "library": false }
+      ] },
+      { "kanji": "", "words": [
+        { "id": "abit", "surface": "ちょっと", "reading": "ちょっと", "cs": "trochu, chvilku", "en": "a little, a moment", "lesson": "L2" },
+        { "id": "tv", "surface": "テレビ", "reading": "テレビ", "cs": "televize", "en": "television", "lesson": "L1" }
+      ] }
+    ]
+  },
+  "pools": [
+    { "mode": "tango_to_imi", "language": "cs", "words": ["school", "water", "minutes", "enough", "few", "eye", "mountain", "czech", "pairs", "sky", "abit", "tv"] },
+    { "mode": "imi_to_tango", "language": "cs", "words": ["school", "water", "minutes", "enough", "few", "eye", "mountain", "czech", "pairs", "sky", "abit", "tv"] },
+    { "mode": "tango_to_reading", "language": "cs", "words": ["school", "water", "minutes", "enough", "few", "eye", "mountain", "sky"] },
+    { "mode": "imi_to_reading", "language": "cs", "words": ["school", "water", "minutes", "enough", "few", "eye", "mountain", "czech", "sky", "abit", "tv"] },
+    { "mode": "tango_to_imi", "language": "en", "words": ["school", "water", "minutes", "enough", "few", "eye", "czech", "pairs", "sky", "abit", "tv"] },
+    { "mode": "tango_to_reading", "language": "en", "words": ["school", "water", "minutes", "enough", "few", "eye", "sky"] },
+    { "mode": "tango_to_imi", "language": "cs", "lesson_keys": ["L1"], "words": ["school", "water", "minutes", "tv"] },
+    { "mode": "tango_to_reading", "language": "cs", "lesson_keys": ["L2"], "max_level": 0, "words": ["few", "eye", "mountain", "sky"] },
+    { "mode": "imi_to_tango", "language": "cs", "max_level": 1, "labels": ["meishi"], "words": ["water", "eye"] },
+    { "mode": "imi_to_reading", "language": "cs", "lesson_keys": ["L1"], "words": ["school", "water", "minutes", "tv"] }
+  ],
+  "answers": [
+    { "mode": "tango_to_imi", "language": "cs", "word": "school", "chosen": "škola", "credit": 1, "compared": null },
+    { "mode": "tango_to_imi", "language": "cs", "word": "school", "chosen": "voda", "credit": 0, "compared": null },
+    { "mode": "tango_to_imi", "language": "en", "word": "school", "chosen": "school", "credit": 1, "compared": null, "why": "in the language asked in" },
+    { "mode": "tango_to_imi", "language": "en", "word": "sky", "chosen": "nebe", "credit": 1, "compared": null, "why": "a personal word has only its own meaning" },
+
+    { "mode": "imi_to_tango", "language": "cs", "word": "school", "chosen": "学校", "credit": 1, "compared": null },
+    { "mode": "imi_to_tango", "language": "cs", "word": "school", "chosen": "(お)水", "credit": 0, "compared": null },
+    { "mode": "imi_to_tango", "language": "cs", "word": "tv", "chosen": "テレビ", "credit": 1, "compared": null },
+
+    { "mode": "tango_to_reading", "language": "cs", "word": "school", "text": "がっこう", "credit": 1, "compared": "がっこう" },
+    { "mode": "tango_to_reading", "language": "cs", "word": "school", "text": "がこう", "credit": 0.5, "compared": "がっこう", "why": "one kana off" },
+    { "mode": "tango_to_reading", "language": "cs", "word": "school", "text": "ガッコウ", "credit": 0, "compared": "がっこう", "why": "the other script" },
+    { "mode": "tango_to_reading", "language": "cs", "word": "school", "text": "学校", "credit": 0, "compared": "がっこう", "why": "the word is what was shown" },
+    { "mode": "tango_to_reading", "language": "cs", "word": "water", "text": "おみず", "credit": 1, "compared": "おみず" },
+    { "mode": "tango_to_reading", "language": "cs", "word": "water", "text": "みず", "credit": 1, "compared": "みず", "why": "without the optional part" },
+    { "mode": "tango_to_reading", "language": "cs", "word": "minutes", "text": "じゅうぶん", "credit": 1, "compared": "じゅうぶん", "why": "the reading of a word written the same" },
+    { "mode": "tango_to_reading", "language": "cs", "word": "minutes", "lesson_keys": ["L1"], "text": "じゅうぶん", "credit": 1, "compared": "じゅうぶん", "why": "also when its lesson is not practised" },
+    { "mode": "tango_to_reading", "language": "cs", "word": "eye", "text": "", "credit": 0, "why": "nothing typed is no answer, though one kana away" },
+
+    { "mode": "imi_to_reading", "language": "cs", "word": "school", "text": "がっこう", "credit": 1, "compared": "がっこう" },
+    { "mode": "imi_to_reading", "language": "cs", "word": "school", "text": "学校", "credit": 1, "compared": "学校", "why": "its kanji" },
+    { "mode": "imi_to_reading", "language": "cs", "word": "minutes", "text": "じゅうぶん", "credit": 0, "why": "the meaning was shown: another word" },
+    { "mode": "imi_to_reading", "language": "cs", "word": "abit", "text": "すこし", "credit": 1, "compared": "すこし", "why": "a synonym" },
+    { "mode": "imi_to_reading", "language": "cs", "word": "abit", "lesson_keys": ["L1", "L2"], "text": "少し", "credit": 1, "compared": "少し", "why": "a synonym's kanji" },
+    { "mode": "imi_to_reading", "language": "cs", "word": "tv", "text": "てれび", "credit": 0, "compared": "テレビ" },
+    { "mode": "imi_to_reading", "language": "cs", "word": "eye", "text": "", "credit": 0 },
+
+    { "mode": "imi_to_reading", "language": "cs", "word": "school", "require_kanji": true, "text": "学校", "credit": 1, "compared": "学校" },
+    { "mode": "imi_to_reading", "language": "cs", "word": "school", "require_kanji": true, "text": "がっこう", "credit": 0, "compared": "学校", "why": "kana no longer counts" },
+    { "mode": "imi_to_reading", "language": "cs", "word": "eye", "require_kanji": true, "text": "め", "credit": 0, "compared": "目", "why": "not one character off" },
+    { "mode": "imi_to_reading", "language": "cs", "word": "water", "require_kanji": true, "text": "水", "credit": 1, "compared": "水" },
+    { "mode": "imi_to_reading", "language": "cs", "word": "school", "require_kanji": true, "text": "学交", "credit": 0.5, "compared": "学校" },
+    { "mode": "imi_to_reading", "language": "cs", "word": "tv", "require_kanji": true, "text": "テレビ", "credit": 1, "compared": "テレビ", "why": "a word without kanji is asked in kana either way" }
+  ]
+}
