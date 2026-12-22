@@ -4,7 +4,7 @@ import * as teaching from '../api/teaching';
 import { focusedClass } from '../lib/focus';
 import type { FocusChoice } from '../lib/preferences';
 import { cachedClassrooms } from '../offline/cache';
-import { readPreference, writePreference } from '../offline/preferences';
+import { onPreferencesPulled, readPreference, writePreference } from '../offline/preferences';
 import type { Classroom } from '../types';
 import { useAuth } from './AuthContext';
 import { useSync } from './SyncContext';
@@ -62,22 +62,26 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
     }
   }, [userId, update]);
 
+  const readChoice = useCallback(async () => {
+    const before = picks.current;
+    const choice = await readPreference('focus', userId);
+    if (picks.current === before) update(userId, { choice });
+  }, [userId, update]);
+  // Chosen on another device: known here as soon as it arrives.
+  useEffect(() => onPreferencesPulled(() => void readChoice()), [readChoice]);
+
   useEffect(() => {
     if (isRestoring) return;
     if (userId === null) {
       update(null, { classrooms: [], choice: null, settled: true });
       return;
     }
-    const before = picks.current;
     void (async () => {
-      const [choice, saved] = await Promise.all([readPreference('focus', userId), cachedClassrooms()]);
-      update(userId, {
-        ...(picks.current === before ? { choice } : {}),
-        ...(saved ? { classrooms: saved } : {}),
-      });
+      const [saved] = await Promise.all([cachedClassrooms(), readChoice()]);
+      if (saved) update(userId, { classrooms: saved });
       await fetchClasses();
     })();
-  }, [userId, isRestoring, version, update, fetchClasses]);
+  }, [userId, isRestoring, version, update, readChoice, fetchClasses]);
 
   const setFocus = useCallback(
     (classroomId: string | null) => {

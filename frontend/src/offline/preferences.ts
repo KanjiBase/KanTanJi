@@ -40,12 +40,24 @@ export async function readPreference<K extends PreferenceKey>(
   return local ? ((await readStored(local, key))?.value ?? null) : null;
 }
 
+const listeners = new Set<() => void>();
+
+/**
+ * Called when the account's choices have been fetched, which is long before
+ * the sync fetching them is over. Returns the unsubscribe function.
+ */
+export function onPreferencesPulled(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 /** Fetch the account's choices; part of every sync's pull. */
 export async function pullPreferences(userId: string): Promise<void> {
   const local = storeOf(userId);
   if (!local) return;
   const { preferences } = await apiRequest<{ preferences: PulledPreference[] }>('/preferences');
   await inTurn(async () => takePulled(await local, preferences));
+  listeners.forEach((listener) => listener());
 }
 
 /** Where the Practise page's choice was kept before accounts had preferences. */

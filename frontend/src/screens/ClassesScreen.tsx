@@ -175,11 +175,13 @@ export default function ClassesScreen({ tab }: Props) {
           {classrooms?.length || teaches ? (
             <>
               <View style={styles.toolbar}>
-                <OptionRow<ClassTab>
-                  selected={active}
-                  onSelect={(next) => confirmLeave(() => setPicked(next))}
-                  choices={tabs.map((value) => ({ value, label: t(TAB_LABELS[value]) }))}
-                />
+                <View style={styles.tabs}>
+                  <OptionRow<ClassTab>
+                    selected={active}
+                    onSelect={(next) => confirmLeave(() => setPicked(next))}
+                    choices={tabs.map((value) => ({ value, label: t(TAB_LABELS[value]) }))}
+                  />
+                </View>
                 {newWork}
               </View>
 
@@ -341,6 +343,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.md,
   },
+  // Shrinks to the screen, so the tabs wrap instead of running off a phone.
+  tabs: { flexShrink: 1, maxWidth: '100%' },
   summary: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
   summaryText: { flexGrow: 1, flexShrink: 1, flexBasis: 240, gap: spacing.xs, alignItems: 'flex-start' },
   description: { fontSize: 15, lineHeight: 22 },
