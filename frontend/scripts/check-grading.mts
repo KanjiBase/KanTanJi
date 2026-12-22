@@ -28,6 +28,7 @@ import {
   normaliseReading,
   optionalForms,
 } from '../src/offline/kana.ts';
+import { meaningOf } from '../src/lib/meaning.ts';
 import { romajiToKana } from '../src/lib/romaji.ts';
 import { readingsShown, wordReadingAnswers, wordReadings } from '../src/offline/readings.ts';
 import type { VocabItem } from '../src/types/index.ts';
@@ -185,6 +186,25 @@ for (const [typed, final, want] of ROMAJI) {
   const ok = got === want;
   if (!ok) failures += 1;
   console.log(`${ok ? '  ok  ' : '  FAIL'} ${typed.padEnd(14)} ${final ? 'final ' : 'typing'} → ${got}${ok ? '' : `  (want ${want})`}`);
+}
+
+type MeaningCase = {
+  name: string;
+  library: boolean;
+  imi: string;
+  meanings: Record<string, string>;
+  language: string | null;
+  meaning: string;
+};
+const MEANINGS: { cases: MeaningCase[] } = JSON.parse(
+  readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'data', 'meaning-fixtures.json'), 'utf8'),
+);
+console.log('\n--- meanings per language (shared fixtures) ---');
+for (const item of MEANINGS.cases) {
+  const got = meaningOf(item, item.language);
+  const ok = got === item.meaning;
+  if (!ok) failures += 1;
+  console.log(`${ok ? '  ok  ' : '  FAIL'} ${item.name}${ok ? '' : `: ${got} (want ${item.meaning})`}`);
 }
 
 if (failures > 0) {

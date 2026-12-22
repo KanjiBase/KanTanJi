@@ -49,7 +49,7 @@ export type Drop = ItemDrop | CardDropView;
 /** Cards as the reveal shows them, in the order given. */
 export function cardDrops(
   cards: { card: Card; rarity: Rarity; new: boolean; count?: number }[],
-  language: string,
+  meaningLanguage: string,
 ): Drop[] {
   return cards.map(
     (drop, index): Drop => ({
@@ -57,7 +57,7 @@ export function cardDrops(
       key: `c${index}`,
       rarity: drop.rarity,
       face: drop.card.face,
-      meaning: drop.card.meanings[language] ?? Object.values(drop.card.meanings)[0] ?? '',
+      meaning: drop.card.meanings[meaningLanguage] ?? '',
       isNew: drop.new,
       count: drop.count ?? 1,
     }),
@@ -65,12 +65,12 @@ export function cardDrops(
 }
 
 /** Everything that came out, garden items first, in the order the server sent. */
-function dropsOf(opened: OpenedChest, language: string): Drop[] {
+function dropsOf(opened: OpenedChest, meaningLanguage: string): Drop[] {
   // A server from before chests dropped several things sends only `plant`.
   const items = opened.items?.length ? opened.items : opened.plant ? [opened.plant] : [];
   return [
     ...items.map((plant, index): Drop => ({ kind: 'item', key: `i${index}`, rarity: plant.rarity ?? 'common', plant })),
-    ...cardDrops(opened.cards ?? [], language),
+    ...cardDrops(opened.cards ?? [], meaningLanguage),
   ];
 }
 
@@ -102,7 +102,7 @@ export default function ChestDialog({
   onClose,
 }: Props) {
   const { palette } = useTheme();
-  const { t, language } = useI18n();
+  const { t, language, meaningLanguage } = useI18n();
 
   const [opened, setOpened] = useState<OpenedChest | null>(null);
   const [busy, setBusy] = useState(false);
@@ -157,14 +157,14 @@ export default function ChestDialog({
     if (!result) return;
     setOpened(result);
     // One drop needs no reveal of its own: it is the whole screen anyway.
-    if (dropsOf(result, language).length > 1) {
+    if (dropsOf(result, meaningLanguage).length > 1) {
       setStep(0);
     } else {
       showAll();
     }
   };
 
-  const drops = opened ? dropsOf(opened, language) : [];
+  const drops = opened ? dropsOf(opened, meaningLanguage) : [];
   // Revealed from the most common up, so the rarest comes last. The sort is
   // stable: within a rarity, the order the server sent.
   const order = [...drops].sort((a, b) => RARITIES.indexOf(a.rarity) - RARITIES.indexOf(b.rarity));

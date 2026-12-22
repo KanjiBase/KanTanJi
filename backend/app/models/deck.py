@@ -56,12 +56,19 @@ class VocabItem(BaseModel):
     surface: str = Field(description="The word without furigana markup, e.g. '一年生'.")
     reading: str = Field(description="Full kana reading, e.g. 'いちねんせい'.")
     segments: list[RubySegment]
-    imi: str = Field(description="Meaning in the library's primary language.")
+    imi: str = Field(description="Meaning in the library's primary language; empty where a library word has none.")
     meanings: dict[str, str] = Field(
         default_factory=dict,
         description="Meaning per language, e.g. {'cs': ..., 'en': ...}. Empty for decks from JSON files.",
     )
     labels: list[str] = []
+    library: bool = Field(
+        False,
+        description=(
+            "Stored in a library deck, whose texts are KanjiBase's: a language it has no meaning in "
+            "is a language the word does not exist in. A personal deck's word falls back to ``imi``."
+        ),
+    )
     kb_entity_id: str | None = Field(
         None,
         description=(
@@ -88,7 +95,12 @@ class VocabItem(BaseModel):
     examples: list[Example] = []
 
     def meaning_in(self, language: str | None) -> str:
-        """The meaning in ``language``, falling back to the primary one."""
+        """The meaning in ``language`` (``None``: the primary one), or ``""``.
+
+        Shared with ``meaningOf`` on the device: ``data/meaning-fixtures.json``.
+        """
+        if language and self.library:
+            return self.meanings.get(language, "")
         return (self.meanings.get(language) if language else None) or self.imi
 
 

@@ -113,7 +113,7 @@ class DeckRepository:
         rows = await self._section_rows(select(models.DeckKanji).where(models.DeckKanji.deck_id == deck.id))
         deck_public = public_id(deck)
         entries = [
-            self._to_entry(row, row.vocab, deck_public)
+            self._to_entry(row, row.vocab, deck_public, library=deck.kind is DeckKind.library)
             for row in sorted(rows, key=_entry_order)
             if row.vocab
         ]
@@ -152,6 +152,7 @@ class DeckRepository:
         readable = [source for source in sources if await self._source_readable(deck, source)]
         order = {source.id: index for index, source in enumerate(readable)}
         publics = {source.id: public_id(source) for source in readable}
+        library = {source.id for source in readable if source.kind is DeckKind.library}
 
         selected_entries = select(models.deck_selected_entries.c.deck_kanji_id).where(
             models.deck_selected_entries.c.deck_id == deck.id
@@ -201,7 +202,7 @@ class DeckRepository:
                 fresh.append(item)
             if not fresh:
                 continue
-            entry = self._to_entry(row, fresh, publics[row.deck_id])
+            entry = self._to_entry(row, fresh, publics[row.deck_id], library=row.deck_id in library)
             existing = merged.get(entry.kanji)
             if existing is None:
                 merged[entry.kanji] = entry
@@ -292,7 +293,7 @@ class DeckRepository:
         return await self.is_shared_with(source, deck.owner_id)
 
     def _to_entry(
-        self, row: models.DeckKanji, items: list[models.VocabItem], deck_public: str
+        self, row: models.DeckKanji, items: list[models.VocabItem], deck_public: str, *, library: bool
     ) -> KanjiEntry:
         kanji = row.kanji
         character = kanji.character if kanji is not None else ""
@@ -307,11 +308,11 @@ class DeckRepository:
             tags=list(kanji.tags or []) if kanji is not None else [],
             notes=dict(kanji.notes or {}) if kanji is not None else {},
             lesson=row.lesson.key if row.lesson is not None else None,
-            vocab=[self._to_domain_vocab(item, character, deck_public) for item in items],
+            vocab=[self._to_domain_vocab(item, character, deck_public, library=library) for item in items],
         )
 
     @staticmethod
-    def _to_domain_vocab(item: models.VocabItem, kanji: str, deck_id: str) -> VocabItem:
+    def _to_domain_vocab(item: models.VocabItem, kanji: str, deck_id: str, *, library: bool) -> VocabItem:
         return VocabItem(
             id=str(item.id),
             deck_id=deck_id,
@@ -323,6 +324,7 @@ class DeckRepository:
             imi=item.imi,
             meanings=dict(item.meanings or {}),
             labels=list(item.labels or []),
+            library=library,
             kb_entity_id=item.kb_entity_id,
             lesson=item.lesson.key if item.lesson is not None else None,
             level=item.level or 0,
@@ -1105,7 +1107,7 @@ class DeckRepository:
             .order_by(models.DeckKanji.position, models.VocabItem.position)
         )
         return [
-            self._to_domain_vocab(item, character, slug or str(deck_id))
+            self._to_domain_vocab(item, character, slug or str(deck_id), library=True)
             for item, character, slug, deck_id in await self._session.execute(stmt)
         ]
 

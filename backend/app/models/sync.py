@@ -64,7 +64,7 @@ class PracticeFinished(_Operation):
     labels: list[str] | None = Field(default=None, max_length=100)
     #: The language the meanings were shown in (word <-> meaning). Omitted by
     #: older clients, which means the library's primary language.
-    meaning_language: str | None = Field(default=None, max_length=8)
+    meaning_language: str | None = Field(default=None, max_length=16)
     #: Meaning → word, written, with kanji asked for: a word written with kanji
     #: counted only typed with them. Omitted by older clients: kana is enough.
     require_kanji: bool = False

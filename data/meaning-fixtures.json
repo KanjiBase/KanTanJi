@@ -1,0 +1,14 @@
+{
+  "_about": "Which meaning a word shows in a language. Read by backend/tests/kantanji/test_meanings.py and frontend/scripts/check-grading.mts. A library word has only what KanjiBase has in that language; a personal deck's word falls back to its own meaning (imi).",
+  "cases": [
+    { "name": "library, language there", "library": true, "imi": "jedna", "meanings": { "cs": "jedna", "hr": "jedan" }, "language": "hr", "meaning": "jedan" },
+    { "name": "library, language missing: not borrowed", "library": true, "imi": "jedna", "meanings": { "cs": "jedna" }, "language": "hr", "meaning": "" },
+    { "name": "library, empty text is no text", "library": true, "imi": "jedna", "meanings": { "cs": "jedna", "hr": "" }, "language": "hr", "meaning": "" },
+    { "name": "library, no language named: the primary one", "library": true, "imi": "jedna", "meanings": { "cs": "jedna", "hr": "jedan" }, "language": null, "meaning": "jedna" },
+    { "name": "library, primary missing", "library": true, "imi": "", "meanings": { "en": "one" }, "language": "cs", "meaning": "" },
+    { "name": "library, primary missing, no language named", "library": true, "imi": "", "meanings": { "en": "one" }, "language": null, "meaning": "" },
+    { "name": "personal, one language only", "library": false, "imi": "jedna", "meanings": {}, "language": "hr", "meaning": "jedna" },
+    { "name": "personal, language there", "library": false, "imi": "jedna", "meanings": { "cs": "jedna", "en": "one" }, "language": "en", "meaning": "one" },
+    { "name": "copied from the library into a personal deck", "library": false, "imi": "jedna", "meanings": { "cs": "jedna", "en": "one" }, "language": "hr", "meaning": "jedna" }
+  ]
+}

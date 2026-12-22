@@ -33,6 +33,24 @@ export type DeckMeta = {
   lesson_count?: number;
   /** The KanjiBase release the course was last synced from. */
   release?: string | null;
+  /** Courses: the name per language, where it has one; `title` is the primary's. */
+  titles?: Record<string, string>;
+  /** Courses: every KanjiBase language, in order, and how complete the course is in it. */
+  coverage?: LanguageCoverage[];
+};
+
+/** How much of a course has a meaning in one language, in percent. */
+export type LanguageCoverage = { language: string; percent: number };
+
+/** A KanjiBase note on a word or kanji, in one language. */
+export type WordNote = { label: string; text: string; format?: string; significance?: number };
+
+export type WordExample = {
+  /** Furigana markup, like `tango_raw`. */
+  text: string;
+  segments: RubySegment[];
+  /** Per language that has one. */
+  translations: Record<string, string>;
 };
 
 export type VocabItem = {
@@ -44,11 +62,17 @@ export type VocabItem = {
   surface: string;
   reading: string;
   segments: RubySegment[];
-  /** Meaning in the library's primary language. */
+  /** Meaning in the library's primary language; empty where a library word has none. */
   imi: string;
   /** Meaning per language, from KanjiBase. Missing for decks from JSON files. */
   meanings?: Record<string, string>;
   labels?: string[];
+  /** Stored in a library deck: its meanings are strict per language (`meaningOf`). */
+  library?: boolean;
+  /** KanjiBase's notes, per language that has them. */
+  notes?: Record<string, WordNote[]>;
+  /** KanjiBase's example sentences, each with its translations. */
+  examples?: WordExample[];
   /** The KanjiBase word this one is, for a link to it there. Missing for a word not from KanjiBase. */
   kb_entity_id?: string | null;
   /** The word's own lesson key, where it is not its kanji's: a personal deck's words without kanji. */
@@ -74,6 +98,7 @@ export type KanjiEntry = {
   meanings?: Record<string, string>;
   /** KanjiBase's tags on the kanji itself (`jlpt:N5`, `wk:1`, free tags). */
   tags?: string[];
+  notes?: Record<string, WordNote[]>;
   /** Key of the lesson that teaches it, in a deck with lessons. */
   lesson?: string | null;
   vocab: VocabItem[];
@@ -83,6 +108,8 @@ export type KanjiEntry = {
 export type Lesson = {
   key: string;
   name: string;
+  /** A course's lesson: its name per language, where it has one. */
+  names?: Record<string, string>;
   kanji: string[];
 };
 

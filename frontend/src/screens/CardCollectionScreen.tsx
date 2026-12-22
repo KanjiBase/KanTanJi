@@ -79,7 +79,7 @@ function combinable(card: CollectibleCard, need: number): boolean {
  */
 export default function CardCollectionScreen() {
   const { palette } = useTheme();
-  const { t, language } = useI18n();
+  const { t, language, meaningLanguage } = useI18n();
   const { isOnline } = useNetwork();
   const { version } = useSync();
   const { pending } = useGarden();
@@ -161,8 +161,8 @@ export default function CardCollectionScreen() {
   const need = collection?.combine_count ?? 3;
   const meaningOf = useCallback(
     (card: CollectibleCard) =>
-      card.meanings[language] ?? Object.values(card.meanings)[0] ?? "",
-    [language],
+      card.meanings[meaningLanguage] ?? "",
+    [meaningLanguage],
   );
   const cards = collection?.cards ?? [];
   const counts = useMemo(
@@ -486,7 +486,7 @@ export default function CardCollectionScreen() {
           <Button label={t("common.close")} onPress={() => setClaimed(null)} />
         }
       >
-        {claimed ? <DropGrid drops={cardDrops(claimed, language)} /> : null}
+        {claimed ? <DropGrid drops={cardDrops(claimed, meaningLanguage)} /> : null}
       </Dialog>
     </Screen>
   );

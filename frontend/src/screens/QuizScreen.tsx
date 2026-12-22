@@ -627,7 +627,9 @@ export default function QuizScreen({
                         key={other.reading}
                         style={[styles.mutedLeft, { color: palette.textMuted }]}
                       >
-                        {t('quiz.alsoRead', { reading: other.reading, meaning: other.meaning })}
+                        {other.meaning
+                          ? t('quiz.alsoRead', { reading: other.reading, meaning: other.meaning })
+                          : t('quiz.alsoReadOnly', { reading: other.reading })}
                       </Text>
                     ))}
                   </View>

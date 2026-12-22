@@ -447,6 +447,21 @@ async def main() -> None:
         assert listed["coverage"] == deck["coverage"] and listed["titles"] == deck["titles"]
         ok("names, notes, examples and coverage arrive in every language that has them")
 
+        # Strict per language: 一<いち> has no Croatian meaning, so a Croatian
+        # session cannot have asked it, whatever the exercise.
+        results = await sync_ops(
+            [
+                practice([{"vocab_id": san["id"], "chosen_meaning": "tri"}], meaning_language="hr"),
+                practice([{"vocab_id": one_id, "chosen_meaning": "jednička"}], meaning_language="hr"),
+                practice([{"vocab_id": one_id, "text": "いち"}], mode="tango_to_reading", meaning_language="hr"),
+            ]
+        )
+        assert results[0]["status"] == "applied" and results[0]["score"] == 1.0, results[0]
+        assert results[1]["status"] == results[2]["status"] == "rejected", results[1:]
+        tokens = (await api.post("/analyze", json={"text": "一", "language": "hr"})).json()["tokens"]
+        assert tokens[0]["reading"] == "いち" and not tokens[0]["imi"], tokens
+        ok("a word without a meaning in the language is not asked, and nothing is borrowed for it")
+
         # What the migration that added them does: forget the revision, so the
         # same release is fetched again and fills the courses in place.
         async with session_scope() as session:
