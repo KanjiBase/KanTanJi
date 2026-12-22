@@ -4,7 +4,7 @@ import { diffReadings, isKanji, toHiragana } from './kana';
 /**
  * How alike two words are, so the wrong options look like the right one.
  *
- * Port of `backend/app/services/generators/similarity.py` — keep the two in
+ * Port of `backend/app/exercises/similarity.py` — keep the two in
  * step; `data/distractor-fixtures.json` holds cases both sides check. Random
  * distractors made a question easy (the options differed too much to need
  * reading the word), so candidates are scored by how easily they could be

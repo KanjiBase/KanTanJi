@@ -1,4 +1,4 @@
-import { canPractise, exercisePool } from '../offline/generators';
+import { canPractise, DEFAULT_MODE, exercisePool } from '../exercises/registry';
 import type { Assignment, Classroom, DeckDetail } from '../types';
 
 export type HomeworkWords = {
@@ -44,7 +44,7 @@ export function homeworkWords(
   assignment: Pick<Assignment, 'mode' | 'lesson_keys' | 'max_level' | 'labels' | 'meaning_languages'>,
   language: string,
 ): HomeworkWords {
-  const mode = assignment.mode ?? 'tango_to_imi';
+  const mode = assignment.mode ?? DEFAULT_MODE;
   const wordsIn = (code: string) =>
     exercisePool(deck, mode, {
       lessonKeys: assignment.lesson_keys,

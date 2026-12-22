@@ -7,6 +7,8 @@ import { useAuth } from '../context/AuthContext';
 import { useGarden } from '../context/GardenContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
+import type { ExerciseOptions } from '../exercises/base';
+import { DEFAULT_MODE } from '../exercises/registry';
 import { useI18n } from '../i18n';
 import { cachedDeckList, getOfflineDeck } from '../offline/cache';
 import { enqueue } from '../offline/outbox';
@@ -50,8 +52,8 @@ export type UseQuizSessionOptions = {
   maxLevel?: number;
   /** Only words with one of these tags (missing = any word). */
   labels?: string[];
-  /** Meaning → word, written: a word with kanji counts only typed with them. */
-  requireKanji?: boolean;
+  /** The exercise's switches that are on. */
+  options?: ExerciseOptions;
   /** The language meanings are shown in (missing = the one chosen in Settings). */
   meaningLanguage?: string;
 };
@@ -96,7 +98,7 @@ async function resolveDeck(deckId: string | undefined, signal: AbortSignal, onli
  */
 export function useQuizSession({
   deckId,
-  mode = 'tango_to_imi',
+  mode = DEFAULT_MODE,
   questionCount = 10,
   choiceCount = 4,
   sessionId,
@@ -104,7 +106,7 @@ export function useQuizSession({
   lessonKeys,
   maxLevel,
   labels,
-  requireKanji = false,
+  options,
   meaningLanguage: sessionLanguage,
 }: UseQuizSessionOptions) {
   const { syncBalance, rules } = useGarden();
@@ -117,6 +119,8 @@ export function useQuizSession({
   const lessonKey = lessonKeys && lessonKeys.length > 0 ? [...lessonKeys].sort().join('|') : '';
   //-- The same for the tags. A tab cannot appear in a tag (they are trimmed).
   const labelKey = labels && labels.length > 0 ? [...labels].sort().join('\t') : '';
+  //-- And for the exercise's switches: those that are on.
+  const optionKey = Object.keys(options ?? {}).filter((key) => options?.[key]).sort().join('|');
   //-- Read when a session is built, so what an answer pays cannot change
   //-- mid-quiz when a sync brings new rules.
   const payout = useRef(payoutRules(rules));
@@ -189,7 +193,7 @@ export function useQuizSession({
           maxLevel: maxLevel ?? null,
           labels: labelKey ? labelKey.split('\t') : null,
           language: meaningLanguage,
-          requireKanji,
+          options: Object.fromEntries(optionKey.split('|').filter(Boolean).map((key) => [key, true])),
         });
         setSession(built);
         setStatus('ready');
@@ -216,7 +220,7 @@ export function useQuizSession({
     lessonKey,
     maxLevel,
     labelKey,
-    requireKanji,
+    optionKey,
     meaningLanguage,
     attempt,
     isAuthenticated,
@@ -278,9 +282,6 @@ export function useQuizSession({
     },
     [session, question, results, isSubmitting, isAuthenticated, requestSync, t],
   );
-
-  const answerChoice = useCallback((optionId: string) => answer({ optionId }), [answer]);
-  const answerText = useCallback((text: string) => answer({ text }), [answer]);
 
   /**
    * A test is answered differently: nothing is sent until the paper is handed
@@ -401,8 +402,7 @@ export function useQuizSession({
     isLocal: session !== null && isOfflineSession(session.id),
     /** The finished session is queued to be handed in at the next sync. */
     isQueued,
-    answerChoice,
-    answerText,
+    answer,
     next,
     restart,
     /** True for a teacher's test: answers are collected, then handed in. */

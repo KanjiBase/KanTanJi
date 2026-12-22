@@ -15,7 +15,7 @@
  */
 
 import { courseLanguages } from '../src/lib/languages.ts';
-import { canPractise, exercisePool } from '../src/offline/generators.ts';
+import { canPractise, exercisePool } from '../src/exercises/registry.ts';
 import { buildOfflineSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
 import { creditFor } from '../src/offline/kana.ts';
 import { payoutRules } from '../src/offline/payout.ts';
@@ -84,7 +84,7 @@ async function main(): Promise<void> {
       console.log(`--- ${mode}${requireKanji ? ', kanji required' : ''}${label} ---`);
       // The fourth round is all right answers: a combo through every tier.
       for (let round = 0; round < 4; round += 1) {
-        const session = buildOfflineSession(playDeck, mode, 12, 4, { payout, requireKanji });
+        const session = buildOfflineSession(playDeck, mode, 12, 4, { payout, options: { require_kanji: requireKanji } });
         let shownBamboo = 0;
         let shownScore = 0;
 

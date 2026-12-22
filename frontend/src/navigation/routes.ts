@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 
+import type { ExerciseOptions } from '../exercises/base';
 import type { TranslationKey } from '../i18n';
 import type { UserRole } from '../types';
 import CardCollectionScreen from '../screens/CardCollectionScreen';
@@ -43,8 +44,8 @@ export type RouteParamList = {
         maxLevel?: number;
         /** Only words with one of these tags (missing = any word). */
         labels?: string[];
-        /** Meaning → word, written: a word with kanji counts only typed with them. */
-        requireKanji?: boolean;
+        /** The exercise's switches that are on. */
+        options?: ExerciseOptions;
         /** The language meanings are shown in (missing = the one chosen in Settings). */
         meaningLanguage?: string;
       }

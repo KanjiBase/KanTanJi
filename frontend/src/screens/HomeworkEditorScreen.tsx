@@ -5,7 +5,8 @@ import { ApiError } from '../api/client';
 import { fetchDeck, listDecks } from '../api/decks';
 import TagPicker from '../components/TagPicker';
 import { countTags, deckTags, type TagCount } from '../lib/tags';
-import { canPractise, deckVocab, exercisePool } from '../offline/generators';
+import { canPractise, DEFAULT_MODE, exercisePool, EXERCISES } from '../exercises/registry';
+import { deckVocab } from '../offline/generators';
 import * as teaching from '../api/teaching';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
@@ -72,7 +73,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
   const [classIds, setClassIds] = useState<string[]>(classroomId ? [classroomId] : []);
   const [kind, setKind] = useState<AssignmentKind>('deck_practice');
   const [deckId, setDeckId] = useState<string | null>(null);
-  const [mode, setMode] = useState('tango_to_imi');
+  const [mode, setMode] = useState(DEFAULT_MODE);
   const [questionCount, setQuestionCount] = useState('10');
   //-- Course decks: the lessons covered (none chosen = all) and whether only
   //-- words the class can already read are asked.
@@ -132,7 +133,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
           setClassIds(existing.classroom_ids);
           setKind(existing.kind);
           setDeckId(existing.deck_id);
-          setMode(existing.mode ?? 'tango_to_imi');
+          setMode(existing.mode ?? DEFAULT_MODE);
           setQuestionCount(String(existing.question_count ?? 10));
           setLessonKeys(existing.lesson_keys ?? []);
           setReadableOnly(existing.max_level === 0);
@@ -426,12 +427,10 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
                 <OptionRow
                   selected={mode}
                   onSelect={setMode}
-                  choices={[
-                    { value: 'tango_to_imi', label: t('home.pickMeanings') },
-                    { value: 'tango_to_reading', label: t('home.typeReadings') },
-                    { value: 'imi_to_tango', label: t('home.pickWords') },
-                    { value: 'imi_to_reading', label: t('home.writeWords') },
-                  ]}
+                  choices={EXERCISES.filter((exercise) => exercise.homework).map((exercise) => ({
+                    value: exercise.key,
+                    label: t(exercise.homeworkLabelKey),
+                  }))}
                 />
               </View>
               {lessons.length > 0 ? (

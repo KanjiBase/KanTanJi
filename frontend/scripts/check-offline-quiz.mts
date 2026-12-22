@@ -523,7 +523,7 @@ async function main(): Promise<void> {
 
   // ----------------------------------- meaning -> word, written, kanji asked --
   console.log('\n--- imi_to_reading, kanji required ---');
-  const strict = buildOfflineSession(deck, 'imi_to_reading', 24, 4, { requireKanji: true });
+  const strict = buildOfflineSession(deck, 'imi_to_reading', 24, 4, { options: { require_kanji: true } });
   const strictCredits = strict.questions.map((question, index) => {
     const item = byVocab.get(question.prompt.vocab_id)!;
     const reading = optionalForms(item.reading)[0];
@@ -544,7 +544,7 @@ async function main(): Promise<void> {
   const strictOp = finishedOperation(strict.id) as Record<string, any> | null;
   check(strictOp?.require_kanji === true, 'the session is sent with require_kanji');
   // One kanji off is still half; a one-kana reading of a one-kanji word (め for 目) is not.
-  const oneOff = buildOfflineSession(deck, 'imi_to_reading', 500, 4, { requireKanji: true });
+  const oneOff = buildOfflineSession(deck, 'imi_to_reading', 500, 4, { options: { require_kanji: true } });
   const long = oneOff.questions.find((q) => {
     const item = byVocab.get(q.prompt.vocab_id)!;
     return [...optionalForms(item.surface)[0]].length >= 2 && containsKanji(optionalForms(item.surface)[0].slice(-1));
@@ -645,7 +645,7 @@ async function main(): Promise<void> {
   const terebiAgain = again.questions.find((q) => q.prompt.meaning === 'televize')!;
   check(gradeOffline(again.id, terebiAgain.id, { text: 'テレビ' }).score === 1, 'テレビ typed in katakana is right');
   // Asking for kanji changes nothing for a word written without them.
-  const kanaStrict = buildOfflineSession(withKana, 'imi_to_reading', 600, 4, { requireKanji: true });
+  const kanaStrict = buildOfflineSession(withKana, 'imi_to_reading', 600, 4, { options: { require_kanji: true } });
   const chottoStrict = kanaStrict.questions.find((q) => q.prompt.meaning === 'trochu, chvilku')!;
   const sukoshiStrict = kanaStrict.questions.find((q) => q.prompt.meaning === 'trochu')!;
   check(

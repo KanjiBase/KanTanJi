@@ -23,6 +23,7 @@ import { useAuth } from '../context/AuthContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import { useResponsive } from '../hooks/useResponsive';
+import { DEFAULT_MODE } from '../exercises/registry';
 import { useI18n } from '../i18n';
 import { isPast } from '../lib/when';
 import { cachedAssignments, cachedTests, getOfflineDeck } from '../offline/cache';
@@ -196,7 +197,7 @@ export default function HomeworkScreen({ tab }: Props) {
     if (assignment.kind === 'deck_practice' && assignment.deck_id) {
       navigate('quiz', {
         deckId: assignment.deck_id,
-        mode: assignment.mode ?? 'tango_to_imi',
+        mode: assignment.mode ?? DEFAULT_MODE,
         assignmentId: assignment.id,
         questionCount: assignment.question_count ?? 10,
         // The part of the course the teacher set; the server checks it.

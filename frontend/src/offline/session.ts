@@ -1,17 +1,11 @@
 import type { AnswerInput } from '../api/quiz';
 import type { AboutWord, AnswerResult, DeckDetail, QuizSession, SessionProgress } from '../types';
-import {
-  imiToReading,
-  imiToTango,
-  tangoToImi,
-  tangoToReading,
-  type AnswerKey,
-  type PoolOptions,
-} from './generators';
+import type { Exercise, ExerciseOptions, RawAnswer } from '../exercises/base';
+import { getExercise, optionsFor } from '../exercises/registry';
+import type { AnswerKey, PoolOptions } from './generators';
 import { titleOf } from '../lib/languages';
 import { aboutWord } from '../lib/wordAbout';
-import { containsKanji, gradeAgainstForms, normaliseReading } from './kana';
-import { readingsShown } from './readings';
+import { normaliseReading } from './kana';
 import { settle, step, type PayoutRules, type PayoutState } from './payout';
 
 /**
@@ -32,24 +26,13 @@ import { settle, step, type PayoutRules, type PayoutState } from './payout';
  * Teacher tests never run here: their answer key stays on the server.
  */
 
-/** One answer exactly as given — what is sent to the server to re-grade. */
-export type RawAnswer = {
-  vocab_id: string;
-  /** Word → meaning: the meaning picked, as shown. */
-  chosen_meaning?: string;
-  /** Meaning → word: the word picked, as written. */
-  chosen_word?: string;
-  /** Word → reading, and meaning → word written: what was typed. */
-  text?: string;
-};
-
 type LocalState = {
   deckId: string;
-  mode: string;
+  exercise: Exercise;
   assignmentId: string | null;
   pool: PoolOptions;
-  /** Meaning → word, written: a word with kanji counts only typed with them. */
-  requireKanji: boolean;
+  /** The exercise's switches that are on. */
+  options: ExerciseOptions;
   /** What each answer pays, fixed when the session is built. */
   payout: PayoutRules | null;
   /** Right and wrong answers in a row so far. */
@@ -91,11 +74,8 @@ export type LocalSessionOptions = PoolOptions & {
    * out — a guest, who has no wallet — nothing is shown as paid or taken.
    */
   payout?: PayoutRules | null;
-  /**
-   * Meaning → word, written: a word written with kanji must be typed with
-   * them, its reading no longer counts. Words without kanji are unaffected.
-   */
-  requireKanji?: boolean;
+  /** The exercise's own switches; those it does not have are ignored. */
+  options?: ExerciseOptions;
 };
 
 export function buildOfflineSession(
@@ -111,15 +91,10 @@ export function buildOfflineSession(
     language: options.language ?? null,
     labels: options.labels && options.labels.length > 0 ? options.labels : null,
   };
-  const requireKanji = mode === 'imi_to_reading' && Boolean(options.requireKanji);
-  const generated =
-    mode === 'tango_to_reading'
-      ? tangoToReading(deck, questionCount, pool)
-      : mode === 'imi_to_tango'
-        ? imiToTango(deck, questionCount, choiceCount, pool)
-        : mode === 'imi_to_reading'
-          ? imiToReading(deck, questionCount, pool, requireKanji)
-          : tangoToImi(deck, questionCount, choiceCount, pool);
+  const exercise = getExercise(mode);
+  if (!exercise) throw new OfflineQuizError('offline.unknownExercise');
+  const exerciseOptions = optionsFor(exercise, options.options ?? {});
+  const generated = exercise.build({ deck, pool, questionCount, choiceCount, options: exerciseOptions });
 
   if (generated.questions.length === 0) {
     throw new OfflineQuizError('offline.notEnoughData');
@@ -142,10 +117,10 @@ export function buildOfflineSession(
     sessionId,
     state: {
       deckId: deck.id,
-      mode,
+      exercise,
       assignmentId: options.assignmentId ?? null,
       pool,
-      requireKanji,
+      options: exerciseOptions,
       payout: options.payout ?? null,
       run: { combo: 0, misses: 0 },
       paid: new Map(),
@@ -219,53 +194,14 @@ export function gradeOffline(
   if (!key) throw new OfflineQuizError('offline.sessionExpired');
   if (state.answered.has(questionId)) throw new OfflineQuizError('offline.sessionExpired');
 
-  let credit = 0;
-  let selectedOptionId: string | null = null;
-  let submittedText: string | null = null;
-  let expectedText = key.expectedText;
-  let diff: AnswerResult['diff'] = [];
-  let readings: AnswerResult['readings'] = null;
-
-  if (key.answerType === 'choice') {
-    if (!('optionId' in input)) throw new OfflineQuizError('offline.sessionExpired');
-    selectedOptionId = input.optionId;
-    credit = input.optionId === key.correctOptionId ? 1 : 0;
-    // Sent as what was shown, not as an id the server never saw: a meaning,
-    // or for meaning → word the word itself.
-    const chosen = state.optionText.get(questionId)?.get(input.optionId) ?? '';
-    state.raw.set(
-      questionId,
-      state.mode === 'imi_to_tango'
-        ? { vocab_id: key.vocabId, chosen_word: chosen }
-        : { vocab_id: key.vocabId, chosen_meaning: chosen },
-    );
-  } else {
-    const raw = 'text' in input ? input.text : '';
-    const typed = normaliseReading(raw);
-    submittedText = typed;
-    // The reading first, then any other accepted form (a word's kanji, a
-    // synonym) — the order the server tries them in.
-    const graded = gradeAgainstForms(raw, [key.expectedText ?? '', ...(key.acceptedForms ?? [])]);
-    diff = graded.cells;
-    expectedText = graded.comparedWith;
-    // A word written the same as another (十分): every reading, the one
-    // compared with first, so the screen pairs it with its meaning.
-    if (key.readings) readings = readingsShown(key.readings, graded.comparedWith);
-    // Nothing typed is no answer, whatever the distance: for a one-kana word
-    // the empty string is "one edit away" and would otherwise earn half a
-    // point. The server scores it 0, and the preview must agree.
-    credit = typed ? graded.credit : 0;
-    // With kanji asked for, an answer with none is not "one character off"
-    // (め for 目): unless it is an accepted form outright, it earns nothing,
-    // and the answer shown is the word as written rather than a synonym.
-    if (key.kanjiOnly && credit < 1 && !containsKanji(typed)) {
-      credit = 0;
-      const model = gradeAgainstForms(raw, [key.expectedText ?? '']);
-      diff = model.cells;
-      expectedText = model.comparedWith;
-    }
-    state.raw.set(questionId, { vocab_id: key.vocabId, text: 'text' in input ? input.text : '' });
+  if (key.answerType === 'choice' && !('optionId' in input)) {
+    throw new OfflineQuizError('offline.sessionExpired');
   }
+  const { credit, expectedText, diff, readings } = state.exercise.grade(input, key);
+  // Sent as what was shown or typed, not as an id the server never saw.
+  const given =
+    'optionId' in input ? (state.optionText.get(questionId)?.get(input.optionId) ?? '') : input.text;
+  state.raw.set(questionId, { vocab_id: key.vocabId, ...state.exercise.raw(given) });
 
   state.answered.set(questionId, credit);
   if (state.answered.size === state.total) state.completedAt = new Date().toISOString();
@@ -281,9 +217,9 @@ export function gradeOffline(
     score: credit * key.points,
     points: key.points,
     is_correct: credit >= 1,
-    selected_option_id: selectedOptionId,
+    selected_option_id: 'optionId' in input ? input.optionId : null,
     correct_option_id: key.correctOptionId,
-    submitted_text: submittedText,
+    submitted_text: 'text' in input ? normaliseReading(input.text) : null,
     expected_text: expectedText,
     diff,
     answer_word: key.word ?? null,
@@ -316,7 +252,7 @@ export function finishedOperation(sessionId: string): Record<string, unknown> | 
 
   return {
     deck_id: state.deckId,
-    mode: state.mode,
+    mode: state.exercise.key,
     assignment_id: state.assignmentId,
     // What the session drew from, so the server re-grades against the same
     // pool — and, for homework, checks it is the part the teacher set.
@@ -325,7 +261,7 @@ export function finishedOperation(sessionId: string): Record<string, unknown> | 
     labels: state.pool.labels ?? null,
     meaning_language: state.pool.language,
     // Only when asked for, so the server grades the same forms the device did.
-    ...(state.requireKanji ? { require_kanji: true } : {}),
+    ...state.options,
     started_at: state.startedAt,
     completed_at: state.completedAt,
     // Minutes east of UTC when it was finished, so the streak counts the

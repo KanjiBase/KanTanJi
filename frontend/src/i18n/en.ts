@@ -735,6 +735,7 @@ export const en = {
   'offline.hide': 'Hide the offline notice',
   'offline.show': 'Offline — show the notice',
   'offline.noSavedDeck': 'This deck has not been downloaded yet. Connect once and it will be.',
+  'offline.unknownExercise': 'This exercise is newer than your copy of the app. Update the app to play it.',
   'offline.notEnoughData': 'That deck does not have enough words for this exercise.',
   'offline.sessionExpired': 'This offline session is no longer available. Start a new one.',
   'offline.needsConnection': 'This needs a connection.',

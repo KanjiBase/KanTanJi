@@ -733,6 +733,7 @@ export const cs: Dictionary = {
   'offline.hide': 'Skrýt oznámení o offline režimu',
   'offline.show': 'Offline — zobrazit oznámení',
   'offline.noSavedDeck': 'Tento balíček ještě není stažený. Stačí se jednou připojit.',
+  'offline.unknownExercise': 'Tohle cvičení je novější než vaše verze aplikace. Aktualizujte ji, abyste ho mohli hrát.',
   'offline.notEnoughData': 'Tento balíček nemá dost slov pro toto cvičení.',
   'offline.sessionExpired': 'Tato offline relace už není dostupná. Začněte novou.',
   'offline.needsConnection': 'Toto vyžaduje připojení.',

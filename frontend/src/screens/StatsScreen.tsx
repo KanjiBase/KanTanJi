@@ -31,6 +31,7 @@ import StudentTable from '../components/stats/StudentTable';
 import WordList from '../components/stats/WordList';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
+import { getExercise } from '../exercises/registry';
 import { useI18n, type TranslationKey } from '../i18n';
 import { titleOf } from '../lib/languages';
 import { useNavigation } from '../navigation/NavigationContext';
@@ -56,13 +57,12 @@ const WINDOWS: { value: StatsWindow; key: TranslationKey }[] = [
   { value: 0, key: 'stats.windowAll' },
 ];
 
-const MODE_NAMES: Record<string, TranslationKey> = {
-  tango_to_imi: 'practice.modeChoice',
-  tango_to_reading: 'practice.modeWriting',
-  imi_to_tango: 'practice.modeWord',
-  imi_to_reading: 'practice.modeWriteWord',
-  test: 'stats.modeTest',
-};
+/** What was answered: an exercise (its key, for one newer than this app) or a test. */
+function modeName(mode: string, t: (key: TranslationKey) => string): string {
+  if (mode === 'test') return t('stats.modeTest');
+  const exercise = getExercise(mode);
+  return exercise ? t(exercise.labelKey) : mode;
+}
 
 /**
  * Statistics: how well someone is doing, what is hard and what is easy, and
@@ -552,7 +552,7 @@ function Overview({
               <View key={mode.mode} style={styles.modeRow}>
                 <View style={styles.modeHead}>
                   <Text style={[styles.modeName, { color: palette.text }]}>
-                    {MODE_NAMES[mode.mode] ? t(MODE_NAMES[mode.mode]) : mode.mode}
+                    {modeName(mode.mode, t)}
                   </Text>
                   <Text style={[styles.modeValue, { color: palette.text }]}>
                     {percent(mode.accuracy, language)}{' '}

@@ -17,31 +17,21 @@ import { useAuth } from '../context/AuthContext';
 import { useGarden } from '../context/GardenContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
+import type { ExerciseOptions } from '../exercises/base';
+import { canPractise, DEFAULT_MODE, exercisePool, EXERCISES, getExercise, optionsFor } from '../exercises/registry';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n, type TranslationKey } from '../i18n';
 import { coverageIn, languageName, titleOf } from '../lib/languages';
 import { loadPracticeChoice, savePracticeChoice, type DeckChoice, type PracticeChoice } from '../lib/practiceChoice';
 import { countTags } from '../lib/tags';
-import { canPractise, deckVocab, exercisePool } from '../offline/generators';
+import { deckVocab } from '../offline/generators';
 import { cachedDeckList, downloadedDeckIds, getOfflineDeck } from '../offline/cache';
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
 import type { DeckDetail, DeckMeta, Lesson } from '../types';
 
-/**
- * The two exercises, as the learner picks between them.
- *
- * Held locally rather than read from `GET /quiz/modes` for two reasons: the
- * labels are translated here, and the picker has to work offline. The keys are
- * the generator keys the backend registers — adding a generator means adding a
- * line here too.
- */
-const MODES: { key: string; labelKey: TranslationKey; hintKey: TranslationKey }[] = [
-  { key: 'tango_to_imi', labelKey: 'practice.modeChoice', hintKey: 'practice.modeChoiceHint' },
-  { key: 'tango_to_reading', labelKey: 'practice.modeWriting', hintKey: 'practice.modeWritingHint' },
-  { key: 'imi_to_tango', labelKey: 'practice.modeWord', hintKey: 'practice.modeWordHint' },
-  { key: 'imi_to_reading', labelKey: 'practice.modeWriteWord', hintKey: 'practice.modeWriteWordHint' },
-];
+/** Those the learner can start. */
+const OFFERED = EXERCISES.filter((exercise) => exercise.offline);
 
 /** Where a deck comes from, as the deck list filters it. */
 type Source = 'all' | 'yours' | 'shared' | 'kanjibase';
@@ -74,7 +64,7 @@ function sourceOf(deck: DeckMeta): Exclude<Source, 'all'> {
  * its search box and filter.
  *
  * What was picked last — the exercise, the deck, the filter, each deck's
- * lessons and tags, the kanji switch — is remembered on the device
+ * lessons and tags, the exercises' switches — is remembered on the device
  * (`practiceChoice.ts`) and chosen again next time, until it is changed.
  */
 export default function DeckLibraryScreen() {
@@ -109,7 +99,7 @@ export default function DeckLibraryScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const [selected, setSelected] = useState<string | null>(null);
-  const [mode, setMode] = useState<string>(MODES[0].key);
+  const [mode, setMode] = useState<string>(DEFAULT_MODE);
   const [query, setQuery] = useState('');
   const [source, setSource] = useState<Source>('all');
 
@@ -122,8 +112,8 @@ export default function DeckLibraryScreen() {
   const [chosenTags, setChosenTags] = useState<string[]>([]);
   //-- `readable`: only words whose every kanji is already taught at that point.
   const [words, setWords] = useState<'all' | 'readable'>('all');
-  //-- Meaning → word, written: whether a word with kanji must be typed with them.
-  const [requireKanji, setRequireKanji] = useState(false);
+  //-- The exercises' switches; each exercise takes only its own.
+  const [options, setOptions] = useState<ExerciseOptions>({});
 
   //-- The last choice, as this device remembers it; nothing is chosen for the
   //-- learner until it has been read. Changed only by the learner's own picks.
@@ -138,11 +128,11 @@ export default function DeckLibraryScreen() {
     void loadPracticeChoice(userId).then((choice) => {
       if (cancelled) return;
       remembered.current = choice;
-      if (choice.mode && MODES.some((item) => item.key === choice.mode)) setMode(choice.mode);
+      if (choice.mode && OFFERED.some((item) => item.key === choice.mode)) setMode(choice.mode);
       if (choice.source && SOURCES.some((item) => item.value === choice.source)) {
         setSource(choice.source as Source);
       }
-      setRequireKanji(choice.requireKanji === true);
+      setOptions(choice.options ?? {});
       setChoiceRead(true);
     });
     return () => {
@@ -314,6 +304,7 @@ export default function DeckLibraryScreen() {
     };
   }, [selected]);
 
+  const selectedMode = getExercise(mode)!;
   const start = () => {
     if (selected === null) return;
     // Guests may practise; only saving progress needs an account.
@@ -327,11 +318,10 @@ export default function DeckLibraryScreen() {
       lessonKeys: chosenLessons.length > 0 ? chosenLessons : undefined,
       maxLevel: words === 'readable' && isCourse ? 0 : undefined,
       labels: chosenTags.length > 0 ? chosenTags : undefined,
-      requireKanji: mode === 'imi_to_reading' && requireKanji ? true : undefined,
+      options: optionsFor(selectedMode, options),
     });
   };
 
-  const selectedMode = MODES.find((item) => item.key === mode) ?? MODES[0];
 
   //-- How many decks each source has, for the filter's labels.
   const counts = useMemo(() => {
@@ -368,7 +358,7 @@ export default function DeckLibraryScreen() {
           {t('practice.chooseMode')}
         </Text>
         <View style={styles.modeList}>
-          {MODES.map((item) => {
+          {OFFERED.map((item) => {
             const active = item.key === mode;
             return (
               <Pressable
@@ -402,25 +392,25 @@ export default function DeckLibraryScreen() {
             );
           })}
         </View>
-        {/* Meaning → word, written: kana, or the kanji a word is written with. */}
-        {mode === 'imi_to_reading' ? (
-          <View style={styles.writeChoice}>
-            <OptionRow<'kana' | 'kanji'>
-              selected={requireKanji ? 'kanji' : 'kana'}
+        {selectedMode.options.map((option) => (
+          <View key={option.key} style={styles.writeChoice}>
+            <OptionRow<'off' | 'on'>
+              selected={options[option.key] ? 'on' : 'off'}
               onSelect={(value) => {
-                setRequireKanji(value === 'kanji');
-                remember({ requireKanji: value === 'kanji' });
+                const next = { ...options, [option.key]: value === 'on' };
+                setOptions(next);
+                remember({ options: next });
               }}
               choices={[
-                { value: 'kana', label: t('practice.kanaAccepted') },
-                { value: 'kanji', label: t('practice.kanjiRequired') },
+                { value: 'off', label: t(option.offKey) },
+                { value: 'on', label: t(option.onKey) },
               ]}
             />
             <Text style={[styles.deckMeta, { color: palette.textMuted }]}>
-              {requireKanji ? t('practice.kanjiRequiredHint') : t('practice.kanaAcceptedHint')}
+              {t(options[option.key] ? option.onHintKey : option.offHintKey)}
             </Text>
           </View>
-        ) : null}
+        ))}
       </View>
 
       {/* 2 — the deck */}
@@ -634,10 +624,10 @@ export default function DeckLibraryScreen() {
             {selectedDeck
               ? t('practice.startOn', {
                   deck: titleOf(selectedDeck, meaningLanguage),
-                  mode:
-                    mode === 'imi_to_reading' && requireKanji
-                      ? `${t(selectedMode.labelKey)} · ${t('practice.kanjiRequired')}`
-                      : t(selectedMode.labelKey),
+                  mode: [
+                    t(selectedMode.labelKey),
+                    ...selectedMode.options.filter((option) => options[option.key]).map((option) => t(option.onKey)),
+                  ].join(' · '),
                 })
               : t('practice.pickFirst')}
           </Text>

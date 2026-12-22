@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { exercisePool } from '../src/offline/generators.ts';
+import { exercisePool } from '../src/exercises/registry.ts';
 import { buildOfflineSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
 import type { DeckDetail, VocabItem } from '../src/types/index.ts';
 
@@ -106,7 +106,7 @@ for (const fixture of fixtures.answers) {
   // Every word is asked, with every option there is, so any answer can be given.
   const session = buildOfflineSession(deck, fixture.mode, 100, 100, {
     ...poolOf(fixture),
-    requireKanji: fixture.options?.require_kanji,
+    options: fixture.options,
   });
   const question = session.questions.find((item) => item.prompt.vocab_id === fixture.word)!;
   const option = question.options.find((item) => item.text === fixture.chosen);

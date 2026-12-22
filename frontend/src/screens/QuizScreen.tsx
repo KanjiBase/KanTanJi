@@ -21,6 +21,8 @@ import { useAuth } from '../context/AuthContext';
 import { useGarden } from '../context/GardenContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
+import type { ExerciseOptions } from '../exercises/base';
+import { REQUIRE_KANJI } from '../exercises/imi_to_reading';
 import { useQuizSession } from '../hooks/useQuizSession';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
@@ -53,8 +55,8 @@ type Props = {
   lessonKeys?: string[];
   maxLevel?: number;
   labels?: string[];
-  /** Meaning → word, written: a word with kanji counts only typed with them. */
-  requireKanji?: boolean;
+  /** The exercise's switches that are on. */
+  options?: ExerciseOptions;
   /** The language meanings are shown in (missing = the one chosen in Settings). */
   meaningLanguage?: string;
 };
@@ -68,7 +70,7 @@ export default function QuizScreen({
   lessonKeys,
   maxLevel,
   labels,
-  requireKanji = false,
+  options,
   meaningLanguage,
 }: Props) {
   const { palette } = useTheme();
@@ -100,7 +102,7 @@ export default function QuizScreen({
     lessonKeys,
     maxLevel,
     labels,
-    requireKanji,
+    options,
     meaningLanguage,
   });
   const isHomework = Boolean(assignmentId ?? quiz.session?.assignment_id);
@@ -466,7 +468,7 @@ export default function QuizScreen({
                 isTest
                 ? t('quiz.typeAnswer')
                 : askedMeaning
-                  ? requireKanji
+                  ? options?.[REQUIRE_KANJI]
                     ? t('quiz.writeWordKanji')
                     : t('quiz.writeWord')
                   : t('quiz.writeReading')
@@ -518,10 +520,10 @@ export default function QuizScreen({
             // submit — the whole paper goes in at the end.
             value={isTest ? draftText : undefined}
             onChange={isTest ? (text) => quiz.draftAnswer(question.id, { text }) : undefined}
-            onSubmit={isTest ? () => undefined : quiz.answerText}
+            onSubmit={isTest ? () => undefined : (text) => quiz.answer({ text })}
             hideSubmit={isTest}
             convertRomaji={question.typed_input !== 'text'}
-            placeholder={requireKanji && askedMeaning ? t('quiz.kanjiPlaceholder') : undefined}
+            placeholder={options?.[REQUIRE_KANJI] && askedMeaning ? t('quiz.kanjiPlaceholder') : undefined}
             submitting={quiz.isSubmitting}
           />
         )
@@ -543,7 +545,7 @@ export default function QuizScreen({
                 onPress={() =>
                   isTest
                     ? quiz.draftAnswer(question.id, { optionId: option.id })
-                    : quiz.answerChoice(option.id)
+                    : quiz.answer({ optionId: option.id })
                 }
               />
             </View>
