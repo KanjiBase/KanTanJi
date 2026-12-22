@@ -2,19 +2,15 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import AboutWordCard from '../components/AboutWordCard';
-import AnswerOption, { type AnswerState } from '../components/AnswerOption';
 import BambooBadge from '../components/Bamboo';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
 import ConfirmDialog from '../components/ConfirmDialog';
-import KanaDiff from '../components/KanaDiff';
 import KanjiBaseLink from '../components/KanjiBaseLink';
 import ProgressBar from '../components/ProgressBar';
-import ReadingInput from '../components/ReadingInput';
 import { releaseNote } from '../components/TestCards';
 import TestReview from '../components/TestReview';
-import Ruby from '../components/Ruby';
 import Screen from '../components/Screen';
 import { chestName } from '../api/garden';
 import { useAuth } from '../context/AuthContext';
@@ -22,22 +18,18 @@ import { useGarden } from '../context/GardenContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import type { ExerciseOptions } from '../exercises/base';
-import { REQUIRE_KANJI } from '../exercises/imi_to_reading';
+import { viewOf } from '../exercises/components';
+import { DEFAULT_MODE, getExercise } from '../exercises/registry';
+import TestQuestion from '../exercises/shared/TestQuestion';
 import { useQuizSession } from '../hooks/useQuizSession';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
 import { kanjibaseWordUrl } from '../lib/kanjibase';
+import { formatScore } from '../lib/score';
 import { earnsPracticeChest } from '../offline/garden';
 import { multiplierFor, payoutRules } from '../offline/payout';
 import { radius, spacing, useTheme } from '../theme';
-
-const OPTION_BADGES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
-
-/** Trims the trailing ".0" so a whole score reads "7" rather than "7.0". */
-function formatScore(score: number): string {
-  return Number.isInteger(score) ? String(score) : score.toFixed(1);
-}
 
 /** A combo multiplier as shown: "1.5", "2". */
 function formatMultiplier(multiplier: number): string {
@@ -63,7 +55,7 @@ type Props = {
 
 export default function QuizScreen({
   deckId,
-  mode = 'tango_to_imi',
+  mode = DEFAULT_MODE,
   sessionId,
   assignmentId,
   questionCount,
@@ -76,7 +68,7 @@ export default function QuizScreen({
   const { palette } = useTheme();
   const { t, language } = useI18n();
   const { navigate } = useNavigation();
-  const { isWide, isCompact, optionColumns } = useResponsive();
+  const { isWide, isCompact } = useResponsive();
   const { isAuthenticated } = useAuth();
   const { status: syncStatus, pendingCount, autoAllowed } = useSync();
   //-- The streak towards the next chest, this practice included once queued.
@@ -352,55 +344,37 @@ export default function QuizScreen({
 
   const { question, result, isTest } = quiz;
   const answered = result !== null;
-  const isTyped = question.answer_type === 'text';
-  // Meaning → word: the prompt is a meaning and the options are words.
-  const askedMeaning = question.prompt.meaning ?? null;
+  const exercise = isTest ? undefined : getExercise(quiz.session!.mode);
+  const view = exercise ? viewOf(exercise.key) : undefined;
+  const Question = view?.Question ?? TestQuestion;
+  // Whose furigana can be toggled: the options' when the prompt is a meaning.
+  const furigana = exercise ? exercise.furigana : question.answer_type === 'text' ? null : 'prompt';
+  const onOptions = furigana === 'options';
   const showChoiceRuby =
     choiceRubyOverride?.questionId === question.id
       ? choiceRubyOverride.show
       : answered || choiceRubyPreference;
-
-  //-- While a test is being sat, the only thing an option knows is whether it
-  //-- is the one picked. Correctness arrives with the marks, not before.
-  const picked = quiz.draft[question.id];
-  const pickedOptionId = picked && 'optionId' in picked ? picked.optionId : undefined;
-  const draftText = picked && 'text' in picked ? picked.text : '';
-
-  const stateFor = (optionId: string): AnswerState => {
-    if (isTest && !answered) return optionId === pickedOptionId ? 'selected' : 'idle';
-    if (!answered) return 'idle';
-    if (optionId === result.correct_option_id) return 'revealed';
-    if (optionId === result.selected_option_id) return 'incorrect';
-    return 'muted';
-  };
-
-  const feedbackTone = !answered
-    ? 'info'
-    : result.score >= 1
-      ? 'success'
-      : result.score > 0
-        ? 'info'
-        : 'error';
 
   // On a phone the toggle is the whole screen: a tap anywhere that is not a
   // button shows or hides the furigana. Buttons (the answers, Next) still take
   // their own taps — the innermost pressable wins. Only where furigana exists:
   // a reading exercise hides it on purpose.
   // A word written in kana has no furigana, and neither may all the options.
-  const hasFurigana = isTyped
-    ? false
-    : askedMeaning
-      ? question.options.some((option) => option.segments?.some((segment) => segment.ruby))
-      : question.prompt.segments.some((segment) => segment.ruby);
+  const hasFurigana =
+    furigana === null
+      ? false
+      : onOptions
+        ? question.options.some((option) => option.segments?.some((segment) => segment.ruby))
+        : question.prompt.segments.some((segment) => segment.ruby);
   const tapAnywhere = (isCompact || Platform.OS !== 'web') && hasFurigana;
-  const toggleRuby = askedMeaning
+  const toggleRuby = onOptions
     ? () =>
         answered
           ? setChoiceRubyOverride({ questionId: question.id, show: !showChoiceRuby })
           : setChoiceRubyPreference(!showChoiceRuby)
     : () => setShowRuby((current) => !current);
-  const rubyShown = askedMeaning ? showChoiceRuby : showRuby;
-  const toggleLabel = askedMeaning
+  const rubyShown = onOptions ? showChoiceRuby : showRuby;
+  const toggleLabel = onOptions
     ? tapAnywhere
       ? rubyShown
         ? t('quiz.tapToHideChoiceFurigana')
@@ -460,98 +434,22 @@ export default function QuizScreen({
         <ProgressBar value={quiz.questionNumber - 1} total={quiz.total} />
       </View>
 
-      <Card>
-        <View style={styles.promptBlock}>
-          <Text style={[styles.eyebrow, { color: palette.primary }]}>
-            {isTyped
-              ? // A teacher's question need not ask for a reading.
-                isTest
-                ? t('quiz.typeAnswer')
-                : askedMeaning
-                  ? options?.[REQUIRE_KANJI]
-                    ? t('quiz.writeWordKanji')
-                    : t('quiz.writeWord')
-                  : t('quiz.writeReading')
-              : askedMeaning
-                ? t('quiz.whichWord')
-                : t('quiz.whatMeaning')}
-          </Text>
-
-          {askedMeaning ? (
-            <Text
-              style={[styles.meaning, { color: palette.text, fontSize: isWide ? 34 : 26 }]}
-              selectable
-            >
-              {askedMeaning}
-            </Text>
-          ) : (
-            <View style={styles.word}>
-              <Ruby
-                segments={question.prompt.segments}
-                size={isWide ? 52 : 40}
-                // A reading exercise would give itself away with furigana on.
-                showRuby={!isTyped && showRuby}
-                reserveEmpty={false}
-              />
-            </View>
-          )}
-
-          {/* When the prompt is a meaning, the toggle is for the word options
-              below; their furigana also appears by itself once answered. */}
-          {!hasFurigana ? null : (
+      <Question
+        question={question}
+        result={result}
+        options={options ?? {}}
+        submitting={quiz.isSubmitting}
+        rubyShown={rubyShown}
+        rubyToggle={
+          hasFurigana ? (
             <Pressable onPress={toggleRuby} accessibilityRole="button">
               <Text style={[styles.toggle, { color: palette.primary }]}>{toggleLabel}</Text>
             </Pressable>
-          )}
-        </View>
-      </Card>
-
-      {isTyped ? (
-        answered ? null : (
-          <ReadingInput
-            // A fresh box for every question, with the cursor already in it:
-            // practice can be typed answer after answer without reaching for
-            // the mouse. Keyed by question so a test, which keeps the box
-            // between typed questions, focuses it on each one as well.
-            key={question.id}
-            autoFocus
-            // In a test the box is a draft: it keeps what was typed so coming
-            // back to a question shows your answer, and there is no per-question
-            // submit — the whole paper goes in at the end.
-            value={isTest ? draftText : undefined}
-            onChange={isTest ? (text) => quiz.draftAnswer(question.id, { text }) : undefined}
-            onSubmit={isTest ? () => undefined : (text) => quiz.answer({ text })}
-            hideSubmit={isTest}
-            convertRomaji={question.typed_input !== 'text'}
-            placeholder={options?.[REQUIRE_KANJI] && askedMeaning ? t('quiz.kanjiPlaceholder') : undefined}
-            submitting={quiz.isSubmitting}
-          />
-        )
-      ) : (
-        <View style={[styles.options, optionColumns === 2 && styles.optionsGrid]}>
-          {question.options.map((option, position) => (
-            <View
-              key={option.id}
-              style={optionColumns === 2 ? styles.optionCellHalf : styles.optionCellFull}
-            >
-              <AnswerOption
-                label={option.text}
-                badge={OPTION_BADGES[position] ?? String(position + 1)}
-                state={stateFor(option.id)}
-                segments={option.segments}
-                showReading={showChoiceRuby}
-                // A test lets you change your mind right up until you hand in.
-                disabled={(answered && !isTest) || quiz.isSubmitting}
-                onPress={() =>
-                  isTest
-                    ? quiz.draftAnswer(question.id, { optionId: option.id })
-                    : quiz.answer({ optionId: option.id })
-                }
-              />
-            </View>
-          ))}
-        </View>
-      )}
+          ) : null
+        }
+        onAnswer={isTest ? (input) => quiz.draftAnswer(question.id, input) : quiz.answer}
+        test={isTest ? { draft: quiz.draft[question.id] } : undefined}
+      />
 
       {/* Sitting a test: move between questions freely, hand in at the end. */}
       {isTest && !answered ? (
@@ -586,98 +484,7 @@ export default function QuizScreen({
 
       {answered ? (
         <View style={styles.feedback}>
-          {isTyped ? (
-            <Card>
-              <View style={styles.typedFeedback}>
-                <View style={styles.verdictRow}>
-                  <Text style={[styles.verdict, { color: palette.text }]}>
-                    {result.score >= result.points
-                      ? t('quiz.correct')
-                      : result.score > 0
-                        ? t('quiz.halfPoint')
-                        : t('quiz.notQuite')}
-                  </Text>
-                  <Text style={[styles.points, { color: palette.primary }]}>
-                    +{formatScore(result.score)}
-                  </Text>
-                </View>
-                <KanaDiff diff={result.diff} expectedText={result.expected_text ?? ''} />
-                {result.answer_word ? (
-                  // Meaning → word, written: the word that was asked for, with
-                  // its kanji and furigana. Always when it has kanji — also
-                  // when the answer was the kanji spelling, so the line above
-                  // shows just 水 — and otherwise when it differs from that
-                  // line (a synonym was compared with).
-                  <View style={styles.answerWord}>
-                    {result.answer_word.segments.some((segment) => segment.ruby) ||
-                    result.answer_word.surface !== result.expected_text ? (
-                      <Ruby segments={result.answer_word.segments} size={28} reserveEmpty={false} />
-                    ) : null}
-                    <Text style={[styles.mutedLeft, { color: palette.textMuted }]}>
-                      {askedMeaning}
-                    </Text>
-                  </View>
-                ) : result.readings && result.readings.length > 1 ? (
-                  // A word written the same as another (十分: じゅっぷん,
-                  // じゅうぶん): the reading the answer was compared with and
-                  // what it means, then each other reading. Any was right.
-                  <View style={styles.answerWord}>
-                    <Text style={[styles.mutedLeft, { color: palette.textMuted }]}>
-                      {t('quiz.readingMeans', {
-                        word: question.prompt.surface,
-                        reading: result.expected_text ?? '',
-                        meaning: result.readings[0].meaning,
-                      })}
-                    </Text>
-                    {result.readings.slice(1).map((other) => (
-                      <Text
-                        key={other.reading}
-                        style={[styles.mutedLeft, { color: palette.textMuted }]}
-                      >
-                        {other.meaning
-                          ? t('quiz.alsoRead', { reading: other.reading, meaning: other.meaning })
-                          : t('quiz.alsoReadOnly', { reading: other.reading })}
-                      </Text>
-                    ))}
-                  </View>
-                ) : (
-                  <Text style={[styles.mutedLeft, { color: palette.textMuted }]}>
-                    {question.prompt.surface} — {result.expected_text}
-                  </Text>
-                )}
-              </View>
-            </Card>
-          ) : askedMeaning ? (
-            <Banner tone={feedbackTone}>
-              {(() => {
-                const right = question.options.find(
-                  (option) => option.id === result.correct_option_id,
-                );
-                const word = right?.text ?? '';
-                const reading = (right?.segments ?? [])
-                  .map((segment) => segment.ruby ?? segment.text)
-                  .join('');
-                return result.is_correct
-                  ? t('quiz.correctFeedback', { word, reading })
-                  : t('quiz.wrongWordFeedback', { word, reading, meaning: askedMeaning });
-              })()}
-            </Banner>
-          ) : (
-            <Banner tone={feedbackTone}>
-              {result.is_correct
-                ? t('quiz.correctFeedback', {
-                    word: question.prompt.surface,
-                    reading: question.prompt.reading,
-                  })
-                : t('quiz.wrongFeedback', {
-                    word: question.prompt.surface,
-                    reading: question.prompt.reading,
-                    meaning:
-                      question.options.find((option) => option.id === result.correct_option_id)
-                        ?.text ?? '',
-                  })}
-            </Banner>
-          )}
+          {view ? <view.Feedback question={question} result={result} /> : null}
 
           {/* Only a session played on the device has it: never a teacher's test. */}
           {result.about ? <AboutWordCard about={result.about} /> : null}
@@ -781,24 +588,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
-  promptBlock: {
-    alignItems: 'center',
-    gap: spacing.lg,
-  },
   eyebrow: {
     fontSize: 13,
     fontWeight: '700',
     letterSpacing: 1,
     textTransform: 'uppercase',
     textAlign: 'center',
-  },
-  word: {
-    paddingVertical: spacing.md,
-  },
-  meaning: {
-    fontWeight: '700',
-    textAlign: 'center',
-    paddingVertical: spacing.md,
   },
   toggle: {
     fontSize: 14,
@@ -809,9 +604,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: -spacing.sm,
   },
-  options: {
-    gap: spacing.md,
-  },
   testNav: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -820,42 +612,9 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   answeredCount: { fontSize: 14, fontWeight: '600' },
-  optionsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-  },
-  optionCellFull: {
-    width: '100%',
-  },
-  optionCellHalf: {
-    flexGrow: 1,
-    flexBasis: '45%',
-  },
   feedback: {
     gap: spacing.lg,
     alignItems: 'stretch',
-  },
-  typedFeedback: {
-    gap: spacing.lg,
-  },
-  answerWord: {
-    alignItems: 'flex-start',
-    gap: spacing.xs,
-  },
-  verdictRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.md,
-  },
-  verdict: {
-    fontSize: 18,
-    fontWeight: '700',
-    flexShrink: 1,
-  },
-  points: {
-    fontSize: 18,
-    fontWeight: '800',
   },
   rewardInline: {
     flexDirection: 'row',
@@ -907,10 +666,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 22,
     textAlign: 'center',
-  },
-  mutedLeft: {
-    fontSize: 14,
-    lineHeight: 20,
   },
   rowActions: {
     flexDirection: 'row',
