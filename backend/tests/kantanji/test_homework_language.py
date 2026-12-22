@@ -172,6 +172,21 @@ async def test_the_whole_paper_is_needed_in_the_language_used(api, course, class
     assert (await _hand_in(api, classroom, course, homework, "cs", "山川空"))["status"] == "applied"
 
 
+async def test_an_attempt_the_server_runs_keeps_to_what_the_teacher_set(api, course, classroom):
+    allowed = {"mode": "tango_to_imi", "meaning_languages": ["hr"]}
+    homework = (await _set(api, classroom, course, **allowed)).json()
+    started = await api.post(f"/assignments/{homework['id']}/attempts", headers=classroom["student"])
+    assert started.status_code == 201, started.text
+    questions = started.json()["questions"]
+    assert {q["prompt"]["surface"] for q in questions} == {"山", "川"}
+    assert {o["text"] for q in questions for o in q["options"]} == {"planina", "rijeka"}
+
+    # No word has this tag, so there is nothing to ask rather than the whole deck.
+    tagged = (await _set(api, classroom, course, labels=["no-such-tag"])).json()
+    refused = await api.post(f"/assignments/{tagged['id']}/attempts", headers=classroom["student"])
+    assert refused.status_code == 400, refused.text
+
+
 async def test_homework_from_before_the_choice_allows_any_language_of_its_deck(api, course, classroom):
     from sqlalchemy import update
 

@@ -159,7 +159,7 @@ class StatsRecorder:
                 question_id=_uuid(question.id) if is_test else None,
                 mode=session.mode,
                 item=prompt,
-                language=None,
+                language=session.language,
                 credit=question.credit,
                 given=given,
                 classified=classified,

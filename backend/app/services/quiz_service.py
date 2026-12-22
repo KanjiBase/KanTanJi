@@ -80,6 +80,8 @@ class QuizSession:
     #: Set when this session is an attempt at a piece of homework, so the
     #: result can be handed back to the teacher when it finishes.
     assignment_id: str | None = None
+    #: The language its meanings are shown in (``None`` = the primary one).
+    language: str | None = None
     #: Set when a test is being sat directly, outside homework. Exactly one of
     #: these two is ever set.
     test_id: str | None = None
@@ -159,6 +161,10 @@ class QuizService:
         choice_count: int | None = None,
         owner_id: str | None = None,
         assignment_id: str | None = None,
+        lesson_keys: list[str] | None = None,
+        max_level: int | None = None,
+        labels: list[str] | None = None,
+        language: str | None = None,
         seed: int | None = None,
     ) -> QuizSession:
         # Custom decks belong to their owner, so resolution needs the user.
@@ -177,6 +183,10 @@ class QuizService:
             ),
             choice_count=choice_count or self._settings.default_choice_count,
             rng=random.Random(seed),
+            lesson_keys=lesson_keys,
+            max_level=max_level,
+            labels=labels,
+            language=language,
         )
         questions = generator.generate(deck, context)
         if not questions:
@@ -190,6 +200,7 @@ class QuizService:
             owner_id=owner_id,
             questions=questions,
             assignment_id=assignment_id,
+            language=language,
         )
         self._store.add(session)
         return session
