@@ -86,6 +86,24 @@ export class World {
     else await this.call('PUT', `${path}/units/${units[0].id}`, teacher, { title: 'Now studying', items });
   }
 
+  /** The student answers this many words of the deck right, as a device syncs it. */
+  async practise(student: Account, deckId: string, count: number): Promise<void> {
+    const deck = await this.call<{ entries: { vocab: { id: string; reading: string }[] }[] }>('GET', `/decks/${deckId}`, student);
+    const now = new Date().toISOString();
+    await this.call('POST', '/sync', student, {
+      operations: [
+        {
+          op_id: crypto.randomUUID(), kind: 'practice.finished', deck_id: deckId, mode: 'tango_to_reading',
+          meaning_language: 'cs', started_at: now, completed_at: now,
+          answers: deck.entries
+            .flatMap((entry) => entry.vocab)
+            .slice(0, count)
+            .map((word) => ({ vocab_id: word.id, text: word.reading })),
+        },
+      ],
+    });
+  }
+
   async homework(teacher: Account, room: Room, deckId: string, title: string, unitId?: string): Promise<void> {
     await this.call('POST', '/assignments', teacher, {
       unit_id: unitId ?? null,

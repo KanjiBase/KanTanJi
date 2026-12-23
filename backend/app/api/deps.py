@@ -41,6 +41,7 @@ from app.services.stats_recorder import StatsRecorder
 from app.services.stats_service import StatsService
 from app.services.sync_service import SyncService
 from app.services.text_analyzer import TextAnalyzer
+from app.services.unit_progress import UnitProgress
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
@@ -122,8 +123,10 @@ def get_curriculum_service(
     classrooms: ClassroomRepositoryDep,
     assessments: AssessmentRepositoryDep,
     decks: DeckRepositoryDep,
+    catalog: Annotated[DeckCatalog, Depends(get_deck_catalog)],
 ) -> CurriculumService:
-    return CurriculumService(session, curricula, classrooms, assessments, decks)
+    progress = UnitProgress(curricula, catalog)
+    return CurriculumService(session, curricula, classrooms, assessments, decks, progress)
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]

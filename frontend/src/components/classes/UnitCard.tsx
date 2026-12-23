@@ -3,7 +3,7 @@ import { Linking, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n } from '../../i18n';
 import { lessonNameOf, titleOf } from '../../lib/languages';
-import { lessonsGone } from '../../lib/curriculum';
+import { lessonsGone, partsDone } from '../../lib/curriculum';
 import { dayWhen, isPast, shortWhen } from '../../lib/when';
 import { spacing, useTheme } from '../../theme';
 import type { ClassUnit, Lesson, UnitItem } from '../../types';
@@ -16,6 +16,8 @@ type Props = {
   unit: ClassUnit;
   /** Of the decks in it, by deck id. */
   lessons: Record<string, Lesson[]>;
+  /** How many are in the class, for its teacher. */
+  students?: number;
   expanded: boolean;
   onToggle: () => void;
   /** Practise these lessons (none is the whole deck). */
@@ -27,7 +29,7 @@ type Props = {
 };
 
 /** One unit of a curriculum: when it opens, and once it has, what is in it. */
-export default function UnitCard({ unit, lessons, expanded, onToggle, onPractise, renderWork, actions }: Props) {
+export default function UnitCard({ unit, lessons, students, expanded, onToggle, onPractise, renderWork, actions }: Props) {
   const { palette } = useTheme();
   const { t, language } = useI18n();
   const count = (kind: UnitItem['kind']) => unit.items.filter((item) => item.kind === kind).length;
@@ -37,6 +39,8 @@ export default function UnitCard({ unit, lessons, expanded, onToggle, onPractise
     count('test') ? t('curriculum.countTests', { count: count('test') }) : null,
     count('note') ? t('curriculum.countNotes', { count: count('note') }) : null,
   ].filter(Boolean);
+  const parts = partsDone(unit);
+  const allDone = parts !== null && parts.done === parts.total;
   const overdue = unit.opening === 'at' && !unit.is_open && isPast(unit.opens_at);
 
   return (
@@ -48,6 +52,7 @@ export default function UnitCard({ unit, lessons, expanded, onToggle, onPractise
               {unit.is_open ? unit.title : `🔒 ${unit.title}`}
             </Text>
             {unit.is_current ? <Badge tone="primary" label={t('curriculum.now')} /> : null}
+            {allDone ? <Badge tone="success" label={t('curriculum.done')} /> : null}
           </View>
           {unit.opening === 'at' && unit.opens_at ? (
             <Text style={[styles.meta, { color: palette.textMuted }]}>
@@ -57,6 +62,14 @@ export default function UnitCard({ unit, lessons, expanded, onToggle, onPractise
             </Text>
           ) : unit.opening === 'later' ? (
             <Text style={[styles.meta, { color: palette.textMuted }]}>{t('curriculum.noDate')}</Text>
+          ) : null}
+          {parts && !allDone ? (
+            <Text style={[styles.meta, { color: palette.textMuted }]}>{t('curriculum.partsDone', parts)}</Text>
+          ) : null}
+          {unit.finished_count != null && students ? (
+            <Text style={[styles.meta, { color: palette.textMuted }]}>
+              {t('curriculum.finishedBy', { count: unit.finished_count, total: students })}
+            </Text>
           ) : null}
           {summary.length > 0 && !expanded ? (
             <Text style={[styles.meta, { color: palette.textMuted }]}>{summary.join(' · ')}</Text>
@@ -134,6 +147,11 @@ function LessonsItem({
                 : t('decks.lessonCount', { count: item.lesson_keys.length })}
           </Text>
         )}
+        {item.total != null ? (
+          <Text style={[styles.meta, { color: (item.done ?? 0) >= item.total ? palette.success : palette.textMuted }]}>
+            {t('curriculum.wordsDone', { done: item.done ?? 0, total: item.total })}
+          </Text>
+        ) : null}
       </View>
       {onPractise && item.available && !gone ? (
         <Button

@@ -163,3 +163,31 @@ test('a teacher copies a class to a new term on the same weekdays', async ({ pag
   await page.getByRole('button', { name: 'All classes', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Enter Spring' })).toBeVisible();
 });
+
+test('what is done shows to the student, and to the teacher who has finished', async ({ page, request, browser }) => {
+  const world = new World(request);
+  const [teacher, student] = [await world.account('teacher'), await world.account('student')];
+  const deck = await world.deck(teacher);
+  const room = await world.room(teacher, 'The class', [student]);
+  await world.unit(teacher, room, 'Week 1', [{ kind: 'lessons', deck_id: deck.id, lesson_keys: deck.keys }]);
+
+  await openAs(page, student, '#/classes');
+  await enter(page, 'The class');
+  const words = page.getByText(/^Words answered right: /);
+  await expect(words).toHaveText(/: 0 of \d+$/);
+  const total = Number((await words.textContent())!.split(' ').pop());
+  await expect(page.getByText('Done: 0 of 1')).toBeVisible();
+  await world.practise(student, deck.id, 1);
+  await page.reload();
+  await expect(words).toHaveText(`Words answered right: 1 of ${total}`);
+  await world.practise(student, deck.id, total);
+  await page.reload();
+  await expect(page.getByText('✓ Done')).toBeVisible();
+
+  const context = await browser.newContext();
+  const theirs = await context.newPage();
+  await openAs(theirs, teacher, '#/classes');
+  await enter(theirs, 'The class');
+  await expect(theirs.getByText('Finished by 1 of 1 students')).toBeVisible();
+  await context.close();
+});

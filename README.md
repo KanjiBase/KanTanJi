@@ -189,6 +189,11 @@ with the dates of their homework and tests (except those set for other classes t
 that holds homework or tests asks whether to keep them. The rules are in `app/models/curriculum.py`
 and `app/services/curriculum_service.py`.
 
+**What is done** is worked out from what is recorded anyway (`app/services/unit_progress.py`): lessons
+word by word, each once it has been answered right, in any exercise and also before the unit existed;
+homework once passed; a test once handed in. Notes do not count. A student sees how far each unit is,
+the teacher how many students have finished it.
+
 **Copying a class** makes a new one with the same units, homework, tests and shared decks, for the
 next term. Students, results and the join code never come along, and every homework and test is a new
 one, so changing either class leaves the other alone. The teacher chooses how the dates move, then sees

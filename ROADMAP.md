@@ -52,5 +52,6 @@ Each item is one line:
 
 <!-- Move finished items here, optionally with date: - [x] Title (2026-12-01) -->
 
+- [x] **Class curriculum** — a class is entered on purpose and stays entered; its curriculum has units that open on their dates, shows what is done, and can be copied to a new term with the dates worked out (2026-12-23) `effort:L` `area:frontend,backend` `status:done`
 - [x] **Class focus** — a class says which decks and lessons it studies; one choice of class drives Practise, My progress and the new Classes page, on every device (2026-12-22) `effort:L` `area:frontend,backend` `status:done`
 - [x] **Exercise plug-ins** — an exercise is one module per side; answers name a neutral item and a skill, and a session can mix decks and exercises (2026-12-22) `effort:L` `area:frontend,backend` `status:done`

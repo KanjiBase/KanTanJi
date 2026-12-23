@@ -6,7 +6,7 @@ import uuid
 from collections.abc import Iterable
 from datetime import datetime
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import ARRAY, Select, Text, any_, delete, func, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
@@ -22,6 +22,44 @@ class CurriculumRepository:
     async def units(self, classroom_id: uuid.UUID) -> list[models.ClassUnit]:
         """In order, everything in them loaded."""
         return (await ClassroomRepository(self._session).units([classroom_id]))[classroom_id]
+
+    # -- what learners have done -------------------------------------------
+    async def words_known(self, learners: list[uuid.UUID], words: set[str]) -> dict[uuid.UUID, set[str]]:
+        """Which of these words (``app.exercises.items``) each has answered right."""
+        event = models.AnswerEvent
+        return await self._pairs(
+            select(event.user_id, event.item).where(
+                event.user_id.in_(learners), event.credit >= 1, event.item == any_(literal(sorted(words), ARRAY(Text)))
+            )
+        )
+
+    async def homework_passed(
+        self, learners: list[uuid.UUID], assignment_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, set[uuid.UUID]]:
+        """By homework, who has passed it."""
+        handed_in = models.AssignmentSubmission
+        return await self._pairs(
+            select(handed_in.assignment_id, handed_in.student_id).where(
+                handed_in.assignment_id.in_(assignment_ids), handed_in.student_id.in_(learners), handed_in.passed
+            )
+        )
+
+    async def tests_handed_in(
+        self, learners: list[uuid.UUID], test_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, set[uuid.UUID]]:
+        """By test, who has handed it in."""
+        handed_in = models.TestSubmission
+        return await self._pairs(
+            select(handed_in.test_id, handed_in.student_id).where(
+                handed_in.test_id.in_(test_ids), handed_in.student_id.in_(learners)
+            )
+        )
+
+    async def _pairs(self, pairs: Select) -> dict[uuid.UUID, set]:
+        grouped: dict[uuid.UUID, set] = {}
+        for key, value in await self._session.execute(pairs.distinct()):
+            grouped.setdefault(key, set()).add(value)
+        return grouped
 
     async def get_unit(self, unit_id: str) -> models.ClassUnit | None:
         parsed = as_uuid(unit_id)

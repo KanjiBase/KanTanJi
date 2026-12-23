@@ -43,6 +43,10 @@ class UnitItem(BaseModel):
     assignment_id: str | None = None
     test_id: str | None = None
     due_at: datetime | None = None
+    #: For a student: how much of it they have done, of its words, or of 1 for
+    #: homework and a test. None where nothing can be done.
+    done: int | None = None
+    total: int | None = None
     #: note
     text: str = ""
     url: str | None = None
@@ -56,6 +60,9 @@ class ClassUnit(BaseModel):
     is_open: bool
     #: The unit the class is at (``current_unit``).
     is_current: bool = False
+    #: For a teacher: how many students have done all of it. None until it
+    #: opens, and when nothing in it can be done.
+    finished_count: int | None = None
     #: Empty for a student until the unit opens.
     items: list[UnitItem] = []
 

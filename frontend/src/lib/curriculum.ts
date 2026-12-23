@@ -116,3 +116,10 @@ export function isWaiting(curricula: Curriculum[], classIds: string[], work: Wor
     )
   );
 }
+
+/** How many of a unit's parts a student has finished; null when none can be. */
+export function partsDone(unit: ClassUnit): { done: number; total: number } | null {
+  const parts = unit.items.filter((item) => item.total != null);
+  if (parts.length === 0) return null;
+  return { done: parts.filter((item) => (item.done ?? 0) >= item.total!).length, total: parts.length };
+}

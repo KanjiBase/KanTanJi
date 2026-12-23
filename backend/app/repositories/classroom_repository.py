@@ -118,6 +118,12 @@ class ClassroomRepository:
         await self._session.flush()
         return classroom
 
+    async def student_ids(self, classroom_id: uuid.UUID) -> list[uuid.UUID]:
+        members = models.ClassroomMember
+        return list(
+            await self._session.scalars(select(members.student_id).where(members.classroom_id == classroom_id))
+        )
+
     async def add_member(self, classroom: models.Classroom, student_id: uuid.UUID) -> bool:
         """Returns False when the student was already in the class."""
         if await self.is_member(classroom.id, student_id):

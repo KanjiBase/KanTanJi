@@ -7,7 +7,7 @@
 
 import { classDecks, focusedClass, pickedLessons, startingDeck, studyOf } from '../src/lib/focus.ts';
 import { legacyPracticeChoice, withDeckChoice, type PracticeChoice } from '../src/lib/preferences.ts';
-import { draftOf, draftProblem, isWaiting, lessonsGone, moved, unitToSave } from '../src/lib/curriculum.ts';
+import { draftOf, draftProblem, isWaiting, lessonsGone, moved, partsDone, unitToSave } from '../src/lib/curriculum.ts';
 import { copyToSave, dateIssues, datesOf, type CopyPlan } from '../src/lib/copyClass.ts';
 import { inputWhen, isDay } from '../src/lib/when.ts';
 import { readStored, store, takePulled } from '../src/offline/preferenceStore.ts';
@@ -130,6 +130,14 @@ same(isWaiting(plans, ['a'], { testId: 't' }), true, 'in a unit without a date')
 same(isWaiting(plans, ['a', 'b'], { testId: 't' }), false, 'but not when another class has it open');
 same(isWaiting(plans, ['a'], { unitId: 'later' }), true, 'or about to go there');
 same([isWaiting(plans, ['a'], {}), isWaiting(plans, [], { testId: 't' }), isWaiting(plans, ['c'], { testId: 't' })], [false, false, false], 'not outside any unit');
+
+console.log('--- how far a unit is ---');
+same(partsDone(unit('Notes', { items: [item({})] })), null, 'notes are not something to finish');
+same(
+  partsDone(unit('Week 1', { items: [item({ done: 2, total: 2 }), item({ done: 1, total: 2 }), item({}), item({ done: 1, total: 1 })] })),
+  { done: 2, total: 3 },
+  'what is only begun is not done',
+);
 
 console.log('--- copying a class ---');
 same(['2028-02-29', '2027-02-29', '2027-2-1', 'soon', ''].map(isDay), [true, false, false, false, false], 'days of the calendar');

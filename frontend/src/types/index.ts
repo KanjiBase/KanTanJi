@@ -464,6 +464,10 @@ export type UnitItem = {
   assignment_id: string | null;
   test_id: string | null;
   due_at: string | null;
+  /** A student's: how much is done, of its words, or of 1 for homework and a test. */
+  done?: number | null;
+  /** Null where nothing can be done. */
+  total?: number | null;
   text: string;
   url: string | null;
 };
@@ -476,6 +480,8 @@ export type ClassUnit = {
   opens_at: string | null;
   is_open: boolean;
   is_current: boolean;
+  /** A teacher's: students who have done all of it. Null while nothing in it can be done. */
+  finished_count?: number | null;
   /** Empty for a student until the unit opens. */
   items: UnitItem[];
 };

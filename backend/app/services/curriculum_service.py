@@ -25,6 +25,7 @@ from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.deck_repository import DeckRepository, public_id
 from app.schemas.curriculum import BuildUnitsRequest, UnitInput, UnitItemInput
 from app.services.curriculum_dates import move_days, on_weekdays, time_zone
+from app.services.unit_progress import UnitProgress
 
 MAX_UNITS = 200
 
@@ -41,12 +42,14 @@ class CurriculumService:
         classrooms: ClassroomRepository,
         assessments: AssessmentRepository,
         decks: DeckRepository,
+        progress: UnitProgress,
     ) -> None:
         self._session = session
         self._curricula = curricula
         self._classrooms = classrooms
         self._assessments = assessments
         self._decks = decks
+        self._progress = progress
 
     # -- reading ---------------------------------------------------------
     async def read(self, classroom_id: str, user: User) -> Curriculum:
@@ -58,12 +61,25 @@ class CurriculumService:
             room.teacher_id == user_id or await self._classrooms.is_member(room.id, user_id)
         ):
             raise CurriculumError("Class was not found.")
-        return await self._read(room.id, for_teacher=room.teacher_id == user_id)
+        return await self._read(room.id, user, for_teacher=room.teacher_id == user_id)
 
-    async def _read(self, classroom_id: uuid.UUID, *, for_teacher: bool) -> Curriculum:
+    async def _read(self, classroom_id: uuid.UUID, user: User, *, for_teacher: bool) -> Curriculum:
         now = datetime.now(timezone.utc)
         units = await self._curricula.units(classroom_id)
         at = current_unit(units, now)
+        learners = await self._classrooms.student_ids(classroom_id) if for_teacher else [uuid.UUID(user.id)]
+        progress = await self._progress.of([unit for unit in units if is_open(unit, now)], learners, user)
+
+        def finished_count(unit: models.ClassUnit) -> int | None:
+            parts = [progress[item.id] for item in unit.items if item.id in progress]
+            return sum(all(part.finished(one) for part in parts) for one in learners) if parts else None
+
+        def item_of(row: models.ClassUnitItem) -> UnitItem:
+            part = progress.get(row.id)
+            if for_teacher or part is None:
+                return _item(row)
+            return _item(row).model_copy(update={"done": part.done.get(learners[0], 0), "total": part.total})
+
         return Curriculum(
             classroom_id=str(classroom_id),
             units=[
@@ -74,8 +90,9 @@ class CurriculumService:
                     opens_at=unit.opens_at,
                     is_open=is_open(unit, now),
                     is_current=unit is at,
+                    finished_count=finished_count(unit) if for_teacher else None,
                     items=(
-                        [_item(item) for item in unit.items] if for_teacher or is_open(unit, now) else []
+                        [item_of(item) for item in unit.items] if for_teacher or is_open(unit, now) else []
                     ),
                 )
                 for unit in units
@@ -89,7 +106,7 @@ class CurriculumService:
         await self._check_room_for(room, 1)
         [unit] = await self._curricula.add_units(room.id, [_columns(payload)])
         await self._fill(room, unit, payload.items, before=set())
-        return await self._changed(room)
+        return await self._changed(room, teacher)
 
     async def update_unit(
         self, classroom_id: str, unit_id: str, teacher: User, payload: UnitInput
@@ -101,7 +118,7 @@ class CurriculumService:
             item.deck_id for other in await self._curricula.units(room.id) for item in other.items if item.deck_id
         }
         await self._fill(room, unit, payload.items, before=before)
-        return await self._changed(room)
+        return await self._changed(room, teacher)
 
     async def delete_unit(
         self, classroom_id: str, unit_id: str, teacher: User, *, work: str | None
@@ -118,7 +135,7 @@ class CurriculumService:
             for item in held:
                 await self._drop_work(room, item)
         await self._curricula.delete_unit(unit)
-        return await self._changed(room)
+        return await self._changed(room, teacher)
 
     async def _drop_work(self, room: models.Classroom, item: models.ClassUnitItem) -> None:
         """Delete homework or a test; one that other classes have too is only
@@ -144,13 +161,13 @@ class CurriculumService:
         if sorted(ids, key=str) != sorted((unit.id for unit in await self._curricula.units(room.id)), key=str):
             raise CurriculumError("The units have changed since. Load the page again.")
         await self._curricula.set_positions(ids)
-        return await self._changed(room)
+        return await self._changed(room, teacher)
 
     async def open_all(self, classroom_id: str, teacher: User) -> Curriculum:
         room = await self._owned(classroom_id, teacher)
         for unit in await self._curricula.units(room.id):
             unit.opening, unit.opens_at = Opening.now.value, None
-        return await self._changed(room)
+        return await self._changed(room, teacher)
 
     async def move_from(
         self, classroom_id: str, unit_id: str, teacher: User, *, days: int, zone_name: str
@@ -174,7 +191,7 @@ class CurriculumService:
                 work.due_at = move_days(work.due_at, days, zone)
             if isinstance(work, models.Test) and work.available_from:
                 work.available_from = move_days(work.available_from, days, zone)
-        return await self._changed(room)
+        return await self._changed(room, teacher)
 
     async def build(self, classroom_id: str, teacher: User, payload: BuildUnitsRequest) -> Curriculum:
         """Units from a deck's lessons, a few to each, on the chosen weekdays."""
@@ -217,7 +234,7 @@ class CurriculumService:
                     "lesson_keys": [lesson.key for lesson in group],
                 },
             )
-        return await self._changed(room)
+        return await self._changed(room, teacher)
 
     # -- checks ------------------------------------------------------------
     async def _owned(self, classroom_id: str, teacher: User) -> models.Classroom:
@@ -236,7 +253,7 @@ class CurriculumService:
         if len(await self._curricula.units(room.id)) + count > MAX_UNITS:
             raise CurriculumError(f"A class can have at most {MAX_UNITS} units.")
 
-    async def _changed(self, room: models.Classroom) -> Curriculum:
+    async def _changed(self, room: models.Classroom, teacher: User) -> Curriculum:
         await self._session.flush()
         stuck = await self._curricula.never_closing(room.id)
         if stuck:
@@ -244,7 +261,7 @@ class CurriculumService:
                 f"“{stuck[0]}” shows its answers when it closes, but has no deadline. "
                 "Give it one before its unit opens, or change when it shows answers."
             )
-        return await self._read(room.id, for_teacher=True)
+        return await self._read(room.id, teacher, for_teacher=True)
 
     async def _fill(
         self, room: models.Classroom, unit: models.ClassUnit, items: list[UnitItemInput], *, before: set[uuid.UUID]

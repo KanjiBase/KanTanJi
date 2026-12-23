@@ -311,6 +311,7 @@ function Planning({
             key={unit.id}
             unit={unit}
             lessons={lessons}
+            students={room.member_count}
             {...expansion(unit)}
             actions={
               <>
