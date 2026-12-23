@@ -1,4 +1,4 @@
-import type { Assignment, Classroom, DeckDetail, DeckMeta, GardenRules, GardenState, Plant, TestForStudent } from '../types';
+import type { Assignment, Classroom, Curriculum, DeckDetail, DeckMeta, GardenRules, GardenState, Plant, TestForStudent } from '../types';
 import * as storage from './storage';
 
 /**
@@ -18,6 +18,7 @@ export const SHOP_KEY = 'garden/shop';
 export const CHESTS_KEY = 'garden/chests';
 export const CARDS_KEY = 'cards/collection';
 export const CLASSES_KEY = 'classes/list';
+const CURRICULUM_PREFIX = 'classes/curriculum/';
 export const HOMEWORK_KEY = 'homework/assignments';
 export const TESTS_KEY = 'homework/tests';
 const MY_STATS_PREFIX = 'stats/me/';
@@ -28,6 +29,17 @@ const CLASS = 'class:';
 
 export function deckKey(deckId: string): string {
   return `${DECK_PREFIX}${deckId}`;
+}
+
+export function curriculumKey(classroomId: string): string {
+  return `${CURRICULUM_PREFIX}${classroomId}`;
+}
+
+/** Drop the curricula of classes that are no longer yours. */
+export async function pruneCurricula(keep: Set<string>): Promise<void> {
+  for (const { key } of await storage.entries(CURRICULUM_PREFIX)) {
+    if (!keep.has(key.slice(CURRICULUM_PREFIX.length))) await storage.remove(key);
+  }
 }
 
 /** One view of *My progress*: a period (0 = all time), across everything, within a deck or a class. */
@@ -111,6 +123,10 @@ export async function cachedShop(): Promise<Shop | null> {
 
 export async function cachedClassrooms(): Promise<Classroom[] | null> {
   return storage.readData<Classroom[]>(CLASSES_KEY);
+}
+
+export async function cachedCurriculum(classroomId: string): Promise<Curriculum | null> {
+  return storage.readData<Curriculum>(curriculumKey(classroomId));
 }
 
 export async function cachedAssignments(): Promise<Assignment[] | null> {

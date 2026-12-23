@@ -25,6 +25,7 @@ import { useI18n } from '../i18n';
 import { defaultLanguages } from '../lib/homeworkLanguage';
 import { languageName, titleOf } from '../lib/languages';
 import { badWhen, inputWhen, parseWhen } from '../lib/when';
+import { useUnits } from '../hooks/useUnits';
 import { useNavigation, useUnsavedChanges } from '../navigation/NavigationContext';
 import { spacing, useTheme } from '../theme';
 import {
@@ -42,6 +43,8 @@ type Props = {
   assignmentId?: string;
   /** Arrived from a class page: start with that class chosen. */
   classroomId?: string;
+  /** The unit of that class new homework goes into. */
+  unitId?: string;
 };
 
 /**
@@ -54,7 +57,7 @@ type Props = {
  * Everything can be changed after it is set, the exercise included. Attempts
  * already handed in keep the marks they were given.
  */
-export default function HomeworkEditorScreen({ assignmentId, classroomId }: Props) {
+export default function HomeworkEditorScreen({ assignmentId, classroomId, unitId }: Props) {
   const { palette } = useTheme();
   const { t, meaningLanguage } = useI18n();
   const { user } = useAuth();
@@ -99,6 +102,8 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
   //-- A deck of the teacher's own, not shared with some of the chosen
   //-- classes: their students could not open it. Asked about before saving.
   const [unshared, setUnshared] = useState<Classroom[] | null>(null);
+
+  const units = useUnits(classIds, { assignmentId, unitId });
 
   // The form as it was opened: leaving with anything else loses work.
   const snapshot = JSON.stringify([
@@ -282,7 +287,9 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
   // A test that shows answers on closing closes, as homework, at the
   // homework's deadline: without one its answers would never come out.
   const chosenTest = kind === 'test' ? tests.find((item) => item.id === testId) : undefined;
-  const needsDeadline = chosenTest?.results_shown === 'on_close' && !dueAt.trim();
+  const needsDeadline = chosenTest?.results_shown === 'on_close' && !dueAt.trim() && !units.waiting;
+
+  const backTo = unitId ? 'curriculum' : 'homework';
 
   const validate = (): boolean => {
     if (!title.trim()) {
@@ -327,9 +334,9 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
       min_pass_rate: Math.max(0, Math.min(100, Number(passMark) || 0)) / 100,
     };
     if (assignmentId) await teaching.updateAssignment(assignmentId, draft);
-    else await teaching.createAssignment(draft);
+    else await teaching.createAssignment(draft, units.unit?.id);
     // Saved: nothing is lost by leaving.
-    navigate('classes', { tab: 'homework' }, { force: true });
+    navigate('classes', { tab: backTo }, { force: true });
   };
 
   if (loading) {
@@ -355,6 +362,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
       />
 
       {error ? <Banner tone="error">{error}</Banner> : null}
+      {units.unit ? <Banner>{t('curriculum.goesInto', { title: units.unit.title })}</Banner> : null}
       {assignmentId && handedIn > 0 ? (
         <Banner tone="info">{t('homework.editHandedIn', { count: handedIn })}</Banner>
       ) : null}
@@ -571,7 +579,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId }: Prop
         <Button
           label={t('common.cancel')}
           variant="secondary"
-          onPress={() => navigate('classes', { tab: 'homework' })}
+          onPress={() => navigate('classes', { tab: backTo })}
           fullWidth={!isWide}
         />
       </View>

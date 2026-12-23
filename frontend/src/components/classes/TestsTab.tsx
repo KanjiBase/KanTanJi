@@ -102,12 +102,11 @@ function useServerList<T>(fetch: (signal: AbortSignal | undefined) => Promise<T[
   return { list, setList, error, setError, load, version };
 }
 
-function SetTests({ classroomId, status }: ListProps) {
-  const { palette } = useTheme();
+/** The tests set for the user, and sitting them. */
+export function useSetTests() {
   const { t } = useI18n();
   const { navigate } = useNavigation();
   const { isOnline } = useNetwork();
-  const { isWide } = useResponsive();
   const { list, setList, error, setError, version } = useServerList<TestForStudent>(teaching.listAvailableTests);
   const [starting, setStarting] = useState<string | null>(null);
 
@@ -134,10 +133,43 @@ function SetTests({ classroomId, status }: ListProps) {
     }
   };
 
-  // Done once sat, and no longer to do once closed.
-  const done = (test: TestForStudent) => (test.attempts > 0 ? true : isTestClosed(test) ? null : false);
+  return { list, error, starting, start, isOnline };
+}
+
+/** Done once sat, and no longer to do once closed. */
+export function isSetTestDone(test: TestForStudent): boolean | null {
+  return test.attempts > 0 ? true : isTestClosed(test) ? null : false;
+}
+
+export function SetTestCards({ tests, items }: { tests: ReturnType<typeof useSetTests>; items: TestForStudent[] }) {
+  const { navigate } = useNavigation();
+  const { isWide } = useResponsive();
+  const { starting, start, isOnline } = tests;
+  return (
+    <TaskGrid wide={isWide}>
+      {items.map((test) => (
+        <StudentTestCard
+          key={test.id}
+          style={isWide ? gridItem : undefined}
+          test={test}
+          isOnline={isOnline}
+          starting={starting === test.id}
+          busy={starting !== null}
+          onStart={() => start(test)}
+          onResults={isOnline ? () => navigate('results', { testId: test.id }) : undefined}
+        />
+      ))}
+    </TaskGrid>
+  );
+}
+
+function SetTests({ classroomId, status }: ListProps) {
+  const { palette } = useTheme();
+  const { t } = useI18n();
+  const tests = useSetTests();
+  const { list, error, isOnline } = tests;
   const inClass = (list ?? []).filter((test) => classroomId === null || test.classroom_ids.includes(classroomId));
-  const shown = inClass.filter((test) => status === 'all' || done(test) === (status === 'done'));
+  const shown = inClass.filter((test) => status === 'all' || isSetTestDone(test) === (status === 'done'));
 
   return (
     <>
@@ -153,20 +185,7 @@ function SetTests({ classroomId, status }: ListProps) {
       ) : shown.length === 0 ? (
         <Banner>{t('homework.noneMatching')}</Banner>
       ) : (
-        <TaskGrid wide={isWide}>
-          {shown.map((test) => (
-            <StudentTestCard
-              key={test.id}
-              style={isWide ? gridItem : undefined}
-              test={test}
-              isOnline={isOnline}
-              starting={starting === test.id}
-              busy={starting !== null}
-              onStart={() => start(test)}
-              onResults={isOnline ? () => navigate('results', { testId: test.id }) : undefined}
-            />
-          ))}
-        </TaskGrid>
+        <SetTestCards tests={tests} items={shown} />
       )}
     </>
   );

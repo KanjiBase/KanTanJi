@@ -17,6 +17,7 @@ import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { languageName } from '../lib/languages';
 import { badWhen, inputWhen, parseWhen } from '../lib/when';
+import { useUnits } from '../hooks/useUnits';
 import { useNavigation, useUnsavedChanges } from '../navigation/NavigationContext';
 import { spacing, useTheme } from '../theme';
 import { isTemplate, type Classroom, type ResultsShown, type Test } from '../types';
@@ -28,6 +29,8 @@ type Props = {
   templateId?: string;
   /** Arrived from a class page: start with that class ticked. */
   classroomId?: string;
+  /** The unit of that class a new test goes into. */
+  unitId?: string;
 };
 
 type QuestionDraft = teaching.QuestionDraft;
@@ -70,7 +73,7 @@ function blankQuestion(answerType: 'choice' | 'text'): QuestionDraft {
  *   the template itself is never touched
  * - **`testId`** — editing that test in place
  */
-export default function TestEditorScreen({ testId, templateId, classroomId }: Props) {
+export default function TestEditorScreen({ testId, templateId, classroomId, unitId }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
   const { user } = useAuth();
@@ -95,6 +98,8 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
   // deadline, and the form says so rather than let the answers never come out.
   const [resultsShown, setResultsShown] = useState<ResultsShown>('on_close');
   const [questions, setQuestions] = useState<QuestionDraft[]>([blankQuestion('choice')]);
+
+  const units = useUnits(selectedClasses, { testId, unitId });
 
   // The form as it was opened: leaving with anything else loses work.
   const snapshot = JSON.stringify([
@@ -202,12 +207,13 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
       }),
     );
 
+  const backTo = unitId ? 'curriculum' : 'tests';
   const savingAsTemplate = selectedClasses.length === 0;
 
   /** Why the chosen time to show answers can never come, if it cannot. */
   function releaseProblem(limit: number | null | 'bad'): string | null {
     // A template is never sat; the copy made from it is checked when saved.
-    if (resultsShown === 'on_close' && !dueAt.trim() && !savingAsTemplate) {
+    if (resultsShown === 'on_close' && !dueAt.trim() && !savingAsTemplate && !units.waiting) {
       return t('tests.resultsNeedDeadline');
     }
     if (resultsShown === 'after_last_attempt' && limit === null) {
@@ -255,9 +261,9 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
       };
       // A template is only ever read from; saving from one creates a new test.
       if (testId) await teaching.updateTest(testId, draft);
-      else await teaching.createTest(draft);
+      else await teaching.createTest(draft, units.unit?.id);
       // Saved: nothing is lost by leaving.
-      navigate('classes', { tab: 'tests' }, { force: true });
+      navigate('classes', { tab: backTo }, { force: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('common.unknownError'));
     } finally {
@@ -293,6 +299,7 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
       </View>
 
       {error ? <Banner tone="error">{error}</Banner> : null}
+      {units.unit ? <Banner>{t('curriculum.goesInto', { title: units.unit.title })}</Banner> : null}
 
       <Card>
         <View style={styles.form}>
@@ -554,7 +561,7 @@ export default function TestEditorScreen({ testId, templateId, classroomId }: Pr
         <Button
           label={t('common.cancel')}
           variant="secondary"
-          onPress={() => navigate('classes', { tab: 'tests' })}
+          onPress={() => navigate('classes', { tab: backTo })}
           fullWidth={!isWide}
         />
       </View>

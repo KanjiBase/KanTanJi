@@ -7,11 +7,11 @@
 
 import { classDecks, focusedClass, pickedLessons, startingDeck, studyOf } from '../src/lib/focus.ts';
 import { legacyPracticeChoice, withDeckChoice, type PracticeChoice } from '../src/lib/preferences.ts';
-import { draftOf, lessonsGone, moved, studiesToSave } from '../src/lib/studies.ts';
+import { draftOf, draftProblem, isWaiting, lessonsGone, moved, unitToSave } from '../src/lib/curriculum.ts';
 import { readStored, store, takePulled } from '../src/offline/preferenceStore.ts';
 import { syncTurns, type SyncRequest } from '../src/offline/syncTurns.ts';
 import { memoryStore } from '../src/offline/store/memory.ts';
-import type { Classroom, DeckMeta } from '../src/types/index.ts';
+import type { ClassUnit, Classroom, DeckMeta, UnitItem } from '../src/types/index.ts';
 
 let failures = 0;
 function check(ok: boolean, label: string): void {
@@ -68,19 +68,66 @@ same(pickedLessons(null, own, known).lessons, ['2'], 'without a class, just what
 same(pickedLessons(covers(['5', '9']), null, known), { lessons: ['5'], gone: false }, 'a lesson the deck lost is left out');
 same(pickedLessons(covers(['9']), null, known), { lessons: [], gone: true }, 'all of them lost is told apart from the whole deck');
 
-console.log('--- editing what a class studies ---');
-const draft = draftOf([study('a', ['1', '9']), study('b'), study('c', ['9'])]);
-same(draft.map((item) => item.lesson_keys), [['1', '9'], [], ['9']], 'the whole deck is edited as no lesson chosen');
-same(moved(draft, 1, -1).map((item) => item.deck_id), ['b', 'a', 'c'], 'one moves up');
-same(moved(draft, 2, 1).map((item) => item.deck_id), ['a', 'b', 'c'], 'the last cannot move down');
-same(draft.map((item) => lessonsGone(item, known)), [false, false, true], 'lessons all gone are not the whole deck');
-check(!lessonsGone(draft[2], null), 'and are not judged before the deck is read');
-same(
-  studiesToSave(draft.slice(0, 2), { a: known }),
-  [{ deck_id: 'a', lesson_keys: ['1'] }, { deck_id: 'b', lesson_keys: null }],
-  'a lesson the deck lost is not sent, and the whole deck is sent as null',
+console.log('--- where the class is ---');
+const under = room('u', {
+  studies: [study('one', ['1', '2']), study('two', ['1', '2', '3'])],
+  current: [study('two', ['3'])],
+  deck_ids: ['shared'],
+});
+same(classDecks(decks, under).map((d) => d.id), ['two', 'one', 'shared'], 'the deck of its unit first, each once');
+same(studyOf(under, 'two')?.lesson_keys, ['3'], 'starting on that unit’s lessons');
+same(studyOf(under, 'one')?.lesson_keys, ['1', '2'], 'and in another deck on all it has opened');
+
+console.log('--- editing a unit ---');
+const item = (fields: Partial<UnitItem>): UnitItem => ({
+  id: 'i', kind: 'note', title: '', deck_id: null, lesson_keys: null, available: true,
+  assignment_id: null, test_id: null, due_at: null, text: '', url: null, ...fields,
+});
+const unit = (id: string, fields: Partial<ClassUnit> = {}): ClassUnit => ({
+  id, title: id, opening: 'now', opens_at: null, is_open: true, is_current: false, items: [], ...fields,
+});
+const draft = draftOf(
+  unit('Week 1', {
+    items: [
+      item({ kind: 'lessons', deck_id: 'a', lesson_keys: ['1', '9'] }),
+      item({ kind: 'lessons', deck_id: 'b' }),
+      item({ kind: 'homework', assignment_id: 'h', title: 'Reading' }),
+      item({ title: ' Book ', url: 'example.org/24' }),
+    ],
+  }),
 );
-same(studiesToSave(draft.slice(0, 1), {})[0].lesson_keys, ['1', '9'], 'an unread deck keeps what it had');
+same(moved(['a', 'b', 'c'], 1, -1), ['b', 'a', 'c'], 'one moves up');
+same(moved(['a', 'b', 'c'], 2, 1), ['a', 'b', 'c'], 'the last cannot move down');
+same(
+  unitToSave(draft, { a: known }).items,
+  [
+    { kind: 'lessons', deck_id: 'a', lesson_keys: ['1'] },
+    { kind: 'lessons', deck_id: 'b', lesson_keys: null },
+    { kind: 'homework', assignment_id: 'h' },
+    { kind: 'note', title: 'Book', text: '', url: 'https://example.org/24' },
+  ],
+  'a lesson the deck lost is not sent, the whole deck is null, and a link gets its https',
+);
+const lessonsSent = (keys: string[]) => unitToSave({ ...draft, items: [{ ...draft.items[0], lesson_keys: keys }] }, {}).items[0].lesson_keys;
+same(lessonsSent(['1', '9']), ['1', '9'], 'an unread deck keeps what it had');
+same([lessonsGone(['9'], known), lessonsGone([], known), lessonsGone(['9'], null)], [true, false, false], 'lessons all gone are not the whole deck, and not judged before the deck is read');
+const problem = (fields: Partial<typeof draft>) => draftProblem({ ...draft, ...fields }, { a: known });
+same(problem({}), null, 'nothing wrong with it');
+same(problem({ title: ' ' }), 'title', 'it needs a title');
+same([problem({ opening: 'at' }), problem({ opening: 'at', opens_at: 'soon' })], ['when', 'when'], 'and a date when it opens at one');
+same(problem({ items: draftOf(unit('x', { items: [item({})] })).items }), 'note', 'a note says something');
+same(problem({ items: draftOf(unit('x', { items: [item({ url: 'javascript:alert(1)' })] })).items }), 'link', 'a link goes to the web');
+same(problem({ items: draftOf(unit('x', { items: [item({ kind: 'lessons', deck_id: 'a', lesson_keys: ['9'] })] })).items }), 'lessons', 'lessons all gone are settled first');
+
+console.log('--- work nobody can start yet ---');
+const plans = [
+  { classroom_id: 'a', next_opening_at: null, units: [unit('later', { opening: 'later', items: [item({ kind: 'test', test_id: 't' })] })] },
+  { classroom_id: 'b', next_opening_at: null, units: [unit('open', { items: [item({ kind: 'test', test_id: 't' })] })] },
+];
+same(isWaiting(plans, ['a'], { testId: 't' }), true, 'in a unit without a date');
+same(isWaiting(plans, ['a', 'b'], { testId: 't' }), false, 'but not when another class has it open');
+same(isWaiting(plans, ['a'], { unitId: 'later' }), true, 'or about to go there');
+same([isWaiting(plans, ['a'], {}), isWaiting(plans, [], { testId: 't' }), isWaiting(plans, ['c'], { testId: 't' })], [false, false, false], 'not outside any unit');
 
 console.log('--- keeping and handing in ---');
 const local = memoryStore('check');

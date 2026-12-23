@@ -50,7 +50,7 @@ async def test_the_open_units_add_up_and_the_last_to_open_is_where_the_class_is(
     assert _of(seen["studies"]) == [(first["slug"], ["1", "2"]), (second["slug"], None)]
     assert _of(seen["current"]) == [(second["slug"], None), (first["slug"], ["2", "1"])]
     assert (seen["unit_title"], seen["join_code"], seen["deck_ids"]) == ("Two", None, [])
-    assert seen["next_opening_at"] is not None
+    assert seen["next_opening_at"] is not None and seen["unit_count"] == 3
     assert seen["studies"][0]["titles"] == {"en": "Course"}
 
 

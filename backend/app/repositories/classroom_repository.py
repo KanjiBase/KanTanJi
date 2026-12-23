@@ -305,6 +305,7 @@ def _progress(units: list[models.ClassUnit], now: datetime) -> dict:
     return {
         "studies": _studies(opened),
         "current": _studies([taught] if taught else []),
+        "unit_count": len(units),
         "unit_title": at.title if at else None,
         "next_opening_at": next_opening(units, now),
     }

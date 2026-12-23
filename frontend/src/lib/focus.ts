@@ -14,14 +14,20 @@ export function focusedClass(classrooms: Classroom[], choice: FocusChoice | null
   return classrooms.find((room) => room.id === choice?.classroom_id) ?? null;
 }
 
-/** The class's decks among those the learner has: what it studies, then what else is shared with it. */
+/** What the class studies, from where it is now; then all it has opened so far. */
+export function classStudies(room: Classroom): ClassStudy[] {
+  return [...(room.current ?? []), ...room.studies];
+}
+
+/** The class's decks among those the learner has: where it is now, what else it studies, then what else is shared with it. */
 export function classDecks(decks: DeckMeta[], room: Classroom): DeckMeta[] {
-  const ids = [...new Set([...room.studies.map((study) => study.deck_id), ...room.deck_ids])];
+  const ids = [...new Set([...classStudies(room).map((study) => study.deck_id), ...room.deck_ids])];
   return ids.flatMap((id) => decks.find((deck) => deck.id === id) ?? []);
 }
 
+/** What to start from in a deck: the lessons the class is at, or else all it has opened of it. */
 export function studyOf(room: Classroom | null, deckId: string | null): ClassStudy | null {
-  return room?.studies.find((study) => study.deck_id === deckId) ?? null;
+  return (room && classStudies(room).find((study) => study.deck_id === deckId)) ?? null;
 }
 
 /** The deck to open on: the one picked last if it is offered, else the first. */

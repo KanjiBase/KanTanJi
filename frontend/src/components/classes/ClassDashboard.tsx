@@ -69,6 +69,9 @@ export default function ClassDashboard({ classrooms }: { classrooms: Classroom[]
               }
             >
               {room.description ? <TaskCard.Meta>{room.description}</TaskCard.Meta> : null}
+              {room.unit_title ? (
+                <TaskCard.Meta tone="primary">{t('classes.now', { title: room.unit_title })}</TaskCard.Meta>
+              ) : null}
               <TaskCard.Meta>
                 {teacher
                   ? t('classes.members', { count: room.member_count })

@@ -9,7 +9,7 @@ import Card from '../components/Card';
 import ClassLanguage from '../components/ClassLanguage';
 import ClassDashboard from '../components/classes/ClassDashboard';
 import ClassSettings from '../components/classes/ClassSettings';
-import DecksTab from '../components/classes/DecksTab';
+import CurriculumTab from '../components/classes/CurriculumTab';
 import HomeworkTab from '../components/classes/HomeworkTab';
 import type { Status } from '../components/classes/StatusFilter';
 import StudentsTab from '../components/classes/StudentsTab';
@@ -25,16 +25,16 @@ import { useAuth } from '../context/AuthContext';
 import { useFocus } from '../context/FocusContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useI18n, type TranslationKey } from '../i18n';
-import { titleOf } from '../lib/languages';
+import { dayWhen } from '../lib/when';
 import { useNavigation } from '../navigation/NavigationContext';
 import type { ClassTab } from '../navigation/routes';
 import { spacing, useTheme } from '../theme';
 import { canTeach, teachesClass, type Classroom } from '../types';
 
 const TAB_LABELS: Record<ClassTab, TranslationKey> = {
+  curriculum: 'classes.tabCurriculum',
   homework: 'homework.tabHomework',
   tests: 'homework.tabTests',
-  decks: 'classes.tabDecks',
   students: 'classes.tabStudents',
   progress: 'classes.tabProgress',
 };
@@ -45,8 +45,8 @@ type Props = { tab?: ClassTab; all?: boolean };
  * Everything to do with your classes. With none entered, all of them to enter
  * one, and the homework and tests of every class under them. Once entered, the
  * page opens on that class every time, on any device, until it is left: its
- * homework, tests and decks on tabs, with the students and their progress for
- * its teacher. Practise and My progress follow the class too. `all` shows the
+ * curriculum, homework and tests on tabs, with the students and their progress
+ * for its teacher. Practise and My progress follow the class too. `all` shows the
  * classes to choose from without leaving the one entered.
  *
  * It opens offline on what the last sync kept; what needs the server says so.
@@ -69,17 +69,19 @@ export default function ClassesScreen({ tab, all = false }: Props) {
     ? !ownsClass
     : !teaches || Boolean(classrooms?.some((room) => !teachesClass(user, room)));
 
-  const [picked, setPicked] = useState<ClassTab>(tab ?? 'homework');
+  const [picked, setPicked] = useState<ClassTab | null>(tab ?? null);
   useEffect(() => {
     if (tab) setPicked(tab);
   }, [tab]);
   const tabs: ClassTab[] = [
+    ...(focused ? (['curriculum'] as const) : []),
     'homework',
     'tests',
-    ...(focused ? (['decks'] as const) : []),
     ...(ownsClass ? (['students', 'progress'] as const) : []),
   ];
-  const active = tabs.includes(picked) ? picked : 'homework';
+  //-- A class without a plan is all homework to its students.
+  const first = focused && (ownsClass || focused.unit_count) ? 'curriculum' : 'homework';
+  const active = picked && tabs.includes(picked) ? picked : first;
   //-- Shared by homework and tests, so it carries over between them.
   const [status, setStatus] = useState<Status>('all');
 
@@ -215,8 +217,8 @@ export default function ClassesScreen({ tab, all = false }: Props) {
                 <HomeworkTab teacher={!attends} classroomId={classId} status={status} onStatus={setStatus} />
               ) : active === 'tests' ? (
                 <TestsTab written={runs} set={attends} classroomId={classId} status={status} onStatus={setStatus} />
-              ) : active === 'decks' && focused ? (
-                <DecksTab key={focused.id} room={focused} teacher={ownsClass} onChanged={refresh} />
+              ) : active === 'curriculum' && focused ? (
+                <CurriculumTab key={focused.id} room={focused} teacher={ownsClass} onChanged={refresh} />
               ) : active === 'students' && focused ? (
                 <StudentsTab key={focused.id} room={focused} onChanged={refresh} />
               ) : active === 'progress' && focused ? (
@@ -307,7 +309,7 @@ export default function ClassesScreen({ tab, all = false }: Props) {
   );
 }
 
-/** Who teaches the class or how many are in it, and what it studies. */
+/** Who teaches the class or how many are in it, and where it is. */
 function ClassSummary({
   room,
   teacher,
@@ -318,11 +320,7 @@ function ClassSummary({
   onChanged: () => Promise<void>;
 }) {
   const { palette } = useTheme();
-  const { t, meaningLanguage } = useI18n();
-  const studies = room.studies.map((study) => {
-    const title = titleOf(study, meaningLanguage);
-    return study.lesson_keys ? t('classes.studiesPart', { title, count: study.lesson_keys.length }) : title;
-  });
+  const { t, language } = useI18n();
 
   return (
     <>
@@ -338,9 +336,14 @@ function ClassSummary({
                 ? t('classes.members', { count: room.member_count })
                 : t('classes.taughtBy', { name: room.teacher_name })}
             </Text>
-            {studies.length > 0 ? (
+            {room.unit_title ? (
               <Text style={[styles.meta, { color: palette.textMuted }]}>
-                {t('classes.studies', { decks: studies.join(' · ') })}
+                {t('classes.now', { title: room.unit_title })}
+              </Text>
+            ) : null}
+            {room.next_opening_at ? (
+              <Text style={[styles.meta, { color: palette.textMuted }]}>
+                {t('classes.nextOpening', { when: dayWhen(room.next_opening_at, language) })}
               </Text>
             ) : null}
           </View>

@@ -24,7 +24,7 @@ import { canPractise, DEFAULT_MODE, exercisePool, EXERCISES, getExercise, option
 import { usePreference } from '../hooks/usePreference';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n, type TranslationKey } from '../i18n';
-import { classDecks, pickedLessons, startingDeck, studyOf } from '../lib/focus';
+import { classDecks, classStudies, pickedLessons, startingDeck, studyOf } from '../lib/focus';
 import { coverageIn, languageName, titleOf } from '../lib/languages';
 import { withDeckChoice, type DeckChoice, type PracticeChoice } from '../lib/preferences';
 import { countTags } from '../lib/tags';
@@ -68,7 +68,7 @@ function sourceOf(deck: DeckMeta): Exclude<Source, 'all'> {
  * its search box and filter.
  *
  * It follows the class being studied for: then the decks are that class's, and
- * it opens on the lessons the class covers. What was picked last — the
+ * it opens on the lessons of the unit the class is at. What was picked last — the
  * exercise, the deck, the filter, each deck's lessons and tags, the exercises'
  * switches — is remembered for each class and for all study, on every device
  * of the account, and chosen again next time.
@@ -220,7 +220,7 @@ function Practice({ room, saved, onChoice }: PracticeProps) {
   useEffect(() => {
     if (!offered) return;
     if (selected !== null && usable(selected) && offered.some((deck) => deck.id === selected)) return;
-    const wanted = remembered.current.deck_id ?? room?.studies.find((study) => study.available)?.deck_id;
+    const wanted = remembered.current.deck_id ?? (room && classStudies(room).find((study) => study.available)?.deck_id);
     if (wanted && !listAnswered && !offered.some((deck) => deck.id === wanted)) return;
     setSelected(startingDeck(offered.filter((deck) => usable(deck.id)), remembered.current)?.id ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps

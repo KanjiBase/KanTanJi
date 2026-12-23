@@ -39,32 +39,18 @@ function testHomeworkClosed(item: Assignment): boolean {
   return item.release?.rule === 'on_close' && isPast(item.due_at);
 }
 
-/**
- * Homework: a student starts what has been set for them, a teacher sees what
- * they have set with each class's results folded into the card. A teacher who
- * joined a colleague's class has both.
- *
- * Offline-first for students: the list comes from the device straight away and
- * is refreshed when a sync brings a new copy. Deck homework is played on the
- * device and handed in by the next sync; a teacher's test needs a connection,
- * because its answer key never leaves the server.
- */
-export default function HomeworkTab({ teacher, classroomId, status, onStatus }: Props) {
-  const { palette } = useTheme();
+/** The homework the user has or has set, and starting it. */
+export function useHomework() {
   const { t } = useI18n();
   const { navigate } = useNavigation();
   const { isOnline } = useNetwork();
   const { version } = useSync();
-  const { isWide } = useResponsive();
 
   const [assignments, setAssignments] = useState<Assignment[] | null>(null);
   //-- Finished attempts per assignment that are still waiting in the outbox.
   const [queued, setQueued] = useState<Record<string, number>>({});
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
-  const [deleting, setDeleting] = useState<Assignment | null>(null);
-  const [busy, setBusy] = useState(false);
 
   // The device's copy first, so the page is never empty offline…
   useEffect(() => {
@@ -164,6 +150,86 @@ export default function HomeworkTab({ teacher, classroomId, status, onStatus }: 
     }
   };
 
+  return { assignments, queued, error, setError, starting, decks: homeworkDecks, load, start, isOnline };
+}
+
+type CardsProps = {
+  homework: ReturnType<typeof useHomework>;
+  items: Assignment[];
+  onDelete?: (assignment: Assignment) => void;
+};
+
+export function HomeworkCards({ homework, items, onDelete }: CardsProps) {
+  const { t } = useI18n();
+  const { navigate } = useNavigation();
+  const { isWide } = useResponsive();
+  const { queued, starting, decks, start, isOnline } = homework;
+  return (
+    <TaskGrid wide={isWide}>
+      {items.map((item) => {
+        const own = isOwnHomework(item);
+        return (
+          <AssignmentCard
+            key={item.id}
+            style={isWide ? gridItem : undefined}
+            assignment={item}
+            isTeacher={own}
+            queued={queued[item.id] ?? 0}
+            unavailableReason={
+              !own && item.kind === 'test' && testHomeworkClosed(item)
+                ? t('homework.closedForAnswers')
+                : !own && !isOnline && item.kind === 'test'
+                  ? t('homework.testNeedsConnection')
+                  : null
+            }
+            deck={item.deck_id ? decks[item.deck_id] : null}
+            onStart={
+              own ||
+              starting ||
+              (!isOnline && item.kind === 'test') ||
+              (item.kind === 'test' && (testHomeworkClosed(item) || attemptsLeft(item.release) === 0))
+                ? undefined
+                : (chosen) => start(item, chosen)
+            }
+            // A test's papers are kept on the server; deck practice keeps none.
+            // Offered once the test's rule lets them out.
+            onResults={
+              !own &&
+              isOnline &&
+              item.kind === 'test' &&
+              item.my_submission &&
+              item.release?.shown !== false
+                ? () => navigate('results', { assignmentId: item.id })
+                : undefined
+            }
+            onEdit={own ? () => navigate('homeworkEditor', { assignmentId: item.id }) : undefined}
+            onDelete={own && onDelete ? () => onDelete(item) : undefined}
+          />
+        );
+      })}
+    </TaskGrid>
+  );
+}
+
+/**
+ * Homework: a student starts what has been set for them, a teacher sees what
+ * they have set with each class's results folded into the card. A teacher who
+ * joined a colleague's class has both.
+ *
+ * Offline-first for students: the list comes from the device straight away and
+ * is refreshed when a sync brings a new copy. Deck homework is played on the
+ * device and handed in by the next sync; a teacher's test needs a connection,
+ * because its answer key never leaves the server.
+ */
+export default function HomeworkTab({ teacher, classroomId, status, onStatus }: Props) {
+  const { palette } = useTheme();
+  const { t } = useI18n();
+  const homework = useHomework();
+  const { assignments, error, setError, load } = homework;
+  const [notice, setNotice] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<Assignment | null>(null);
+  const [busy, setBusy] = useState(false);
+
   const confirmDelete = async () => {
     if (!deleting) return;
     setBusy(true);
@@ -205,56 +271,14 @@ export default function HomeworkTab({ teacher, classroomId, status, onStatus }: 
       ) : shown.length === 0 ? (
         <Banner>{t('homework.noneMatching')}</Banner>
       ) : (
-        <TaskGrid wide={isWide}>
-          {shown.map((item) => {
-            const own = isOwnHomework(item);
-            return (
-              <AssignmentCard
-                key={item.id}
-                style={isWide ? gridItem : undefined}
-                assignment={item}
-                isTeacher={own}
-                queued={queued[item.id] ?? 0}
-                unavailableReason={
-                  !own && item.kind === 'test' && testHomeworkClosed(item)
-                    ? t('homework.closedForAnswers')
-                    : !own && !isOnline && item.kind === 'test'
-                      ? t('homework.testNeedsConnection')
-                      : null
-                }
-                deck={item.deck_id ? homeworkDecks[item.deck_id] : null}
-                onStart={
-                  own ||
-                  starting ||
-                  (!isOnline && item.kind === 'test') ||
-                  (item.kind === 'test' && (testHomeworkClosed(item) || attemptsLeft(item.release) === 0))
-                    ? undefined
-                    : (chosen) => start(item, chosen)
-                }
-                // A test's papers are kept on the server; deck practice keeps none.
-                // Offered once the test's rule lets them out.
-                onResults={
-                  !own &&
-                  isOnline &&
-                  item.kind === 'test' &&
-                  item.my_submission &&
-                  item.release?.shown !== false
-                    ? () => navigate('results', { assignmentId: item.id })
-                    : undefined
-                }
-                onEdit={own ? () => navigate('homeworkEditor', { assignmentId: item.id }) : undefined}
-                onDelete={
-                  own
-                    ? () => {
-                        setNotice(null);
-                        setDeleting(item);
-                      }
-                    : undefined
-                }
-              />
-            );
-          })}
-        </TaskGrid>
+        <HomeworkCards
+          homework={homework}
+          items={shown}
+          onDelete={(item) => {
+            setNotice(null);
+            setDeleting(item);
+          }}
+        />
       )}
 
       <ConfirmDialog

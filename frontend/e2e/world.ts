@@ -60,14 +60,35 @@ export class World {
     return room;
   }
 
-  async studies(teacher: Account, room: Room, deckId: string, lessonKeys: string[] | null): Promise<void> {
-    await this.call('PUT', `/classrooms/${room.id}/studies`, teacher, {
-      studies: [{ deck_id: deckId, lesson_keys: lessonKeys }],
+  /** Adds a unit to a class, opening in `openIn` seconds; `null` for one without a date. */
+  async unit(
+    teacher: Account,
+    room: Room,
+    title: string,
+    items: Record<string, unknown>[],
+    openIn: number | null = 0,
+  ): Promise<string> {
+    const { units } = await this.call<{ units: { id: string }[] }>('POST', `/classrooms/${room.id}/units`, teacher, {
+      title,
+      items,
+      opening: openIn === null ? 'later' : openIn === 0 ? 'now' : 'at',
+      opens_at: openIn ? new Date(Date.now() + openIn * 1000).toISOString() : null,
     });
+    return units[units.length - 1].id;
   }
 
-  async homework(teacher: Account, room: Room, deckId: string, title: string): Promise<void> {
+  /** Has the class study these lessons of one deck, in one open unit. */
+  async studies(teacher: Account, room: Room, deckId: string, lessonKeys: string[] | null): Promise<void> {
+    const items = [{ kind: 'lessons', deck_id: deckId, lesson_keys: lessonKeys }];
+    const path = `/classrooms/${room.id}`;
+    const { units } = await this.call<{ units: { id: string }[] }>('GET', `${path}/curriculum`, teacher);
+    if (units.length === 0) await this.unit(teacher, room, 'Now studying', items);
+    else await this.call('PUT', `${path}/units/${units[0].id}`, teacher, { title: 'Now studying', items });
+  }
+
+  async homework(teacher: Account, room: Room, deckId: string, title: string, unitId?: string): Promise<void> {
     await this.call('POST', '/assignments', teacher, {
+      unit_id: unitId ?? null,
       classroom_ids: [room.id],
       title,
       kind: 'deck_practice',

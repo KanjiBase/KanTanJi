@@ -7,6 +7,7 @@ import { cachedClassrooms } from '../offline/cache';
 import { onPreferencesPulled, readPreference, writePreference } from '../offline/preferences';
 import type { Classroom } from '../types';
 import { useAuth } from './AuthContext';
+import { useNetwork } from './NetworkContext';
 import { useSync } from './SyncContext';
 
 type FocusValue = {
@@ -23,6 +24,11 @@ type FocusValue = {
   refresh: () => Promise<void>;
 };
 
+/** `setTimeout` fires at once when asked to wait longer than this. */
+const LONGEST_WAIT = 2 ** 31 - 1;
+/** The device's clock may run ahead of the server's: then it asks again after this. */
+const ASK_AGAIN = 60_000;
+
 const FocusContext = createContext<FocusValue | null>(null);
 
 /** One account's classes and choice; `settled` once the server answered or could not. */
@@ -36,7 +42,8 @@ type Loaded = {
 /** Which class the learner is studying for, for every page that follows it. */
 export function FocusProvider({ children }: { children: React.ReactNode }) {
   const { user, isRestoring } = useAuth();
-  const { version, requestSync } = useSync();
+  const { version, requestSync, autoAllowed, syncNow } = useSync();
+  const { isOnline } = useNetwork();
   const userId = user?.id ?? null;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const account = useRef(userId);
@@ -92,6 +99,22 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
     },
     [userId, update, requestSync],
   );
+
+  // A unit opens on the server by itself: its lessons, homework and tests are
+  // fetched when the time comes, on a page left open too.
+  const nextOpening = (loaded?.userId === userId ? (loaded?.classrooms ?? []) : [])
+    .flatMap((room) => (room.next_opening_at ? [Date.parse(room.next_opening_at)] : []))
+    .reduce((earliest, at) => Math.min(earliest, at), Infinity);
+  useEffect(() => {
+    if (!isOnline || nextOpening === Infinity) return;
+    // Spread out a little, so a whole class does not ask in the same moment.
+    const wait = nextOpening - Date.now() + 1_000 + Math.random() * 4_000;
+    const timer = setTimeout(
+      () => void (autoAllowed ? syncNow() : fetchClasses()),
+      Math.min(wait > 0 ? wait : ASK_AGAIN, LONGEST_WAIT),
+    );
+    return () => clearTimeout(timer);
+  }, [loaded, nextOpening, isOnline, autoAllowed, syncNow, fetchClasses]);
 
   const value = useMemo<FocusValue>(() => {
     const mine = loaded?.userId === userId ? loaded : null;

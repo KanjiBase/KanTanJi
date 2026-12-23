@@ -42,6 +42,27 @@ export function shortWhen(iso: string, language: string): string {
   });
 }
 
+/** The same with its weekday, for a schedule: "Tue 3 Mar, 09:00". */
+export function dayWhen(iso: string, language: string): string {
+  const when = new Date(iso);
+  if (Number.isNaN(when.getTime())) return iso;
+  const day = when.toLocaleDateString(language === 'cs' ? 'cs-CZ' : 'en-GB', { weekday: 'short' });
+  return `${day} ${shortWhen(iso, language)}`;
+}
+
+/** The weekdays' short names from Monday on. */
+export function weekdayNames(language: string): string[] {
+  return [1, 2, 3, 4, 5, 6, 7].map((day) =>
+    // 1 January 2024 was a Monday.
+    new Date(2024, 0, day).toLocaleDateString(language === 'cs' ? 'cs-CZ' : 'en-GB', { weekday: 'short' }),
+  );
+}
+
+/** The device's time zone, such as `Europe/Prague`. */
+export function deviceTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+}
+
 /** Whether an ISO timestamp is already behind us. */
 export function isPast(iso: string | null | undefined, now = Date.now()): boolean {
   return Boolean(iso) && Date.parse(iso as string) <= now;

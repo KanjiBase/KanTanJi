@@ -411,7 +411,7 @@ export type ClassroomMember = {
   joined_at: string;
 };
 
-/** A deck a class studies, and the lessons of it that it covers. */
+/** A deck of a class's curriculum, and the lessons of it that are open. */
 export type ClassStudy = {
   deck_id: string;
   title: string;
@@ -435,11 +435,55 @@ export type Classroom = {
   meaning_language?: string | null;
   member_count: number;
   assignment_count: number;
-  /** What it studies, in the teacher's order. */
+  /** What it studies: the lessons of every unit open by now. */
   studies: ClassStudy[];
+  /** Where it is, which Practise opens on. Missing from a copy kept by an older version. */
+  current?: ClassStudy[];
+  /** The unit it is at, when the next one opens, and how many there are. */
+  unit_title?: string | null;
+  next_opening_at?: string | null;
+  unit_count?: number;
   /** The decks shared with it. */
   deck_ids: string[];
   created_at: string;
+};
+
+export type UnitOpening = 'now' | 'at' | 'later';
+
+export type UnitItem = {
+  id: string;
+  kind: 'lessons' | 'homework' | 'test' | 'note';
+  /** The deck's, the homework's or the test's; a note's own, possibly empty. */
+  title: string;
+  titles?: Record<string, string>;
+  deck_id: string | null;
+  /** Null: the whole deck. May name a lesson the deck no longer has. */
+  lesson_keys: string[] | null;
+  /** False for a course that has left the catalogue. */
+  available: boolean;
+  assignment_id: string | null;
+  test_id: string | null;
+  due_at: string | null;
+  text: string;
+  url: string | null;
+};
+
+export type ClassUnit = {
+  id: string;
+  title: string;
+  opening: UnitOpening;
+  /** Only with `at`. */
+  opens_at: string | null;
+  is_open: boolean;
+  is_current: boolean;
+  /** Empty for a student until the unit opens. */
+  items: UnitItem[];
+};
+
+export type Curriculum = {
+  classroom_id: string;
+  units: ClassUnit[];
+  next_opening_at: string | null;
 };
 
 /** Whether the class is the user's to run. A teacher may also be a student in a colleague's. */

@@ -21,7 +21,7 @@ import StatsScreen from '../screens/StatsScreen';
 import TestEditorScreen from '../screens/TestEditorScreen';
 
 /** The tabs of the Classes page. */
-export type ClassTab = 'homework' | 'tests' | 'decks' | 'students' | 'progress';
+export type ClassTab = 'curriculum' | 'homework' | 'tests' | 'students' | 'progress';
 
 /**
  * Route table. Adding a screen = adding one entry here plus the component;
@@ -60,18 +60,19 @@ export type RouteParamList = {
   /** The card collection: every kanji card, which you have, combining them. */
   cards: undefined;
   /**
-   * Your classes: homework, tests, decks and, for the teacher, the students and
-   * their progress. It opens on the class that was entered (`FocusContext`);
+   * Your classes: curriculum, homework, tests and, for the teacher, the students
+   * and their progress. It opens on the class that was entered (`FocusContext`);
    * `all` shows every class instead, to enter another.
    */
   classes: { tab?: ClassTab; all?: boolean } | undefined;
   /**
    * The test editor. With no `testId` it creates; `templateId` prefills a copy,
-   * and `classroomId` preselects the class you came from.
+   * and `classroomId` preselects the class you came from. `unitId`: the unit of
+   * that class a new test goes into.
    */
-  testEditor: { testId?: string; templateId?: string; classroomId?: string } | undefined;
-  /** The homework editor: `assignmentId` edits, and `classroomId` preselects a class. */
-  homeworkEditor: { assignmentId?: string; classroomId?: string } | undefined;
+  testEditor: { testId?: string; templateId?: string; classroomId?: string; unitId?: string } | undefined;
+  /** The homework editor: `assignmentId` edits, and `classroomId` preselects a class, `unitId` a unit of it for new homework. */
+  homeworkEditor: { assignmentId?: string; classroomId?: string; unitId?: string } | undefined;
   /**
    * Your answers to a test you handed in: `testId` for one sat from the Tests
    * tab, `assignmentId` for homework that sets one.
@@ -203,7 +204,7 @@ const MENU_GROUPS: MenuGroup[] = [
   {
     titleKey: 'nav.groupClass',
     items: [
-      // Homework, tests and decks are its tabs.
+      // Curriculum, homework and tests are its tabs.
       { route: 'classes', labelKey: 'nav.classes' },
     ],
   },

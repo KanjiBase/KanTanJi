@@ -104,10 +104,10 @@ opens on it, and Practise and My progress follow it and say so at the top, until
 *All classes* or *Exit class*.
 
 - **Never entered:** all your study, even with a single class. Joining or creating a class enters it.
-- **Practise** then lists only that class's decks, what it studies first, and opens on the lessons
-  it covers: all of 1–5 if it covers 1–5, only 5 if it covers 5. Your own pick of lessons is kept
-  until the teacher changes them.
-- **My progress** counts what the class studies: all its decks, and only those lessons.
+- **Practise** then lists only that class's decks, the ones of its current unit first, and opens on
+  that unit's lessons (see *A class's curriculum*). Your own pick of lessons is kept until the class
+  moves on.
+- **My progress** counts every unit opened so far: all its decks, and only those lessons.
 - **Choices are kept for each class and for all your study**, and follow the account to its other
   devices with the next sync; the newest change wins. A guest's stay on the device. The rules are in
   `src/lib/focus.ts`, the storage in `src/offline/preferences.ts`.
@@ -151,7 +151,7 @@ stamped at submission time rather than derived later, so moving a deadline after
 retroactively change who was late.
 
 **The Classes page** lists your classes until you enter one, and then holds everything to do with it,
-for students and teachers alike: what the class studies, and tabs for **Homework**, **Tests** and **Decks**, plus **Students**
+for students and teachers alike: tabs for its **Curriculum**, **Homework** and **Tests**, plus **Students**
 (with the join code) and **Progress** for its teacher. With no class entered, Homework and
 Tests show those of every class, and a teacher's test templates. Old links to the homework and class
 pages open it.
@@ -161,9 +161,33 @@ and tests, see only their own results, and cannot change it. Who may do what fol
 not from the account's role. Who else is in a class is told to its teacher only; its students see how
 many they are.
 
-**What a class studies** is set by its teacher on the Decks tab: courses or the teacher's own decks,
-in order, each whole or limited to the lessons the class covers. Studying a deck of your own also
-shares it with the class, and no longer sharing it takes it out of the studies.
+#### A class's curriculum
+
+A class goes through **units**, in the order its teacher gives them. A unit holds lessons of courses
+or of the teacher's own decks, homework, tests, and notes with a text and a link. It opens to the
+students right away, on a date, or stays closed until the teacher gives it one.
+
+- **Units open by themselves.** The server decides whether a unit is open each time it is asked, so
+  there is no job to run. A page left open reads the class again when the next unit opens; a device
+  that was offline has it after its next sync.
+- **A closed unit shows students its title and date**, never what is in it. Its homework and tests are
+  missing from their lists and cannot be read or started. Work finished before a unit was closed again
+  is still filed.
+- **Decks are not locked, only units.** Courses are public, and a deck of the teacher's own is shared
+  with the class as soon as it is in any unit, closed ones too, so students can find it on the
+  Practise page. The editor says so.
+- **The unit marked Now** is the open one whose date came last, or the first open one when none has a
+  date. Practise starts on its lessons.
+- **Homework and tests outside any unit** work as they always did, and students see them under the
+  units too. Someone in two classes gets homework set for both as soon as one of them opens it.
+- **A test that shows its answers when it closes** needs a deadline before its unit can open; while the
+  unit has no date it may be missing.
+
+Its teacher can write units one by one, or **build them from a course**: so many lessons to a unit,
+opening on chosen weekdays. *A week later* moves a unit and every later one that has not opened yet,
+with the dates of their homework and tests (except those set for other classes too). Deleting a unit
+that holds homework or tests asks whether to keep them. The rules are in `app/models/curriculum.py`
+and `app/services/curriculum_service.py`.
 
 For a teacher:
 - **Writing** either one is a page of its own, opened from the button in the header ("New homework"
@@ -501,7 +525,7 @@ student needs and syncs it.
 | The Reader, from the downloaded decks | Opening and buying chests, combining cards (the server rolls the draw), claiming cards from practice |
 | The card collection, as of the last sync — browse, search, filter | A class's, a student's and a test's statistics |
 | *My progress*, as of the last sync — every period, for all study and the class studied for; one deck once opened online | |
-| Your classes, what they study, and entering another class | |
+| Your classes and their curricula, and entering another class | A unit that opened since the last sync |
 
 **How it fits together**
 
@@ -1026,7 +1050,7 @@ users ──< classrooms ──< classroom_members >── users
               │  ▲
               │  └──< deck_classrooms >── decks       (a deck shared with several classes)
               │  ▲
-              │  └──< classroom_studies >── decks     (what a class studies: decks in order, with their lessons)
+              │  └──< class_units ──< class_unit_items >── decks, assignments, tests   (its curriculum)
               └──< assignment_classrooms >── assignments   (homework for several classes)
                         assignments ──< assignment_submissions >── users
                         └── tests ──< test_questions ──< test_options
@@ -1191,7 +1215,14 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | DELETE | `/classrooms/{id}` | teacher | Delete the class, and homework set for it alone, with its results |
 | DELETE | `/classrooms/{id}/leave` | ✔ | Leave a class |
 | DELETE | `/classrooms/{id}/members/{uid}` | teacher | Remove a student |
-| PUT | `/classrooms/{id}/studies` | teacher | Replace what the class studies: decks in order, each with its `lesson_keys` (null = all) |
+| GET | `/classrooms/{id}/curriculum` | ✔ | Its units in order; a student gets only the title and date of a closed one |
+| POST | `/classrooms/{id}/units` | teacher | Add a unit. Like every change below, answers with the whole curriculum |
+| PUT | `/classrooms/{id}/units/{unit}` | teacher | Replace a unit and what is in it |
+| DELETE | `/classrooms/{id}/units/{unit}?work=` | teacher | Delete a unit; `work` is `keep` or `delete`, needed when it holds homework or tests |
+| PUT | `/classrooms/{id}/units/order` | teacher | Reorder the units |
+| POST | `/classrooms/{id}/units/open` | teacher | Open all of them now |
+| POST | `/classrooms/{id}/units/build` | teacher | Add units made from a deck's lessons |
+| POST | `/classrooms/{id}/units/{unit}/move` | teacher | Move it and the later closed ones by some days |
 | PUT/DELETE | `/classrooms/{id}/decks/{deck}` | teacher | Share / unshare one of your decks |
 | GET/POST | `/tests` | teacher | List or write tests |
 | POST | `/tests/answer-preview` | teacher | For the test editor: the kana form a typed question accepts, any pattern that cannot be used, and what a sample answer would score |

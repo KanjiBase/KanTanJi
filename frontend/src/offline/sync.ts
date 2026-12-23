@@ -3,9 +3,9 @@ import { ApiError, apiRequest } from '../api/client';
 import { fetchDeck, listDecks } from '../api/decks';
 import { fetchGarden, fetchShop, listChests } from '../api/garden';
 import { refreshMyStats } from '../api/stats';
-import { listAssignments, listAvailableTests, listClassrooms } from '../api/teaching';
+import { fetchCurriculum, listAssignments, listAvailableTests, listClassrooms } from '../api/teaching';
 import type { GardenState } from '../types';
-import { GARDEN_KEY, pruneDecks, pruneMyStats } from './cache';
+import { GARDEN_KEY, pruneCurricula, pruneDecks, pruneMyStats } from './cache';
 import { localStore } from './db';
 import { focusedClass } from '../lib/focus';
 import { acknowledge, isWork, pending, type OutboxOp } from './outbox';
@@ -26,7 +26,7 @@ import { syncTurns, type SyncRequest } from './syncTurns';
  * **Pull** refreshes the snapshots: the deck list, every deck in it (each with
  * `If-None-Match`, so unchanged decks cost an empty 304), the garden and shop,
  * the kinds of chest and the card collection (also with `If-None-Match`), the
- * classes, the homework and test lists, what the account chose on its other
+ * classes and their curricula, the homework and test lists, what the account chose on its other
  * devices, and *My progress* for every period, for all study and for the class
  * being studied for. Decks that left the list are deleted, with the progress
  * views saved for them.
@@ -155,7 +155,17 @@ async function pull(userId: string | null): Promise<void> {
     // After the push above, so it already counts the practice just handed in.
     refreshMyStats(focused?.id ?? null),
   ]);
-  await pruneMyStats(deckIds, new Set(classrooms.map((room) => room.id)));
+  for (const room of classrooms) {
+    try {
+      await fetchCurriculum(room.id);
+    } catch (error) {
+      // As with a deck: a class deleted a moment ago must not stop the rest.
+      if (error instanceof ApiError && error.isNetworkError) throw error;
+    }
+  }
+  const classIds = new Set(classrooms.map((room) => room.id));
+  await pruneCurricula(classIds);
+  await pruneMyStats(deckIds, classIds);
 }
 
 /**

@@ -83,6 +83,8 @@ class Classroom(BaseModel):
     #: Where it is: those of the unit it is at, or of the last one before it
     #: that has any. Practise starts here.
     current: list[ClassStudy] = []
+    #: How many units its curriculum has, opened or not.
+    unit_count: int = 0
     #: The unit it is at, and when the next one opens.
     unit_title: str | None = None
     next_opening_at: datetime | None = None

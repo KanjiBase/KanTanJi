@@ -1,4 +1,4 @@
-import { CLASSES_KEY, HOMEWORK_KEY, TESTS_KEY } from '../offline/cache';
+import { CLASSES_KEY, curriculumKey, HOMEWORK_KEY, TESTS_KEY } from '../offline/cache';
 import { cached } from '../offline/cached';
 import type {
   AcceptedAnswer,
@@ -7,12 +7,15 @@ import type {
   AttemptRecord,
   Classroom,
   ClassroomDetail,
+  Curriculum,
   MyResults,
   QuizSession,
   ResultsShown,
   Test,
   TestForStudent,
   TestForTeacher,
+  UnitItem,
+  UnitOpening,
 } from '../types';
 import { apiRequest } from './client';
 
@@ -58,17 +61,6 @@ export function updateClassroom(id: string, patch: ClassroomPatch): Promise<Clas
   });
 }
 
-/** Replace what a class studies, in order; no `lesson_keys` = the whole deck. */
-export function setStudies(
-  id: string,
-  studies: { deck_id: string; lesson_keys: string[] | null }[],
-): Promise<Classroom> {
-  return apiRequest<Classroom>(`/classrooms/${encodeURIComponent(id)}/studies`, {
-    method: 'PUT',
-    body: { studies },
-  });
-}
-
 export function deleteClassroom(id: string): Promise<void> {
   return apiRequest<void>(`/classrooms/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
@@ -97,6 +89,64 @@ export function unshareDeck(classroomId: string, deckId: string): Promise<void> 
     { method: 'DELETE' },
   );
 }
+
+// --- a class's curriculum ----------------------------------------------------
+/** Kept on the device, so there offline too. */
+export function fetchCurriculum(classroomId: string, signal?: AbortSignal): Promise<Curriculum> {
+  return cached(curriculumKey(classroomId), () =>
+    apiRequest<Curriculum>(`/classrooms/${encodeURIComponent(classroomId)}/curriculum`, { signal }),
+  );
+}
+
+export type UnitItemInput = { kind: UnitItem['kind'] } & Partial<
+  Pick<UnitItem, 'deck_id' | 'lesson_keys' | 'assignment_id' | 'test_id' | 'title' | 'text' | 'url'>
+>;
+
+export type UnitInput = {
+  title: string;
+  opening: UnitOpening;
+  opens_at: string | null;
+  items: UnitItemInput[];
+};
+
+export type BuildUnitsInput = {
+  deck_id: string;
+  /** Null: all of them. */
+  lesson_keys: string[] | null;
+  lessons_per_unit: number;
+  opening: UnitOpening;
+  first_at: string | null;
+  /** The days they open on, 0 being Monday; none is a week apart. */
+  weekdays: number[];
+  time_zone: string;
+};
+
+/** Every change answers with the whole curriculum as it is now. */
+function changeUnits(classroomId: string, path: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<Curriculum> {
+  return apiRequest<Curriculum>(`/classrooms/${encodeURIComponent(classroomId)}/units${path}`, { method, body });
+}
+const unitPath = (unitId: string) => `/${encodeURIComponent(unitId)}`;
+
+export const addUnit = (classroomId: string, unit: UnitInput) => changeUnits(classroomId, '', 'POST', unit);
+
+export const updateUnit = (classroomId: string, unitId: string, unit: UnitInput) =>
+  changeUnits(classroomId, unitPath(unitId), 'PUT', unit);
+
+/** `work`: what becomes of its homework and tests; needed when it has any. */
+export const deleteUnit = (classroomId: string, unitId: string, work?: 'keep' | 'delete') =>
+  changeUnits(classroomId, `${unitPath(unitId)}${work ? `?work=${work}` : ''}`, 'DELETE');
+
+export const reorderUnits = (classroomId: string, unitIds: string[]) =>
+  changeUnits(classroomId, '/order', 'PUT', { unit_ids: unitIds });
+
+export const openAllUnits = (classroomId: string) => changeUnits(classroomId, '/open', 'POST');
+
+/** Move this unit and the later ones that are still closed, with their homework's and tests' dates. */
+export const moveUnits = (classroomId: string, unitId: string, days: number, timeZone: string) =>
+  changeUnits(classroomId, `${unitPath(unitId)}/move`, 'POST', { days, time_zone: timeZone });
+
+export const buildUnits = (classroomId: string, input: BuildUnitsInput) =>
+  changeUnits(classroomId, '/build', 'POST', input);
 
 // --- tests -----------------------------------------------------------------
 export type QuestionDraft = {
@@ -172,8 +222,9 @@ export type TestDraft = {
   questions: QuestionDraft[];
 };
 
-export function createTest(input: TestDraft): Promise<Test> {
-  return apiRequest<Test>('/tests', { method: 'POST', body: input });
+/** `unitId`: the unit of one of its classes it goes into. */
+export function createTest(input: TestDraft, unitId?: string): Promise<Test> {
+  return apiRequest<Test>('/tests', { method: 'POST', body: { ...input, unit_id: unitId ?? null } });
 }
 
 export function updateTest(id: string, input: Partial<TestDraft>): Promise<Test> {
@@ -197,7 +248,6 @@ export function listTestAttempts(testId: string, studentId: string): Promise<Att
   );
 }
 
-/** Tests set for a class this student is in, answer keys stripped. */
 /** Tests set for you. Kept on the device so the list shows offline, closed. */
 export function listAvailableTests(signal?: AbortSignal): Promise<TestForStudent[]> {
   return cached(TESTS_KEY, () => apiRequest<TestForStudent[]>('/tests/available', { signal }));
@@ -262,8 +312,9 @@ export type AssignmentDraft = {
   min_pass_rate: number;
 };
 
-export function createAssignment(input: AssignmentDraft): Promise<Assignment> {
-  return apiRequest<Assignment>('/assignments', { method: 'POST', body: input });
+/** `unitId`: the unit of one of its classes it goes into. */
+export function createAssignment(input: AssignmentDraft, unitId?: string): Promise<Assignment> {
+  return apiRequest<Assignment>('/assignments', { method: 'POST', body: { ...input, unit_id: unitId ?? null } });
 }
 
 export function fetchAssignment(id: string, signal?: AbortSignal): Promise<Assignment> {

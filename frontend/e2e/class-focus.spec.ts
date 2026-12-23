@@ -139,7 +139,7 @@ test('an old link to homework opens the Classes page, which works offline', asyn
   await sent;
 });
 
-test('a teacher chooses what the class studies', async ({ page, request }) => {
+test('a teacher plans what the class studies', async ({ page, request }) => {
   const world = new World(request);
   const [teacher, student] = [await world.account('teacher'), await world.account('student')];
   await world.deck(teacher, 'Numbers to study');
@@ -147,8 +147,9 @@ test('a teacher chooses what the class studies', async ({ page, request }) => {
 
   await openAs(page, teacher, '#/classes');
   await enter(page, 'The class');
-  await page.getByRole('radio', { name: 'Decks', exact: true }).click();
-  await page.getByRole('button', { name: 'Add a deck to study' }).click();
+  await page.getByRole('button', { name: 'Add a unit' }).click();
+  await page.getByLabel('Unit title').fill('Week 1');
+  await page.getByRole('button', { name: 'Add lessons from a deck' }).click();
   await page.getByRole('radio', { name: /Numbers to study/ }).click();
   await page.getByRole('checkbox', { name: 'Lesson 5', exact: true }).click();
 
@@ -156,7 +157,8 @@ test('a teacher chooses what the class studies', async ({ page, request }) => {
   await page.getByRole('radio', { name: 'Students', exact: true }).click();
   await page.getByRole('button', { name: 'Keep editing' }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText(/^Studies: Numbers to study \(1 lessons\)$/)).toBeVisible();
+  await expect(page.getByText('Now: Week 1', { exact: true })).toBeVisible();
+  await expect(page.getByText('Lesson 5', { exact: true })).toBeVisible();
 
   await page.getByRole('radio', { name: 'Students', exact: true }).click();
   await expect(page.getByText(`@${student.username}`)).toBeVisible();
@@ -264,13 +266,12 @@ test('a teacher runs their own class and is a student in a colleague’s', async
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'New homework' })).toBeHidden();
   await expect(page.getByRole('radio', { name: 'Students', exact: true })).toBeHidden();
-  await page.getByRole('radio', { name: 'Decks', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Add a deck to study' })).toBeHidden();
+  await expect(page.getByRole('radio', { name: 'Curriculum', exact: true })).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Add a unit' })).toBeHidden();
 
   await page.getByRole('button', { name: 'All classes', exact: true }).click();
   await enter(page, 'Mine');
-  await page.getByRole('radio', { name: 'Decks', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Add a deck to study' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add a unit' })).toBeVisible();
   await expect(page.getByRole('radio', { name: 'Students', exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'All classes', exact: true }).click();
