@@ -131,6 +131,13 @@ def settle(amounts: Sequence[int]) -> tuple[int, int]:
     return net, earned - net
 
 
+def cards_payout(before: int, count: int, *, per_card: int, paid_per_day: int) -> int:
+    """What ``count`` flash cards pay after ``before`` others on the same day:
+    the same for every rating, so an honest *Not yet* costs nothing, and only
+    for so many a day, so tapping through them earns nothing more."""
+    return per_card * (min(before + count, paid_per_day) - min(before, paid_per_day))
+
+
 def session_payout(credits: Sequence[float], rules: PayoutRules) -> SessionPayout:
     """Every answer of a finished session, in the order given."""
     state = PayoutState()

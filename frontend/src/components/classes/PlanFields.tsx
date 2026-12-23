@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
 import { previewPlan, type PlannedUnit, type PlanRequest } from '../../api/teaching';
-import { EXERCISES } from '../../exercises/registry';
+import { CLASS_EXERCISES } from '../../exercises/registry';
 import { useI18n } from '../../i18n';
 import { spanOf } from '../../lib/characters';
 import { dayWhen, deviceTimeZone, parseWhen, weekdayNames } from '../../lib/when';
@@ -194,7 +194,7 @@ export default function PlanFields({ draft, onChange, range, plan, onPreview, di
       <View style={styles.field}>
         <Text style={[styles.label, { color: palette.textMuted }]}>{t('planning.exercises')}</Text>
         <Chips
-          choices={EXERCISES.filter((one) => one.offline).map((one) => ({ value: one.key, label: t(one.labelKey) }))}
+          choices={CLASS_EXERCISES.map((one) => ({ value: one.key, label: t(one.labelKey) }))}
           selected={draft.exercises}
           onChange={(exercises) => set({ exercises })}
         />

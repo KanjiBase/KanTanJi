@@ -923,6 +923,9 @@ export type GardenRules = {
   miss_penalty: number;
   miss_penalty_step: number;
   miss_penalty_max: number;
+  /** A flash card pays this whatever its rating, for so many cards a day. */
+  card_bamboo: number;
+  cards_paid_per_day: number;
   /**
    * The chest each finished practice gives (`data/chests.json`, `for_practice`),
    * so the results can say so before the practice has synced. Null or missing:
@@ -953,6 +956,8 @@ export type StreakDay = {
   day: string;
   perfect: number;
   qualifying: number;
+  /** Flash cards rated. Missing on an old copy. */
+  cards?: number;
 };
 
 export type GardenState = {

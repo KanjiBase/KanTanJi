@@ -1,6 +1,7 @@
 import type { PoolOptions } from '../offline/generators';
-import type { DeckDetail, VocabItem } from '../types';
-import type { Exercise, ExerciseOptions } from './base';
+import type { DeckDetail } from '../types';
+import type { CardExercise, Exercise, ExerciseOptions, GradedExercise } from './base';
+import { cardMeaning, cardRecall } from './cards';
 import { imiToReading } from './imi_to_reading';
 import { imiToTango } from './imi_to_tango';
 import { tangoToImi } from './tango_to_imi';
@@ -10,10 +11,14 @@ import { tangoToReading } from './tango_to_reading';
  * The exercises there are, in the order they are offered. Everything that
  * depends on the exercise asks here; how each looks is in `components.ts`.
  */
-const ALL = [tangoToImi, tangoToReading, imiToTango, imiToReading] as const;
+const GRADED = [tangoToImi, tangoToReading, imiToTango, imiToReading] as const;
+export const CARDS: readonly CardExercise[] = [cardMeaning, cardRecall];
 
-export type ExerciseKey = (typeof ALL)[number]['key'];
-export const EXERCISES: readonly Exercise[] = ALL;
+/** Those with a question to show; the cards all look the same (`FlashCard`). */
+export type GradedKey = (typeof GRADED)[number]['key'];
+export const EXERCISES: readonly Exercise[] = [...GRADED, ...CARDS];
+/** Those a class can set as a step. */
+export const CLASS_EXERCISES = EXERCISES.filter((exercise) => exercise.offline && !exercise.selfGraded);
 
 /** What homework and links from before there was a choice of exercise mean. */
 export const DEFAULT_MODE: string = tangoToImi.key;
@@ -23,8 +28,14 @@ export function getExercise(mode: string): Exercise | undefined {
   return EXERCISES.find((exercise) => exercise.key === mode);
 }
 
-/** The words an exercise asks for, whichever it is. */
-export function exercisePool(deck: DeckDetail, mode: string, pool: PoolOptions = {}): VocabItem[] {
+/** The same, of those the app grades. */
+export function getGraded(mode: string): GradedExercise | undefined {
+  const exercise = getExercise(mode);
+  return exercise?.selfGraded ? undefined : exercise;
+}
+
+/** What an exercise asks for, whichever it is. */
+export function exercisePool(deck: DeckDetail, mode: string, pool: PoolOptions = {}): readonly { id: string }[] {
   return getExercise(mode)?.pool(deck, pool) ?? [];
 }
 

@@ -64,6 +64,7 @@ async def list_modes() -> QuizModesResponse:
                 options=list(exercise.options),
             )
             for exercise in available_exercises()
+            if not exercise.self_graded
         ]
     )
 

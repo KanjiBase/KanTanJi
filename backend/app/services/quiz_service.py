@@ -99,7 +99,7 @@ class QuizService:
             raise QuizError("That deck was not found.")
 
         exercise = get_exercise(mode)
-        if exercise is None:
+        if exercise is None or exercise.self_graded:
             raise QuizError(f"Unknown quiz mode '{mode}'.")
 
         context = GeneratorContext(

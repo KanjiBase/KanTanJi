@@ -5,13 +5,16 @@ grades an answer a device sends, and tells what kind of mistake it was. A new
 one is a module here with a line in ``registry.py``, and its twin in
 ``frontend/src/exercises/``; the rest of the app asks the registry.
 
-Two answer types are supported:
+Three answer types are supported:
 
 ``choice``
     The learner picks one of several options (see ``TangoToImi``).
 ``text``
     The learner types the answer, which is graded against ``expected_text``
     (see ``TangoToReading``).
+``card``
+    The learner turns a flash card over and says how well they knew it (see
+    ``cards.py``).
 """
 
 from __future__ import annotations
@@ -21,9 +24,9 @@ import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import TYPE_CHECKING, Callable, ClassVar, Literal, Mapping
+from typing import TYPE_CHECKING, Callable, ClassVar, Literal, Mapping, Sequence
 
-from app.exercises.items import ItemType
+from app.exercises.items import Item, ItemType
 from app.models.deck import Deck, RubySegment, VocabItem
 from app.models.quiz_answer import AcceptedAnswer, WordReading
 from app.models.selection import WordSelection
@@ -33,7 +36,7 @@ if TYPE_CHECKING:  # these import this module
     from app.models.sync import PracticeAnswer
     from app.services.mistakes import Classified
 
-AnswerType = Literal["choice", "text"]
+AnswerType = Literal["choice", "text", "card"]
 #: What an exercise trains. Exercises of one skill share an item's progress.
 Skill = Literal["meaning", "reading", "recall", "writing"]
 
@@ -158,10 +161,10 @@ class GradeScope:
 
     deck: Deck
     #: The words the exercise could have asked (``Exercise.pool``).
-    pool: list[VocabItem]
+    pool: Sequence[Item]
     context: GeneratorContext
 
-    def meaning(self, item: VocabItem) -> str:
+    def meaning(self, item: Item) -> str:
         return item.meaning_in(self.context.language)
 
     @cached_property
@@ -200,21 +203,25 @@ class Exercise(ABC):
     offline: ClassVar[bool] = True
     #: Whether a teacher may set it.
     homework: ClassVar[bool] = True
+    #: Whether the learner marks it themselves. Such an answer moves the
+    #: schedule and nothing that says how good somebody is: no accuracy, no
+    #: collectible card, no step of a class.
+    self_graded: ClassVar[bool] = False
 
     @abstractmethod
-    def pool(self, deck: Deck, context: GeneratorContext) -> list[VocabItem]:
-        """The words it asks: what questions are made of, and what a session
+    def pool(self, deck: Deck, context: GeneratorContext) -> Sequence[Item]:
+        """The words (or kanji) it asks: what questions are made of, and what a session
         a device played is checked against."""
 
     @abstractmethod
     def generate(self, deck: Deck, context: GeneratorContext) -> list[GeneratedQuestion]: ...
 
     @abstractmethod
-    def grade(self, item: VocabItem, answer: PracticeAnswer, scope: GradeScope) -> Grade: ...
+    def grade(self, item: Item, answer: PracticeAnswer, scope: GradeScope) -> Grade: ...
 
     @abstractmethod
     def classify(
-        self, item: VocabItem, answer: PracticeAnswer, grade: Grade, scope: GradeScope
+        self, item: Item, answer: PracticeAnswer, grade: Grade, scope: GradeScope
     ) -> tuple[str, Classified]:
         """What was given, as text, and what kind of mistake it was."""
 

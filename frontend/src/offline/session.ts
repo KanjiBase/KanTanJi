@@ -1,8 +1,8 @@
 import type { AnswerInput } from '../api/quiz';
 import type { AboutWord, AnswerResult, DeckDetail, QuizQuestion, QuizSession, SessionProgress } from '../types';
-import type { Exercise, ExerciseOptions, RawAnswer } from '../exercises/base';
+import type { GradedExercise, ExerciseOptions, RawAnswer } from '../exercises/base';
 import { itemRef } from '../exercises/items';
-import { getExercise, optionsFor } from '../exercises/registry';
+import { getGraded, optionsFor } from '../exercises/registry';
 import type { AnswerKey, PoolOptions } from './generators';
 import { titleOf } from '../lib/languages';
 import type { Reviewed } from '../lib/schedule';
@@ -31,7 +31,7 @@ import { settle, step, type PayoutRules, type PayoutState } from './payout';
 type LocalState = {
   parts: SessionPart[];
   /** What each question is about, and the deck and exercise it came from. */
-  asked: Map<string, { deckId: string; exercise: Exercise; item: string }>;
+  asked: Map<string, { deckId: string; exercise: GradedExercise; item: string }>;
   assignmentId: string | null;
   stepId: string | null;
   language: string | null;
@@ -143,7 +143,7 @@ export function buildMixedSession(
   for (const { deck, pool, exercises } of parts) {
     const words = new Map(deck.entries.flatMap((entry) => entry.vocab.map((word) => [word.id, word] as const)));
     for (const { mode, questionCount } of exercises) {
-      const exercise = getExercise(mode);
+      const exercise = getGraded(mode);
       if (!exercise) throw new OfflineQuizError('offline.unknownExercise');
       const own = optionsFor(exercise, shared.options ?? {});
       options = { ...options, ...own };

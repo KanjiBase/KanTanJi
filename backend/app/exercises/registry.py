@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from app.exercises.base import Exercise
+from app.exercises.cards import CardMeaning, CardRecall
 from app.exercises.imi_to_reading import ImiToReading
 from app.exercises.imi_to_tango import ImiToTango
 from app.exercises.tango_to_imi import TangoToImi
@@ -10,7 +11,7 @@ from app.exercises.tango_to_reading import TangoToReading
 
 _EXERCISES: dict[str, Exercise] = {
     exercise.key: exercise
-    for exercise in (TangoToImi(), TangoToReading(), ImiToTango(), ImiToReading())
+    for exercise in (TangoToImi(), TangoToReading(), ImiToTango(), ImiToReading(), CardMeaning(), CardRecall())
 }
 
 #: What homework and links from before there was a choice of exercise mean.

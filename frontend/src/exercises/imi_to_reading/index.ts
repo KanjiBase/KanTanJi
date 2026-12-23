@@ -3,7 +3,7 @@ import { deckVocab, meaningPrompt, pick, typedQuestions, type PoolOptions } from
 import { containsKanji, isTypableWord, optionalForms } from '../../offline/kana';
 import { meaningsTooClose } from '../../offline/similarity';
 import type { DeckDetail, VocabItem } from '../../types';
-import type { Exercise } from '../base';
+import type { GradedExercise } from '../base';
 import { gradeTyped } from '../shared/grading';
 
 /** Asks for the kanji of a word that has them; its reading no longer counts. */
@@ -82,6 +82,7 @@ export const imiToReading = {
   ],
   offline: true,
   homework: true,
+  selfGraded: false,
   labelKey: 'practice.modeWriteWord',
   hintKey: 'practice.modeWriteWordHint',
   homeworkLabelKey: 'home.writeWords',
@@ -105,4 +106,4 @@ export const imiToReading = {
   },
   grade: gradeTyped,
   raw: (given) => ({ text: given }),
-} satisfies Exercise;
+} satisfies GradedExercise;

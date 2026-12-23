@@ -1,7 +1,7 @@
 import { meaningOf } from '../../lib/meaning';
 import { choiceQuestions, deckVocab, meaningPrompt, pick } from '../../offline/generators';
 import type { VocabItem } from '../../types';
-import type { Exercise } from '../base';
+import type { GradedExercise } from '../base';
 import { gradeChoice } from '../shared/grading';
 
 /**
@@ -18,6 +18,7 @@ export const imiToTango = {
   options: [],
   offline: true,
   homework: true,
+  selfGraded: false,
   labelKey: 'practice.modeWord',
   hintKey: 'practice.modeWordHint',
   homeworkLabelKey: 'home.pickWords',
@@ -39,4 +40,4 @@ export const imiToTango = {
   },
   grade: gradeChoice,
   raw: (given) => ({ chosen_word: given }),
-} satisfies Exercise;
+} satisfies GradedExercise;

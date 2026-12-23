@@ -20,6 +20,7 @@ from app.models.classroom import SubmissionSummary
 from app.models.garden import Ground, StreakOutcome
 from app.models.preference import check_preference
 from app.models.selection import WordSelection
+from app.services.fsrs import Rating
 
 #: How many operations one request may carry. The device sends in batches.
 MAX_OPERATIONS = 200
@@ -56,6 +57,8 @@ class PracticeAnswer(BaseModel):
     text: str | None = Field(default=None, max_length=200)
     #: Meaning → word: the word the learner picked, as it was written.
     chosen_word: str | None = Field(default=None, max_length=100)
+    #: Flash cards: how well the learner says they knew it.
+    rating: Rating | None = None
 
 
 class PracticeDeck(WordSelection):

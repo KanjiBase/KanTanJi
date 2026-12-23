@@ -19,7 +19,7 @@ import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import type { ExerciseOptions } from '../exercises/base';
 import { viewOf } from '../exercises/components';
-import { DEFAULT_MODE, getExercise } from '../exercises/registry';
+import { DEFAULT_MODE, getGraded } from '../exercises/registry';
 import TestQuestion from '../exercises/shared/TestQuestion';
 import { useMaterials } from '../hooks/useMaterials';
 import { useQuizSession } from '../hooks/useQuizSession';
@@ -357,7 +357,7 @@ export default function QuizScreen({
 
   const { question, result, isTest } = quiz;
   const answered = result !== null;
-  const exercise = isTest ? undefined : getExercise(question.mode ?? quiz.session!.mode);
+  const exercise = isTest ? undefined : getGraded(question.mode ?? quiz.session!.mode);
   const view = exercise ? viewOf(exercise.key) : undefined;
   const Question = view?.Question ?? TestQuestion;
   // Whose furigana can be toggled: the options' when the prompt is a meaning.

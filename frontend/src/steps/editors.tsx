@@ -13,7 +13,7 @@ import Checkbox from '../components/Checkbox';
 import OptionRow from '../components/OptionRow';
 import TextField from '../components/TextField';
 import WordChoiceField from '../components/classes/WordChoiceField';
-import { EXERCISES, getExercise } from '../exercises/registry';
+import { CLASS_EXERCISES, EXERCISES, getExercise } from '../exercises/registry';
 import { useDeckDetail } from '../hooks/useDeckDetail';
 import { useI18n } from '../i18n';
 import { canPickFiles } from '../lib/filePicker';
@@ -67,7 +67,7 @@ function ExerciseFields({ draft, onChange, decks, place, about, disabled }: Fiel
         selected={settings.mode ?? ANY}
         onSelect={(mode) => set({ mode: mode === ANY ? null : mode, options: {} })}
         choices={[
-          ...EXERCISES.filter((one) => (place === 'unit' ? one.offline : one.homework)).map((one) => ({ value: one.key, label: t(one.labelKey) })),
+          ...(place === 'unit' ? CLASS_EXERCISES : EXERCISES.filter((one) => one.homework)).map((one) => ({ value: one.key, label: t(one.labelKey) })),
           ...(place === 'unit' ? [{ value: ANY, label: t('steps.anyExercise') }] : []),
         ]}
       />

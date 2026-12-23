@@ -3,7 +3,7 @@ import { deckVocab, promptFor, pick, typedQuestions, type PoolOptions } from '..
 import { containsKanji, isTypableReading } from '../../offline/kana';
 import { wordReadingAnswers, wordReadings } from '../../offline/readings';
 import type { DeckDetail, VocabItem } from '../../types';
-import type { Exercise } from '../base';
+import type { GradedExercise } from '../base';
 import { gradeTyped } from '../shared/grading';
 
 /**
@@ -27,6 +27,7 @@ export const tangoToReading = {
   options: [],
   offline: true,
   homework: true,
+  selfGraded: false,
   labelKey: 'practice.modeWriting',
   hintKey: 'practice.modeWritingHint',
   homeworkLabelKey: 'home.typeReadings',
@@ -54,4 +55,4 @@ export const tangoToReading = {
   },
   grade: gradeTyped,
   raw: (given) => ({ text: given }),
-} satisfies Exercise;
+} satisfies GradedExercise;

@@ -30,18 +30,28 @@ def test_shared_fixtures(case):
     assert word.meaning_in(case["language"]) == case["meaning"]
 
 
-@pytest.mark.parametrize("exercise", available_exercises(), ids=lambda e: e.key)
-def test_a_custom_deck_asks_only_what_exists_in_the_language(exercise):
+def _mixed_deck() -> Deck:
     words = [
         _word("一", "いち", "jedna", {"cs": "jedna", "hr": "jedan"}),
         _word("二", "に", "dva", {"cs": "dva", "hr": "dva"}),
         _word("三", "さん", "tři", {"cs": "tři"}),
         _word("四", "よん", "čtyři", {}, library=False),
     ]
-    deck = Deck(
+    return Deck(
         id="d", db_id=uuid.uuid4(), title="Mixed",
         entries=[KanjiEntry(kanji=word.surface, vocab=[word]) for word in words],
     )
+
+
+@pytest.mark.parametrize("exercise", available_exercises(), ids=lambda e: e.key)
+def test_every_exercise_accepts_only_what_exists_in_the_language(exercise):
+    pool = exercise.pool(_mixed_deck(), GeneratorContext(language="hr"))
+    assert [item.surface for item in pool] == ["一", "二", "四"]
+
+
+@pytest.mark.parametrize("exercise", [e for e in available_exercises() if not e.self_graded], ids=lambda e: e.key)
+def test_a_custom_deck_asks_only_what_exists_in_the_language(exercise):
+    deck = _mixed_deck()
     context = GeneratorContext(question_count=10, choice_count=4, language="hr")
     assert [item.surface for item in usable_vocab(deck, context)] == ["一", "二", "四"]
     questions = exercise.generate(deck, context)

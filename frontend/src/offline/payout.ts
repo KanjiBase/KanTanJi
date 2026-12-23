@@ -138,6 +138,15 @@ export function settle(amounts: number[]): SessionTotals {
   return { net, lostToMistakes: earned - net };
 }
 
+/**
+ * What `count` flash cards pay after `before` others on the same day: the same
+ * for every rating, for only so many a day. Mirrors `cards_payout`.
+ */
+export function cardsPayout(before: number, count: number, rules: GardenRules): number {
+  const paid = (cards: number) => Math.min(cards, rules.cards_paid_per_day);
+  return rules.card_bamboo * (paid(before + count) - paid(before));
+}
+
 /** Every answer of a session, in the order given. */
 export function sessionPayout(credits: number[], rules: PayoutRules): SessionPayout {
   const state: PayoutState = { combo: 0, misses: 0 };

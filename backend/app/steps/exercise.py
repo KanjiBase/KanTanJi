@@ -72,6 +72,8 @@ class ExerciseStep(StepKind[ExerciseSettings]):
         exercise = get_exercise(settings.mode) if settings.mode else None
         if settings.mode and (exercise is None or not exercise.offline):
             raise StepError("That exercise does not exist.")
+        if exercise is not None and exercise.self_graded:
+            raise StepError("Flash cards are the learner's own, so a class cannot set them.")
         if place.where == "homework":
             if exercise is None:
                 raise StepError("Choose the exercise.")

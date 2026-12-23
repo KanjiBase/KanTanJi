@@ -2,6 +2,7 @@ import type { AnswerInput } from '../api/quiz';
 import type { TranslationKey } from '../i18n';
 import type { AnswerKey, GeneratedOffline, PoolOptions } from '../offline/generators';
 import type { AnswerResult, AnswerType, DeckDetail, VocabItem } from '../types';
+import type { Item } from './items';
 
 /**
  * What an exercise is, on the device: which words it asks, the questions it
@@ -63,11 +64,11 @@ export type RawAnswer = {
   text?: string;
 };
 
-export type Exercise = {
+type Declared = {
   key: string;
   skill: Skill;
-  answerType: AnswerType;
-  itemTypes: readonly 'word'[];
+  answerType: AnswerType | 'card';
+  itemTypes: readonly Item['type'][];
   options: readonly ExerciseOption[];
   /** Whether the learner can start it, and a teacher can set it. */
   offline: boolean;
@@ -78,11 +79,30 @@ export type Exercise = {
   homeworkLabelKey: TranslationKey;
   /** How many words make an exercise: a choice needs something to choose from. */
   minWords: number;
+};
+
+/** An exercise the app grades: a question, an answer, points. */
+export type GradedExercise = Declared & {
+  selfGraded: false;
+  /** The words it asks, as the server will check them. */
+  pool(deck: DeckDetail, pool: PoolOptions): VocabItem[];
   /** Whose furigana can be shown and hidden: the word's, the options', nobody's. */
   furigana: 'prompt' | 'options' | null;
-  pool(deck: DeckDetail, pool: PoolOptions): VocabItem[];
   build(input: BuildInput): GeneratedOffline;
   grade(input: AnswerInput, key: AnswerKey): Graded;
   /** What was given, in the field the server reads it from. */
   raw(given: string): Pick<RawAnswer, 'chosen_meaning' | 'chosen_word' | 'text'>;
 };
+
+/**
+ * A flash card: turned over, then rated by the learner. The rating moves the
+ * schedule and nothing that says how good somebody is.
+ */
+export type CardExercise = Declared & {
+  selfGraded: true;
+  pool(deck: DeckDetail, pool: PoolOptions): Item[];
+  /** What is shown first: the word or kanji itself, or its meaning. */
+  front: 'item' | 'meaning';
+};
+
+export type Exercise = GradedExercise | CardExercise;

@@ -1057,6 +1057,8 @@ class PracticeDay(Base):
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     perfect: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     qualifying: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    #: Flash cards rated, which are paid up to a number a day.
+    cards: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
 
 class ChestDrop(Base):

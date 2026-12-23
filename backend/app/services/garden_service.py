@@ -27,6 +27,7 @@ from datetime import date, datetime, timedelta, timezone
 from app.core.config import Settings
 from app.db import models
 from app.models.garden import (
+    CardsOutcome,
     CareStage,
     ComboTier,
     Garden,
@@ -42,7 +43,7 @@ from app.models.garden import (
 from app.repositories.garden_repository import GardenRepository
 from app.services.chest_catalogue import ChestType, cached_chests, practice_chest
 from app.services.garden_catalogue import cached_drop_rates
-from app.services.practice_payout import PayoutRules
+from app.services.practice_payout import PayoutRules, cards_payout
 
 logger = logging.getLogger(__name__)
 
@@ -292,6 +293,8 @@ class GardenService:
             miss_penalty=self._settings.miss_penalty,
             miss_penalty_step=self._settings.miss_penalty_step,
             miss_penalty_max=self._settings.miss_penalty_max,
+            card_bamboo=self._settings.card_bamboo,
+            cards_paid_per_day=self._settings.cards_paid_per_day,
             practice_chest=self._practice_chest_rule(),
         )
 
@@ -370,6 +373,28 @@ class GardenService:
             chests_awarded=awarded,
         )
 
+    async def record_cards(self, user_id: str, *, day: date, count: int) -> CardsOutcome:
+        """Count a set of flash cards on the learner's ``day``.
+
+        The day counts for the streak, and the practice chest is given, once
+        ``streak_min_questions`` cards were looked at, in one set or in several:
+        stopping early and coming back is as good. Ratings play no part.
+        """
+        garden = await self._require_row(user_id)
+        record = await self._gardens.practice_day(garden.user_id, day)
+        before, record.cards = record.cards, record.cards + count
+        await self._gardens.flush()
+        outcome = CardsOutcome(
+            awarded=cards_payout(
+                before, count, per_card=self._settings.card_bamboo, paid_per_day=self._settings.cards_paid_per_day
+            )
+        )
+        enough = max(1, self._settings.streak_min_questions)
+        if cards_complete_day(before, count, enough):
+            outcome.streak = await self.record_streak(user_id, day=day, score=enough, max_score=enough)
+            outcome.chest = await self.award_practice_chest(user_id, score=enough, max_score=enough)
+        return outcome
+
     # -- the practice chest ------------------------------------------------
     def practice_chest(self) -> ChestType | None:
         """The chest every finished practice gives (``data/chests.json``), if any."""
@@ -440,7 +465,7 @@ class GardenService:
             row,
             self.care_for(row),
             [
-                StreakDay(day=day.day, perfect=day.perfect, qualifying=day.qualifying)
+                StreakDay(day=day.day, perfect=day.perfect, qualifying=day.qualifying, cards=day.cards)
                 for day in reversed(days)
             ],
         )
@@ -461,6 +486,11 @@ class GardenService:
 
     def _clamp_scale(self, scale: float) -> float:
         return _clamp(scale, self._settings.garden_min_scale, self._settings.garden_max_scale)
+
+
+def cards_complete_day(before: int, count: int, enough: int) -> bool:
+    """Whether these flash cards are the ones that make it ``enough`` for the day."""
+    return before < enough <= before + count
 
 
 def classify_practice(

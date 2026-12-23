@@ -162,19 +162,22 @@ class _Scope:
         }
 
 
-#: The answers in scope, as a CTE every query starts from.
+#: The answers in scope, as CTEs every query starts from. ``ev`` is what the
+#: app graded, which says how good somebody is; ``every`` has the flash cards
+#: learners marked themselves too, and says only whether they practised.
 _EVENTS = """
 WITH scope AS (
     SELECT * FROM unnest(CAST(:uids AS uuid[]), CAST(:sinces AS timestamptz[])) AS s(uid, since)
 ),
-ev AS (
+every AS (
     SELECT e.* FROM answer_events e
     JOIN scope ON e.user_id = scope.uid AND e.answered_at >= scope.since
     WHERE NOT CAST(:deck_filter AS boolean)
        OR e.kanji && CAST(:deck_kanji AS text[])
        OR e.deck_id = ANY(CAST(:whole_decks AS uuid[]))
        OR e.item = ANY(CAST(:deck_items AS text[]))
-)
+),
+ev AS (SELECT * FROM every WHERE NOT self_graded)
 """
 #: Limits an unnested kanji ``k`` to the chosen deck's.
 _IN_DECK = "(NOT CAST(:deck_filter AS boolean) OR k = ANY(CAST(:deck_kanji AS text[])))"
@@ -417,11 +420,12 @@ class StatsService:
         row = (
             await self._rows(
                 f"""
-                SELECT count(*) AS n, avg(credit) AS accuracy,
+                SELECT count(*) FILTER (WHERE NOT self_graded) AS n,
+                       avg(credit) FILTER (WHERE NOT self_graded) AS accuracy,
                        count(DISTINCT date_trunc('day', answered_at AT TIME ZONE 'UTC')) AS days,
                        count(DISTINCT attempt_id) AS sessions,
-                       count(DISTINCT coalesce(kb_entity_id, word)) FILTER (WHERE {_WORDS_ONLY}) AS words
-                FROM ev
+                       count(DISTINCT coalesce(kb_entity_id, word)) FILTER (WHERE {_WORDS_ONLY} AND NOT self_graded) AS words
+                FROM every
                 """,
                 params,
             )
@@ -444,7 +448,7 @@ class StatsService:
     async def _streak(self, scope: _Scope) -> int:
         """Days in a row with at least one answer, up to today or yesterday."""
         rows = await self._rows(
-            "SELECT DISTINCT (answered_at AT TIME ZONE 'UTC')::date AS day FROM ev ORDER BY day DESC LIMIT 400",
+            "SELECT DISTINCT (answered_at AT TIME ZONE 'UTC')::date AS day FROM every ORDER BY day DESC LIMIT 400",
             scope.params(windowed=False),
         )
         days = [row.day for row in rows]
@@ -677,16 +681,17 @@ class StatsService:
         rows = await self._rows(
             """
             SELECT user_id,
-                   count(*) FILTER (WHERE answered_at >= :window) AS n,
-                   avg(credit) FILTER (WHERE answered_at >= :window) AS accuracy,
+                   count(*) FILTER (WHERE NOT self_graded AND answered_at >= :window) AS n,
+                   avg(credit) FILTER (WHERE NOT self_graded AND answered_at >= :window) AS accuracy,
                    count(DISTINCT date_trunc('day', answered_at AT TIME ZONE 'UTC'))
                        FILTER (WHERE answered_at >= :window) AS days,
                    max(answered_at) AS last_at,
-                   avg(credit) FILTER (WHERE answered_at >= :recent) AS recent,
-                   count(*) FILTER (WHERE answered_at >= :recent) AS recent_n,
-                   avg(credit) FILTER (WHERE answered_at >= :previous AND answered_at < :recent) AS before,
-                   count(*) FILTER (WHERE answered_at >= :previous AND answered_at < :recent) AS before_n
-            FROM ev GROUP BY user_id
+                   avg(credit) FILTER (WHERE NOT self_graded AND answered_at >= :recent) AS recent,
+                   count(*) FILTER (WHERE NOT self_graded AND answered_at >= :recent) AS recent_n,
+                   avg(credit) FILTER (WHERE NOT self_graded AND answered_at >= :previous AND answered_at < :recent) AS before,
+                   count(*) FILTER (WHERE NOT self_graded AND answered_at >= :previous
+                                    AND answered_at < :recent) AS before_n
+            FROM every GROUP BY user_id
             """,
             {
                 **scope.params(windowed=False),

@@ -103,6 +103,9 @@ class Settings(BaseSettings):
     #: Right answers in a row multiply what practice pays: ``(in a row,
     #: multiplier)``. As JSON in the environment: ``[[3, 1.5], [6, 2], [10, 3]]``.
     combo_tiers: list[tuple[int, float]] = [(3, 1.5), (6, 2.0), (10, 3.0)]
+    #: A flash card pays this whatever the learner says, for so many cards a day.
+    card_bamboo: int = 5
+    cards_paid_per_day: int = 20
     #: A wrong answer in practice costs this much bamboo, ``miss_penalty_step``
     #: more for each further one in a row, up to ``miss_penalty_max``. A cap
     #: equal to the first penalty makes it flat; 0 turns penalties off.

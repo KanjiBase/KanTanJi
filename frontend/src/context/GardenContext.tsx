@@ -76,7 +76,7 @@ type GardenValue = {
 
 const NO_PENDING: PendingSummary = { earned: 0, practices: 0, gardenChanges: 0, chests: 0 };
 const NO_CHESTS: Record<string, number> = {};
-const NO_STREAK: StreakView = { run: 0, todayComplete: false, todayPerfect: 0, todayQualifying: 0, filled: 0 };
+const NO_STREAK: StreakView = { run: 0, todayComplete: false, todayPerfect: 0, todayQualifying: 0, todayCards: 0, filled: 0 };
 /** The care clock is re-read this often, so a garden left open still wilts. */
 const TICK = 60_000;
 

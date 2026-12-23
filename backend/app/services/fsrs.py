@@ -18,7 +18,7 @@ import math
 from dataclasses import dataclass
 from typing import Literal
 
-from app.exercises.base import FULL_CREDIT
+from app.exercises.base import FULL_CREDIT, PARTIAL_CREDIT
 
 #: Changing the parameters or formulas: raise it, and every learner's schedule
 #: is worked out again from their answers (``ScheduleService``).
@@ -43,6 +43,10 @@ _EASY = 4
 class Memory:
     stability: float
     difficulty: float
+
+
+#: What each rating is worth.
+CREDIT: dict[Rating, float] = {"again": 0.0, "hard": PARTIAL_CREDIT, "good": FULL_CREDIT}
 
 
 def rating_of(credit: float) -> Rating:

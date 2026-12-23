@@ -10,7 +10,9 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { DEFAULT_MODE, exercisePool, EXERCISES } from '../src/exercises/registry.ts';
+import { cardsOperation } from '../src/offline/cards.ts';
+import type { Rating } from '../src/offline/fsrs.ts';
+import { DEFAULT_MODE, exercisePool, EXERCISES, getExercise } from '../src/exercises/registry.ts';
 import { buildMixedSession, buildOfflineSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
 import type { DeckDetail, VocabItem } from '../src/types/index.ts';
 
@@ -38,6 +40,7 @@ type Answer = Pool & {
   word: string;
   text?: string;
   chosen?: string;
+  rating?: Rating;
   options?: Record<string, boolean>;
   credit: number;
   compared?: string | null;
@@ -47,7 +50,7 @@ type Answer = Pool & {
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = JSON.parse(readFileSync(join(here, '..', '..', 'data', 'exercise-fixtures.json'), 'utf8')) as {
   exercises: { key: string }[];
-  deck: { title: string; languages: string[]; lessons: string[]; entries: { kanji: string; lesson?: string; words: FixtureWord[] }[] };
+  deck: { title: string; languages: string[]; lessons: string[]; entries: { kanji: string; lesson?: string; meanings?: Record<string, string>; words: FixtureWord[] }[] };
   pools: (Pool & { words: string[] })[];
   answers: Answer[];
 };
@@ -85,6 +88,7 @@ const deck = {
     kunyomi: [],
     onyomi: [],
     lesson: entry.lesson ?? null,
+    meanings: entry.meanings ?? {},
     vocab: entry.words.map((word) => wordOf(entry.kanji, word)),
   })),
 } as unknown as DeckDetail;
@@ -105,6 +109,7 @@ const registered = EXERCISES.map((exercise) => ({
   options: exercise.options.map((option) => option.key),
   offline: exercise.offline,
   homework: exercise.homework,
+  self_graded: exercise.selfGraded,
 }));
 check(JSON.stringify(registered) === JSON.stringify(fixtures.exercises), 'the exercises are those the server has');
 check(DEFAULT_MODE === fixtures.exercises[0].key, `the default is ${DEFAULT_MODE}`);
@@ -117,6 +122,18 @@ for (const fixture of fixtures.pools) {
 
 console.log(`\n--- answers: ${fixtures.answers.length} ---`);
 for (const fixture of fixtures.answers) {
+  const card = getExercise(fixture.mode)!;
+  if (card.selfGraded) {
+    const item = card.pool(deck, poolOf(fixture)).find((one) => one.id === fixture.word)!;
+    const operation: any = cardsOperation([{ card: { deckId: 'd', exercise: card, item }, rating: fixture.rating! }], {
+      language: 'cs', startedAt: '', completedAt: new Date().toISOString(),
+    });
+    check(
+      operation.local_schedule[0].credit === fixture.credit && operation.answers[0].rating === fixture.rating,
+      `${fixture.mode} ${fixture.word} <- ${fixture.rating}: ${operation.local_schedule[0].credit}`,
+    );
+    continue;
+  }
   // Every word is asked, with every option there is, so any answer can be given.
   const session = buildOfflineSession(deck, fixture.mode, 100, 100, {
     ...poolOf(fixture),

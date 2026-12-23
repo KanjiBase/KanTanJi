@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,9 +36,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.db import models
 from app.exercises.base import Exercise, GeneratorContext, GradeScope
-from app.exercises.items import ItemRef, names, ref_of
+from app.exercises.items import Item, ItemRef, names, ref_of
 from app.exercises.registry import get_exercise
-from app.models.deck import Deck, VocabItem
+from app.models.deck import Deck
 from app.models.sync import (
     GardenClear,
     GardenGround,
@@ -200,6 +200,11 @@ class SyncService:
         completed_at = min(completed_at, now)
 
         graded = await self._grade(user, op)
+        # The streak counts the learner's own day: the device says how far
+        # from UTC it was, and an older client that does not say gets UTC.
+        day = (completed_at + timedelta(minutes=op.utc_offset_minutes or 0)).date()
+        if graded[0].exercise.self_graded:
+            return await self._cards(user, op, graded, completed_at, day)
         credits = [entry.grade.credit for entry in graded]
 
         score = float(sum(credits))
@@ -216,11 +221,8 @@ class SyncService:
         awarded = session_payout(credits, self._garden.payout_rules()).net
         await self._garden.apply_bamboo(user.id, awarded)
         await self._garden.record_practice(user.id, at=completed_at)
-        # The streak counts the learner's own day: the device says how far
-        # from UTC it was, and an older client that does not say gets UTC.
-        offset = timedelta(minutes=op.utc_offset_minutes or 0)
         streak = await self._garden.record_streak(
-            user.id, day=(completed_at + offset).date(), score=score, max_score=max_score
+            user.id, day=day, score=score, max_score=max_score
         )
         # The chest every practice that counts gives, waiting to be opened.
         chest = await self._garden.award_practice_chest(user.id, score=score, max_score=max_score)
@@ -253,6 +255,25 @@ class SyncService:
             chest_awarded=chest,
         )
 
+    async def _cards(
+        self, user: User, op: PracticeFinished, graded: list[GradedAnswer], completed_at: datetime, day: date
+    ) -> OperationResult:
+        """Flash cards: what counts is having looked at them, never the ratings,
+        so there is nothing to gain by claiming to have known one."""
+        if op.assignment_id:
+            raise Rejected("Flash cards cannot be handed in as homework.")
+        outcome = await self._garden.record_cards(user.id, day=day, count=len(graded))
+        await self._garden.apply_bamboo(user.id, outcome.awarded)
+        await self._garden.record_practice(user.id, at=completed_at)
+        await self._stats.practice(
+            user_id=uuid.UUID(user.id), attempt_id=op.op_id, graded=graded, answered_at=completed_at,
+            assignment_id=None,
+        )
+        return OperationResult(
+            op_id=str(op.op_id), kind=op.kind, status="applied", bamboo_awarded=outcome.awarded,
+            streak=outcome.streak, chest_awarded=outcome.chest,
+        )
+
     async def _grade(self, user: User, op: PracticeFinished) -> list[GradedAnswer]:
         """Every answer graded against its own deck and exercise, in the order given."""
         if len(op.answers) > self._settings.max_question_count:
@@ -260,6 +281,10 @@ class SyncService:
         modes = {answer.mode: get_exercise(answer.mode or "") for answer in op.answers}
         if any(exercise is None or not exercise.offline for exercise in modes.values()):
             raise Rejected("That exercise cannot be played offline.")
+        if any((answer.rating is not None) != modes[answer.mode].self_graded for answer in op.answers):
+            raise Rejected("Only a flash card is rated, and it has to be, so this was not counted.")
+        if len({exercise.self_graded for exercise in modes.values()}) > 1:
+            raise Rejected("This practice mixed flash cards with other exercises, so it was not counted.")
 
         decks: dict[str, tuple[Deck, GeneratorContext]] = {}
         for part in op.decks:
@@ -346,8 +371,8 @@ class SyncService:
         return assignment, step
 
 
-def _asked(answer: PracticeAnswer, exercise: Exercise, scope: GradeScope) -> VocabItem:
-    """The word an answer is about, among those its exercise could have asked."""
+def _asked(answer: PracticeAnswer, exercise: Exercise, scope: GradeScope) -> Item:
+    """The word or kanji an answer is about, among those its exercise could have asked."""
     ref = None
     if answer.item is not None:
         try:

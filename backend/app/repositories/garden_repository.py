@@ -220,7 +220,7 @@ class GardenRepository:
     async def practice_day(self, user_id: uuid.UUID, day: date) -> models.PracticeDay:
         row = await self._session.get(models.PracticeDay, (user_id, day))
         if row is None:
-            row = models.PracticeDay(user_id=user_id, day=day, perfect=0, qualifying=0)
+            row = models.PracticeDay(user_id=user_id, day=day, perfect=0, qualifying=0, cards=0)
             self._session.add(row)
         return row
 

@@ -8,6 +8,7 @@ import type {
   Plant,
   StreakDay,
 } from '../types';
+import { cardsPayout } from './payout';
 import type { OutboxOp } from './store/types';
 
 /**
@@ -59,6 +60,8 @@ export const DEFAULT_RULES: GardenRules = {
   miss_penalty: 5,
   miss_penalty_step: 5,
   miss_penalty_max: 15,
+  card_bamboo: 5,
+  cards_paid_per_day: 20,
   // Unknown until the server says: chests.json is not copied to the device.
   practice_chest: null,
 };
@@ -288,8 +291,15 @@ export function replay(
   let streak = streakOf(base.care, rules);
   const pending: PendingSummary = { earned: 0, practices: 0, gardenChanges: 0, chests: 0 };
 
+  const cards = new Map((base.streak_days ?? []).map((day) => [day.day, day.cards ?? 0]));
+
   for (const op of queue) {
     if (op.kind === 'practice.finished') {
+      const count = Number(op.local_cards ?? 0);
+      const day = dayOf(op);
+      const before = (day && cards.get(day)) || 0;
+      if (count > 0 && day) cards.set(day, before + count);
+      if (count > 0 && rules.practice_chest && cardsCompleteDay(before, count, rules)) pending.chests += 1;
       if (
         op.local_score != null &&
         op.local_max_score != null &&
@@ -299,7 +309,7 @@ export function replay(
       }
       // Negative after a bad session; the balance stops at zero, as on the
       // server, so a purchase queued after it is refused the same way there.
-      const earned = Number(op.local_bamboo ?? 0);
+      const earned = count > 0 ? cardsPayout(before, count, rules) : Number(op.local_bamboo ?? 0);
       garden = { ...garden, bamboo: Math.max(0, garden.bamboo + earned) };
       pending.earned += earned;
       pending.practices += 1;
@@ -375,18 +385,32 @@ export function dayComplete(perfect: number, qualifying: number, rules: GardenRu
   return perfect >= rules.streak_perfect || qualifying >= rules.streak_half_sessions;
 }
 
-/** A finished practice still in the queue, on the learner's local day. */
-export type QueuedPractice = { day: string; score: number; max_score: number };
+/** Whether these flash cards are the ones that make it enough for the day. Mirrors `cards_complete_day`. */
+export function cardsCompleteDay(before: number, count: number, rules: GardenRules): boolean {
+  const enough = Math.max(1, rules.streak_min_questions);
+  return before < enough && before + count >= enough;
+}
+
+/** A finished practice still in the queue, on the learner's local day: points, or flash cards rated. */
+export type QueuedPractice = { day: string; score: number; max_score: number; cards?: number };
+
+/** The learner's local day a queued practice was finished on. */
+function dayOf(op: OutboxOp): string | null {
+  const at = Date.parse(String(op.completed_at));
+  return Number.isNaN(at) ? null : localDay(at, Number(op.utc_offset_minutes ?? 0));
+}
 
 /** The queue's practices, for `streakView`. Older entries without a score are skipped. */
 export function queuedPractices(queue: OutboxOp[]): QueuedPractice[] {
   const found: QueuedPractice[] = [];
   for (const op of queue) {
     if (op.kind !== 'practice.finished') continue;
-    const at = Date.parse(String(op.completed_at));
-    if (Number.isNaN(at) || op.local_score == null || op.local_max_score == null) continue;
+    const day = dayOf(op);
+    if (day === null) continue;
+    if (op.local_cards) found.push({ day, score: 0, max_score: 0, cards: Number(op.local_cards) });
+    if (op.local_score == null || op.local_max_score == null) continue;
     found.push({
-      day: localDay(at, Number(op.utc_offset_minutes ?? 0)),
+      day,
       score: Number(op.local_score),
       max_score: Number(op.local_max_score),
     });
@@ -400,6 +424,8 @@ export type StreakView = {
   todayComplete: boolean;
   todayPerfect: number;
   todayQualifying: number;
+  /** Flash cards rated today, which decide what more of them pay. */
+  todayCards: number;
   /** Slots of the current week filled, 0 to `streak_days`. */
   filled: number;
 };
@@ -415,13 +441,21 @@ export function streakView(
   todayDay: string,
   rules: GardenRules,
 ): StreakView {
-  const counts = new Map<string, { perfect: number; qualifying: number }>();
-  for (const day of days) counts.set(day.day, { perfect: day.perfect, qualifying: day.qualifying });
+  const none = { perfect: 0, qualifying: 0, cards: 0 };
+  const counts = new Map<string, typeof none>();
+  for (const { day, perfect, qualifying, cards = 0 } of days) counts.set(day, { perfect, qualifying, cards });
   for (const practice of queued) {
-    const kind = classifyPractice(practice.score, practice.max_score, rules);
-    if (!kind) continue;
-    const entry = counts.get(practice.day) ?? { perfect: 0, qualifying: 0 };
+    const entry = counts.get(practice.day) ?? none;
+    const cards = practice.cards ?? 0;
+    const kind = cards > 0
+      ? cardsCompleteDay(entry.cards, cards, rules) && [true, true]
+      : classifyPractice(practice.score, practice.max_score, rules);
+    if (!kind) {
+      counts.set(practice.day, { ...entry, cards: entry.cards + cards });
+      continue;
+    }
     counts.set(practice.day, {
+      cards: entry.cards + cards,
       perfect: entry.perfect + (kind[0] ? 1 : 0),
       qualifying: entry.qualifying + (kind[1] ? 1 : 0),
     });
@@ -431,7 +465,7 @@ export function streakView(
     return entry ? dayComplete(entry.perfect, entry.qualifying, rules) : false;
   };
 
-  const todayEntry = counts.get(todayDay) ?? { perfect: 0, qualifying: 0 };
+  const todayEntry = counts.get(todayDay) ?? none;
   const todayComplete = complete(todayDay);
   let run = 0;
   let cursor = todayComplete ? todayDay : shiftDay(todayDay, -1);
@@ -447,6 +481,7 @@ export function streakView(
     todayComplete,
     todayPerfect: todayEntry.perfect,
     todayQualifying: todayEntry.qualifying,
+    todayCards: todayEntry.cards,
     filled,
   };
 }

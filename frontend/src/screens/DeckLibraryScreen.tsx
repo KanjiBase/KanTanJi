@@ -20,7 +20,7 @@ import { useGarden } from '../context/GardenContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import type { ExerciseOptions } from '../exercises/base';
-import { canPractise, DEFAULT_MODE, exercisePool, EXERCISES, getExercise, optionsFor } from '../exercises/registry';
+import { canPractise, DEFAULT_MODE, CLASS_EXERCISES, exercisePool, getExercise, optionsFor } from '../exercises/registry';
 import { usePreference } from '../hooks/usePreference';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n, type TranslationKey } from '../i18n';
@@ -36,7 +36,7 @@ import { radius, spacing, useTheme } from '../theme';
 import type { Classroom, DeckDetail, DeckMeta, Lesson } from '../types';
 
 /** Those the learner can start. */
-const OFFERED = EXERCISES.filter((exercise) => exercise.offline);
+const OFFERED = CLASS_EXERCISES;
 
 /** Where a deck comes from, as the deck list filters it. */
 type Source = 'all' | 'yours' | 'shared' | 'kanjibase';

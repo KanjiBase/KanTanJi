@@ -50,6 +50,8 @@ def planned_units(deck: Deck, plan: PlanRequest, zone: ZoneInfo, language: str |
         exercise = get_exercise(mode) if mode else None
         if mode and (exercise is None or not exercise.offline):
             raise PlanError("That exercise does not exist.")
+        if exercise is not None and exercise.self_graded:
+            raise PlanError("Flash cards are the learner's own, so a class cannot set them.")
     parts = _by_lessons(deck, plan, language) if plan.pace is Pace.lessons else _by_characters(deck, plan)
     parts = parts[: plan.limit]
     dates: list[datetime | None] = [None] * len(parts)

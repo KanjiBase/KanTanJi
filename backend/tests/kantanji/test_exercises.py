@@ -38,6 +38,7 @@ def fixture_deck() -> Deck:
         entries=[
             KanjiEntry(
                 kanji=entry["kanji"], kana=not entry["kanji"], lesson=entry.get("lesson"),
+                meanings=entry.get("meanings", {}),
                 vocab=[_word(entry["kanji"], word) for word in entry["words"]],
             )
             for entry in raw["entries"]
@@ -61,7 +62,7 @@ def test_the_exercises_are_those_the_device_has():
         {
             "key": exercise.key, "skill": exercise.skill, "answer_type": exercise.answer_type,
             "item_types": list(exercise.item_types), "options": list(exercise.options),
-            "offline": exercise.offline, "homework": exercise.homework,
+            "offline": exercise.offline, "homework": exercise.homework, "self_graded": exercise.self_graded,
         }
         for exercise in available_exercises()
     ] == FIXTURES["exercises"]
@@ -74,14 +75,15 @@ def test_an_exercise_asks_the_words_it_should(case):
 
 
 @pytest.mark.parametrize(
-    "case", FIXTURES["answers"], ids=lambda c: f"{c['mode']}-{c['word']}-{c.get('text', c.get('chosen'))}"
+    "case", FIXTURES["answers"], ids=lambda c: f"{c['mode']}-{c['word']}-{c.get('text', c.get('chosen', c.get('rating')))}"
 )
 def test_an_answer_is_graded(case):
     scope = _scope(case)
     item = next(item for item in scope.pool if item.id == case["word"])
     chosen = case.get("chosen")
     answer = PracticeAnswer(
-        vocab_id=item.id, text=case.get("text"), chosen_meaning=chosen, chosen_word=chosen
+        vocab_id=item.id, text=case.get("text"), chosen_meaning=chosen, chosen_word=chosen,
+        rating=case.get("rating"),
     )
     grade = get_exercise(case["mode"]).grade(item, answer, scope)
     assert grade.credit == case["credit"]

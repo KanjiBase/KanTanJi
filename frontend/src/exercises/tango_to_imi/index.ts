@@ -1,7 +1,7 @@
 import { meaningOf } from '../../lib/meaning';
 import { choiceQuestions, deckVocab, promptFor, pick } from '../../offline/generators';
 import type { VocabItem } from '../../types';
-import type { Exercise } from '../base';
+import type { GradedExercise } from '../base';
 import { gradeChoice } from '../shared/grading';
 
 /** Word → meaning: the word is shown, its meaning is picked. */
@@ -13,6 +13,7 @@ export const tangoToImi = {
   options: [],
   offline: true,
   homework: true,
+  selfGraded: false,
   labelKey: 'practice.modeChoice',
   hintKey: 'practice.modeChoiceHint',
   homeworkLabelKey: 'home.pickMeanings',
@@ -34,4 +35,4 @@ export const tangoToImi = {
   },
   grade: gradeChoice,
   raw: (given) => ({ chosen_meaning: given }),
-} satisfies Exercise;
+} satisfies GradedExercise;

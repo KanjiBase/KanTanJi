@@ -22,9 +22,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
 from app.exercises.base import Exercise, Grade, GradeScope
-from app.exercises.items import ref_of
+from app.exercises.items import Item, ref_of
 from app.exercises.registry import get_exercise
-from app.models.deck import VocabItem
 from app.repositories.schedule_repository import ScheduleRepository
 from app.services.mistakes import Classified, classify_choice, classify_typed, kanji_of
 from app.services.schedule_service import ScheduleService
@@ -43,7 +42,7 @@ class GradedAnswer:
     """One answer of a synced session, as the sync graded it."""
 
     answer: "PracticeAnswer"
-    item: VocabItem
+    item: Item
     grade: Grade
     exercise: Exercise
     #: What it was graded against.
@@ -154,7 +153,7 @@ class StatsRecorder:
         deck_id: uuid.UUID | None,
         assignment_id: uuid.UUID | None,
         mode: str,
-        item: VocabItem,
+        item: Item,
         language: str | None,
         credit: float,
         given: str,
@@ -181,6 +180,7 @@ class StatsRecorder:
                 kb_entity_id=None if is_test else item.kb_entity_id,
                 item=None if is_test else str(ref_of(item)),
                 skill=exercise.skill if exercise else None,
+                self_graded=bool(exercise and exercise.self_graded),
                 word=item.surface,
                 # A test: the model answer, and the note under the prompt.
                 reading=(answer or "") if is_test else item.reading,

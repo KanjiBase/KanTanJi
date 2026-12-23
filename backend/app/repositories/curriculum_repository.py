@@ -29,12 +29,13 @@ class CurriculumRepository:
         self, learners: list[uuid.UUID], words: set[str]
     ) -> dict[uuid.UUID, dict[str, set[str]]]:
         """Which of these words (``app.exercises.items``) each has answered
-        right, and in which exercises."""
+        right, and in which exercises. What they marked themselves is no proof."""
         event = models.AnswerEvent
         rows = await self._session.execute(
             select(event.user_id, event.item, event.mode)
             .where(
-                event.user_id.in_(learners), event.credit >= 1, event.item == any_(literal(sorted(words), ARRAY(Text)))
+                event.user_id.in_(learners), event.credit >= 1, ~event.self_graded,
+                event.item == any_(literal(sorted(words), ARRAY(Text)))
             )
             .distinct()
         )

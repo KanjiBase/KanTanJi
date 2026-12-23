@@ -277,6 +277,17 @@ check(withChests.pending.chests === 2, `of five queued practices, 4/5 and 10/10 
 check(withChests.garden.owned_chests?.cards === 1, 'the chests that can be opened are still only the server\'s');
 check(replay(chestBase, chestQueue, [], streakRules, now).pending.chests === 0, 'none when no chest is given for practice');
 
+// Flash cards: paid by how many, and the day counts once there are enough of them.
+const cardsAt = (cards: number) =>
+  op('practice.finished', { completed_at: new Date(now).toISOString(), utc_offset_minutes: 0, local_cards: cards });
+const cardDay = { ...chestBase, streak_days: [{ day: localDay(now, 0), perfect: 0, qualifying: 0, cards: 2 }] };
+const twoSets = replay(cardDay, [cardsAt(3), cardsAt(20)], [], giving(0.5), now);
+check(twoSets.garden.bamboo === 90, `18 of 23 more cards are paid after 2 synced ones (${twoSets.garden.bamboo})`);
+check(twoSets.pending.chests === 1, 'one chest a day for cards');
+const cardView = (cards: number[]) =>
+  streakView(cardDay.streak_days, queuedPractices(cards.map(cardsAt)), localDay(now, 0), streakRules);
+check(!cardView([2]).todayComplete && cardView([2, 1]).todayComplete, 'the fifth card of a day makes it count');
+
 // The queue's practices land on the device's local day, as the server will count them.
 const lateNight = Date.UTC(2026, 9, 31, 23, 30);
 const local = queuedPractices([
