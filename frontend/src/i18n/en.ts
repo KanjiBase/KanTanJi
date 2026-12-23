@@ -624,6 +624,8 @@ export const en = {
   'files.byPlan': 'Opens with the plan',
   'files.choose': 'Choose a file…',
   'files.search': 'Search files…',
+  'files.rename': 'Rename',
+  'files.name': 'File name',
   'files.deleteTitle': 'Delete this file?',
   'files.deleteUsed': '“{title}” will also disappear from the plan ({units}).',
   'curriculum.none': 'Your teacher has not planned this class yet. Homework and tests appear here once they are set.',

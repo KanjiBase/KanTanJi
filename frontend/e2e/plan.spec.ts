@@ -129,6 +129,10 @@ test('a teacher uploads a handout and a student opens it, reads a text and marks
   await expect(theirs.getByRole('button', { name: 'Edit: numbers.pdf' })).toBeVisible();
   await tab(theirs, 'Handouts').click();
   await expect(theirs.getByText(/· Week 1$/)).toBeVisible();
+  await theirs.getByRole('button', { name: 'Rename: numbers.pdf' }).click();
+  await theirs.getByLabel('File name').fill('Numbers to print');
+  await theirs.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(theirs.getByText('Numbers to print.pdf')).toBeVisible();
   // What is not a handout is refused, whatever it calls itself.
   const again = theirs.waitForEvent('filechooser');
   await theirs.getByRole('button', { name: 'Upload a file' }).click();
@@ -140,7 +144,7 @@ test('a teacher uploads a handout and a student opens it, reads a text and marks
   await enter(page, 'The class');
   const opened = context.waitForEvent('page');
   const served = context.waitForEvent('response', (response) => response.url().includes('/content?token='));
-  await page.getByRole('button', { name: 'Open: numbers.pdf' }).click();
+  await page.getByRole('button', { name: 'Open: Numbers to print.pdf' }).click();
   expect((await served).status()).toBe(200);
   expect((await served).headers()['content-type']).toBe('application/pdf');
   await (await opened).close();

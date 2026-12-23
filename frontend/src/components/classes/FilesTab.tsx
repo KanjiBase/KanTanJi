@@ -14,6 +14,7 @@ import Banner from '../Banner';
 import Button from '../Button';
 import ConfirmDialog from '../ConfirmDialog';
 import StepIcon from '../StepIcon';
+import TextField from '../TextField';
 
 type Props = { room: Classroom; teacher: boolean; onChanged: () => Promise<void> };
 
@@ -27,6 +28,7 @@ export default function FilesTab({ room, teacher, onChanged }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState<ClassFile | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const failed = (err: unknown) => setError(err instanceof ApiError ? err.message : t('common.unknownError'));
 
   useEffect(() => {
@@ -48,11 +50,16 @@ export default function FilesTab({ room, teacher, onChanged }: Props) {
     try {
       setListed(await action());
       await onChanged();
+      return true;
     } catch (err) {
       failed(err);
+      return false;
     } finally {
       setBusy(false);
     }
+  };
+  const rename = async ({ id, name }: { id: string; name: string }) => {
+    if (await run(() => filesApi.changeFile(room.id, id, { name: name.trim() }))) setRenaming(null);
   };
   const upload = async () => {
     const file = await pickFile(HANDOUT_TYPES);
@@ -84,7 +91,29 @@ export default function FilesTab({ room, teacher, onChanged }: Props) {
       {listed === null ? error ? null : <ActivityIndicator color={palette.primary} /> : null}
       {listed?.files.length === 0 ? <Banner>{t(teacher ? 'files.noneTeacher' : 'files.none')}</Banner> : null}
       <View>
-        {listed?.files.map((file) => (
+        {listed?.files.map((file) => renaming?.id === file.id ? (
+          <View key={file.id} style={[styles.line, { borderColor: palette.border }]}>
+            <View style={styles.text}>
+              <TextField
+                label={t('files.name')}
+                value={renaming.name}
+                onChangeText={(name) => setRenaming({ id: file.id, name })}
+                onSubmitEditing={() => void rename(renaming)}
+                maxLength={200}
+                autoFocus
+                editable={!busy}
+              />
+            </View>
+            <Button
+              size="sm"
+              label={t('common.save')}
+              loading={busy}
+              disabled={!isOnline || !renaming.name.trim()}
+              onPress={() => void rename(renaming)}
+            />
+            <Button size="sm" variant="ghost" label={t('common.cancel')} disabled={busy} onPress={() => setRenaming(null)} />
+          </View>
+        ) : (
           <View key={file.id} style={[styles.line, { borderColor: palette.border }]}>
             <StepIcon name="file" color={palette.textMuted} />
             <View style={styles.text}>
@@ -108,6 +137,14 @@ export default function FilesTab({ room, teacher, onChanged }: Props) {
                   onPress={() =>
                     void run(() => filesApi.changeFile(room.id, file.id, { always_available: !file.always_available }))
                   }
+                />
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  label={t('files.rename')}
+                  accessibilityLabel={`${t('files.rename')}: ${file.name}`}
+                  disabled={busy || !isOnline}
+                  onPress={() => setRenaming({ id: file.id, name: file.name })}
                 />
                 <Button
                   size="sm"

@@ -621,6 +621,8 @@ export const cs: Dictionary = {
   'files.byPlan': 'Otevře se podle plánu',
   'files.choose': 'Vyberte soubor…',
   'files.search': 'Hledat soubory…',
+  'files.rename': 'Přejmenovat',
+  'files.name': 'Název souboru',
   'files.deleteTitle': 'Smazat tento soubor?',
   'files.deleteUsed': '„{title}“ zmizí i z plánu ({units}).',
   'curriculum.none': 'Učitel zatím osnovu této třídy nenaplánoval. Úkoly a testy se tu objeví, jakmile je zadá.',
