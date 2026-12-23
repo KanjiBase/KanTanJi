@@ -106,6 +106,7 @@ jobs:
       - run: npm run check:grading
       - run: npm run check:exercises
       - run: npm run check:focus
+      - run: npm run check:schedule
 
   kantanji-e2e:
     name: KanTanJi web, end to end (Playwright)
