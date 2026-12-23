@@ -19,6 +19,7 @@ export const GARDEN_KEY = 'garden/state';
 export const SHOP_KEY = 'garden/shop';
 export const CHESTS_KEY = 'garden/chests';
 export const CARDS_KEY = 'cards/collection';
+export const SCHEDULE_KEY = 'schedule';
 export const CLASSES_KEY = 'classes/list';
 const CURRICULUM_PREFIX = 'classes/curriculum/';
 export const HOMEWORK_KEY = 'homework/assignments';

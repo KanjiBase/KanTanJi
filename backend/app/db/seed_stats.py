@@ -37,6 +37,8 @@ from app.db import models
 from app.models.deck import Deck, VocabItem
 from app.repositories.classroom_repository import generate_join_code
 from app.repositories.deck_repository import DeckRepository
+from app.repositories.schedule_repository import ScheduleRepository
+from app.services.schedule_service import ScheduleService
 from app.services.deck_catalog import DeckCatalog
 from app.exercises.base import credit_for
 from app.exercises.items import ref_of
@@ -181,6 +183,9 @@ async def seed_stats(session: AsyncSession, settings: Settings) -> dict:
                     )
                     written += 1
     await session.flush()
+    schedules = ScheduleService(ScheduleRepository(session))
+    for _, user in learners:
+        await schedules.rebuild(user.id)
     return {"classroom": classroom.name, "join_code": classroom.join_code, "answers": written,
             "students": [p.display_name for p, _ in learners], "deck": deck.title}
 

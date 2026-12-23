@@ -2,6 +2,7 @@ import { fetchCollection } from '../api/cards';
 import { ApiError, apiRequest } from '../api/client';
 import { fetchDeck, listDecks } from '../api/decks';
 import { fetchGarden, fetchShop, listChests } from '../api/garden';
+import { fetchSchedule } from '../api/schedule';
 import { refreshMyStats } from '../api/stats';
 import { fetchCurriculum, listAssignments, listAvailableTests, listClassrooms } from '../api/teaching';
 import type { GardenState } from '../types';
@@ -10,6 +11,7 @@ import { localStore } from './db';
 import { focusedClass } from '../lib/focus';
 import { acknowledge, isWork, pending, type OutboxOp } from './outbox';
 import { pullPreferences, readPreference } from './preferences';
+import { keepPractice } from './schedule';
 import * as storage from './storage';
 import { syncTurns, type SyncRequest } from './syncTurns';
 
@@ -26,7 +28,7 @@ import { syncTurns, type SyncRequest } from './syncTurns';
  * **Pull** refreshes the snapshots: the deck list, every deck in it (each with
  * `If-None-Match`, so unchanged decks cost an empty 304), the garden and shop,
  * the kinds of chest and the card collection (also with `If-None-Match`), the
- * classes and their curricula, the homework and test lists, what the account chose on its other
+ * classes and their curricula, what the learner knows by now (the schedule), the homework and test lists, what the account chose on its other
  * devices, and *My progress* for every period, for all study and for the class
  * being studied for. Decks that left the list are deleted, with the progress
  * views saved for them.
@@ -117,6 +119,8 @@ async function push(report: SyncReport): Promise<void> {
     // replaces the local copy in the same step the entries leave the queue.
     await storage.write(GARDEN_KEY, response.garden, null, store);
     const settled = queue.filter((op) => answered.has(op.op_id));
+    const applied = new Set(response.results.filter((result) => result.status === 'applied').map((result) => result.op_id));
+    await keepPractice(settled.filter((op) => applied.has(op.op_id)), store);
     await acknowledge(settled);
     report.pushedWork ||= settled.some(isWork);
     report.pushed += answered.size;
@@ -150,6 +154,7 @@ async function pull(userId: string | null): Promise<void> {
     // Re-checked by ETag every time, so the collection can be looked through
     // offline without having been opened first.
     fetchCollection(),
+    fetchSchedule(),
     listAssignments(),
     listAvailableTests(),
     // After the push above, so it already counts the practice just handed in.

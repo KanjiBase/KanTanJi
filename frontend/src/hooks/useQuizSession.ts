@@ -12,8 +12,9 @@ import { DEFAULT_MODE } from '../exercises/registry';
 import { useI18n } from '../i18n';
 import { cachedDeckList, getOfflineDeck } from '../offline/cache';
 import type { WordChoice } from '../offline/generators';
-import { enqueue } from '../offline/outbox';
+import { enqueue, operation } from '../offline/outbox';
 import { payoutRules, settle } from '../offline/payout';
+import { keepPractice } from '../offline/schedule';
 import {
   buildOfflineSession,
   finishedOperation,
@@ -278,12 +279,14 @@ export function useQuizSession({
         setResults((current) => ({ ...current, [question.id]: response }));
 
         // The last answer: queue the whole session for the server to re-grade
-        // and pay out. Guests have no account to pay into, so nothing is queued.
+        // and pay out. Guests have no account: only the device remembers what they know.
         const finished = finishedOperation(session.id);
         if (finished && isAuthenticated) {
           await enqueue('practice.finished', finished);
           setIsQueued(true);
           requestSync();
+        } else if (finished) {
+          await keepPractice([operation('practice.finished', finished)]);
         }
       } catch (err) {
         if (err instanceof OfflineQuizError) setError(t(err.message as never));

@@ -5,6 +5,7 @@ import { itemRef } from '../exercises/items';
 import { getExercise, optionsFor } from '../exercises/registry';
 import type { AnswerKey, PoolOptions } from './generators';
 import { titleOf } from '../lib/languages';
+import type { Reviewed } from '../lib/schedule';
 import { aboutWord } from '../lib/wordAbout';
 import { normaliseReading } from './kana';
 import { settle, step, type PayoutRules, type PayoutState } from './payout';
@@ -356,5 +357,10 @@ export function finishedOperation(sessionId: string): Record<string, unknown> | 
     local_bamboo: estimate,
     local_score: progressOf(state).score,
     local_max_score: state.maxScore,
+    local_schedule: state.order.flatMap((id): Reviewed[] => {
+      const { item, exercise } = state.asked.get(id)!;
+      const credit = state.answered.get(id);
+      return credit === undefined ? [] : [{ item, skill: exercise.skill, credit }];
+    }),
   };
 }

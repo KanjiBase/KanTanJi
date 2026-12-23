@@ -4,7 +4,8 @@ Called wherever the server grades: a practice session synced from a device
 (``SyncService``) and a session graded on the server — a test handed in, or
 online practice (``api/v1/quiz.py``). Each answer becomes one ``AnswerEvent``
 with what was asked, what was given, the credit, and what kind of mistake it
-was (``app.services.mistakes``).
+was (``app.services.mistakes``), and the schedule of what was asked follows
+(``app.services.schedule_service``).
 
 Nothing is graded here: the credit and the form an answer was compared with
 come from the grader, so the statistics can never disagree with the score.
@@ -24,7 +25,9 @@ from app.exercises.base import Exercise, Grade, GradeScope
 from app.exercises.items import ref_of
 from app.exercises.registry import get_exercise
 from app.models.deck import VocabItem
+from app.repositories.schedule_repository import ScheduleRepository
 from app.services.mistakes import Classified, classify_choice, classify_typed, kanji_of
+from app.services.schedule_service import ScheduleService
 
 if TYPE_CHECKING:
     from app.exercises.base import GeneratedQuestion
@@ -48,8 +51,9 @@ class GradedAnswer:
 
 
 class StatsRecorder:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, schedules: ScheduleService | None = None) -> None:
         self._session = session
+        self._schedules = schedules or ScheduleService(ScheduleRepository(session))
 
     # -- practice synced from a device ---------------------------------------
     async def practice(
@@ -79,6 +83,9 @@ class StatsRecorder:
                 classified=classified,
             )
         await self._session.flush()
+        await self._schedules.answered(
+            user_id, ((str(ref_of(entry.item)), entry.exercise.skill) for entry in graded)
+        )
 
     # -- sessions graded on the server -----------------------------------------
     async def session(
@@ -130,6 +137,11 @@ class StatsRecorder:
                 extra_kanji=f"{question.expected_text or ''}{right}" if is_test else "",
             )
         await self._session.flush()
+        exercise = get_exercise(session.mode)
+        if exercise and not is_test:
+            await self._schedules.answered(
+                user_id, ((str(ref_of(q.prompt)), exercise.skill) for q in session.questions if q.answered)
+            )
 
     # -- the row -------------------------------------------------------------
     def _add(

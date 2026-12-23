@@ -25,6 +25,7 @@ from app.repositories.deck_repository import DeckRepository
 from app.repositories.garden_repository import GardenRepository
 from app.repositories.preference_repository import PreferenceRepository
 from app.repositories.quiz_session_repository import QuizSessionRepository
+from app.repositories.schedule_repository import ScheduleRepository
 from app.repositories.sync_repository import SyncRepository
 from app.repositories.user_repository import UserRepository
 from app.services.assessment_service import AssessmentService
@@ -41,6 +42,7 @@ from app.services.garden_service import GardenService
 from app.services.homework_results import HomeworkResults
 from app.services.preference_service import PreferenceService
 from app.services.quiz_service import QuizService
+from app.services.schedule_service import ScheduleService
 from app.services.stats_recorder import StatsRecorder
 from app.services.stats_service import StatsService
 from app.services.step_marks import StepMarks
@@ -253,8 +255,15 @@ def get_quiz_service(
 QuizServiceDep = Annotated[QuizService, Depends(get_quiz_service)]
 
 
-def get_stats_recorder(session: SessionDep) -> StatsRecorder:
-    return StatsRecorder(session)
+def get_schedule_service(session: SessionDep) -> ScheduleService:
+    return ScheduleService(ScheduleRepository(session))
+
+
+ScheduleServiceDep = Annotated[ScheduleService, Depends(get_schedule_service)]
+
+
+def get_stats_recorder(session: SessionDep, schedules: ScheduleServiceDep) -> StatsRecorder:
+    return StatsRecorder(session, schedules)
 
 
 StatsRecorderDep = Annotated[StatsRecorder, Depends(get_stats_recorder)]

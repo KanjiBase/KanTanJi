@@ -1199,6 +1199,7 @@ class AnswerEvent(Base):
         Index("ix_answer_events_user_id_answered_at", "user_id", "answered_at"),
         Index("ix_answer_events_kanji", "kanji", postgresql_using="gin"),
         Index("ix_answer_events_test_id_question_id", "test_id", "question_id"),
+        Index("ix_answer_events_user_id_item_skill", "user_id", "item", "skill"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
@@ -1262,6 +1263,39 @@ class AnswerEvent(Base):
     )
     #: A wrong choice: the word the picked option belongs to.
     confused_with: Mapped[str | None] = mapped_column(Text)
+
+
+class ItemSchedule(Base):
+    """How well a learner knows one item in one skill (``app.services.fsrs``).
+
+    Worked out from ``answer_events`` and nothing else, so it can be thrown
+    away and made again at any time (``ScheduleService``).
+    """
+
+    __tablename__ = "item_schedules"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    #: As in ``AnswerEvent``.
+    item: Mapped[str] = mapped_column(Text, primary_key=True)
+    skill: Mapped[str] = mapped_column(String(16), primary_key=True)
+    stability: Mapped[float] = mapped_column(Float, nullable=False)
+    difficulty: Mapped[float] = mapped_column(Float, nullable=False)
+    last_reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    reviews: Mapped[int] = mapped_column(Integer, nullable=False)
+    lapses: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class ScheduleBuild(Base):
+    """With which version of the algorithm a learner's whole schedule was made."""
+
+    __tablename__ = "schedule_builds"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
 class QuizSessionRow(Base):

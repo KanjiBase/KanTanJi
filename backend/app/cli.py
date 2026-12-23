@@ -28,9 +28,11 @@ from app.db.seed_tags import DEFAULT_SOURCE, seed_word_tags
 from app.db.seed_stats import seed_stats
 from app.db.session import dispose_engine, session_scope
 from app.repositories.deck_repository import DeckRepository
+from app.repositories.schedule_repository import ScheduleRepository
 from app.repositories.user_repository import UserRepository
 from app.services.deck_catalog import DeckCatalog, DeckCatalogError
 from app.services.library_sync import LibrarySync
+from app.services.schedule_service import ScheduleService
 from app.services.deck_io import deck_to_json
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -143,6 +145,13 @@ async def _sync_library(args: argparse.Namespace) -> int:
     return 0
 
 
+async def _rebuild_schedule(args: argparse.Namespace) -> int:
+    async with session_scope() as session:
+        learners = await ScheduleService(ScheduleRepository(session)).rebuild_all()
+    print(f"Worked out the schedule of {learners} learners from their answers.")
+    return 0
+
+
 async def _set_role(args: argparse.Namespace) -> int:
     async with session_scope() as session:
         users = UserRepository(session)
@@ -194,6 +203,9 @@ def build_parser() -> argparse.ArgumentParser:
     syncer = sub.add_parser("sync-library", help="update the library from KanjiBase (its latest merge, or release: KANTANJI_KANJIBASE_FOLLOW)")
     syncer.add_argument("--force", action="store_true", help="re-apply courses whose release is unchanged")
     syncer.set_defaults(handler=_sync_library)
+
+    schedule = sub.add_parser("rebuild-schedule", help="work out what every learner knows from their answers again")
+    schedule.set_defaults(handler=_rebuild_schedule)
 
     exporter = sub.add_parser("export", help="write a deck out as JSON")
     exporter.add_argument("deck", help="deck id or slug")

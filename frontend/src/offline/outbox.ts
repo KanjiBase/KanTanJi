@@ -64,8 +64,12 @@ export function newId(): string {
   return out;
 }
 
+export function operation(kind: string, fields: Record<string, unknown>): OutboxOp {
+  return { ...fields, op_id: newId(), kind, created_at: new Date().toISOString() };
+}
+
 export async function enqueue(kind: string, fields: Record<string, unknown>): Promise<OutboxOp> {
-  const op: OutboxOp = { ...fields, op_id: newId(), kind, created_at: new Date().toISOString() };
+  const op = operation(kind, fields);
   await (await localStore()).addOutbox(op);
   queueChanged({ quiet: !isWork(op) });
   return op;
