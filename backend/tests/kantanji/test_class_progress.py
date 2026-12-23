@@ -19,13 +19,6 @@ FIRST = {"1": [("山", "やま", "hora")], "2": [("川", "かわ", "řeka")], "3
 SECOND = {"1": [("火", "ひ", "oheň")], "2": [("水", "みず", "voda")]}
 
 
-async def _study(api, room: dict, *studies: dict) -> None:
-    response = await api.put(
-        f"/classrooms/{room['id']}/studies", json={"studies": list(studies)}, headers=room["teacher"]
-    )
-    assert response.status_code == 200, response.text
-
-
 async def _practise(api, auth: dict, deck_id: str, words: dict[str, str]) -> None:
     """Knows what every word means; ``words`` maps row ids to meanings."""
     now = datetime.now(timezone.utc).isoformat()
@@ -52,13 +45,13 @@ def _words(report: dict) -> set[str]:
     return {word["word"] for word in report["words"]}
 
 
-async def test_only_the_lessons_the_class_covers_count(api, classroom, course):
+async def test_only_the_lessons_the_class_covers_count(api, classroom, course, study):
     first, second = await course(FIRST), await course(SECOND)
     student = classroom["student"]
     await _practise_course(api, student, first, FIRST)
     await _practise_course(api, student, second, SECOND)
 
-    await _study(api, classroom, {"deck_id": first["slug"], "lesson_keys": ["2"]})
+    await study(classroom, {"deck_id": first["slug"], "lesson_keys": ["2"]})
     report = (await _progress(api, student, classroom_id=classroom["id"])).json()
     assert {k["kanji"] for k in report["kanji"]} == _words(report) == {"川"}
     assert report["totals"]["answers"] == 1
@@ -67,8 +60,7 @@ async def test_only_the_lessons_the_class_covers_count(api, classroom, course):
     assert [(s["deck_id"], s["lesson_keys"]) for s in report["scope"]["studies"]] == [(first["slug"], ["2"])]
 
     # Several decks add up, a whole one beside part of another.
-    await _study(
-        api, classroom, {"deck_id": first["slug"], "lesson_keys": ["1", "2"]}, {"deck_id": second["slug"]}
+    await study(classroom, {"deck_id": first["slug"], "lesson_keys": ["1", "2"]}, {"deck_id": second["slug"]}
     )
     report = (await _progress(api, student, classroom_id=classroom["id"])).json()
     assert {k["kanji"] for k in report["kanji"]} == {"山", "川", "火", "水"}
@@ -76,19 +68,19 @@ async def test_only_the_lessons_the_class_covers_count(api, classroom, course):
     assert report["lessons"] == []
 
 
-async def test_words_without_kanji_count_with_their_lesson(api, classroom, own_deck):
+async def test_words_without_kanji_count_with_their_lesson(api, classroom, own_deck, study):
     teacher, student = classroom["teacher"], classroom["student"]
     deck_id = await own_deck(teacher)
     deck = (await api.get(f"/decks/{deck_id}", headers=teacher)).json()
     [first, second] = [lesson["key"] for lesson in deck["lessons"]]
-    await _study(api, classroom, {"deck_id": deck_id, "lesson_keys": [first]})
+    await study(classroom, {"deck_id": deck_id, "lesson_keys": [first]})
     everything = {item["id"]: item["imi"] for entry in deck["entries"] for item in entry["vocab"]}
     assert len(everything) == 4
     await _practise(api, student, deck_id, everything)
 
     report = (await _progress(api, student, classroom_id=classroom["id"])).json()
     assert _words(report) == {"山", "それ"}
-    await _study(api, classroom, {"deck_id": deck_id, "lesson_keys": [second]})
+    await study(classroom, {"deck_id": deck_id, "lesson_keys": [second]})
     report = (await _progress(api, student, classroom_id=classroom["id"])).json()
     assert _words(report) == {"川", "これ"}
 

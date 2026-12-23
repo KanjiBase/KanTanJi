@@ -6,7 +6,7 @@ router below.
 
 from fastapi import APIRouter
 
-from app.api.v1 import admin, analyze, assessments, auth, cards, classrooms, decks, garden, preferences, quiz, stats, sync
+from app.api.v1 import admin, analyze, assessments, auth, cards, classrooms, curriculum, decks, garden, preferences, quiz, stats, sync
 
 api_router = APIRouter()
 api_router.include_router(auth.router)
@@ -16,6 +16,7 @@ api_router.include_router(garden.router)
 api_router.include_router(cards.router)
 api_router.include_router(analyze.router)
 api_router.include_router(classrooms.router)
+api_router.include_router(curriculum.router)
 api_router.include_router(assessments.router)
 api_router.include_router(sync.router)
 api_router.include_router(preferences.router)

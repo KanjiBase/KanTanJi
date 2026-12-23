@@ -74,6 +74,7 @@ async def create_test(
             due_at=payload.due_at,
             max_attempts=payload.max_attempts,
             results_shown=payload.results_shown,
+            unit_id=payload.unit_id,
             questions=[q.model_dump() for q in payload.questions],
         )
     except AssessmentError as exc:
@@ -291,6 +292,7 @@ async def _create_assignment(
             test_id=payload.test_id,
             due_at=payload.due_at,
             min_pass_rate=payload.min_pass_rate,
+            unit_id=payload.unit_id,
         )
     except AssessmentError as exc:
         raise _failed(exc) from exc

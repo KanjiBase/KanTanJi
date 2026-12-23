@@ -125,3 +125,32 @@ def own_deck(api):
         return response.json()["deck"]["id"]
 
     return make
+
+
+@pytest.fixture
+def plan(api):
+    """Makes the given units the whole curriculum of a class; returns it."""
+
+    async def make(room: dict, *units: dict) -> dict:
+        path, auth = f"/classrooms/{room['id']}", room["teacher"]
+        for unit in (await api.get(f"{path}/curriculum", headers=auth)).json()["units"]:
+            gone = await api.delete(f"{path}/units/{unit['id']}", params={"work": "keep"}, headers=auth)
+            assert gone.status_code == 200, gone.text
+        curriculum: dict = {"units": []}
+        for unit in units:
+            response = await api.post(f"{path}/units", json={"title": "Unit", **unit}, headers=auth)
+            assert response.status_code == 201, response.text
+            curriculum = response.json()
+        return curriculum
+
+    return make
+
+
+@pytest.fixture
+def study(plan):
+    """Has a class study these decks (``deck_id``, ``lesson_keys``) in one open unit."""
+
+    async def make(room: dict, *studies: dict) -> dict:
+        return await plan(room, {"items": [{"kind": "lessons", **item} for item in studies]})
+
+    return make

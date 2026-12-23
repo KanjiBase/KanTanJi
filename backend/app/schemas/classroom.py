@@ -43,18 +43,6 @@ class JoinClassroomRequest(BaseModel):
     join_code: str = Field(min_length=4, max_length=12)
 
 
-class ClassStudyInput(BaseModel):
-    deck_id: str = Field(min_length=1, max_length=128)
-    #: Omit (or leave empty) for the whole deck.
-    lesson_keys: list[Annotated[str, Field(max_length=64)]] | None = Field(default=None, max_length=200)
-
-
-class SetStudiesRequest(BaseModel):
-    """Everything the class studies, in order; replaces what it studied before."""
-
-    studies: list[ClassStudyInput] = Field(max_length=20)
-
-
 class ClassroomDetailResponse(ClassroomDetail):
     """Same shape as the domain model; the join code is already withheld
     from anyone who is not the teacher."""
@@ -154,6 +142,8 @@ class CreateTestRequest(BaseModel):
     #: teacher says otherwise, which needs a deadline: forgetting one is
     #: refused, so the teacher is told rather than the answers never coming out.
     results_shown: ResultsShown = ResultsShown.on_close
+    #: The unit of one of its classes to put it in; it opens with that unit.
+    unit_id: str | None = None
     questions: list[TestQuestionInput]
 
 
@@ -213,6 +203,8 @@ class CreateAssignmentRequest(BaseModel):
     test_id: str | None = None
     due_at: datetime | None = None
     min_pass_rate: float = Field(default=0.6, ge=0.0, le=1.0)
+    #: The unit of one of its classes to put it in; it opens with that unit.
+    unit_id: str | None = None
 
 
 class UpdateAssignmentRequest(BaseModel):

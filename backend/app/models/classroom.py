@@ -53,7 +53,7 @@ class ClassroomMember(BaseModel):
 
 
 class ClassStudy(BaseModel):
-    """A deck a class studies, and the lessons of it that it covers."""
+    """A deck of a class's curriculum, and the lessons of it that are open."""
 
     deck_id: str
     title: str
@@ -78,8 +78,14 @@ class Classroom(BaseModel):
     meaning_language: str | None = None
     member_count: int = 0
     assignment_count: int = 0
-    #: What the class studies, in the teacher's order.
+    #: What the class studies: the decks and lessons of every unit open by now.
     studies: list[ClassStudy] = []
+    #: Where it is: those of the unit it is at, or of the last one before it
+    #: that has any. Practise starts here.
+    current: list[ClassStudy] = []
+    #: The unit it is at, and when the next one opens.
+    unit_title: str | None = None
+    next_opening_at: datetime | None = None
     #: Public ids of the decks shared with this class.
     deck_ids: list[str] = []
     created_at: datetime

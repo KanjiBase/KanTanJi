@@ -155,36 +155,6 @@ class ClassroomService:
         if not await self._classrooms.remove_member(parsed_class, parsed_student):
             raise ClassroomError("You are not in this class.")
 
-    # -- what the class studies ------------------------------------------
-    async def set_studies(
-        self, classroom_id: str, teacher: User, studies: list[tuple[str, list[str] | None]]
-    ) -> Classroom:
-        """Replace what the class studies: decks in order, each with its lessons.
-
-        A course is open to everybody; a deck of the teacher's own is shared
-        with the class too, or its students could not open it.
-        """
-        classroom = await self._owned(classroom_id, teacher)
-        before = {row.deck_id for row in (await self._classrooms.studies([classroom.id]))[classroom.id]}
-        chosen: list[tuple[models.Deck, list[str] | None]] = []
-        for deck_id, lesson_keys in studies:
-            deck = await self._decks.resolve(deck_id)
-            is_course = deck is not None and deck.kind is models.DeckKind.library
-            if deck is None or not (is_course or str(deck.owner_id) == teacher.id):
-                raise ClassroomError("A class can study courses and decks you own.")
-            if deck.archived_at is not None and deck.id not in before:
-                raise ClassroomError(f"{deck.title} is no longer offered.")
-            if any(deck.id == other.id for other, _ in chosen):
-                raise ClassroomError(f"{deck.title} is listed twice.")
-            keys = list(dict.fromkeys(lesson_keys or []))
-            if await self._decks.unknown_lessons(deck, keys):
-                raise ClassroomError(f"Some of the chosen lessons are not in {deck.title}.")
-            if not is_course:
-                await self._classrooms.share_deck(classroom.id, deck.id)
-            chosen.append((deck, keys or None))
-        await self._classrooms.set_studies(classroom.id, chosen)
-        return await self._one(classroom, include_code=True)
-
     # -- deck sharing ----------------------------------------------------
     async def share_deck(self, classroom_id: str, teacher: User, deck_id: str) -> None:
         classroom = await self._owned(classroom_id, teacher)

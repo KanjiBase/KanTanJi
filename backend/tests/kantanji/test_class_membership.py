@@ -60,7 +60,7 @@ async def test_a_teacher_cannot_change_a_class_they_only_joined(api, attended):
     path = f"/classrooms/{attended['id']}"
     auth = attended["auth"]
     assert (await api.patch(path, json={"name": "Mine"}, headers=auth)).status_code == 404
-    assert (await api.put(f"{path}/studies", json={"studies": []}, headers=auth)).status_code == 404
+    assert (await api.post(f"{path}/units", json={"title": "Mine"}, headers=auth)).status_code == 404
     assert (await api.delete(path, headers=auth)).status_code == 404
 
 

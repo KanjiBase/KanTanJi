@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import secrets
 import uuid
+from datetime import datetime, timezone
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -12,6 +13,8 @@ from sqlalchemy.orm import joinedload, selectinload
 
 from app.db import models
 from app.models.classroom import Classroom, ClassroomDetail, ClassroomMember, ClassStudy
+from app.models.curriculum import current_unit, is_open, merged_lessons, next_opening
+from app.repositories.deck_repository import public_id
 
 #: No O/0 or I/1 — join codes get read aloud and copied off a whiteboard.
 _CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -204,34 +207,25 @@ class ClassroomRepository:
             shared[classroom_id].append(slug or str(deck_id))
         return shared
 
-    async def studies(
-        self, classroom_ids: list[uuid.UUID]
-    ) -> dict[uuid.UUID, list[models.ClassroomStudy]]:
-        """What each class studies, in the teacher's order, with the decks loaded."""
+    async def units(self, classroom_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[models.ClassUnit]]:
+        """Each class's curriculum in order, everything in it loaded."""
         stmt = (
-            select(models.ClassroomStudy)
-            .where(models.ClassroomStudy.classroom_id.in_(classroom_ids))
-            .options(joinedload(models.ClassroomStudy.deck))
-            .order_by(models.ClassroomStudy.position)
-        )
-        studied: dict[uuid.UUID, list[models.ClassroomStudy]] = {value: [] for value in classroom_ids}
-        for row in await self._session.scalars(stmt):
-            studied[row.classroom_id].append(row)
-        return studied
-
-    async def set_studies(
-        self, classroom_id: uuid.UUID, studies: list[tuple[models.Deck, list[str] | None]]
-    ) -> None:
-        await self._session.execute(
-            delete(models.ClassroomStudy).where(models.ClassroomStudy.classroom_id == classroom_id)
-        )
-        self._session.add_all(
-            models.ClassroomStudy(
-                classroom_id=classroom_id, deck_id=deck.id, position=position, lesson_keys=lesson_keys
+            select(models.ClassUnit)
+            .where(models.ClassUnit.classroom_id.in_(classroom_ids))
+            .options(
+                selectinload(models.ClassUnit.items).options(
+                    joinedload(models.ClassUnitItem.deck),
+                    joinedload(models.ClassUnitItem.assignment),
+                    joinedload(models.ClassUnitItem.test),
+                )
             )
-            for position, (deck, lesson_keys) in enumerate(studies)
+            .order_by(models.ClassUnit.position)
+            .execution_options(populate_existing=True)
         )
-        await self._session.flush()
+        units: dict[uuid.UUID, list[models.ClassUnit]] = {value: [] for value in classroom_ids}
+        for unit in await self._session.scalars(stmt):
+            units[unit.classroom_id].append(unit)
+        return units
 
     async def share_deck(self, classroom_id: uuid.UUID, deck_id: uuid.UUID) -> None:
         """Share a deck with a class too. Sharing it again changes nothing."""
@@ -242,12 +236,12 @@ class ClassroomRepository:
         )
 
     async def unshare_deck(self, classroom_id: uuid.UUID, deck_id: uuid.UUID) -> bool:
-        """Stop sharing a deck with one class, which then no longer studies it
-        either; its other classes keep it."""
+        """Stop sharing a deck with one class, which takes it out of its
+        curriculum too; its other classes keep it."""
         await self._session.execute(
-            delete(models.ClassroomStudy).where(
-                models.ClassroomStudy.deck_id == deck_id,
-                models.ClassroomStudy.classroom_id == classroom_id,
+            delete(models.ClassUnitItem).where(
+                models.ClassUnitItem.deck_id == deck_id,
+                models.ClassUnitItem.classroom_id == classroom_id,
             )
         )
         links = models.deck_classrooms.c
@@ -264,7 +258,8 @@ class ClassroomRepository:
     ) -> list[Classroom]:
         ids = [classroom.id for classroom in classrooms]
         counts = await self.counts(ids)
-        studies = await self.studies(ids)
+        units = await self.units(ids)
+        now = datetime.now(timezone.utc)
         shared = await self.shared_deck_ids(ids)
         return [
             Classroom(
@@ -279,7 +274,7 @@ class ClassroomRepository:
                 meaning_language=classroom.meaning_language,
                 member_count=counts[classroom.id][0],
                 assignment_count=counts[classroom.id][1],
-                studies=[_study(row) for row in studies[classroom.id]],
+                **_progress(units[classroom.id], now),
                 deck_ids=shared[classroom.id],
                 created_at=classroom.created_at,
             )
@@ -302,11 +297,33 @@ class ClassroomRepository:
         return ClassroomDetail(**base.model_dump(), members=members)
 
 
-def _study(row: models.ClassroomStudy) -> ClassStudy:
-    return ClassStudy(
-        deck_id=row.deck.slug or str(row.deck.id),
-        title=row.deck.title,
-        titles=dict(row.deck.titles or {}),
-        lesson_keys=row.lesson_keys,
-        available=row.deck.archived_at is None,
-    )
+def _progress(units: list[models.ClassUnit], now: datetime) -> dict:
+    """How far a class is into its curriculum."""
+    opened = [unit for unit in units if is_open(unit, now)]
+    teaching = [unit for unit in opened if any(item.deck_id for item in unit.items)]
+    at, taught = current_unit(opened, now), current_unit(teaching, now)
+    return {
+        "studies": _studies(opened),
+        "current": _studies([taught] if taught else []),
+        "unit_title": at.title if at else None,
+        "next_opening_at": next_opening(units, now),
+    }
+
+
+def _studies(units: list[models.ClassUnit]) -> list[ClassStudy]:
+    """The decks these units teach, each once with all their lessons of it."""
+    parts: dict[uuid.UUID, list[models.ClassUnitItem]] = {}
+    for unit in units:
+        for item in unit.items:
+            if item.deck_id:
+                parts.setdefault(item.deck_id, []).append(item)
+    return [
+        ClassStudy(
+            deck_id=public_id(items[0].deck),
+            title=items[0].deck.title,
+            titles=dict(items[0].deck.titles or {}),
+            lesson_keys=merged_lessons(item.lesson_keys for item in items),
+            available=items[0].deck.archived_at is None,
+        )
+        for items in parts.values()
+    ]

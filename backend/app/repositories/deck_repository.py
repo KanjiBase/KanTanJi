@@ -85,6 +85,15 @@ class DeckRepository:
         stmt = select(models.Deck).where(condition).order_by(models.Deck.created_at)
         return list(await self._session.scalars(stmt))
 
+    async def lessons_of(self, deck: models.Deck) -> list[models.DeckLesson]:
+        return list(
+            await self._session.scalars(
+                select(models.DeckLesson)
+                .where(models.DeckLesson.deck_id == deck.id)
+                .order_by(models.DeckLesson.position)
+            )
+        )
+
     async def unknown_lessons(self, deck: models.Deck, keys: list[str]) -> list[str]:
         """Those of ``keys`` that are not lessons of the deck."""
         known = set(

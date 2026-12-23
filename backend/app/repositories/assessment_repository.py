@@ -146,12 +146,13 @@ class AssessmentRepository:
         )
         return int(await self._session.scalar(stmt) or 0)
 
-    async def homework_without_deadline(self, test_id: uuid.UUID) -> list[str]:
-        """Titles of homework setting this test with no deadline: it never
-        closes, so answers shown on closing would never come out."""
+    async def homework_without_deadline(self, test_id: uuid.UUID) -> list[models.Assignment]:
+        """Homework setting this test with no deadline: it never closes, so
+        answers shown on closing would never come out."""
         stmt = (
-            select(models.Assignment.title)
+            select(models.Assignment)
             .where(models.Assignment.test_id == test_id, models.Assignment.due_at.is_(None))
+            .options(selectinload(models.Assignment.classrooms))
             .order_by(models.Assignment.title)
         )
         return list(await self._session.scalars(stmt))

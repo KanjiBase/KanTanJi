@@ -21,6 +21,9 @@ httpx==0.28.1
 gspread==6.1.4
 google-auth==2.40.3
 
+# time zones, which Windows and slim images do not bring (app/services/curriculum_dates.py)
+tzdata==2026.6
+
 # teachers' regular expressions in typed test answers: unlike `re`, it can
 # time out (app/services/answer_matching.py)
 regex==2026.9.29

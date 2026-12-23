@@ -19,6 +19,7 @@ from app.db.session import get_session
 from app.models.user import User, UserRole
 from app.repositories.assessment_repository import AssessmentRepository
 from app.repositories.classroom_repository import ClassroomRepository
+from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.deck_repository import DeckRepository
 from app.repositories.garden_repository import GardenRepository
 from app.repositories.preference_repository import PreferenceRepository
@@ -27,6 +28,7 @@ from app.repositories.user_repository import UserRepository
 from app.services.assessment_service import AssessmentService
 from app.services.auth_service import AuthService
 from app.services.classroom_service import ClassroomService
+from app.services.curriculum_service import CurriculumService
 from app.services.deck_catalog import DeckCatalog
 from app.services.card_service import CardService
 from app.services.practice_cards import PracticeCards
@@ -68,11 +70,16 @@ def get_assessment_repository(session: SessionDep) -> AssessmentRepository:
     return AssessmentRepository(session)
 
 
+def get_curriculum_repository(session: SessionDep) -> CurriculumRepository:
+    return CurriculumRepository(session)
+
+
 DeckRepositoryDep = Annotated[DeckRepository, Depends(get_deck_repository)]
 UserRepositoryDep = Annotated[UserRepository, Depends(get_user_repository)]
 GardenRepositoryDep = Annotated[GardenRepository, Depends(get_garden_repository)]
 ClassroomRepositoryDep = Annotated[ClassroomRepository, Depends(get_classroom_repository)]
 AssessmentRepositoryDep = Annotated[AssessmentRepository, Depends(get_assessment_repository)]
+CurriculumRepositoryDep = Annotated[CurriculumRepository, Depends(get_curriculum_repository)]
 
 
 # -- services ---------------------------------------------------------------
@@ -103,8 +110,19 @@ def get_assessment_service(
     assessments: AssessmentRepositoryDep,
     classrooms: ClassroomRepositoryDep,
     decks: DeckRepositoryDep,
+    curricula: CurriculumRepositoryDep,
 ) -> AssessmentService:
-    return AssessmentService(session, assessments, classrooms, decks)
+    return AssessmentService(session, assessments, classrooms, decks, curricula)
+
+
+def get_curriculum_service(
+    session: SessionDep,
+    curricula: CurriculumRepositoryDep,
+    classrooms: ClassroomRepositoryDep,
+    assessments: AssessmentRepositoryDep,
+    decks: DeckRepositoryDep,
+) -> CurriculumService:
+    return CurriculumService(session, curricula, classrooms, assessments, decks)
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
@@ -136,6 +154,7 @@ ChestServiceDep = Annotated[ChestService, Depends(get_chest_service)]
 TextAnalyzerDep = Annotated[TextAnalyzer, Depends(get_text_analyzer)]
 ClassroomServiceDep = Annotated[ClassroomService, Depends(get_classroom_service)]
 AssessmentServiceDep = Annotated[AssessmentService, Depends(get_assessment_service)]
+CurriculumServiceDep = Annotated[CurriculumService, Depends(get_curriculum_service)]
 
 
 def get_quiz_service(

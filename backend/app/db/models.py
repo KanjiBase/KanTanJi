@@ -485,26 +485,84 @@ deck_classrooms = Table(
 )
 
 
-class ClassroomStudy(Base):
-    """A deck a class studies, and which of its lessons it covers.
+class ClassUnit(Base):
+    """One step of a class's curriculum, and when it opens to its students."""
+
+    __tablename__ = "class_units"
+    __table_args__ = (
+        CheckConstraint("opening IN ('now', 'at', 'later')", name="opening"),
+        CheckConstraint("(opening = 'at') = (opens_at IS NOT NULL)", name="opens_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    classroom_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str] = mapped_column(String(128), nullable=False)
+    #: ``app.models.curriculum.Opening``.
+    opening: Mapped[str] = mapped_column(String(8), nullable=False)
+    opens_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    items: Mapped[list["ClassUnitItem"]] = relationship(
+        back_populates="unit", cascade="all, delete-orphan", order_by="ClassUnitItem.position"
+    )
+
+
+class ClassUnitItem(Base):
+    """What a unit holds: lessons of a deck, a piece of homework, a test or a note.
 
     A deck of the teacher's own is also shared with the class
     (``deck_classrooms``), or its students could not open it.
     """
 
-    __tablename__ = "classroom_studies"
+    __tablename__ = "class_unit_items"
+    __table_args__ = (
+        CheckConstraint(
+            "CASE kind"
+            " WHEN 'lessons' THEN deck_id IS NOT NULL AND assignment_id IS NULL AND test_id IS NULL"
+            " WHEN 'homework' THEN assignment_id IS NOT NULL AND deck_id IS NULL AND test_id IS NULL"
+            " WHEN 'test' THEN test_id IS NOT NULL AND deck_id IS NULL AND assignment_id IS NULL"
+            " WHEN 'note' THEN deck_id IS NULL AND assignment_id IS NULL AND test_id IS NULL"
+            " ELSE false END",
+            name="kind",
+        ),
+        # One unit decides when a class gets a piece of work.
+        UniqueConstraint("classroom_id", "assignment_id"),
+        UniqueConstraint("classroom_id", "test_id", name="uq_class_unit_items_classroom_id_test_id"),
+    )
 
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    unit_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("class_units.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    #: The unit's class, repeated for the constraints above.
     classroom_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("classrooms.id", ondelete="CASCADE"), primary_key=True
+        Uuid, ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False
     )
-    deck_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("decks.id", ondelete="CASCADE"), primary_key=True, index=True
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: ``app.models.curriculum.UnitItemKind``.
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    deck_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("decks.id", ondelete="CASCADE"), index=True
     )
-    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     #: ``DeckLesson.key``s, as homework keeps them; null = the whole deck.
     lesson_keys: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
+    assignment_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("assignments.id", ondelete="CASCADE"), index=True
+    )
+    test_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("tests.id", ondelete="CASCADE"), index=True
+    )
+    #: A note's heading, text and link.
+    title: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    url: Mapped[str | None] = mapped_column(String(2048))
 
-    deck: Mapped["Deck"] = relationship()
+    unit: Mapped[ClassUnit] = relationship(back_populates="items")
+    deck: Mapped["Deck | None"] = relationship()
+    assignment: Mapped["Assignment | None"] = relationship()
+    test: Mapped["Test | None"] = relationship()
 
 
 #: Which classes a test has been set for. A test with no rows here is a

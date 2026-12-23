@@ -27,9 +27,11 @@ from app.models.classroom import (
     TestForStudent,
     TestForTeacher,
 )
+from app.models.curriculum import UnitItemKind
 from app.models.user import User
 from app.repositories.assessment_repository import AssessmentRepository
 from app.repositories.classroom_repository import ClassroomRepository, as_uuid
+from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.deck_repository import DeckRepository
 from app.schemas.classroom import (
     AnswerPreviewResponse,
@@ -68,11 +70,13 @@ class AssessmentService:
         assessments: AssessmentRepository,
         classrooms: ClassroomRepository,
         decks: DeckRepository,
+        curricula: CurriculumRepository,
     ) -> None:
         self._session = session
         self._assessments = assessments
         self._classrooms = classrooms
         self._decks = decks
+        self._curricula = curricula
 
     # ==================================================================
     # Tests
@@ -118,7 +122,7 @@ class AssessmentService:
             return AssessmentRepository.test_to_domain(row, include_answers=True)
         # A student may only see a test their class has been set, and never its
         # answer key. A template belongs to no class, so nobody else sees it.
-        mine = await self._member_of(row.classrooms, user)
+        mine = await self._opened_to(row, user)
         if mine:
             return AssessmentRepository.test_to_domain(
                 row, include_answers=False, visible_classrooms=mine
@@ -137,11 +141,12 @@ class AssessmentService:
         due_at: datetime | None = None,
         max_attempts: int | None = None,
         results_shown: ResultsShown = ResultsShown.on_close,
+        unit_id: str | None = None,
     ) -> Test:
         teacher_id = _require_uuid(teacher.id)
         rooms = await self._owned_classrooms(classroom_ids, teacher)
+        unit = await self._unit_of(unit_id, rooms)
         _check_window(available_from, due_at, new_deadline=due_at is not None)
-        _check_release(results_shown, max_attempts, due_at, template=not rooms)
         validated = await self._validate_questions(questions)
 
         test = await self._assessments.create_test(
@@ -154,6 +159,9 @@ class AssessmentService:
             results_shown=results_shown.value,
         )
         await self._assessments.set_test_classrooms(test, rooms)
+        if unit is not None:
+            await self._curricula.add_item(unit, {"kind": UnitItemKind.test.value, "test_id": test.id})
+        await self._check_test_release(test)
         test = await self._assessments.replace_questions(test, validated)
         return AssessmentRepository.test_to_domain(test, include_answers=True)
 
@@ -184,6 +192,7 @@ class AssessmentService:
             await self._assessments.set_test_classrooms(
                 test, await self._owned_classrooms(classroom_ids, teacher)
             )
+            await self._curricula.keep_classes(test.id, [room.id for room in test.classrooms])
         if clear_available_from:
             test.available_from = None
         elif available_from is not None:
@@ -203,14 +212,14 @@ class AssessmentService:
             test.max_attempts = max_attempts
         if results_shown is not None:
             test.results_shown = results_shown.value
-        rule = rule_of(test.results_shown)
-        _check_release(rule, test.max_attempts, test.due_at, template=not test.classrooms)
-        if rule is ResultsShown.on_close:
+        await self._check_test_release(test)
+        if rule_of(test.results_shown) is ResultsShown.on_close:
             # Homework closes at its own deadline: one without never would.
-            open_ended = await self._assessments.homework_without_deadline(test.id)
-            if open_ended:
+            for homework in await self._assessments.homework_without_deadline(test.id):
+                if await self._unscheduled(homework.id, homework.classrooms):
+                    continue
                 raise AssessmentError(
-                    f"The homework “{open_ended[0]}” sets this test and has no deadline, "
+                    f"The homework “{homework.title}” sets this test and has no deadline, "
                     "so answers shown on closing would never come out. Give the homework "
                     "a deadline, or choose another time to show answers."
                 )
@@ -239,9 +248,12 @@ class AssessmentService:
         )
 
         now = datetime.now(timezone.utc)
-        mine = set(classroom_ids)
+        closed = await self._curricula.closed_in([row.id for row in rows], now)
         tests: list[TestForStudent] = []
         for row in rows:
+            mine = {room.id for room in row.classrooms} & set(classroom_ids) - closed.get(row.id, set())
+            if not mine:
+                continue
             # The answer key never leaves the server for a student, open or not.
             base = AssessmentRepository.test_to_domain(
                 row, include_answers=False, visible_classrooms=mine
@@ -265,7 +277,7 @@ class AssessmentService:
         if row is None:
             raise AssessmentError("Test was not found.")
 
-        if not await self._member_of(row.classrooms, student):
+        if not await self._opened_to(row, student):
             raise AssessmentError("Test was not found.")
 
         # Enforced here rather than only in the UI: knowing a test's id must not
@@ -321,7 +333,7 @@ class AssessmentService:
         if row is None:
             raise AssessmentError("Test was not found.")
         rows = await self._assessments.own_test_submissions(row.id, _require_uuid(student.id))
-        if not rows and not await self._member_of(row.classrooms, student):
+        if not rows and not await self._opened_to(row, student):
             raise AssessmentError("Test was not found.")
         return _my_results(row.title, rows, _test_release(row, len(rows)))
 
@@ -334,7 +346,7 @@ class AssessmentService:
         rows = await self._assessments.own_assignment_submissions(
             assignment.id, _require_uuid(student.id)
         )
-        if not rows and not await self._member_of(assignment.classrooms, student):
+        if not rows and not await self._opened_to(assignment, student):
             raise AssessmentError("Homework was not found.")
         release = (
             _homework_release(assignment, assignment.test, len(rows))
@@ -474,8 +486,10 @@ class AssessmentService:
         test_id: str | None = None,
         due_at: datetime | None = None,
         min_pass_rate: float = 0.6,
+        unit_id: str | None = None,
     ) -> Assignment:
         rooms = await self._homework_classrooms(classroom_ids, teacher)
+        unit = await self._unit_of(unit_id, rooms)
         _check_pass_mark(min_pass_rate)
         if due_at is not None and due_at <= datetime.now(timezone.utc):
             raise AssessmentError("The deadline is already in the past.")
@@ -502,8 +516,12 @@ class AssessmentService:
                 test_id=test_id,
             )
         )
-        await self._check_homework_closes(fields.get("test_id"), due_at)
         assignment = await self._assessments.create_assignment(rooms, **fields)
+        if unit is not None:
+            await self._curricula.add_item(
+                unit, {"kind": UnitItemKind.homework.value, "assignment_id": assignment.id}
+            )
+        await self._check_homework_closes(assignment)
         # Loaded explicitly: a lazy load is not allowed on the async session.
         await self._session.refresh(assignment, ["test"])
         return await self._decorate([assignment], teacher, is_teacher=True)
@@ -545,6 +563,7 @@ class AssessmentService:
             await self._assessments.set_assignment_classrooms(
                 assignment, await self._homework_classrooms(classroom_ids, teacher)
             )
+            await self._curricula.keep_classes(assignment.id, [room.id for room in assignment.classrooms])
         if kind is not None:
             exercise = await self._exercise(
                 teacher,
@@ -568,7 +587,7 @@ class AssessmentService:
         if min_pass_rate is not None:
             _check_pass_mark(min_pass_rate)
             assignment.min_pass_rate = min_pass_rate
-        await self._check_homework_closes(assignment.test_id, assignment.due_at)
+        await self._check_homework_closes(assignment)
         await self._session.flush()
         # The test is a relationship: re-read it, or a changed `test_id` would
         # still carry the old title.
@@ -640,14 +659,14 @@ class AssessmentService:
             "test_id": test.id,
         }
 
-    async def _check_homework_closes(
-        self, test_id: uuid.UUID | None, due_at: datetime | None
-    ) -> None:
+    async def _check_homework_closes(self, assignment: models.Assignment) -> None:
         """Homework setting a test that shows answers on closing needs a
-        deadline: that is when it closes."""
-        if test_id is None or due_at is not None:
+        deadline, that is when it closes, before anybody can start it."""
+        if assignment.test_id is None or assignment.due_at is not None:
             return
-        test = await self._assessments.get_test(str(test_id))
+        if await self._unscheduled(assignment.id, assignment.classrooms):
+            return
+        test = await self._assessments.get_test(str(assignment.test_id))
         if test is not None and rule_of(test.results_shown) is ResultsShown.on_close:
             raise AssessmentError(
                 "This test shows students their answers when it closes, so the homework "
@@ -682,18 +701,25 @@ class AssessmentService:
             taught, joined = taught & wanted, joined & wanted
 
         assignments = await self._assessments.for_classrooms([*taught, *joined])
+        closed = await self._curricula.closed_in(
+            [item.id for item in assignments], datetime.now(timezone.utc)
+        )
+        opened = {
+            item.id: {room.id for room in item.classrooms} & joined - closed.get(item.id, set())
+            for item in assignments
+        }
         # Homework is only ever set for its author's own classes, so it is
         # either the user's own or set for them, never both.
         own = [item for item in assignments if any(room.id in taught for room in item.classrooms)]
-        received = [item for item in assignments if item not in own]
+        received = [item for item in assignments if item not in own and opened[item.id]]
         decorated = {
             item.id: item
             for item in [
                 *await self._decorate_many(own, user, is_teacher=True),
-                *await self._decorate_many(received, user, is_teacher=False, visible=joined),
+                *await self._decorate_many(received, user, is_teacher=False, visible=opened),
             ]
         }
-        return [decorated[str(item.id)] for item in assignments]
+        return [decorated[str(item.id)] for item in assignments if str(item.id) in decorated]
 
     async def get_assignment(self, assignment_id: str, user: User) -> Assignment:
         assignment = await self._assessments.get_assignment(assignment_id)
@@ -701,10 +727,10 @@ class AssessmentService:
             raise AssessmentError("Homework was not found.")
         if str(assignment.teacher_id) == user.id:
             return await self._decorate([assignment], user, is_teacher=True)
-        mine = await self._member_of(assignment.classrooms, user)
+        mine = await self._opened_to(assignment, user)
         if not mine:
             raise AssessmentError("Homework was not found.")
-        return await self._decorate([assignment], user, is_teacher=False, visible=mine)
+        return await self._decorate([assignment], user, is_teacher=False, visible={assignment.id: mine})
 
     # -- results ---------------------------------------------------------
     async def _decorate(
@@ -713,7 +739,7 @@ class AssessmentService:
         user: User,
         *,
         is_teacher: bool,
-        visible: set[uuid.UUID] | None = None,
+        visible: dict[uuid.UUID, set[uuid.UUID]] | None = None,
     ) -> Assignment:
         decorated = await self._decorate_many(
             assignments, user, is_teacher=is_teacher, visible=visible
@@ -726,9 +752,10 @@ class AssessmentService:
         user: User,
         *,
         is_teacher: bool,
-        visible: set[uuid.UUID] | None = None,
+        visible: dict[uuid.UUID, set[uuid.UUID]] | None = None,
     ) -> list[Assignment]:
-        """``visible``: for a student, the classes they are in — the only ones named."""
+        """``visible``: for a student, the classes that gave them each homework —
+        the only ones named."""
         if not assignments:
             return []
 
@@ -770,7 +797,7 @@ class AssessmentService:
                         if is_teacher
                         else None
                     ),
-                    visible_classrooms=visible,
+                    visible_classrooms=visible[item.id] if visible is not None else None,
                 )
             )
         return result
@@ -820,6 +847,36 @@ class AssessmentService:
     ) -> set[uuid.UUID]:
         """Which of these classes the user is in."""
         return {room.id for room in rooms if await self._is_member(room.id, user)}
+
+    async def _opened_to(
+        self, work: models.Assignment | models.Test, user: User
+    ) -> set[uuid.UUID]:
+        """The user's classes that have this homework or test by now: one whose
+        curriculum has not reached it does not count."""
+        closed = await self._curricula.closed_in([work.id], datetime.now(timezone.utc))
+        return await self._member_of(work.classrooms, user) - closed.get(work.id, set())
+
+    async def _unscheduled(self, work_id: uuid.UUID, rooms: list[models.Classroom]) -> bool:
+        """Whether in every class it waits in a unit that has no date yet."""
+        return bool(rooms) and {room.id for room in rooms} <= await self._curricula.unscheduled_in(work_id)
+
+    async def _unit_of(
+        self, unit_id: str | None, rooms: list[models.Classroom]
+    ) -> models.ClassUnit | None:
+        if unit_id is None:
+            return None
+        unit = await self._curricula.get_unit(unit_id)
+        if unit is None or all(room.id != unit.classroom_id for room in rooms):
+            raise AssessmentError("Unit was not found.")
+        return unit
+
+    async def _check_test_release(self, test: models.Test) -> None:
+        _check_release(
+            rule_of(test.results_shown),
+            test.max_attempts,
+            test.due_at,
+            unsat=not test.classrooms or await self._unscheduled(test.id, test.classrooms),
+        )
 
     async def _is_member(self, classroom_id: uuid.UUID | None, user: User) -> bool:
         student_id = as_uuid(user.id)
@@ -876,6 +933,8 @@ class AssessmentService:
     async def assignment_for_attempt(
         self, assignment_id: str, student: User
     ) -> models.Assignment:
+        """Homework an attempt can be filed against. Also when its unit is closed
+        by now: the teacher may have moved it after the work was done."""
         assignment = await self._assessments.get_assignment(assignment_id)
         if assignment is None:
             raise AssessmentError("Homework was not found.")
@@ -900,6 +959,8 @@ class AssessmentService:
         would come after the answers are out.
         """
         assignment = await self.assignment_for_attempt(assignment_id, student)
+        if not await self._opened_to(assignment, student):
+            raise AssessmentError("Homework was not found.")
         if assignment.kind is not models.AssignmentKind.test or assignment.test is None:
             return assignment
         used = await self._assessments.attempt_count(assignment.id, _require_uuid(student.id))
@@ -1001,19 +1062,19 @@ class AssessmentService:
 
 
 def _check_release(
-    rule: ResultsShown, max_attempts: int | None, due_at: datetime | None, *, template: bool
+    rule: ResultsShown, max_attempts: int | None, due_at: datetime | None, *, unsat: bool
 ) -> None:
     """When answers are shown has to be a time that comes.
 
-    A template is exempt from needing a deadline: nobody sits it, and the copy
-    made from it is checked when it is saved.
+    ``unsat``: nobody can sit it yet, so it needs no deadline. A template's copy
+    is checked when it is saved, a unit without a date when it gets one.
     """
     if rule is ResultsShown.after_last_attempt and max_attempts is None:
         raise AssessmentError(
             "Answers shown after the last attempt need a limit on attempts. Set one, "
             "or choose another time to show answers."
         )
-    if rule is ResultsShown.on_close and due_at is None and not template:
+    if rule is ResultsShown.on_close and due_at is None and not unsat:
         raise AssessmentError(
             "Answers are shown when the test closes, but it has no deadline. Set a "
             "deadline, or choose another time to show answers."
