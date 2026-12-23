@@ -7,6 +7,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from app.models.curriculum import Step
+
 
 class AnswerType(str, enum.Enum):
     choice = "choice"
@@ -14,8 +16,20 @@ class AnswerType(str, enum.Enum):
 
 
 class AssignmentKind(str, enum.Enum):
+    """What homework is of; ``set``: of anything but one exercise or one test."""
+
     deck_practice = "deck_practice"
     test = "test"
+    set = "set"
+
+
+class PassRule(str, enum.Enum):
+    """When homework of several parts is passed."""
+
+    #: Once each of them is.
+    each = "each"
+    #: Once the average of the best results reaches the pass mark.
+    total = "total"
 
 
 class ResultsShown(str, enum.Enum):
@@ -148,6 +162,36 @@ class TestQuestion(BaseModel):
     accepted_answers: list[AcceptedAnswer] = []
 
 
+class PartResult(BaseModel):
+    """How far one student is with one part of homework."""
+
+    step_id: str
+    attempts: int = 0
+    best_score: float = 0.0
+    max_score: float = 0.0
+    best_pass_rate: float = 0.0
+    #: Passed; or, of what is only looked at, marked as done.
+    passed: bool = False
+
+
+class WorkPart(Step):
+    """A step of homework or of a test."""
+
+    #: Of a part that has questions of its own. They are for the teacher only:
+    #: a student gets them when they start.
+    questions: list[TestQuestion] = []
+    question_count: int | None = None
+    total_points: float | None = None
+    #: In homework, of a test or questions: how many times it may be handed in,
+    #: and when its answers are shown.
+    max_attempts: int | None = None
+    results_shown: ResultsShown | None = None
+    #: In homework, for a student: whether they may read their papers yet, and
+    #: how far they are (none for what is not done).
+    release: ResultsRelease | None = None
+    result: PartResult | None = None
+
+
 class Test(BaseModel):
     id: str
     title: str
@@ -158,7 +202,10 @@ class Test(BaseModel):
     classroom_names: list[str] = []
     question_count: int = 0
     total_points: float = 0.0
+    #: Of all its parts.
     questions: list[TestQuestion] = []
+    #: What it is made of. For its teacher; a student gets it when they start.
+    parts: list[WorkPart] = []
     #: When students may start it. ``None`` means "as soon as it is set".
     available_from: datetime | None = None
     #: After this nobody can start it. ``None`` means it never closes.
@@ -296,7 +343,11 @@ class MyResults(BaseModel):
 # Homework
 # --------------------------------------------------------------------------
 class SubmissionSummary(BaseModel):
-    """One student's standing on one assignment."""
+    """One student's standing on one assignment.
+
+    Over several parts, the scores are the sum of the best of each, and the
+    pass rate is the average of their pass rates.
+    """
 
     student_id: str
     display_name: str
@@ -305,11 +356,15 @@ class SubmissionSummary(BaseModel):
     max_score: float = 0.0
     best_pass_rate: float = 0.0
     passed: bool = False
+    #: Every part was handed in, or marked as done.
+    handed_in: bool = False
     last_submitted_at: datetime | None = None
     late: bool = False
     #: The latest attempt was done offline and synced later, so its time — and
     #: therefore ``late`` — rests on the device's clock.
     offline: bool = False
+    #: Of each part that can be done.
+    parts: list[PartResult] = []
 
 
 class AttemptRecord(BaseModel):
@@ -325,6 +380,8 @@ class AttemptRecord(BaseModel):
     passed: bool | None = None
     late: bool | None = None
     offline: bool = False
+    #: Homework: the part it was at.
+    step_id: str | None = None
 
 
 class Assignment(BaseModel):
@@ -335,6 +392,13 @@ class Assignment(BaseModel):
     classroom_names: list[str] = []
     title: str
     instructions: str = ""
+    #: What it consists of.
+    parts: list[WorkPart] = []
+    pass_rule: PassRule = PassRule.each
+    #: The parts are done one after another.
+    in_order: bool = False
+    #: Of homework that is one exercise or one test: the same as its only part
+    #: says, for apps from before there were parts.
     kind: AssignmentKind
     deck_id: str | None = None
     deck_title: str | None = None

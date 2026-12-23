@@ -10,6 +10,7 @@ from __future__ import annotations
 import random
 import threading
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Protocol
@@ -18,12 +19,14 @@ from app.core.config import Settings
 from app.db import models
 from app.exercises.base import FULL_CREDIT, GeneratedQuestion, GeneratorContext, QuestionOption
 from app.exercises.registry import DEFAULT_MODE, get_exercise
+from app.models.curriculum import Step
 from app.models.deck import RubySegment, VocabItem
 from app.models.selection import WordSelection
 from app.services.answer_matching import AcceptedAnswer, grade_typed, typed_input_for
 from app.services.deck_catalog import DeckCatalog
 from app.services.kana import normalise_reading
 from app.services.practice_payout import PayoutRules, PayoutState, step
+from app.steps.registry import get_kind, shown
 
 
 #: `mode` of a session built from a teacher's stored questions.
@@ -64,6 +67,17 @@ class RewardSink(Protocol):
 
 
 @dataclass
+class PaperSection:
+    """Questions of a paper that belong together, up to the next section."""
+
+    title: str
+    #: Position of its first question.
+    start: int
+    #: What is read or looked at with them.
+    materials: list[Step] = field(default_factory=list)
+
+
+@dataclass
 class QuizSession:
     id: str
     deck_id: str
@@ -75,6 +89,10 @@ class QuizSession:
     #: Set when this session is an attempt at a piece of homework, so the
     #: result can be handed back to the teacher when it finishes.
     assignment_id: str | None = None
+    #: The part of that homework.
+    part_id: str | None = None
+    #: Of a paper: at least one. None for an exercise.
+    sections: list[PaperSection] = field(default_factory=list)
     #: The language its meanings are shown in (``None`` = the primary one).
     language: str | None = None
     #: Set when a test is being sat directly, outside homework. Exactly one of
@@ -156,6 +174,7 @@ class QuizService:
         choice_count: int | None = None,
         owner_id: str | None = None,
         assignment_id: str | None = None,
+        part_id: str | None = None,
         words: WordSelection | None = None,
         language: str | None = None,
         seed: int | None = None,
@@ -191,29 +210,47 @@ class QuizService:
             owner_id=owner_id,
             questions=questions,
             assignment_id=assignment_id,
+            part_id=part_id,
             language=language,
         )
         self._store.add(session)
         return session
 
-    async def create_test_session(
+    async def create_paper_session(
         self,
-        test: "models.Test",
+        title: str,
+        parts: Sequence[models.Step],
         *,
+        paper_id: str = "",
         owner_id: str | None = None,
         assignment_id: str | None = None,
+        part_id: str | None = None,
         test_id: str | None = None,
         shuffle: bool = True,
     ) -> QuizSession:
         """Turn a teacher's stored questions into a session.
 
         The questions are fixed rather than generated, so everyone sits the same
-        paper; only the order of the options is shuffled.
+        paper; only the order of the options is shuffled. What is read or looked
+        at goes with the questions after it. ``paper_id``: the test it is, for
+        the statistics; questions set as homework are none.
         """
         rng = random.Random()
         questions: list[GeneratedQuestion] = []
+        sections: list[PaperSection] = []
+        rows: list[models.TestQuestion] = []
+        materials: list[Step] = []
+        for part in parts:
+            if part.questions:
+                sections.append(PaperSection(part.title, len(rows), materials))
+                rows += part.questions
+                materials = []
+            elif not get_kind(part.kind).asks:
+                materials.append(shown(part))
+        if sections:
+            sections[-1].materials += materials
 
-        for row in test.questions:
+        for row in rows:
             answer_type = row.answer_type.value
             options: list[QuestionOption] = []
             correct_option_id: str | None = None
@@ -260,12 +297,14 @@ class QuizService:
 
         session = QuizSession(
             id=uuid.uuid4().hex,
-            deck_id=str(test.id),
-            deck_title=test.title,
+            deck_id=paper_id,
+            deck_title=title,
             mode=TEST_MODE,
             owner_id=owner_id,
             questions=questions,
             assignment_id=assignment_id,
+            part_id=part_id,
+            sections=sections,
             test_id=test_id,
         )
         self._store.add(session)

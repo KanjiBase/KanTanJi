@@ -71,6 +71,17 @@ class UnitAccess:
         conditions = await self.conditions(units, [learner], student)
         return units, opened(units, datetime.now(timezone.utc), conditions.met_by(learner))
 
+    async def member_of(self, rooms: Iterable[models.Classroom], user: User) -> set[uuid.UUID]:
+        """Which of these classes the user is in."""
+        joined = await self._classrooms.member_classroom_ids(uuid.UUID(user.id))
+        return {room.id for room in rooms} & set(joined)
+
+    async def opened_to(self, work: models.Assignment | models.Test, user: User) -> set[uuid.UUID]:
+        """The user's classes in which this homework or test has opened to them:
+        one whose curriculum has not reached it does not count."""
+        mine = await self.member_of(work.classrooms, user)
+        return mine - (await self.closed_in([work.id], user)).get(work.id, set()) if mine else mine
+
     async def closed_in(self, work: Iterable[uuid.UUID], student: User) -> dict[uuid.UUID, set[uuid.UUID]]:
         """The classes in which each homework or test has not opened to this student."""
         wanted = set(work)

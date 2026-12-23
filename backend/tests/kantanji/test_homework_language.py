@@ -187,9 +187,9 @@ async def test_homework_from_before_the_choice_allows_any_language_of_its_deck(a
     homework = (await _set(api, classroom, course)).json()
     async with session_scope() as session:
         await session.execute(
-            update(models.Assignment)
-            .where(models.Assignment.id == uuid.UUID(homework["id"]))
-            .values(meaning_languages=None)
+            update(models.Step)
+            .where(models.Step.homework_id == uuid.UUID(homework["id"]))
+            .values(settings=models.Step.settings - "meaning_languages")
         )
     assert (await _hand_in(api, classroom, course, homework, "xx", "山川"))["status"] == "rejected"
     assert (await _hand_in(api, classroom, course, homework, "hr", "山川"))["status"] == "applied"

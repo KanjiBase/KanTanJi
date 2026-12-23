@@ -81,6 +81,9 @@ class PracticeFinished(_Operation, WordSelection):
     options: dict[str, bool] = Field(default_factory=dict, max_length=20)
     #: Set when the session was an attempt at a piece of homework.
     assignment_id: str | None = None
+    #: The part of it. Left out by clients from before there were parts, whose
+    #: homework has one.
+    step_id: str | None = None
     started_at: datetime | None = None
     #: When the device says the last answer was given. Used for the garden's
     #: care clock and for homework lateness, within the limits the service sets.

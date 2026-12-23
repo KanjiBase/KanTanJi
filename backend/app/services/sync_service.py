@@ -37,9 +37,8 @@ from app.core.config import Settings
 from app.db import models
 from app.exercises.base import Exercise, GeneratorContext, GradeScope
 from app.exercises.items import ItemRef, names, ref_of
-from app.exercises.registry import DEFAULT_MODE, get_exercise
+from app.exercises.registry import get_exercise
 from app.models.deck import Deck, VocabItem
-from app.models.selection import WordSelection
 from app.models.sync import (
     GardenClear,
     GardenGround,
@@ -55,6 +54,7 @@ from app.models.sync import (
 )
 from app.models.user import User
 from app.repositories.sync_repository import SyncRepository
+from app.steps.exercise import ExerciseSettings
 from app.services.assessment_service import AssessmentError, AssessmentService
 from app.services.deck_catalog import DeckCatalog
 from app.services.garden_service import GardenError, GardenService
@@ -206,9 +206,9 @@ class SyncService:
         max_score = float(len(credits))
 
         # Homework is checked before anything is paid, so a refusal costs nothing.
-        assignment = None
+        assignment = part = None
         if op.assignment_id:
-            assignment = await self._homework_for(user, op, graded, completed_at)
+            assignment, part = await self._homework_for(user, op, graded, completed_at)
 
         # Paid answer by answer in the order given, as the device showed it:
         # right answers in a row multiply, mistakes cost (`practice_payout`).
@@ -228,7 +228,7 @@ class SyncService:
         submission = None
         if assignment is not None:
             submission = await self._assessments.record_attempt(
-                assignment, user, score=score, max_score=max_score, completed_at=completed_at
+                assignment, part, user, score=score, max_score=max_score, completed_at=completed_at
             )
 
         # Every answer, for the statistics. Inside this operation's savepoint:
@@ -302,30 +302,29 @@ class SyncService:
         op: PracticeFinished,
         graded: list[GradedAnswer],
         completed_at: datetime,
-    ) -> models.Assignment:
+    ) -> tuple[models.Assignment, models.Step]:
+        """The homework, and the part of it this is an attempt at."""
         try:
-            assignment = await self._assessments.assignment_for_attempt(op.assignment_id, user)
+            assignment, step = await self._assessments.assignment_for_attempt(op.assignment_id, user, op.step_id)
         except AssessmentError as exc:
-            raise Rejected("That homework no longer exists, so the attempt was not filed.") from exc
+            raise Rejected(f"The attempt was not filed: {exc}") from exc
 
-        if assignment.kind.value != "deck_practice":
+        if step.deck_id is None:
             raise Rejected("This homework needs a connection.")
+        homework = ExerciseSettings.model_validate(step.settings)
         if len(op.decks) > 1 or len({entry.exercise.key for entry in graded}) > 1:
             raise Rejected("Homework is one deck and one exercise, so this was not filed.")
         [part], exercise, scope = op.decks, graded[0].exercise, graded[0].scope
         deck = scope.deck
-        if assignment.deck_id != deck.db_id or (assignment.mode or DEFAULT_MODE) != exercise.key:
+        if step.deck_id != deck.db_id or homework.mode != exercise.key:
             raise Rejected("This homework has changed since it was done, so it was not filed.")
         # The words the teacher set, not a friendlier choice of the student's.
-        chosen = WordSelection(
-            lesson_keys=assignment.lesson_keys, max_level=assignment.max_level, labels=assignment.labels
-        )
-        if not chosen.same_as(part):
+        if not homework.same_as(part):
             raise Rejected("This attempt practised other words than the homework set.")
         # How many words there are to ask depends on the language, so only one the
         # teacher allows counts: a sparsely translated one would be a short paper.
         # Homework from before there was a choice allows any its deck has.
-        allowed = assignment.meaning_languages or deck.languages
+        allowed = homework.meaning_languages or deck.languages
         used = op.meaning_language or self._settings.library_primary_language
         if allowed and used not in allowed:
             raise Rejected("This homework does not allow meanings in that language, so it was not filed.")
@@ -335,13 +334,13 @@ class SyncService:
         # A homework attempt must be the whole paper. Otherwise leaving out the
         # questions you got wrong would raise your pass rate.
         expected = min(
-            assignment.question_count or self._settings.default_question_count,
+            homework.question_count or self._settings.default_question_count,
             self._settings.max_question_count,
             len(scope.pool),
         )
         if len(op.answers) != expected:
             raise Rejected("This homework attempt is incomplete, so it was not filed.")
-        return assignment
+        return assignment, step
 
 
 def _asked(answer: PracticeAnswer, exercise: Exercise, scope: GradeScope) -> VocabItem:

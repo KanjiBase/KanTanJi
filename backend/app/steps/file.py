@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import uuid
+
 from pydantic import Field
 
+from app.db import models
 from app.repositories.classroom_repository import as_uuid
-from app.steps.base import StepError
+from app.steps.base import Place, StepError
 from app.steps.marked import MarkedSettings, MarkedStep
 
 
@@ -19,12 +22,21 @@ class FileStep(MarkedStep[FileSettings]):
     Settings = FileSettings
 
     async def columns(self, given, place) -> dict:
-        file = await place.files.get(place.room.id, as_uuid(given.file_id or ""))
-        if file is None:
-            raise StepError("Choose a file of this class.")
+        file = await self._file(as_uuid(given.file_id or ""), place)
         return {
-            "title": given.title.strip(), "settings": self.checked_settings(given.settings), "file_id": file.id,
+            "title": given.title.strip(), "settings": self.marked_settings(given, place), "file_id": file.id,
         }
+
+    async def _file(self, file_id: uuid.UUID | None, place: Place) -> models.ClassFile:
+        """Of the class; for homework and tests, which several classes may
+        have, of any class of the teacher."""
+        file = await place.files.by_id(file_id) if file_id else None
+        if place.where == "unit":
+            if file is None or file.classroom_id != place.room.id:
+                raise StepError("Choose a file of this class.")
+        elif file is None or file.owner_id != place.teacher_id:
+            raise StepError("Choose a file of one of your classes.")
+        return file
 
     def shown(self, step) -> dict:
         file = step.file

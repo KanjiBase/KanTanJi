@@ -268,7 +268,11 @@ class StatsService:
             await self._session.scalar(
                 select(models.Test)
                 .where(models.Test.id == parsed)
-                .options(selectinload(models.Test.questions).selectinload(models.TestQuestion.options))
+                .options(
+                    selectinload(models.Test.parts)
+                    .selectinload(models.Step.questions)
+                    .selectinload(models.TestQuestion.options)
+                )
             )
             if parsed
             else None
@@ -315,14 +319,14 @@ class StatsService:
         ).one()
 
         questions = []
-        for question in test.questions:
+        for position, question in enumerate(test.questions):
             row = per_question.get(question.id)
             right = next((o.text for o in question.options if o.is_correct), "")
             answer = question.expected_text or right
             questions.append(
                 QuestionStat(
                     question_id=str(question.id),
-                    position=question.position,
+                    position=position,
                     prompt=question.prompt,
                     answer_type=question.answer_type.value,
                     points=question.points,

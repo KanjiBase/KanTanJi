@@ -239,7 +239,7 @@ class ClassroomRepository:
                 selectinload(models.ClassUnit.steps).options(
                     selectinload(models.Step.conditions),
                     joinedload(models.Step.deck),
-                    joinedload(models.Step.assignment),
+                    joinedload(models.Step.assignment).selectinload(models.Assignment.parts),
                     joinedload(models.Step.test),
                     joinedload(models.Step.file),
                 )
@@ -375,7 +375,7 @@ def _progress(units: list[models.ClassUnit], now: datetime, access: Opened) -> d
 
 
 def _taught(unit: models.ClassUnit, access: Opened) -> list[models.Step]:
-    return [step for step in unit.steps if step.deck_id and step.id in access.steps]
+    return [step for step in unit.steps if step.deck and step.id in access.steps]
 
 
 def _studies(units: list[models.ClassUnit], access: Opened) -> list[ClassStudy]:

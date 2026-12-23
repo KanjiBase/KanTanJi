@@ -37,6 +37,7 @@ from app.services.card_service import CardService
 from app.services.practice_cards import PracticeCards
 from app.services.chest_service import ChestService
 from app.services.garden_service import GardenService
+from app.services.homework_results import HomeworkResults
 from app.services.preference_service import PreferenceService
 from app.services.quiz_service import QuizService
 from app.services.stats_recorder import StatsRecorder
@@ -46,6 +47,7 @@ from app.services.sync_service import SyncService
 from app.services.text_analyzer import TextAnalyzer
 from app.services.unit_access import UnitAccess
 from app.services.unit_progress import UnitProgress
+from app.services.work_parts import WorkParts
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
@@ -110,10 +112,31 @@ def get_text_analyzer(decks: DeckRepositoryDep) -> TextAnalyzer:
     return TextAnalyzer(decks)
 
 
+def get_homework_results(assessments: AssessmentRepositoryDep) -> HomeworkResults:
+    return HomeworkResults(assessments)
+
+
+HomeworkResultsDep = Annotated[HomeworkResults, Depends(get_homework_results)]
+
+
+def get_work_parts(
+    assessments: AssessmentRepositoryDep,
+    classrooms: ClassroomRepositoryDep,
+    decks: DeckRepositoryDep,
+    files: ClassFileRepositoryDep,
+) -> WorkParts:
+    return WorkParts(assessments, classrooms, decks, files)
+
+
+WorkPartsDep = Annotated[WorkParts, Depends(get_work_parts)]
+
+
 def get_unit_progress(
-    curricula: CurriculumRepositoryDep, catalog: Annotated[DeckCatalog, Depends(get_deck_catalog)]
+    curricula: CurriculumRepositoryDep,
+    homework: HomeworkResultsDep,
+    catalog: Annotated[DeckCatalog, Depends(get_deck_catalog)],
 ) -> UnitProgress:
-    return UnitProgress(curricula, catalog)
+    return UnitProgress(curricula, homework, catalog)
 
 
 UnitProgressDep = Annotated[UnitProgress, Depends(get_unit_progress)]
@@ -133,9 +156,11 @@ def get_class_file_service(
     files: ClassFileRepositoryDep,
     classrooms: ClassroomRepositoryDep,
     access: UnitAccessDep,
+    assessments: AssessmentRepositoryDep,
+    results: HomeworkResultsDep,
     settings: SettingsDep,
 ) -> ClassFileService:
-    return ClassFileService(session, files, classrooms, access, settings)
+    return ClassFileService(session, files, classrooms, access, assessments, results, settings)
 
 
 ClassFileServiceDep = Annotated[ClassFileService, Depends(get_class_file_service)]
@@ -154,8 +179,10 @@ def get_assessment_service(
     decks: DeckRepositoryDep,
     curricula: CurriculumRepositoryDep,
     access: UnitAccessDep,
+    parts: WorkPartsDep,
+    results: HomeworkResultsDep,
 ) -> AssessmentService:
-    return AssessmentService(session, assessments, classrooms, decks, curricula, access)
+    return AssessmentService(session, assessments, classrooms, decks, curricula, access, parts, results)
 
 
 def get_curriculum_service(
@@ -167,8 +194,9 @@ def get_curriculum_service(
     progress: UnitProgressDep,
     access: UnitAccessDep,
     files: ClassFileRepositoryDep,
+    parts: WorkPartsDep,
 ) -> CurriculumService:
-    return CurriculumService(session, curricula, classrooms, assessments, decks, progress, access, files)
+    return CurriculumService(session, curricula, classrooms, assessments, decks, progress, access, files, parts)
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
@@ -257,12 +285,14 @@ def get_sync_service(
     stats: StatsRecorderDep,
     classrooms: ClassroomRepositoryDep,
     curricula: CurriculumRepositoryDep,
+    work: AssessmentRepositoryDep,
+    results: HomeworkResultsDep,
     access: UnitAccessDep,
 ) -> SyncService:
     # Replays offline work through the same services the live endpoints use.
     return SyncService(
         session, SyncRepository(session), catalog, garden, assessments, preferences, settings,
-        StepMarks(classrooms, curricula, access), stats,
+        StepMarks(classrooms, curricula, work, results, access), stats,
     )
 
 

@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 from app.db import models
+from app.models.curriculum import Step
 from app.steps.base import StepKind
 from app.steps.exercise import ExerciseStep
 from app.steps.file import FileStep
 from app.steps.homework import HomeworkStep
 from app.steps.note import NoteStep
+from app.steps.questions import QuestionsStep
 from app.steps.reading import ReadingStep
 from app.steps.test import TestStep
 
 _KINDS: dict[str, StepKind] = {
     kind.key: kind
-    for kind in (ExerciseStep(), ReadingStep(), FileStep(), NoteStep(), HomeworkStep(), TestStep())
+    for kind in (ExerciseStep(), QuestionsStep(), ReadingStep(), FileStep(), NoteStep(), HomeworkStep(), TestStep())
 }
 
 
@@ -23,6 +25,12 @@ def get_kind(key: str) -> StepKind | None:
 
 def step_kinds() -> list[StepKind]:
     return list(_KINDS.values())
+
+
+def shown(row: models.Step, **more) -> Step:
+    """A step as it is sent, with what else is known of it."""
+    fields = {"settings": row.settings, "opens_at": row.opens_at, **get_kind(row.kind).shown(row)}
+    return Step(id=str(row.id), kind=row.kind, **fields, **more)
 
 
 def title_of(step: models.Step) -> str:

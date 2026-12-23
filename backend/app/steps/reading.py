@@ -18,7 +18,7 @@ class ReadingStep(MarkedStep[ReadingSettings]):
     Settings = ReadingSettings
 
     async def columns(self, given, place) -> dict:
-        settings = self.checked_settings(given.settings)
+        settings = self.marked_settings(given, place)
         if not settings.get("text", "").strip():
             raise StepError("Paste the text to read.")
         return {"title": given.title.strip(), "settings": settings}

@@ -86,13 +86,6 @@ class AnswerType(str, enum.Enum):
     text = "text"
 
 
-class AssignmentKind(str, enum.Enum):
-    #: Practise a deck with one of the generated exercise types.
-    deck_practice = "deck_practice"
-    #: Sit a test the teacher wrote by hand.
-    test = "test"
-
-
 # --------------------------------------------------------------------------
 # Users
 # --------------------------------------------------------------------------
@@ -525,21 +518,25 @@ class ClassUnit(Base):
 
 
 class Step(Base):
-    """One thing to do or look at in a unit: an exercise, a note, homework, a test.
+    """One thing to do or look at, in a unit, in a piece of homework or in a test.
 
-    What each kind keeps, and how, is said by its module in ``app/steps/``. A
-    deck of the teacher's own is also shared with the class
+    What each kind keeps, how, and where it may be is said by its module in
+    ``app/steps/``. A deck of the teacher's own is also shared with the class
     (``deck_classrooms``), or its students could not open it.
     """
 
     __tablename__ = "steps"
     __table_args__ = (
-        # What a kind refers to has a column, so that it goes with it.
         CheckConstraint(
-            "num_nonnulls(deck_id, assignment_id, test_id, file_id) ="
-            " CASE WHEN kind IN ('exercise', 'homework', 'test', 'file') THEN 1 ELSE 0 END"
-            " AND CASE kind WHEN 'exercise' THEN deck_id IS NOT NULL WHEN 'homework' THEN assignment_id IS NOT NULL"
-            " WHEN 'test' THEN test_id IS NOT NULL WHEN 'file' THEN file_id IS NOT NULL ELSE true END",
+            "num_nonnulls(unit_id, homework_id, paper_id) = 1 AND (unit_id IS NULL) = (classroom_id IS NULL)",
+            name="container",
+        ),
+        # What a kind refers to has a column. An exercise outlives its deck, and
+        # a part of homework its test: what was handed in still counts.
+        CheckConstraint(
+            "num_nonnulls(deck_id, assignment_id, test_id, file_id) <= 1"
+            " AND (deck_id IS NULL OR kind = 'exercise') AND (test_id IS NULL OR kind = 'test')"
+            " AND (assignment_id IS NOT NULL) = (kind = 'homework') AND (file_id IS NOT NULL) = (kind = 'file')",
             name="kind",
         ),
         # One unit decides when a class gets a piece of work.
@@ -548,12 +545,19 @@ class Step(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    unit_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("class_units.id", ondelete="CASCADE"), nullable=False, index=True
+    #: Where it is: one of these three.
+    unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("class_units.id", ondelete="CASCADE"), index=True
+    )
+    homework_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("assignments.id", ondelete="CASCADE"), index=True
+    )
+    paper_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("tests.id", ondelete="CASCADE"), index=True
     )
     #: The unit's class, repeated for the constraints above.
-    classroom_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False
+    classroom_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("classrooms.id", ondelete="CASCADE")
     )
     position: Mapped[int] = mapped_column(Integer, nullable=False)
     #: A key of ``app.steps.registry``.
@@ -563,13 +567,13 @@ class Step(Base):
     #: The kind's ``Settings``.
     settings: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     deck_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("decks.id", ondelete="CASCADE"), index=True
+        Uuid, ForeignKey("decks.id", ondelete="SET NULL"), index=True
     )
     assignment_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("assignments.id", ondelete="CASCADE"), index=True
     )
     test_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("tests.id", ondelete="CASCADE"), index=True
+        Uuid, ForeignKey("tests.id", ondelete="SET NULL"), index=True
     )
     file_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("class_files.id", ondelete="CASCADE"), index=True
@@ -581,11 +585,15 @@ class Step(Base):
     conditions: Mapped[list["UnlockCondition"]] = relationship(
         cascade="all, delete-orphan", foreign_keys="UnlockCondition.step_id"
     )
-    unit: Mapped[ClassUnit] = relationship(back_populates="steps")
+    unit: Mapped["ClassUnit | None"] = relationship(back_populates="steps")
     deck: Mapped["Deck | None"] = relationship()
-    assignment: Mapped["Assignment | None"] = relationship()
-    test: Mapped["Test | None"] = relationship()
+    assignment: Mapped["Assignment | None"] = relationship(foreign_keys=[assignment_id])
+    test: Mapped["Test | None"] = relationship(foreign_keys=[test_id])
     file: Mapped["ClassFile | None"] = relationship()
+    #: The teacher's own, of the kind that asks them.
+    questions: Mapped[list["TestQuestion"]] = relationship(
+        back_populates="step", cascade="all, delete-orphan", passive_deletes=True, order_by="TestQuestion.position"
+    )
 
 
 class StepMark(Base):
@@ -664,7 +672,7 @@ test_classrooms = Table(
 
 
 class Test(Base, TimestampMixin):
-    """A set of questions a teacher wrote by hand.
+    """Questions sat in one go, with what is read or looked at along with them.
 
     Unlike a deck exercise, the questions are stored rather than generated, so
     the whole class sits exactly the same paper.
@@ -694,19 +702,24 @@ class Test(Base, TimestampMixin):
     )
 
     classrooms: Mapped[list["Classroom"]] = relationship(secondary=test_classrooms)
-    questions: Mapped[list["TestQuestion"]] = relationship(
-        back_populates="test",
-        cascade="all, delete-orphan",
-        order_by="TestQuestion.position",
+    #: What it is made of: questions, and what is looked at with them.
+    parts: Mapped[list["Step"]] = relationship(
+        foreign_keys="Step.paper_id", cascade="all, delete-orphan", passive_deletes=True, order_by="Step.position"
     )
+
+    @property
+    def questions(self) -> list["TestQuestion"]:
+        """Of all its parts, in the order they are asked."""
+        return [question for part in self.parts for question in part.questions]
 
 
 class TestQuestion(Base):
     __tablename__ = "test_questions"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    test_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("tests.id", ondelete="CASCADE"), nullable=False, index=True
+    #: The part of a test or of homework that asks it.
+    step_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("steps.id", ondelete="CASCADE"), nullable=False, index=True
     )
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     answer_type: Mapped[AnswerType] = mapped_column(
@@ -731,7 +744,7 @@ class TestQuestion(Base):
     )
     points: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
 
-    test: Mapped[Test] = relationship(back_populates="questions")
+    step: Mapped["Step"] = relationship(back_populates="questions")
     options: Mapped[list["TestOption"]] = relationship(
         back_populates="question",
         cascade="all, delete-orphan",
@@ -810,7 +823,7 @@ assignment_classrooms = Table(
 
 
 class Assignment(Base, TimestampMixin):
-    """Homework: something to do, by when, and how well."""
+    """Homework: what to do, by when, and how well."""
 
     __tablename__ = "assignments"
 
@@ -820,46 +833,26 @@ class Assignment(Base, TimestampMixin):
     )
     title: Mapped[str] = mapped_column(String(128), nullable=False)
     instructions: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    kind: Mapped[AssignmentKind] = mapped_column(
-        Enum(AssignmentKind, name="assignment_kind"), nullable=False
-    )
-
-    # --- deck_practice ---
-    deck_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("decks.id", ondelete="SET NULL"), index=True
-    )
-    #: Generator key, e.g. "tango_to_reading".
-    mode: Mapped[str | None] = mapped_column(String(64))
-    question_count: Mapped[int | None] = mapped_column(Integer)
-
-    # --- test ---
-    test_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("tests.id", ondelete="SET NULL"), index=True
-    )
-
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    #: Course decks only: which lessons the homework covers (null = all) and
-    #: the highest word importance level in play (null = every word).
-    lesson_keys: Mapped[list[str] | None] = mapped_column(JSONB)
-    max_level: Mapped[int | None] = mapped_column(SmallInteger)
-    #: The languages the teacher allows the meanings in; the student picks among
-    #: them. Null: a deck without course languages, or homework from before
-    #: there was a choice (any language of its deck goes).
-    meaning_languages: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
-    #: Only words with one of these tags (null = any word).
-    labels: Mapped[list[str] | None] = mapped_column(JSONB)
     #: Fraction of the available points needed to pass, 0..1.
     min_pass_rate: Mapped[float] = mapped_column(Float, nullable=False, default=0.6)
+    #: ``app.models.classroom.PassRule``: every part has to be passed, or the
+    #: average of the parts has to reach the pass mark.
+    pass_rule: Mapped[str] = mapped_column(String(8), nullable=False, default="each", server_default="each")
+    #: Its parts are done one after another, not in any order.
+    in_order: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
 
     classrooms: Mapped[list[Classroom]] = relationship(secondary=assignment_classrooms)
-    test: Mapped["Test | None"] = relationship()
+    parts: Mapped[list["Step"]] = relationship(
+        foreign_keys="Step.homework_id", cascade="all, delete-orphan", passive_deletes=True, order_by="Step.position"
+    )
     submissions: Mapped[list["AssignmentSubmission"]] = relationship(
         back_populates="assignment", cascade="all, delete-orphan"
     )
 
 
 class AssignmentSubmission(Base):
-    """One attempt at one assignment.
+    """One attempt at one part of a piece of homework.
 
     Every attempt is kept; a student's standing is the best one, so re-taking a
     test can only help. ``late`` is stamped at submission time rather than
@@ -874,6 +867,10 @@ class AssignmentSubmission(Base):
     )
     student_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    #: Null once its part was taken out of the homework: it counts no more.
+    step_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("steps.id", ondelete="SET NULL"), index=True
     )
     score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     max_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
@@ -890,8 +887,8 @@ class AssignmentSubmission(Base):
     completed_offline: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     #: When the server actually received an offline attempt. Null for online ones.
     synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    #: Homework that sets a test: the paper as it was sat and marked, like
-    #: ``TestSubmission.review``. Empty for deck homework.
+    #: A part that is a test or the teacher's questions: the paper as it was sat
+    #: and marked, like ``TestSubmission.review``. Empty for an exercise.
     review: Mapped[list[dict]] = mapped_column(
         JSONB, nullable=False, default=list, server_default="[]"
     )

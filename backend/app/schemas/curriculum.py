@@ -117,6 +117,13 @@ class PlanRequest(BaseModel):
     exercises: list[Annotated[str, Field(max_length=32)] | None] = Field(default=[None], max_length=10)
     #: Ask only words whose kanji are all taught by the end of the unit.
     readable: bool = False
+    #: What each unit's homework, and each test, is called, before the unit's
+    #: title; ``None``: no homework, or no tests. Homework has the unit's
+    #: exercises and is due when the next unit opens. A test comes with every so
+    #: many units and asks drawn questions about them.
+    homework: str | None = Field(default=None, min_length=1, max_length=60)
+    test: str | None = Field(default=None, min_length=1, max_length=60)
+    test_every: int = Field(default=4, ge=1, le=50)
     #: Only as many units; the rest of the range stays unplanned.
     limit: int | None = Field(default=None, ge=1, le=200)
 

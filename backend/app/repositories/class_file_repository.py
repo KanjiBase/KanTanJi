@@ -41,11 +41,11 @@ class ClassFileRepository:
         await self._session.delete(file)
         await self._session.flush()
 
-    async def lock_room_of(self, owner_id: uuid.UUID) -> None:
-        """Uploads of one teacher take turns, so that together they stay within the quota."""
-        await self._session.execute(
-            select(models.User.id).where(models.User.id == owner_id).with_for_update()
-        )
+    async def lock_room_of(self, owner_id: uuid.UUID) -> bool:
+        """Uploads of one teacher take turns, so that together they stay within
+        the quota. False once the account is gone."""
+        locked = select(models.User.id).where(models.User.id == owner_id).with_for_update()
+        return await self._session.scalar(locked) is not None
 
     async def lock_content(self, digest: str) -> None:
         """Until the transaction ends nobody else stores or deletes this content."""

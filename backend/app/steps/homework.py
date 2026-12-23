@@ -1,12 +1,15 @@
-"""A piece of homework; done once passed."""
+"""A piece of homework, with parts of its own; done once passed."""
 
 from __future__ import annotations
+
+import uuid
 
 from app.steps.base import Place, StepError, StepKind, one_each
 
 
 class HomeworkStep(StepKind):
     key = "homework"
+    places = frozenset({"unit"})
 
     async def columns(self, given, place: Place) -> dict:
         row = await place.assessments.get_assignment(given.assignment_id or "")
@@ -22,9 +25,11 @@ class HomeworkStep(StepKind):
         }
 
     async def progress(self, steps, learners, records) -> dict:
-        ids = [step.assignment_id for step in steps]
-        passed = await records.curricula.homework_passed(learners, ids)
-        handed_in = await records.curricula.homework_handed_in(learners, ids)
+        results = await records.homework.of([step.assignment for step in steps], learners)
+        passed, handed_in = (
+            {work: {uuid.UUID(one.student_id) for one in rows if getattr(one, which)} for work, rows in results.items()}
+            for which in ("passed", "handed_in")
+        )
         return {step.id: one_each(passed, step.assignment_id, handed_in) for step in steps}
 
     def copied(self, step, copies) -> dict:
@@ -32,5 +37,5 @@ class HomeworkStep(StepKind):
 
     async def duplicated(self, step, place: Place) -> dict:
         row = await place.assessments.get_assignment(str(step.assignment_id))
-        copy = await place.assessments.copy_assignment(row, [place.room], due_at=row.due_at, test_id=row.test_id)
+        copy = await place.assessments.copy_assignment(row, [place.room], {}, due_at=row.due_at)
         return {"assignment_id": copy.id}

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import BaseModel, Field
 
@@ -11,9 +11,10 @@ from app.models.classroom import (
     AssignmentKind,
     Classroom,
     ClassroomDetail,
+    PassRule,
     ResultsShown,
 )
-from app.schemas.curriculum import Character, PlanRequest
+from app.schemas.curriculum import Character, PlanRequest, StepInput
 
 
 # --------------------------------------------------------------------------
@@ -97,6 +98,31 @@ class TestQuestionInput(BaseModel):
     options: list[TestOptionInput] = []
 
 
+class PartInput(StepInput):
+    """A step of homework or of a test. Dates and conditions are a unit's: here
+    they have no say."""
+
+    #: Of a part it has already; left out for a new one.
+    id: str | None = Field(default=None, max_length=64)
+    #: Its own questions, for the kind that has them. Left out: as they are.
+    questions: list[TestQuestionInput] | None = None
+
+
+_Parts = Annotated[list[PartInput], Field(min_length=1, max_length=50)]
+
+
+class DrawRequest(BaseModel):
+    """Questions an exercise would ask of a deck."""
+
+    deck_id: str = Field(max_length=128)
+    #: As a step of kind ``exercise`` has them.
+    settings: dict[str, Any] = Field(max_length=20)
+
+
+class DrawnQuestions(BaseModel):
+    questions: list[TestQuestionInput]
+
+
 class AnswerPreviewRequest(BaseModel):
     """A typed question being written, and optionally an answer to try on it."""
 
@@ -159,7 +185,9 @@ class CreateTestRequest(BaseModel):
     results_shown: ResultsShown = ResultsShown.on_close
     #: The unit of one of its classes to put it in; it opens with that unit.
     unit_id: str | None = None
-    questions: list[TestQuestionInput]
+    #: What it is made of; or only ``questions``, which make one part.
+    parts: _Parts | None = None
+    questions: list[TestQuestionInput] = []
 
 
 class UpdateTestRequest(BaseModel):
@@ -184,6 +212,8 @@ class UpdateTestRequest(BaseModel):
     #: Set to remove the limit on attempts.
     clear_max_attempts: bool = False
     results_shown: ResultsShown | None = None
+    parts: _Parts | None = None
+    #: Instead of ``parts``, for a test that is nothing but questions.
     questions: list[TestQuestionInput] | None = None
 
 
@@ -200,7 +230,12 @@ class CreateAssignmentRequest(BaseModel):
     #: Every class to set it for (`POST /assignments`). On
     #: `POST /classrooms/{id}/assignments` the class in the path is used instead.
     classroom_ids: list[str] = []
-    kind: AssignmentKind
+    #: What it consists of; or ``kind`` with the fields below it, for one
+    #: exercise or one test.
+    parts: _Parts | None = None
+    pass_rule: PassRule = PassRule.each
+    in_order: bool = False
+    kind: AssignmentKind | None = None
     #: deck_practice
     deck_id: str | None = None
     mode: str | None = None
@@ -225,14 +260,18 @@ class CreateAssignmentRequest(BaseModel):
 class UpdateAssignmentRequest(BaseModel):
     """Every field is optional; omitted ones are left alone.
 
-    `kind` is the switch for the exercise: send it and the deck, exercise
-    type, lessons, length or test are all replaced by the fields sent with it.
+    `parts` replaces what it consists of. `kind` does the same for homework of
+    one exercise or one test: the deck, exercise type, lessons, length or test
+    are all replaced by the fields sent with it.
     """
 
     title: str | None = Field(default=None, min_length=1, max_length=128)
     instructions: str | None = None
     #: At least one; homework has no template form.
     classroom_ids: list[str] | None = None
+    parts: _Parts | None = None
+    pass_rule: PassRule | None = None
+    in_order: bool | None = None
     kind: AssignmentKind | None = None
     deck_id: str | None = None
     mode: str | None = None

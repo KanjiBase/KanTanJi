@@ -106,9 +106,11 @@ async def answer_question(
     submission = None
     if session.assignment_id and session.is_finished and user is not None:
         try:
-            assignment = await assessments.assignment_for_attempt(session.assignment_id, user)
+            assignment, part = await assessments.assignment_for_attempt(
+                session.assignment_id, user, session.part_id
+            )
             submission = await assessments.record_attempt(
-                assignment, user, score=session.score, max_score=session.max_score
+                assignment, part, user, score=session.score, max_score=session.max_score
             )
         except AssessmentError as exc:
             # The quiz itself still stands; only the filing failed.
@@ -174,7 +176,10 @@ async def submit_test(
         try:
             sitting = quiz.get_session(session_id)
             release = await assessments.hand_in_release(
-                student=user, test_id=sitting.test_id, assignment_id=sitting.assignment_id
+                student=user,
+                test_id=sitting.test_id,
+                assignment_id=sitting.assignment_id,
+                part_id=sitting.part_id,
             )
         except QuizError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -196,9 +201,11 @@ async def submit_test(
     submission = None
     if session.assignment_id and user is not None:
         try:
-            assignment = await assessments.assignment_for_attempt(session.assignment_id, user)
+            assignment, part = await assessments.assignment_for_attempt(
+                session.assignment_id, user, session.part_id
+            )
             submission = await assessments.record_attempt(
-                assignment, user, score=session.score, max_score=session.max_score, review=kept
+                assignment, part, user, score=session.score, max_score=session.max_score, review=kept
             )
         except AssessmentError as exc:
             logger.warning("Could not record attempt at %s: %s", session.assignment_id, exc)

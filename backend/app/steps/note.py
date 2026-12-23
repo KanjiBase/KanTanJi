@@ -32,7 +32,7 @@ class NoteStep(MarkedStep[NoteSettings]):
     Settings = NoteSettings
 
     async def columns(self, given, place) -> dict:
-        title, settings = given.title.strip(), self.checked_settings(given.settings)
+        title, settings = given.title.strip(), self.marked_settings(given, place)
         if not (title or settings.get("text") or settings.get("url")):
             raise StepError("A note needs a title, some text or a link.")
         return {"title": title, "settings": settings}

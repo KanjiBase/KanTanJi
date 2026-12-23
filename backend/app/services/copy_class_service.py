@@ -122,7 +122,7 @@ class CopyClassService:
             passed = [moved for at, moved in zip(steps, days) if at <= first]
             return passed[-1] if passed else days[0]
 
-        def planned(kind: str, item: models.Test | models.Assignment, test: models.Test | None) -> PlannedWork:
+        def planned(kind: str, item: models.Test | models.Assignment, shows_answers: list[ResultsShown]) -> PlannedWork:
             opens, due = _dates(item)
             first = opens or due
             moved = days_for(item.id, first) if first and not undated else None
@@ -136,7 +136,7 @@ class CopyClassService:
                 old_due_at=item.due_at,
                 available_from=move_days(opens, moved, zone) if opens and moved is not None else None,
                 due_at=move_days(item.due_at, moved, zone) if item.due_at and moved is not None else None,
-                needs_deadline=test is not None and test.results_shown == ResultsShown.on_close.value,
+                needs_deadline=ResultsShown.on_close in shows_answers,
             )
 
         return CopyPlan(
@@ -151,8 +151,8 @@ class CopyClassService:
                 for unit in old.units
             ],
             work=[
-                *(planned("homework", item, item.test) for item in old.homework),
-                *(planned("test", test, test) for test in old.tests),
+                *(planned("homework", item, _rules(item)) for item in old.homework),
+                *(planned("test", test, [ResultsShown(test.results_shown)]) for test in old.tests),
                 *(
                     PlannedWork(
                         kind="step",
@@ -205,21 +205,19 @@ class CopyClassService:
         for test in old.tests:
             dates = work[str(test.id)]
             copied = await self._assessments.copy_test(
-                test, [room], available_from=dates.available_from, due_at=dates.due_at
+                test, [room], copies, available_from=dates.available_from, due_at=dates.due_at
             )
             copies[test.id] = copied.id
         for homework in old.homework:
-            if homework.test_id and homework.test_id not in copies:
-                # Set only through homework: a paper of its own, so that changing
-                # it for one class leaves the other's alone.
-                paper = await self._assessments.get_test(str(homework.test_id))
-                copied = await self._assessments.copy_test(paper, [], available_from=None, due_at=None)
-                copies[homework.test_id] = copied.id
+            for part in homework.parts:
+                if part.test_id and part.test_id not in copies:
+                    # Set only through homework: a paper of its own, so that changing
+                    # it for one class leaves the other's alone.
+                    paper = await self._assessments.get_test(str(part.test_id))
+                    copied = await self._assessments.copy_test(paper, [], copies, available_from=None, due_at=None)
+                    copies[part.test_id] = copied.id
             copied = await self._assessments.copy_assignment(
-                homework,
-                [room],
-                due_at=work[str(homework.id)].due_at,
-                test_id=copies[homework.test_id] if homework.test_id else None,
+                homework, [room], copies, due_at=work[str(homework.id)].due_at
             )
             copies[homework.id] = copied.id
 
@@ -296,3 +294,9 @@ class CopyClassService:
 
 def _dates(item: models.Test | models.Assignment) -> tuple[datetime | None, datetime | None]:
     return getattr(item, "available_from", None), item.due_at
+
+
+def _rules(homework: models.Assignment) -> list[ResultsShown]:
+    """When the papers in it show their answers."""
+    rules = [get_kind(part.kind).rules(part) for part in homework.parts]
+    return [one[0] for one in rules if one is not None]

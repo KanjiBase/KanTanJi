@@ -1,7 +1,7 @@
 """What a kind of step has to say about itself.
 
-A step is one thing to do or look at in a unit of a class. Each kind is a
-module of this package and a line in ``registry.py``, with its twin in
+A step is one thing to do or look at: in a unit of a class, in homework or in a
+test, where it is called a part. Each kind is a module of this package and a line in ``registry.py``, with its twin in
 ``frontend/src/steps/``; nothing else may branch on a step's kind.
 """
 
@@ -11,19 +11,23 @@ import uuid
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Generic, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.db import models
 from app.models.deck import Deck
 from app.models.user import User
-from app.repositories.assessment_repository import AssessmentRepository
-from app.repositories.class_file_repository import ClassFileRepository
-from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.deck_repository import DeckRepository, public_id
 from app.schemas.curriculum import StepInput
 from app.services.deck_catalog import DeckCatalog
+
+if TYPE_CHECKING:  # they ask the kinds
+    from app.models.classroom import ResultsShown
+    from app.repositories.assessment_repository import AssessmentRepository
+    from app.repositories.class_file_repository import ClassFileRepository
+    from app.repositories.curriculum_repository import CurriculumRepository
+    from app.services.homework_results import HomeworkResults
 
 
 class StepError(Exception):
@@ -35,18 +39,28 @@ class NoSettings(BaseModel):
 
 
 S = TypeVar("S", bound=BaseModel)
+Where = Literal["unit", "homework", "test"]
 
 
 @dataclass
 class Place:
-    """The class a step goes into, and what it is checked against."""
+    """Where a step goes, and what it is checked against."""
 
-    room: models.Classroom
+    teacher_id: uuid.UUID
+    #: The unit's class, or those the homework or test is set for.
+    rooms: list[models.Classroom]
     decks: DeckRepository
     assessments: AssessmentRepository
     files: ClassFileRepository
     #: Decks the class has already: one no longer offered may stay.
     kept_decks: frozenset[uuid.UUID] = frozenset()
+    where: Where = "unit"
+
+    @property
+    def room(self) -> models.Classroom:
+        """The class of a unit."""
+        [room] = self.rooms
+        return room
 
 
 @dataclass
@@ -54,13 +68,16 @@ class Records:
     """Where to look up what learners have done."""
 
     curricula: CurriculumRepository
+    homework: HomeworkResults
     catalog: DeckCatalog
     #: Who is asking: decks are read as they see them.
     viewer: User
     _decks: dict[uuid.UUID, Deck | None] = field(default_factory=dict)
 
-    async def deck(self, row: models.Deck) -> Deck | None:
-        """``None`` for one that has left the catalogue or cannot be seen."""
+    async def deck(self, row: models.Deck | None) -> Deck | None:
+        """``None`` for one that is gone, has left the catalogue or cannot be seen."""
+        if row is None:
+            return None
         if row.id not in self._decks:
             self._decks[row.id] = (
                 None if row.archived_at else await self.catalog.resolve(public_id(row), self.viewer.id)
@@ -99,6 +116,11 @@ class StepProgress:
 class StepKind(ABC, Generic[S]):
     key: ClassVar[str]
     Settings: ClassVar[type[BaseModel]] = NoSettings
+    places: ClassVar[frozenset[Where]] = frozenset({"unit", "homework", "test"})
+    #: In homework: handed in with a score, each time as an attempt.
+    graded: ClassVar[bool] = False
+    #: Has questions of its own (``Step.questions``).
+    asks: ClassVar[bool] = False
 
     def settings_of(self, step: models.Step) -> S:
         return self.Settings.model_validate(step.settings)  # type: ignore[return-value]
@@ -122,6 +144,15 @@ class StepKind(ABC, Generic[S]):
     def can_be_done(self, step: models.Step) -> bool:
         """Whether anything can wait for it."""
         return True
+
+    def gone(self, step: models.Step) -> str | None:
+        """Why it can no longer be done, once what it refers to was deleted."""
+        return None
+
+    def rules(self, step: models.Step) -> tuple[ResultsShown, int | None] | None:
+        """Of what is handed in as a paper: when its answers are shown, and how
+        many times it may be handed in."""
+        return None
 
     async def progress(
         self, steps: Sequence[models.Step], learners: list[uuid.UUID], records: Records

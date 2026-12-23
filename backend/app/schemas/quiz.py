@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, model_validator
 from app.exercises.base import AnswerType, GeneratedQuestion, Skill
 from app.exercises.registry import DEFAULT_MODE
 from app.models.classroom import ResultsRelease, ReviewQuestion, SubmissionSummary
+from app.models.curriculum import Step
 from app.models.deck import RubySegment
 from app.services.answer_matching import readings_shown
 from app.services.kana import DiffCell, DiffStatus
@@ -137,6 +138,16 @@ class SessionProgress(BaseModel):
         )
 
 
+class SectionPublic(BaseModel):
+    """Questions of a paper that belong together, up to the next section."""
+
+    title: str = ""
+    #: Position of its first question.
+    start: int
+    #: What is read or looked at with them.
+    materials: list[Step] = []
+
+
 class QuizSessionPublic(BaseModel):
     id: str
     deck_id: str
@@ -145,6 +156,10 @@ class QuizSessionPublic(BaseModel):
     answer_type: AnswerType
     #: Set when this session is an attempt at a piece of homework.
     assignment_id: str | None = None
+    #: The part of it.
+    part_id: str | None = None
+    #: Of a paper.
+    sections: list[SectionPublic] = []
     questions: list[QuestionPublic]
     progress: SessionProgress
 
@@ -156,6 +171,10 @@ class QuizSessionPublic(BaseModel):
             deck_title=session.deck_title,
             mode=session.mode,
             assignment_id=session.assignment_id,
+            part_id=session.part_id,
+            sections=[
+                SectionPublic(title=one.title, start=one.start, materials=one.materials) for one in session.sections
+            ],
             answer_type=session.questions[0].answer_type if session.questions else "choice",
             questions=[
                 QuestionPublic.from_question(q, index) for index, q in enumerate(session.questions)

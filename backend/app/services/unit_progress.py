@@ -14,20 +14,22 @@ from app.db import models
 from app.models.user import User
 from app.repositories.curriculum_repository import CurriculumRepository
 from app.services.deck_catalog import DeckCatalog
+from app.services.homework_results import HomeworkResults
 from app.steps.base import Records, StepProgress
 from app.steps.registry import step_kinds
 
 
 class UnitProgress:
-    def __init__(self, curricula: CurriculumRepository, catalog: DeckCatalog) -> None:
+    def __init__(self, curricula: CurriculumRepository, homework: HomeworkResults, catalog: DeckCatalog) -> None:
         self._curricula = curricula
+        self._homework = homework
         self._catalog = catalog
 
     async def of(
         self, steps: Sequence[models.Step], learners: list[uuid.UUID], viewer: User
     ) -> dict[uuid.UUID, StepProgress]:
         """By step, those that can be finished."""
-        records = Records(self._curricula, self._catalog, viewer)
+        records = Records(self._curricula, self._homework, self._catalog, viewer)
         progress: dict[uuid.UUID, StepProgress] = {}
         for kind in step_kinds():
             if own := [step for step in steps if step.kind == kind.key]:

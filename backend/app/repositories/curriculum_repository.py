@@ -6,7 +6,7 @@ import uuid
 from collections.abc import Iterable
 from datetime import datetime
 
-from sqlalchemy import ARRAY, Select, Text, any_, delete, func, literal, select, update
+from sqlalchemy import ARRAY, Select, Text, any_, delete, func, literal, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -42,28 +42,6 @@ class CurriculumRepository:
         for learner, word, mode in rows:
             known.setdefault(learner, {}).setdefault(word, set()).add(mode)
         return known
-
-    async def homework_passed(
-        self, learners: list[uuid.UUID], assignment_ids: list[uuid.UUID]
-    ) -> dict[uuid.UUID, set[uuid.UUID]]:
-        """By homework, who has passed it."""
-        handed_in = models.AssignmentSubmission
-        return await self._pairs(
-            select(handed_in.assignment_id, handed_in.student_id).where(
-                handed_in.assignment_id.in_(assignment_ids), handed_in.student_id.in_(learners), handed_in.passed
-            )
-        )
-
-    async def homework_handed_in(
-        self, learners: list[uuid.UUID], assignment_ids: list[uuid.UUID]
-    ) -> dict[uuid.UUID, set[uuid.UUID]]:
-        """By homework, who has handed it in, passed or not."""
-        handed_in = models.AssignmentSubmission
-        return await self._pairs(
-            select(handed_in.assignment_id, handed_in.student_id).where(
-                handed_in.assignment_id.in_(assignment_ids), handed_in.student_id.in_(learners)
-            )
-        )
 
     async def tests_handed_in(
         self, learners: list[uuid.UUID], test_ids: list[uuid.UUID]
@@ -267,17 +245,19 @@ class CurriculumRepository:
         )
         assignments = (
             select(homework.title)
-            .join(test, test.id == homework.test_id)
+            .join(item, item.homework_id == homework.id)
+            .outerjoin(test, test.id == item.test_id)
             .join(
                 models.assignment_classrooms,
                 models.assignment_classrooms.c.assignment_id == homework.id,
             )
             .where(
                 models.assignment_classrooms.c.classroom_id == classroom_id,
-                on_close, homework.due_at.is_(None), homework.id.not_in(waiting),
+                or_(on_close, item.settings["results_shown"].astext == ResultsShown.on_close.value),
+                homework.due_at.is_(None), homework.id.not_in(waiting),
             )
         )
-        return sorted([*await self._session.scalars(tests), *await self._session.scalars(assignments)])
+        return sorted({*await self._session.scalars(tests), *await self._session.scalars(assignments)})
 
     async def set_for_this_class_alone(self, unit_ids: list[uuid.UUID]) -> list[models.Assignment | models.Test]:
         """The homework and tests in these units that no other class has."""

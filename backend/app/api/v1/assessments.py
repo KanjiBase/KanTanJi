@@ -11,28 +11,31 @@ from app.api.deps import (
     SessionDep,
     TeacherDep,
 )
-from app.exercises.registry import DEFAULT_MODE
 from app.models.classroom import (
     Assignment,
+    AssignmentKind,
     AttemptRecord,
     MyResults,
     Test,
     TestForStudent,
     TestForTeacher,
 )
-from app.models.selection import WordSelection
 from app.schemas.classroom import (
     AnswerPreviewRequest,
     AnswerPreviewResponse,
     AssignmentListResponse,
     CreateAssignmentRequest,
     CreateTestRequest,
+    DrawnQuestions,
+    DrawRequest,
+    PartInput,
     UpdateAssignmentRequest,
     UpdateTestRequest,
 )
 from app.schemas.quiz import QuizSessionPublic
 from app.services.assessment_service import AssessmentError
 from app.services.quiz_service import QuizError
+from app.steps.exercise import ExerciseSettings
 
 router = APIRouter(tags=["teaching"])
 
@@ -76,7 +79,7 @@ async def create_test(
             max_attempts=payload.max_attempts,
             results_shown=payload.results_shown,
             unit_id=payload.unit_id,
-            questions=[q.model_dump() for q in payload.questions],
+            parts=payload.parts or [PartInput(kind="questions", questions=payload.questions)],
         )
     except AssessmentError as exc:
         raise _failed(exc) from exc
@@ -101,6 +104,19 @@ async def preview_answer(
         accepted_answers=[row.model_dump() for row in payload.accepted_answers],
         sample=payload.sample,
     )
+
+
+@router.post("/tests/draw", response_model=DrawnQuestions)
+async def draw_questions(
+    payload: DrawRequest, assessments: AssessmentServiceDep, teacher: TeacherDep
+) -> DrawnQuestions:
+    """For the editor of tests and homework: questions an exercise would ask of
+    a deck. Nothing is saved; the teacher keeps, changes or draws them again."""
+    try:
+        questions = await assessments.draw_questions(teacher, payload.deck_id, payload.settings)
+    except AssessmentError as exc:
+        raise _failed(exc) from exc
+    return DrawnQuestions(questions=questions)
 
 
 @router.get("/tests/available", response_model=list[TestForStudent])
@@ -129,7 +145,9 @@ async def start_test_attempt(
     """Sit a test directly, outside any homework."""
     try:
         test = await assessments.test_for_attempt(test_id, user)
-        session = await quiz.create_test_session(test, owner_id=user.id, test_id=str(test.id))
+        session = await quiz.create_paper_session(
+            test.title, test.parts, paper_id=str(test.id), owner_id=user.id, test_id=str(test.id)
+        )
     except (AssessmentError, QuizError) as exc:
         raise _failed(exc) from exc
     return QuizSessionPublic.from_session(session)
@@ -192,9 +210,8 @@ async def update_test(
             max_attempts=payload.max_attempts,
             clear_max_attempts=payload.clear_max_attempts,
             results_shown=payload.results_shown,
-            questions=(
-                None if payload.questions is None else [q.model_dump() for q in payload.questions]
-            ),
+            parts=payload.parts,
+            questions=payload.questions,
         )
     except AssessmentError as exc:
         raise _failed(exc) from exc
@@ -269,6 +286,21 @@ async def create_classroom_assignment(
     return await _create_assignment([classroom_id], payload, assessments, session, teacher)
 
 
+def _only_part(payload: CreateAssignmentRequest | UpdateAssignmentRequest) -> PartInput:
+    """Homework of one exercise or one test, as apps from before there were parts give it."""
+    if payload.kind is AssignmentKind.test:
+        return PartInput(kind="test", test_id=payload.test_id)
+    if payload.kind is not AssignmentKind.deck_practice:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Say what the homework consists of.")
+    chosen = payload.model_dump(
+        include={"mode", "question_count", "lesson_keys", "max_level", "labels", "meaning_languages"}
+    )
+    return PartInput(
+        kind="exercise", deck_id=payload.deck_id, settings={name: value or None for name, value in chosen.items()}
+        | {"max_level": payload.max_level},
+    )
+
+
 async def _create_assignment(
     classroom_ids: list[str],
     payload: CreateAssignmentRequest,
@@ -282,15 +314,9 @@ async def _create_assignment(
             teacher,
             title=payload.title,
             instructions=payload.instructions,
-            kind=payload.kind,
-            deck_id=payload.deck_id,
-            mode=payload.mode,
-            question_count=payload.question_count,
-            lesson_keys=payload.lesson_keys,
-            max_level=payload.max_level,
-            labels=payload.labels,
-            meaning_languages=payload.meaning_languages,
-            test_id=payload.test_id,
+            parts=payload.parts or [_only_part(payload)],
+            pass_rule=payload.pass_rule,
+            in_order=payload.in_order,
             due_at=payload.due_at,
             min_pass_rate=payload.min_pass_rate,
             unit_id=payload.unit_id,
@@ -316,15 +342,10 @@ async def update_assignment(
             title=payload.title,
             instructions=payload.instructions,
             classroom_ids=payload.classroom_ids,
-            kind=payload.kind,
-            deck_id=payload.deck_id,
-            mode=payload.mode,
-            question_count=payload.question_count,
-            lesson_keys=payload.lesson_keys,
-            max_level=payload.max_level,
-            labels=payload.labels,
-            meaning_languages=payload.meaning_languages,
-            test_id=payload.test_id,
+            parts=payload.parts,
+            only_part=None if payload.kind is None else _only_part(payload),
+            pass_rule=payload.pass_rule,
+            in_order=payload.in_order,
             due_at=payload.due_at,
             clear_due_at=payload.clear_due_at,
             min_pass_rate=payload.min_pass_rate,
@@ -352,12 +373,13 @@ async def delete_assignment(
 
 @router.get("/assignments/{assignment_id}/my-results", response_model=MyResults)
 async def my_assignment_results(
-    assignment_id: str, assessments: AssessmentServiceDep, user: CurrentUserDep
+    assignment_id: str, assessments: AssessmentServiceDep, user: CurrentUserDep, part_id: str | None = None
 ) -> MyResults:
-    """Your own attempts at a piece of homework, newest first. Homework that
-    sets a test keeps each paper, as `/tests/{test_id}/my-results` does."""
+    """Your own attempts at a part of homework, newest first. A test or
+    questions keep each paper, as `/tests/{test_id}/my-results` does.
+    `part_id` may be left out where there is only one."""
     try:
-        return await assessments.my_assignment_results(assignment_id, user)
+        return await assessments.my_assignment_results(assignment_id, user, part_id)
     except AssessmentError as exc:
         raise _failed(exc) from exc
 
@@ -386,29 +408,28 @@ async def start_attempt(
     assessments: AssessmentServiceDep,
     quiz: QuizServiceDep,
     user: CurrentUserDep,
+    part_id: str | None = None,
 ) -> QuizSessionPublic:
-    """Begin an attempt. The result is filed against the homework when it ends."""
+    """Begin an attempt at a part of homework (`part_id`; it may be left out
+    where there is only one). The result is filed against it when it ends."""
     try:
-        assignment = await assessments.assignment_for_start(assignment_id, user)
-        if assignment.kind.value == "test":
-            test = await assessments.load_test_questions(assignment.test_id)
-            session = await quiz.create_test_session(
-                test, owner_id=user.id, assignment_id=str(assignment.id)
+        assignment, part = await assessments.assignment_for_start(assignment_id, user, part_id)
+        filed = {"owner_id": user.id, "assignment_id": str(assignment.id), "part_id": str(part.id)}
+        if part.deck_id is None:
+            title, paper, test_id = await assessments.paper_of(part)
+            session = await quiz.create_paper_session(
+                title or assignment.title, paper, paper_id=str(test_id) if test_id else "", **filed
             )
         else:
+            chosen = ExerciseSettings.model_validate(part.settings)
             session = await quiz.create_session(
-                str(assignment.deck_id),
-                mode=assignment.mode or DEFAULT_MODE,
-                question_count=assignment.question_count,
-                owner_id=user.id,
-                assignment_id=str(assignment.id),
+                str(part.deck_id),
+                mode=chosen.mode,
+                question_count=chosen.question_count,
                 # The part of the deck the teacher set, as for an attempt that syncs.
-                words=WordSelection(
-                    lesson_keys=assignment.lesson_keys,
-                    max_level=assignment.max_level,
-                    labels=assignment.labels,
-                ),
-                language=assignment.meaning_languages[0] if assignment.meaning_languages else None,
+                words=chosen.words,
+                language=chosen.meaning_languages[0] if chosen.meaning_languages else None,
+                **filed,
             )
     except (AssessmentError, QuizError) as exc:
         raise _failed(exc) from exc

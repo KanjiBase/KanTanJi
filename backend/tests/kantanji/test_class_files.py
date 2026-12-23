@@ -23,13 +23,18 @@ PDF = b"%PDF-1.4 numbers"
 OFFICE = "application/vnd.openxmlformats-officedocument."
 
 
-def office(main: str, *types: str, link: str = "officeDocument", prolog: str = "") -> bytes:
-    """A file whose main part, and others, are declared to be of these types."""
+def office(
+    main: str, *types: str, link: str = "officeDocument", to: str | None = None, prolog: str = "",
+    packed: int = zipfile.ZIP_DEFLATED,
+) -> bytes:
+    """A file whose main part, and others, are declared to be of these types,
+    with a link of a type, perhaps to somewhere outside."""
     raw = io.BytesIO()
-    with zipfile.ZipFile(raw, "w") as archive:
+    outside = f' TargetMode="External" Target="{to}"' if to else ""
+    with zipfile.ZipFile(raw, "w", packed) as archive:
         parts = "".join(f'<Override PartName="/p{at}" ContentType="{kind}"/>' for at, kind in enumerate((main, *types)))
         archive.writestr("[Content_Types].xml", f'<?xml version="1.0"?>{prolog}<Types>{parts}</Types>')
-        archive.writestr("_rels/.rels", f'<Relationships><Relationship Type="http://x/{link}"/></Relationships>')
+        archive.writestr("_rels/.rels", f'<Relationships><Relationship Type="http://x/{link}"{outside}/></Relationships>')
     return raw.getvalue()
 
 
@@ -150,6 +155,14 @@ async def test_only_the_teacher_changes_files(api, classroom, register):
         (office(WORD, link="vbaProject"), None),
         (office(WORD, prolog="<!DOCTYPE Types>"), None),
         (office("text/plain"), None),
+        # Loaded from elsewhere as soon as it is opened.
+        (office(WORD, link="attachedTemplate", to="https://example.org/a.dotm"), None),
+        (office(WORD, link="attachedTemplate", to="file://server/a.dotm"), None),
+        (office(WORD, link="attachedTemplate", to="file:///C:/a.dotm"), OFFICE + "wordprocessingml.document"),
+        (office(WORD, link="hyperlink", to="https://example.org"), OFFICE + "wordprocessingml.document"),
+        # Unpacks to more than is worth reading, or in an unusual way.
+        (office(WORD, prolog=" " * 5_000_000), None),
+        (office(WORD, packed=zipfile.ZIP_BZIP2), None),
         (b"PK\x03\x04 broken", None),
         (b"<svg onload='alert(1)'></svg>", None),
         (b"<html><script>alert(1)</script>", None),

@@ -162,3 +162,28 @@ async def test_only_what_is_not_planned_yet_can_be_asked_for(api, register, cour
         plan = _plan(deck, characters=["山", "花", "気"], limit=1, **chosen)
         preview = await api.post("/class-plans/preview", json=plan, headers=teacher)
         assert [unit["characters"] for unit in preview.json()["units"]] == [planned], preview.text
+
+
+async def test_a_plan_can_come_with_homework_and_tests(api, register, course):
+    teacher, student, deck = await register("teacher"), await register("student"), await course(LESSONS)
+    plan = _plan(
+        deck, exercises=["tango_to_reading", None], homework="Homework", test="Test", test_every=2,
+        opening="at", first_at="2099-03-02T08:00:00Z",
+    )
+    room = (await api.post("/classrooms", json={"name": "New", "plan": plan}, headers=teacher)).json()
+    units = await _units(api, room["id"], teacher)
+    assert [[step["kind"] for step in unit["items"]] for unit in units] == [
+        ["exercise", "exercise", "homework"], ["exercise", "exercise", "homework", "test"], ["exercise", "exercise", "homework"],
+    ]
+    assert units[0]["items"][2]["title"] == f"Homework: {units[0]['title']}"
+    # Due when the next unit opens; the last one after as long.
+    assert [unit["items"][2]["due_at"] for unit in units] == [units[1]["opens_at"], units[2]["opens_at"], "2099-03-23T08:00:00Z"]
+    homework = (await api.get(f"/assignments/{units[1]['items'][2]['assignment_id']}", headers=teacher)).json()
+    assert [(part["settings"]["mode"], part["settings"]["lesson_keys"]) for part in homework["parts"]] == [
+        ("tango_to_reading", ["2"]), ("tango_to_imi", ["2"]),
+    ]
+    test = (await api.get(f"/tests/{units[1]['items'][3]['test_id']}", headers=teacher)).json()
+    assert {question["prompt"] for question in test["questions"]} == {"山", "川", "空気", "花"}
+    # It opens with its unit.
+    await api.post("/classrooms/join", json={"join_code": room["join_code"]}, headers=student)
+    assert (await api.get("/tests/available", headers=student)).json() == []

@@ -59,6 +59,9 @@ class DeckRepository:
         )
         return await self._session.scalar(stmt)
 
+    async def by_id(self, deck_id: uuid.UUID) -> models.Deck:
+        return await self._session.get_one(models.Deck, deck_id)
+
     async def get_by_slug(self, slug: str) -> models.Deck | None:
         return await self._session.scalar(select(models.Deck).where(models.Deck.slug == slug))
 
@@ -999,7 +1002,11 @@ class DeckRepository:
         homework = list(
             await self._session.scalars(
                 select(models.Assignment.title)
-                .where(models.Assignment.deck_id == deck.id)
+                .where(
+                    models.Assignment.id.in_(
+                        select(models.Step.homework_id).where(models.Step.deck_id == deck.id)
+                    )
+                )
                 .order_by(models.Assignment.title)
             )
         )
@@ -1017,6 +1024,10 @@ class DeckRepository:
         )
 
     async def delete(self, deck: models.Deck) -> None:
+        """With the exercises on it in units; those in homework stay, for what was handed in."""
+        await self._session.execute(
+            delete(models.Step).where(models.Step.deck_id == deck.id, models.Step.unit_id.is_not(None))
+        )
         await self._session.delete(deck)
         await self._session.flush()
 

@@ -6,7 +6,8 @@ from typing import TypeVar
 
 from pydantic import BaseModel, ConfigDict
 
-from app.steps.base import StepKind, one_each
+from app.schemas.curriculum import StepInput
+from app.steps.base import Place, StepKind, one_each
 
 
 class MarkedSettings(BaseModel):
@@ -20,6 +21,11 @@ M = TypeVar("M", bound=MarkedSettings)
 
 
 class MarkedStep(StepKind[M]):
+    def marked_settings(self, given: StepInput, place: Place) -> dict:
+        """Nobody marks a part of a test: it is handed in as a whole."""
+        asked = {} if place.where != "test" else {"mark": False}
+        return self.checked_settings({**given.settings, **asked})
+
     def can_be_done(self, step) -> bool:
         return self.settings_of(step).mark
 

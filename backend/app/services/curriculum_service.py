@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
+from app.exercises.registry import DEFAULT_MODE
+from app.models.classroom import ResultsShown
 from app.models.curriculum import (
     ClassUnit,
     Condition,
@@ -26,7 +28,7 @@ from app.repositories.class_file_repository import ClassFileRepository
 from app.repositories.classroom_repository import ClassroomRepository, as_uuid
 from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.deck_repository import DeckRepository
-from app.schemas.classroom import OrderingInput
+from app.schemas.classroom import OrderingInput, PartInput
 from app.schemas.curriculum import (
     ConditionInput,
     NewUnit,
@@ -37,16 +39,22 @@ from app.schemas.curriculum import (
     StepInput,
     UnitInput,
 )
+from app.services.assessment_error import AssessmentError
 from app.services.class_plan import PlanError, PlannedUnit, characters_between, planned_units, unplanned
 from app.services.curriculum_dates import move_days, time_zone
 from app.services.unit_access import UnitAccess
+from app.services.test_questions import MAX_QUESTIONS
 from app.services.unit_progress import UnitProgress
+from app.services.work_parts import WorkParts
 from app.steps.base import Place, StepError, StepProgress
 from app.steps.registry import get_kind, title_of
+from app.steps.registry import shown as step_shown
 
 MAX_UNITS = 200
 #: To a unit.
 MAX_STEPS = 50
+#: Of a test made with the plan, about.
+TEST_QUESTIONS = 20
 
 
 class CurriculumError(Exception):
@@ -64,6 +72,7 @@ class CurriculumService:
         progress: UnitProgress,
         access: UnitAccess,
         files: ClassFileRepository,
+        parts: WorkParts,
     ) -> None:
         self._session = session
         self._curricula = curricula
@@ -73,6 +82,7 @@ class CurriculumService:
         self._progress = progress
         self._access = access
         self._files = files
+        self._parts = parts
 
     # -- reading ---------------------------------------------------------
     async def read(self, classroom_id: str, user: User) -> Curriculum:
@@ -125,10 +135,10 @@ class CurriculumService:
         def shown(step: models.Step) -> Step:
             waiting = waits(step, step.id in dated.steps)
             if for_teacher:
-                return _step(step, is_open=step.id in reached.steps, **waiting)
+                return step_shown(step, is_open=step.id in reached.steps, **waiting)
             if step.id not in reached.steps:
                 return _closed_step(step, **waiting)
-            return _step(step, **waiting, **_done(progress.get(step.id), learners[0]))
+            return step_shown(step, **waiting, **_done(progress.get(step.id), learners[0]))
 
         return Curriculum(
             classroom_id=str(classroom_id),
@@ -362,7 +372,66 @@ class CurriculumService:
                 await self._curricula.add_step(
                     row, {"kind": "exercise", "deck_id": deck.id, "settings": settings}
                 )
+        if payload.homework:
+            await self._set_homework(room, deck, rows, units, payload.homework)
+        if payload.test:
+            for end in range(payload.test_every, len(units) + 1, payload.test_every):
+                await self._set_test(room, deck, rows[end - 1], units[end - payload.test_every : end], payload.test)
         return await self._changed(room, teacher)
+
+    async def _set_homework(
+        self, room: models.Classroom, deck: models.Deck, rows: list[models.ClassUnit], units: list[PlannedUnit], name: str
+    ) -> None:
+        """Each unit's exercises once more, to pass before the next unit opens."""
+        now = datetime.now(timezone.utc)
+        opens = [unit.opens_at for unit in units]
+        # The last one gets as long as the one before it had, or a week.
+        last = opens[-1] + (opens[-1] - opens[-2] if len(opens) > 1 else timedelta(days=7)) if opens[-1] else None
+        for row, unit, due_at in zip(rows, units, [*opens[1:], last]):
+            if not unit.steps:
+                continue
+            homework = await self._assessments.create_assignment(
+                [room],
+                teacher_id=room.teacher_id,
+                title=f"{name}: {unit.title}"[:128],
+                due_at=due_at if due_at and due_at > now else None,
+            )
+            await self._parts.save(
+                homework,
+                [
+                    PartInput(kind="exercise", deck_id=str(deck.id), settings=settings)
+                    for settings in _with_exercise(unit.steps)
+                ],
+            )
+            await self._curricula.add_step(row, {"kind": "homework", "assignment_id": homework.id})
+
+    async def _set_test(
+        self, room: models.Classroom, deck: models.Deck, row: models.ClassUnit, units: list[PlannedUnit], name: str
+    ) -> None:
+        """About these units, sat once, at the end of the last of them."""
+        asked = [settings for unit in units for settings in _with_exercise(unit.steps)]
+        each = max(1, TEST_QUESTIONS // max(1, len(asked)))
+        questions = []
+        for settings in asked:
+            try:
+                questions += await self._parts.draw(
+                    room.teacher_id, str(deck.id), {**settings, "question_count": each}
+                )
+            except AssessmentError:
+                continue  # Too few words to choose among: nothing to ask of that unit.
+        if not questions:
+            return
+        test = await self._assessments.create_test(
+            teacher_id=room.teacher_id,
+            title=f"{name}: {units[0].title} – {units[-1].title}"[:128] if len(units) > 1 else f"{name}: {units[0].title}"[:128],
+            description="",
+            available_from=None,
+            max_attempts=1,
+            results_shown=ResultsShown.after_submit.value,
+        )
+        await self._assessments.set_test_classrooms(test, [room])
+        await self._parts.save(test, [PartInput(kind="questions", questions=questions[:MAX_QUESTIONS])])
+        await self._curricula.add_step(row, {"kind": "test", "test_id": test.id})
 
     async def _planned(
         self, teacher_id: uuid.UUID, payload: PlanRequest, language: str | None
@@ -426,14 +495,16 @@ class CurriculumService:
         return await self._read(room.id, teacher, for_teacher=True)
 
     def _place(self, room: models.Classroom, keeps: uuid.UUID | None = None) -> Place:
-        return Place(room, self._decks, self._assessments, self._files, frozenset({keeps} - {None}))
+        return Place(
+            room.teacher_id, [room], self._decks, self._assessments, self._files, frozenset({keeps} - {None})
+        )
 
     async def _checked(self, room: models.Classroom, given: StepInput, *, keeps: uuid.UUID | None = None) -> dict:
         """The columns of a step, or ``CurriculumError``. A deck no longer
         offered may stay where it is (``keeps``)."""
         kind = get_kind(given.kind)
-        if kind is None:
-            raise CurriculumError("That kind of step does not exist.")
+        if kind is None or "unit" not in kind.places:
+            raise CurriculumError("That kind of step cannot be in a unit.")
         try:
             columns = await kind.columns(given, self._place(room, keeps))
         except StepError as exc:
@@ -465,6 +536,11 @@ class CurriculumService:
     async def _share(self, room: models.Classroom, deck: models.Deck) -> None:
         if deck.kind is not models.DeckKind.library:
             await self._classrooms.share_deck(room.id, deck.id)
+
+
+def _with_exercise(steps: list[dict]) -> list[dict]:
+    """In homework and tests everybody gets the same exercise, so one is chosen for them."""
+    return [{**settings, "mode": settings.get("mode") or DEFAULT_MODE} for settings in steps]
 
 
 def _zone(name: str):
@@ -519,17 +595,6 @@ def _condition(
         title=needed.title if is_unit else title_of(needed),
         kind=None if is_unit else needed.kind,
         met=met,
-    )
-
-
-def _step(row: models.Step, **more) -> Step:
-    return Step(
-        id=str(row.id),
-        kind=row.kind,
-        settings=row.settings,
-        opens_at=row.opens_at,
-        **get_kind(row.kind).shown(row),
-        **more,
     )
 
 
