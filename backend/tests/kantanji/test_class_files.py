@@ -20,12 +20,20 @@ pytestmark = pytest.mark.skipif(
 PDF = b"%PDF-1.4 numbers"
 
 
-def office(folder: str, *more: str) -> bytes:
+OFFICE = "application/vnd.openxmlformats-officedocument."
+
+
+def office(main: str, *types: str, link: str = "officeDocument", prolog: str = "") -> bytes:
+    """A file whose main part, and others, are declared to be of these types."""
     raw = io.BytesIO()
     with zipfile.ZipFile(raw, "w") as archive:
-        for name in ("[Content_Types].xml", f"{folder}/document.xml", *more):
-            archive.writestr(name, "x")
+        parts = "".join(f'<Override PartName="/p{at}" ContentType="{kind}"/>' for at, kind in enumerate((main, *types)))
+        archive.writestr("[Content_Types].xml", f'<?xml version="1.0"?>{prolog}<Types>{parts}</Types>')
+        archive.writestr("_rels/.rels", f'<Relationships><Relationship Type="http://x/{link}"/></Relationships>')
     return raw.getvalue()
+
+
+WORD = OFFICE + "wordprocessingml.document.main+xml"
 
 
 async def _upload(api, room: dict, raw: bytes = PDF, name: str = "numbers.pdf", who: str = "teacher"):
@@ -133,11 +141,15 @@ async def test_only_the_teacher_changes_files(api, classroom, register):
         (PDF, "application/pdf"),
         (b"\x89PNG\r\n\x1a\n...", "image/png"),
         (b"\x00\x00\x00\x20ftypM4A ....", "audio/mp4"),
-        (office("word"), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
-        (office("xl"), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
-        (office("ppt"), "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
-        (office("word", "word/vbaProject.bin"), None),
-        (office("other"), None),
+        (office(WORD), OFFICE + "wordprocessingml.document"),
+        (office(OFFICE + "spreadsheetml.sheet.main+xml"), OFFICE + "spreadsheetml.sheet"),
+        (office(OFFICE + "presentationml.presentation.main+xml"), OFFICE + "presentationml.presentation"),
+        # A macro, whatever its part is called.
+        (office(WORD, "application/vnd.ms-office.vbaProject"), None),
+        (office("application/vnd.ms-word.document.macroEnabled.main+xml"), None),
+        (office(WORD, link="vbaProject"), None),
+        (office(WORD, prolog="<!DOCTYPE Types>"), None),
+        (office("text/plain"), None),
         (b"PK\x03\x04 broken", None),
         (b"<svg onload='alert(1)'></svg>", None),
         (b"<html><script>alert(1)</script>", None),
@@ -168,8 +180,24 @@ async def test_wrong_types_and_sizes_are_refused(api, classroom, monkeypatch):
 
 
 async def test_a_name_keeps_no_folder(api, classroom):
-    for given, kept in (("../../etc/x.pdf", "x.pdf"), ("C:\\Users\\me\\y.pdf", "y.pdf")):
+    for given, kept in (("../../etc/x.pdf", "x.pdf"), ("C:\\Users\\me\\y.PDF", "y.PDF")):
         assert (await _upload(api, classroom, name=given)).json()["name"] == kept
+
+
+async def test_a_name_ends_as_its_type_does(api, classroom):
+    file = (await _upload(api, classroom, name="sheet.docm")).json()
+    assert file["name"] == "sheet.docm.pdf"
+    path = f"/classrooms/{classroom['id']}/files/{file['id']}"
+    renamed = await api.patch(path, json={"name": "run.exe"}, headers=classroom["teacher"])
+    assert [one["name"] for one in renamed.json()["files"]] == ["run.exe.pdf"]
+
+
+async def test_content_goes_with_its_teacher(api, classroom):
+    await _upload(api, classroom, PDF + uuid.uuid4().bytes)
+    assert len(_stored()) == 1
+    gone = await api.request("DELETE", "/auth/me", json={"password": "password123"}, headers=classroom["teacher"])
+    assert gone.status_code == 204, gone.text
+    assert _stored() == []
 
 
 async def test_content_goes_with_the_last_class_that_has_it(api, classroom, plan):

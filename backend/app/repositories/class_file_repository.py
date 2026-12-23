@@ -66,6 +66,10 @@ class ClassFileRepository:
             )
         )
 
+    async def digests_owned_by(self, owner_id: uuid.UUID) -> list[str]:
+        file = models.ClassFile
+        return list(await self._session.scalars(select(file.digest).where(file.owner_id == owner_id).distinct()))
+
     async def in_use(self, digests: Iterable[str]) -> set[str]:
         file = models.ClassFile
         return set(await self._session.scalars(select(file.digest).where(file.digest.in_(list(digests))).distinct()))

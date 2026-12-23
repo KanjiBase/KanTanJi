@@ -22,7 +22,7 @@ from app.models.user import User
 from app.repositories.class_file_repository import ClassFileRepository
 from app.repositories.classroom_repository import ClassroomRepository, as_uuid
 from app.services.auth_service import jwt_config
-from app.services.class_file_types import ALLOWED, class_file_type
+from app.services.class_file_types import ALLOWED, class_file_type, named_as
 from app.services.unit_access import UnitAccess
 from common.storage import LocalStorage
 
@@ -47,10 +47,12 @@ def _megabytes(size: int) -> int:
     return size // (1024 * 1024)
 
 
-def _clean_name(name: str) -> str:
-    """Without folders or control characters, whichever system it comes from."""
+def _clean_name(name: str, mime: str) -> str:
+    """Without folders or control characters, whichever system it comes from,
+    and with the ending of its type."""
     name = PureWindowsPath(PurePosixPath(name).name).name
-    return "".join(one for one in name if one.isprintable()).strip()[:255]
+    cleaned = "".join(one for one in name if one.isprintable()).strip(" .")[:240]
+    return named_as(cleaned, mime) if cleaned else ""
 
 
 class ClassFileService:
@@ -149,7 +151,7 @@ class ClassFileService:
         await self._files.lock_content(digest)
         self._storage.put(raw)
         row = await self._files.add(
-            classroom_id=room.id, owner_id=room.teacher_id, digest=digest, name=_clean_name(name) or "file",
+            classroom_id=room.id, owner_id=room.teacher_id, digest=digest, name=_clean_name(name, mime) or named_as("file", mime),
             mime=mime, size=len(raw), always_available=False,
         )
         return _file(row, [])
@@ -159,7 +161,7 @@ class ClassFileService:
     ) -> ClassFiles:
         file = await self._file(classroom_id, file_id, teacher)
         if name is not None:
-            cleaned = _clean_name(name)
+            cleaned = _clean_name(name, file.mime)
             if not cleaned:
                 raise ClassFileError("Give the file a name.")
             file.name = cleaned
@@ -179,6 +181,9 @@ class ClassFileService:
     async def digests_of(self, classroom_id: str) -> list[str]:
         room = as_uuid(classroom_id)
         return [file.digest for file in await self._files.of_class(room)] if room else []
+
+    async def digests_owned_by(self, user: User) -> list[str]:
+        return await self._files.digests_owned_by(uuid.UUID(user.id))
 
     async def forget(self, digests: Iterable[str]) -> None:
         """Delete the content that no class has any more, once its rows are gone."""
