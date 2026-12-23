@@ -1262,3 +1262,15 @@ class AnswerEvent(Base):
     )
     #: A wrong choice: the word the picked option belongs to.
     confused_with: Mapped[str | None] = mapped_column(Text)
+
+
+class QuizSessionRow(Base):
+    """A quiz being taken (``app.models.quiz.QuizSession``), answer key included."""
+
+    __tablename__ = "quiz_sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    #: Null for a guest's.
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    state: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)

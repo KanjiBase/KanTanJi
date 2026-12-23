@@ -17,7 +17,7 @@ from app.models.curriculum import Step
 from app.models.deck import RubySegment
 from app.services.answer_matching import readings_shown
 from app.services.kana import DiffCell, DiffStatus
-from app.services.quiz_service import QuizSession
+from app.models.quiz import QuizSession
 
 
 class QuizModeInfo(BaseModel):

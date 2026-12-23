@@ -25,12 +25,12 @@ from typing import TYPE_CHECKING, Callable, ClassVar, Literal, Mapping
 
 from app.exercises.items import ItemType
 from app.models.deck import Deck, RubySegment, VocabItem
+from app.models.quiz_answer import AcceptedAnswer, WordReading
 from app.models.selection import WordSelection
 from app.services.kana import DiffCell
 
-if TYPE_CHECKING:  # answer_matching imports this module
+if TYPE_CHECKING:  # these import this module
     from app.models.sync import PracticeAnswer
-    from app.services.answer_matching import AcceptedAnswer, WordReading
     from app.services.mistakes import Classified
 
 AnswerType = Literal["choice", "text"]

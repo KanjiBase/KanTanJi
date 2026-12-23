@@ -29,7 +29,7 @@ from app.services.mistakes import Classified, classify_choice, classify_typed, k
 if TYPE_CHECKING:
     from app.exercises.base import GeneratedQuestion
     from app.models.sync import PracticeAnswer
-    from app.services.quiz_service import QuizSession
+    from app.models.quiz import QuizSession
 
 #: The longest answer kept; the sync accepts no longer one anyway.
 MAX_GIVEN = 200

@@ -140,6 +140,7 @@ async def start_test_attempt(
     test_id: str,
     assessments: AssessmentServiceDep,
     quiz: QuizServiceDep,
+    db: SessionDep,
     user: CurrentUserDep,
 ) -> QuizSessionPublic:
     """Sit a test directly, outside any homework."""
@@ -150,6 +151,7 @@ async def start_test_attempt(
         )
     except (AssessmentError, QuizError) as exc:
         raise _failed(exc) from exc
+    await db.commit()
     return QuizSessionPublic.from_session(session)
 
 
@@ -407,6 +409,7 @@ async def start_attempt(
     assignment_id: str,
     assessments: AssessmentServiceDep,
     quiz: QuizServiceDep,
+    db: SessionDep,
     user: CurrentUserDep,
     part_id: str | None = None,
 ) -> QuizSessionPublic:
@@ -434,4 +437,5 @@ async def start_attempt(
             )
     except (AssessmentError, QuizError) as exc:
         raise _failed(exc) from exc
+    await db.commit()
     return QuizSessionPublic.from_session(session)

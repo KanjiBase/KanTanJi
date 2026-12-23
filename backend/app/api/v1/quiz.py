@@ -13,6 +13,7 @@ from app.api.deps import (
     SessionDep,
     StatsRecorderDep,
 )
+from app.models.quiz import QuizSession
 from app.models.user import User
 from app.schemas.quiz import (
     AnswerRequest,
@@ -31,7 +32,7 @@ from app.schemas.quiz import (
 )
 from app.services.assessment_service import AssessmentError
 from app.exercises.registry import available_exercises
-from app.services.quiz_service import QuizError, QuizSession
+from app.services.quiz_service import QuizError
 from app.services.test_review import review_of, stored
 
 logger = logging.getLogger(__name__)
@@ -39,10 +40,12 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/quiz", tags=["quiz"])
 
 
-def _own_session(quiz: QuizServiceDep, session_id: str, user: User | None) -> QuizSession:
+async def _own_session(
+    quiz: QuizServiceDep, session_id: str, user: User | None, *, to_answer: bool = False
+) -> QuizSession:
     """A session, for the one who started it: anybody else could read the
     answers without it counting as an attempt. A guest's is anybody's."""
-    session = quiz.get_session(session_id)
+    session = await quiz.get_session(session_id, to_answer=to_answer)
     if session.owner_id is not None and (user is None or user.id != session.owner_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That quiz session was not found.")
     return session
@@ -67,7 +70,7 @@ async def list_modes() -> QuizModesResponse:
 
 @router.post("/sessions", response_model=QuizSessionPublic, status_code=status.HTTP_201_CREATED)
 async def create_session(
-    payload: CreateSessionRequest, quiz: QuizServiceDep, user: OptionalUserDep
+    payload: CreateSessionRequest, quiz: QuizServiceDep, db: SessionDep, user: OptionalUserDep
 ) -> QuizSessionPublic:
     try:
         session = await quiz.create_session(
@@ -79,13 +82,14 @@ async def create_session(
         )
     except QuizError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    await db.commit()
     return QuizSessionPublic.from_session(session)
 
 
 @router.get("/sessions/{session_id}", response_model=QuizSessionPublic)
 async def get_session(session_id: str, quiz: QuizServiceDep, user: OptionalUserDep) -> QuizSessionPublic:
     try:
-        session = _own_session(quiz, session_id, user)
+        session = await _own_session(quiz, session_id, user)
     except QuizError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     return QuizSessionPublic.from_session(session)
@@ -102,9 +106,9 @@ async def answer_question(
     user: OptionalUserDep,
 ) -> AnswerResponse:
     try:
-        session = _own_session(quiz, session_id, user)
+        session = await _own_session(quiz, session_id, user, to_answer=True)
         question, awarded, balance = await quiz.answer(
-            session_id,
+            session,
             payload.question_id,
             option_id=payload.option_id,
             text=payload.text,
@@ -183,23 +187,23 @@ async def submit_test(
     # A test's limit on attempts, and no handing in once the answers are out.
     release = None
     try:
-        sitting = _own_session(quiz, session_id, user)
+        session = await _own_session(quiz, session_id, user, to_answer=True)
     except QuizError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     if user is not None:
         try:
             release = await assessments.hand_in_release(
                 student=user,
-                test_id=sitting.test_id,
-                assignment_id=sitting.assignment_id,
-                part_id=sitting.part_id,
+                test_id=session.test_id,
+                assignment_id=session.assignment_id,
+                part_id=session.part_id,
             )
         except AssessmentError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
     try:
-        session, awarded, balance = await quiz.submit_all(
-            session_id,
+        awarded, balance = await quiz.submit_all(
+            session,
             [(item.question_id, item.option_id, item.text) for item in payload.answers],
         )
     except QuizError as exc:

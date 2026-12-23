@@ -33,6 +33,7 @@ from app.db import models
 from app.db.session import dispose_engine, session_scope
 from app.main import app
 from app.repositories.deck_repository import DeckRepository
+from app.repositories.quiz_session_repository import QuizSessionRepository
 from app.services.deck_catalog import DeckCatalog
 from app.services.deck_io import deck_to_document, parse_deck_document
 from app.services.furigana import parse_tango, reading_of, surface_of
@@ -435,7 +436,7 @@ async def check_grading() -> None:
 async def _check_grading() -> None:
     async with session_scope() as session:
         catalog = DeckCatalog(session, DeckRepository(session))
-        service = QuizService(catalog, settings, rewards=None)
+        service = QuizService(catalog, settings, QuizSessionRepository(session), rewards=None)
         quiz = await service.create_session(
             DECK, mode="tango_to_reading", question_count=6, seed=42
         )
@@ -448,7 +449,7 @@ async def _check_grading() -> None:
                 typed = truth[:-1] + ("あ" if truth[-1] != "あ" else "い")
             else:
                 typed = "ぬぬぬぬぬ"
-            graded, _, _ = await service.answer(quiz.id, question.id, text=typed)
+            graded, _, _ = await service.answer(quiz, question.id, text=typed)
             scores.append(graded.score)
             print(
                 f"{question.prompt.surface:<8} expected={truth:<12} "

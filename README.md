@@ -229,7 +229,7 @@ and `app/services/curriculum_service.py`.
 **Handouts** are on a tab of their own: PDF, pictures, recordings, Word, Excel and PowerPoint, told by
 their content and not their name; SVG, HTML and files with macros are refused. Students see the files of steps
 open to them and those marked *Always available*. Files are private: opening one asks the server for a
-signed link that works for five minutes. They are uploaded in a web browser and need a connection. The
+signed link that works for five minutes. They are uploaded in a web browser, can be renamed, and need a connection. The
 limits are `KANTANJI_CLASS_FILE_MAX_BYTES` (20 MB; `frontend/nginx.conf` has a limit too) and
 `KANTANJI_CLASS_FILES_QUOTA` (500 MB for all of a teacher's files), the folder
 `KANTANJI_CLASS_FILES_DIR` (in Docker the volume `kantanji-class-files`; back it up with the database).
@@ -632,7 +632,9 @@ confirmation. Only then is it marked, and a paper cannot be handed in twice.
 
 That is enforced on the server, not just in the UI — `POST /quiz/sessions/{id}/answers` (which
 replies with the correct option) refuses a test session outright, so the key cannot be read one
-question at a time. A paper can be read and handed in only by whoever started it.
+question at a time. A paper can be read and handed in only by whoever started it. Papers under way are
+kept in the database, so a restart of the server loses none; one left alone for a week is cleared away.
+The answers themselves stay in the open page until they are handed in.
 
 The Work tab of the teacher's Classes page shows who has sat each test — *4 of 12 have sat this*,
 then (folded away) each student's best score and attempt count, the same information homework
@@ -1430,6 +1432,7 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
 | `KANTANJI_GARDEN_IDLE_HOURS` | `48` | Hours without a finished practice before the garden starts to suffer |
 | `KANTANJI_GARDEN_RECOVERY_SESSIONS` | `3` | Finished practices that bring a neglected garden back |
 | `KANTANJI_STREAK_DAYS` | `7` | Days in a row that earn a streak chest |
+| `KANTANJI_QUIZ_SESSION_DAYS` | `7` | How long a quiz or a test that was started can still be finished |
 | `KANTANJI_STREAK_PERFECT_SESSIONS` | `1` | A day counts after this many practices without a mistake… |
 | `KANTANJI_STREAK_HALF_SESSIONS` / `_HALF_RATIO` | `3` / `0.5` | …or after this many at this share of the points or better |
 | `KANTANJI_STREAK_MIN_QUESTIONS` | `5` | Shorter practices count for neither the streak nor the practice chest |
@@ -1515,7 +1518,6 @@ Deliberate for this stage of the project:
   instead. Dropping in MeCab/fugashi would only change `TextAnalyzer.analyze`.
 - The reader rebuilds its dictionary per request. Fine at this size; worth a cache keyed on the
   deck table if the library grows by orders of magnitude.
-- Quiz sessions are held in memory, so an in-progress test is lost when the backend restarts.
   Everything else — accounts, decks, gardens, bamboo — is in Postgres. (Practice no longer uses
   these sessions: it runs on the device.)
 - Passwords use PBKDF2-HMAC-SHA256 at 200k rounds rather than argon2. It is isolated in
@@ -1669,8 +1671,9 @@ distractor, care, practice-payout, streak, tag-filter) is read by `smoke_test.py
 checks, and `check:analyzer` / `check:sync` compare the ports
 against the live backend. `check:sync` earned its place on its first run: it caught the device
 previewing half a point for an empty answer to a one-kana word, which the server scores zero.
-`check:pwa` stops the `frontend` container mid-test, so do not run it against a stack someone
-else is using.
+`check:pwa` reaches the server through a small proxy of its own and closes that to make the server
+go away, so the stack itself keeps running. It takes an address (`npm run check:pwa -- http://host:3000`)
+and needs a built web app: the development server has no service worker.
 
 `smoke_test.py` covers the furigana parser, the ½-point grading rules, JWT signing and every way a
 token can be rejected, deck import/export round-tripping, custom decks, their privacy and their own lessons, the

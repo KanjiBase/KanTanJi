@@ -98,6 +98,8 @@ class Settings(BaseSettings):
     garden_refund_ratio: float = 0.5
     #: Bamboo awarded per point scored in a practice exercise.
     bamboo_per_point: int = 10
+    #: How long a quiz or a test that was started can still be finished.
+    quiz_session_days: int = 7
     #: Right answers in a row multiply what practice pays: ``(in a row,
     #: multiplier)``. As JSON in the environment: ``[[3, 1.5], [6, 2], [10, 3]]``.
     combo_tiers: list[tuple[int, float]] = [(3, 1.5), (6, 2.0), (10, 3.0)]

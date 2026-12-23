@@ -24,6 +24,7 @@ from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.deck_repository import DeckRepository
 from app.repositories.garden_repository import GardenRepository
 from app.repositories.preference_repository import PreferenceRepository
+from app.repositories.quiz_session_repository import QuizSessionRepository
 from app.repositories.sync_repository import SyncRepository
 from app.repositories.user_repository import UserRepository
 from app.services.assessment_service import AssessmentService
@@ -243,10 +244,10 @@ CurriculumServiceDep = Annotated[CurriculumService, Depends(get_curriculum_servi
 
 
 def get_quiz_service(
-    catalog: DeckCatalogDep, garden: GardenServiceDep, settings: SettingsDep
+    catalog: DeckCatalogDep, garden: GardenServiceDep, settings: SettingsDep, session: SessionDep
 ) -> QuizService:
     # The garden is the reward sink: scoring points pays out bamboo.
-    return QuizService(catalog, settings, rewards=garden)
+    return QuizService(catalog, settings, QuizSessionRepository(session), rewards=garden)
 
 
 QuizServiceDep = Annotated[QuizService, Depends(get_quiz_service)]

@@ -28,7 +28,7 @@ from app.services.stats_recorder import classify_question
 
 if TYPE_CHECKING:
     from app.db import models
-    from app.services.quiz_service import QuizSession
+    from app.models.quiz import QuizSession
 
 
 def review_of(session: "QuizSession") -> list[ReviewQuestion]:

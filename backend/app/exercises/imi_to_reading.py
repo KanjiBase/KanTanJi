@@ -34,7 +34,8 @@ from app.exercises.base import (
 from app.exercises.shared import classify_written
 from app.exercises.similarity import meanings_too_close
 from app.models.deck import Deck, VocabItem
-from app.services.answer_matching import AcceptedAnswer, grade_typed
+from app.models.quiz_answer import AcceptedAnswer
+from app.services.answer_matching import grade_typed
 from app.services.kana import contains_kanji, is_typable_word, normalise_reading, optional_forms
 
 if TYPE_CHECKING:
