@@ -1,4 +1,5 @@
 import { CLASSES_KEY, curriculumKey, HOMEWORK_KEY, TESTS_KEY } from '../offline/cache';
+import type { CopyPlan, copyToSave } from '../lib/copyClass';
 import { cached } from '../offline/cached';
 import type {
   AcceptedAnswer,
@@ -59,6 +60,30 @@ export function updateClassroom(id: string, patch: ClassroomPatch): Promise<Clas
     method: 'PATCH',
     body: patch,
   });
+}
+
+/** How a copy's dates move: by whole weeks, by days, to end by a day, or not at all. */
+export type CopyMode = 'weekdays' | 'exact' | 'fit' | 'undated';
+
+/** The dates a copy of the class would have; nothing is made yet. Days are `YYYY-MM-DD`. */
+export function previewCopy(
+  id: string,
+  input: { mode: CopyMode; start: string | null; end: string | null; time_zone: string },
+): Promise<CopyPlan> {
+  return apiRequest<CopyPlan>(`/classrooms/${encodeURIComponent(id)}/copy/preview`, { method: 'POST', body: input });
+}
+
+export type CopyClassInput = ReturnType<typeof copyToSave> & {
+  name: string;
+  description: string;
+  meaning_language: string | null;
+  /** Homework and tests outside any unit wait in one more, of this title. */
+  loose_unit_title: string | null;
+  archive_old: boolean;
+};
+
+export function copyClass(id: string, input: CopyClassInput): Promise<Classroom> {
+  return apiRequest<Classroom>(`/classrooms/${encodeURIComponent(id)}/copy`, { method: 'POST', body: input });
 }
 
 export function deleteClassroom(id: string): Promise<void> {

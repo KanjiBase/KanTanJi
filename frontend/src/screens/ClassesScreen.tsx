@@ -8,6 +8,7 @@ import Button from '../components/Button';
 import Card from '../components/Card';
 import ClassLanguage from '../components/ClassLanguage';
 import ClassDashboard from '../components/classes/ClassDashboard';
+import CopyClassDialog from '../components/classes/CopyClassDialog';
 import ClassSettings from '../components/classes/ClassSettings';
 import CurriculumTab from '../components/classes/CurriculumTab';
 import HomeworkTab from '../components/classes/HomeworkTab';
@@ -96,6 +97,7 @@ export default function ClassesScreen({ tab, all = false }: Props) {
   //-- A failed create or join is reported in its dialog, which stays open.
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [copying, setCopying] = useState<Classroom | null>(null);
 
   /** Create or join a class, and turn to it. */
   const enter = async (action: () => Promise<Classroom>, message: (room: Classroom) => string) => {
@@ -128,6 +130,15 @@ export default function ClassesScreen({ tab, all = false }: Props) {
       () => teaching.joinClassroom(joinCode.trim()),
       (room) => t('classes.joined', { name: room.name }),
     );
+
+  const copied = async (room: Classroom) => {
+    setCopying(null);
+    setNotice(t('classes.created', { name: room.name }));
+    await refresh();
+    setFocus(room.id);
+    setPicked('curriculum');
+    if (all) replace('classes');
+  };
 
   const openDialog = (which: 'create' | 'join') => {
     setNotice(null);
@@ -195,8 +206,17 @@ export default function ClassesScreen({ tab, all = false }: Props) {
           {classrooms?.length === 0 ? (
             <Banner>{teaches ? t('classes.noneTeacher') : t('classes.none')}</Banner>
           ) : null}
-          {focused === null && classrooms?.length ? <ClassDashboard classrooms={classrooms} /> : null}
-          {focused ? <ClassSummary room={focused} teacher={ownsClass} onChanged={refresh} /> : null}
+          {focused === null && classrooms?.length ? (
+            <ClassDashboard classrooms={classrooms} onCopy={setCopying} />
+          ) : null}
+          {focused ? (
+            <ClassSummary
+              room={focused}
+              teacher={ownsClass}
+              onChanged={refresh}
+              onCopy={() => confirmLeave(() => setCopying(focused))}
+            />
+          ) : null}
 
           {/* A student without a class has nothing under these yet; a teacher
               may have tests written for no class. */}
@@ -228,6 +248,15 @@ export default function ClassesScreen({ tab, all = false }: Props) {
           ) : null}
         </>
       )}
+
+      {copying ? (
+        <CopyClassDialog
+          key={copying.id}
+          room={copying}
+          onClose={() => setCopying(null)}
+          onCopied={(room) => void copied(room)}
+        />
+      ) : null}
 
       <Dialog
         visible={dialog === 'create'}
@@ -314,10 +343,12 @@ function ClassSummary({
   room,
   teacher,
   onChanged,
+  onCopy,
 }: {
   room: Classroom;
   teacher: boolean;
   onChanged: () => Promise<void>;
+  onCopy: () => void;
 }) {
   const { palette } = useTheme();
   const { t, language } = useI18n();
@@ -347,7 +378,7 @@ function ClassSummary({
               </Text>
             ) : null}
           </View>
-          <ClassSettings key={room.id} room={room} teacher={teacher} onChanged={onChanged} />
+          <ClassSettings key={room.id} room={room} teacher={teacher} onChanged={onChanged} onCopy={onCopy} />
         </View>
       </Card>
       {/* Students are told plainly what their teacher can see. */}

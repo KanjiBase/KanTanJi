@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Response, status
 
-from app.api.deps import ClassroomServiceDep, CurrentUserDep, SessionDep, TeacherDep
+from app.api.deps import ClassroomServiceDep, CopyClassServiceDep, CurrentUserDep, SessionDep, TeacherDep
 from app.models.classroom import Classroom, ClassroomDetail
 from app.schemas.classroom import (
     ClassroomListResponse,
@@ -12,12 +12,14 @@ from app.schemas.classroom import (
     JoinClassroomRequest,
     UpdateClassroomRequest,
 )
+from app.schemas.copy_class import CopyClassRequest, CopyPlan, CopyPreviewRequest
 from app.services.classroom_service import ClassroomError
+from app.services.copy_class_service import CopyClassError
 
 router = APIRouter(prefix="/classrooms", tags=["classrooms"])
 
 
-def _failed(exc: ClassroomError) -> HTTPException:
+def _failed(exc: ClassroomError | CopyClassError) -> HTTPException:
     # "Not found" and "not yours" deliberately look the same from outside.
     message = str(exc)
     code = (
@@ -66,6 +68,35 @@ async def join_classroom(
     try:
         classroom = await classrooms.join(user, payload.join_code)
     except ClassroomError as exc:
+        raise _failed(exc) from exc
+    await session.commit()
+    return classroom
+
+
+@router.post("/{classroom_id}/copy/preview", response_model=CopyPlan)
+async def preview_class_copy(
+    classroom_id: str, payload: CopyPreviewRequest, copies: CopyClassServiceDep, teacher: TeacherDep
+) -> CopyPlan:
+    """The dates a copy would have. Nothing is written."""
+    try:
+        return await copies.preview(classroom_id, teacher, payload)
+    except CopyClassError as exc:
+        raise _failed(exc) from exc
+
+
+@router.post("/{classroom_id}/copy", response_model=Classroom, status_code=status.HTTP_201_CREATED)
+async def copy_class(
+    classroom_id: str,
+    payload: CopyClassRequest,
+    copies: CopyClassServiceDep,
+    session: SessionDep,
+    teacher: TeacherDep,
+) -> Classroom:
+    """A new class with the same curriculum, homework and tests on the dates
+    given, without its students or their results."""
+    try:
+        classroom = await copies.copy(classroom_id, teacher, payload)
+    except CopyClassError as exc:
         raise _failed(exc) from exc
     await session.commit()
     return classroom

@@ -116,3 +116,50 @@ test('a teacher builds a curriculum, moves it and deletes a unit', async ({ page
     expect(box.x + box.width).toBeLessThanOrEqual(390);
   }
 });
+
+test('a teacher copies a class to a new term on the same weekdays', async ({ page, request }) => {
+  const world = new World(request);
+  const [teacher, student] = [await world.account('teacher'), await world.account('student')];
+  const deck = await world.deck(teacher);
+  const room = await world.room(teacher, 'Spring', [student]);
+  const week = 7 * 86_400;
+  const lessons = [{ kind: 'lessons', deck_id: deck.id, lesson_keys: [deck.keys[0]] }];
+  const first = await world.unit(teacher, room, 'Week 1', lessons, -4 * week);
+  await world.unit(teacher, room, 'Week 2', lessons, -3 * week);
+  await world.homework(teacher, room, deck.id, 'Count', first);
+
+  await openAs(page, teacher, '#/classes');
+  await page.getByRole('button', { name: 'Copy Spring', exact: true }).click();
+  await page.getByLabel('Name of the new class').fill('Autumn');
+  const start = new Date(Date.now() + 30 * 86_400_000);
+  await page.getByLabel('The new class starts on').fill('2027-02-30');
+  await expect(page.getByText('That is not a day we understand.', { exact: false })).toBeVisible();
+  await page.getByLabel('The new class starts on').fill(typed(start).slice(0, 10));
+  await page.getByRole('button', { name: 'Preview dates' }).click();
+
+  // Every new date falls on the weekday of the old one.
+  const lines = page.getByText(/^was .* · now /);
+  await expect(lines).toHaveCount(2);
+  for (const line of await lines.allTextContents()) {
+    const [, was, now] = /^was (\w+) .* · now (\w+) /.exec(line)!;
+    expect(now).toBe(was);
+  }
+  // A date can be changed by hand; one that has passed is pointed out.
+  const second = page.getByLabel('Opens at: Week 2');
+  const planned = await second.inputValue();
+  await second.fill('2020-01-07 09:00');
+  await expect(page.getByText('This is already in the past.')).toBeVisible();
+  await second.fill('whenever');
+  await expect(page.getByRole('button', { name: 'Create', exact: true })).toBeDisabled();
+  await second.fill(planned);
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+
+  await expect(page.getByText('Created Autumn.')).toBeVisible();
+  await expect(page.getByText('0 students')).toBeVisible();
+  await expect(opensLines(page)).toHaveCount(2);
+  await expect(page.getByText('Decks: 1 · Homework: 1')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('🔒 Week 2')).toBeVisible();
+  await page.getByRole('button', { name: 'All classes', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Enter Spring' })).toBeVisible();
+});

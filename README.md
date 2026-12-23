@@ -189,6 +189,21 @@ with the dates of their homework and tests (except those set for other classes t
 that holds homework or tests asks whether to keep them. The rules are in `app/models/curriculum.py`
 and `app/services/curriculum_service.py`.
 
+**Copying a class** makes a new one with the same units, homework, tests and shared decks, for the
+next term. Students, results and the join code never come along, and every homework and test is a new
+one, so changing either class leaves the other alone. The teacher chooses how the dates move, then sees
+every date before anything is made, and can change it:
+
+| Dates | What happens |
+| --- | --- |
+| Match weekdays (default) | Everything moves by whole weeks; the first unit opens on its weekday, on the start day or right after it |
+| Same spacing | Everything moves by the same number of days; the first unit opens on the start day |
+| Fit to start and end | Weeks are spread out or squeezed. Weekdays stay while there is room, the order always does. Homework and tests keep their distance from their unit |
+| No dates | Every unit waits to be scheduled, those outside any unit in one of their own, and deadlines are left out |
+
+The time of day stays the same in the teacher's time zone, also over a change to summer time
+(`app/services/curriculum_dates.py`).
+
 For a teacher:
 - **Writing** either one is a page of its own, opened from the button in the header ("New homework"
   or "New test").
@@ -1223,6 +1238,8 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | POST | `/classrooms/{id}/units/open` | teacher | Open all of them now |
 | POST | `/classrooms/{id}/units/build` | teacher | Add units made from a deck's lessons |
 | POST | `/classrooms/{id}/units/{unit}/move` | teacher | Move it and the later closed ones by some days |
+| POST | `/classrooms/{id}/copy/preview` | teacher | The dates a copy of the class would have (`mode`, `start`, `end`, `time_zone`); nothing is written |
+| POST | `/classrooms/{id}/copy` | teacher | Make the copy, on the dates given |
 | PUT/DELETE | `/classrooms/{id}/decks/{deck}` | teacher | Share / unshare one of your decks |
 | GET/POST | `/tests` | teacher | List or write tests |
 | POST | `/tests/answer-preview` | teacher | For the test editor: the kana form a typed question accepts, any pattern that cannot be used, and what a sample answer would score |

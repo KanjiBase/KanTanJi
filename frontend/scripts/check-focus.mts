@@ -8,6 +8,8 @@
 import { classDecks, focusedClass, pickedLessons, startingDeck, studyOf } from '../src/lib/focus.ts';
 import { legacyPracticeChoice, withDeckChoice, type PracticeChoice } from '../src/lib/preferences.ts';
 import { draftOf, draftProblem, isWaiting, lessonsGone, moved, unitToSave } from '../src/lib/curriculum.ts';
+import { copyToSave, dateIssues, datesOf, type CopyPlan } from '../src/lib/copyClass.ts';
+import { inputWhen, isDay } from '../src/lib/when.ts';
 import { readStored, store, takePulled } from '../src/offline/preferenceStore.ts';
 import { syncTurns, type SyncRequest } from '../src/offline/syncTurns.ts';
 import { memoryStore } from '../src/offline/store/memory.ts';
@@ -128,6 +130,33 @@ same(isWaiting(plans, ['a'], { testId: 't' }), true, 'in a unit without a date')
 same(isWaiting(plans, ['a', 'b'], { testId: 't' }), false, 'but not when another class has it open');
 same(isWaiting(plans, ['a'], { unitId: 'later' }), true, 'or about to go there');
 same([isWaiting(plans, ['a'], {}), isWaiting(plans, [], { testId: 't' }), isWaiting(plans, ['c'], { testId: 't' })], [false, false, false], 'not outside any unit');
+
+console.log('--- copying a class ---');
+same(['2028-02-29', '2027-02-29', '2027-2-1', 'soon', ''].map(isDay), [true, false, false, false, false], 'days of the calendar');
+const ahead = (days: number) => new Date(Date.UTC(2030, 0, 1 + days, 12)).toISOString();
+const planUnit = (id: string, opens_at: string | null, opening: 'now' | 'at' | 'later' = opens_at ? 'at' : 'later') => ({
+  id, title: id, old_opens_at: null, opening, opens_at,
+});
+const planWork = (id: string, unit_id: string | null, fields: Partial<CopyPlan['work'][number]> = {}) => ({
+  kind: 'test' as const, id, title: id, unit_id, old_available_from: null, old_due_at: null,
+  available_from: null, due_at: null, needs_deadline: false, ...fields,
+});
+const copyPlan: CopyPlan = {
+  units: [planUnit('open', null, 'now'), planUnit('one', ahead(1)), planUnit('two', ahead(8))],
+  work: [planWork('t', 'one', { due_at: ahead(3), needs_deadline: true }), planWork('loose', null, { needs_deadline: true, due_at: ahead(4) })],
+};
+const typedDates = datesOf(copyPlan);
+const now = Date.UTC(2029, 11, 1);
+const look = (changes: typeof typedDates, looseWait = false) => dateIssues(copyPlan, { ...typedDates, ...changes }, { looseWait, now });
+same(look({}), {}, 'nothing odd about it');
+same(copyToSave(copyPlan, typedDates).units.map((one) => [one.opening, one.opens_at]), [['now', null], ['at', ahead(1)], ['at', ahead(8)]], 'the dates go back as they came');
+same(copyToSave(copyPlan, { ...typedDates, one: { from: '', due: '' } }).units[1], { id: 'one', opening: 'later', opens_at: null }, 'a cleared date waits for another');
+same(look({ one: { from: inputWhen(ahead(8)), due: '' } }), { one: 'sameDay', two: 'sameDay' }, 'two units on one day');
+same(look({ one: { from: '2020-01-01 09:00', due: '' }, two: { from: 'soon', due: '' } }), { one: 'past', two: 'bad' }, 'in the past, and not a date');
+same(look({ t: { from: '', due: '' } }), { t: 'deadline' }, 'a deadline that is needed');
+same(look({ t: { from: '', due: '' }, one: { from: '', due: '' } }), {}, 'but not while its unit waits');
+same([look({ loose: { from: '', due: '' } }), look({ loose: { from: '', due: '' } }, true)], [{ loose: 'deadline' }, {}], 'nor outside one, when that waits too');
+same(look({ t: { from: inputWhen(ahead(5)), due: inputWhen(ahead(3)) } }), { t: 'order' }, 'closing before it opens');
 
 console.log('--- keeping and handing in ---');
 const local = memoryStore('check');

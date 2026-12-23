@@ -28,6 +28,7 @@ from app.repositories.user_repository import UserRepository
 from app.services.assessment_service import AssessmentService
 from app.services.auth_service import AuthService
 from app.services.classroom_service import ClassroomService
+from app.services.copy_class_service import CopyClassService
 from app.services.curriculum_service import CurriculumService
 from app.services.deck_catalog import DeckCatalog
 from app.services.card_service import CardService
@@ -154,6 +155,16 @@ ChestServiceDep = Annotated[ChestService, Depends(get_chest_service)]
 TextAnalyzerDep = Annotated[TextAnalyzer, Depends(get_text_analyzer)]
 ClassroomServiceDep = Annotated[ClassroomService, Depends(get_classroom_service)]
 AssessmentServiceDep = Annotated[AssessmentService, Depends(get_assessment_service)]
+def get_copy_class_service(
+    session: SessionDep,
+    curricula: CurriculumRepositoryDep,
+    classrooms: ClassroomRepositoryDep,
+    assessments: AssessmentRepositoryDep,
+) -> CopyClassService:
+    return CopyClassService(session, curricula, classrooms, assessments)
+
+
+CopyClassServiceDep = Annotated[CopyClassService, Depends(get_copy_class_service)]
 CurriculumServiceDep = Annotated[CurriculumService, Depends(get_curriculum_service)]
 
 

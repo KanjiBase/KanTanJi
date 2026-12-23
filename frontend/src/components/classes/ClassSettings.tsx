@@ -13,10 +13,15 @@ import ClassLanguage from '../ClassLanguage';
 import ConfirmDialog from '../ConfirmDialog';
 import Dialog from '../Dialog';
 
-type Props = { room: Classroom; teacher: boolean; onChanged: () => Promise<void> };
+type Props = {
+  room: Classroom;
+  teacher: boolean;
+  onChanged: () => Promise<void>;
+  onCopy: () => void;
+};
 
-/** What is rarely done with a class: its language, putting it away, leaving or deleting it. */
-export default function ClassSettings({ room, teacher, onChanged }: Props) {
+/** What is rarely done with a class: its language, copying it, putting it away, leaving or deleting it. */
+export default function ClassSettings({ room, teacher, onChanged, onCopy }: Props) {
   const { t } = useI18n();
   const { isOnline } = useNetwork();
   const [open, setOpen] = useState(false);
@@ -56,6 +61,16 @@ export default function ClassSettings({ room, teacher, onChanged }: Props) {
           />
         ) : null}
         <View style={styles.actions}>
+          {teacher ? (
+            <Button
+              label={t('copy.action')}
+              variant="secondary"
+              onPress={() => {
+                setOpen(false);
+                onCopy();
+              }}
+            />
+          ) : null}
           {teacher ? (
             <Button
               label={room.archived ? t('classes.unarchive') : t('classes.archive')}

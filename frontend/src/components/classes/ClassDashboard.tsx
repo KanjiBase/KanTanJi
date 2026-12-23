@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { useAuth } from '../../context/AuthContext';
 import { useFocus } from '../../context/FocusContext';
+import { useNetwork } from '../../context/NetworkContext';
 import { useResponsive } from '../../hooks/useResponsive';
 import { useI18n } from '../../i18n';
 import { useNavigation } from '../../navigation/NavigationContext';
@@ -16,11 +17,14 @@ import TextField from '../TextField';
 /** With more classes than this, they can be searched. */
 const SEARCH_FROM = 7;
 
+type Props = { classrooms: Classroom[]; onCopy: (room: Classroom) => void };
+
 /** Every class, to enter one. Archived ones come last. */
-export default function ClassDashboard({ classrooms }: { classrooms: Classroom[] }) {
+export default function ClassDashboard({ classrooms, onCopy }: Props) {
   const { t } = useI18n();
   const { isWide } = useResponsive();
   const { user } = useAuth();
+  const { isOnline } = useNetwork();
   const { focused, setFocus } = useFocus();
   const { replace, confirmLeave } = useNavigation();
   const [query, setQuery] = useState('');
@@ -60,12 +64,24 @@ export default function ClassDashboard({ classrooms }: { classrooms: Classroom[]
                 </>
               }
               actions={
-                <Button
-                  size="sm"
-                  label={t('classes.enter')}
-                  accessibilityLabel={t('classes.enterNamed', { name: room.name })}
-                  onPress={() => enter(room)}
-                />
+                <>
+                  <Button
+                    size="sm"
+                    label={t('classes.enter')}
+                    accessibilityLabel={t('classes.enterNamed', { name: room.name })}
+                    onPress={() => enter(room)}
+                  />
+                  {teacher ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      label={t('copy.action')}
+                      accessibilityLabel={t('copy.title', { name: room.name })}
+                      disabled={!isOnline}
+                      onPress={() => onCopy(room)}
+                    />
+                  ) : null}
+                </>
               }
             >
               {room.description ? <TaskCard.Meta>{room.description}</TaskCard.Meta> : null}

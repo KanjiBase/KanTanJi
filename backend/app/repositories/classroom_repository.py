@@ -6,7 +6,7 @@ import secrets
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import Uuid, delete, func, literal, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
@@ -232,6 +232,18 @@ class ClassroomRepository:
         await self._session.execute(
             insert(models.deck_classrooms)
             .values(deck_id=deck_id, classroom_id=classroom_id)
+            .on_conflict_do_nothing()
+        )
+
+    async def copy_shared_decks(self, source_id: uuid.UUID, target_id: uuid.UUID) -> None:
+        """Share with one class every deck shared with another."""
+        links = models.deck_classrooms.c
+        await self._session.execute(
+            insert(models.deck_classrooms)
+            .from_select(
+                ["classroom_id", "deck_id"],
+                select(literal(target_id, Uuid), links.deck_id).where(links.classroom_id == source_id),
+            )
             .on_conflict_do_nothing()
         )
 

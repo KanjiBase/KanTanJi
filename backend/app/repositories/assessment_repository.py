@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import uuid
+from copy import deepcopy
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.db import models
+from app.db.base import Base
 from app.models.classroom import (
     AcceptedAnswer,
     AnswerType,
@@ -26,6 +28,16 @@ from app.models.classroom import (
 from app.repositories.classroom_repository import as_uuid
 from app.repositories.deck_repository import public_id
 from app.services.answer_release import rule_of
+
+
+def _columns_of(row: Base, *, without: tuple[str, ...]) -> dict:
+    """A row's own values, for a new row like it."""
+    skipped = {"id", "created_at", "updated_at", *without}
+    return {
+        attribute.key: deepcopy(getattr(row, attribute.key))
+        for attribute in inspect(type(row)).column_attrs
+        if attribute.key not in skipped
+    }
 
 
 class AssessmentRepository:
@@ -89,6 +101,47 @@ class AssessmentRepository:
         self._session.add(test)
         await self._session.flush()
         return test
+
+    async def copy_test(
+        self,
+        test: models.Test,
+        classrooms: list[models.Classroom],
+        *,
+        available_from: datetime | None,
+        due_at: datetime | None,
+    ) -> models.Test:
+        """A new test with the same questions, set for these classes."""
+        made = models.Test(
+            **_columns_of(test, without=("available_from", "due_at")),
+            available_from=available_from,
+            due_at=due_at,
+            classrooms=list(classrooms),
+            questions=[
+                models.TestQuestion(
+                    **_columns_of(question, without=("test_id",)),
+                    options=[
+                        models.TestOption(**_columns_of(option, without=("question_id",)))
+                        for option in question.options
+                    ],
+                )
+                for question in test.questions
+            ],
+        )
+        self._session.add(made)
+        await self._session.flush()
+        return made
+
+    async def copy_assignment(
+        self,
+        assignment: models.Assignment,
+        classrooms: list[models.Classroom],
+        *,
+        due_at: datetime | None,
+        test_id: uuid.UUID | None,
+    ) -> models.Assignment:
+        """The same homework set anew for these classes, with nothing handed in."""
+        fields = _columns_of(assignment, without=("due_at", "test_id"))
+        return await self.create_assignment(classrooms, **fields, due_at=due_at, test_id=test_id)
 
     async def set_test_classrooms(
         self, test: models.Test, classrooms: list[models.Classroom]
