@@ -39,6 +39,7 @@ from app.exercises.base import Exercise, GeneratorContext, GradeScope
 from app.exercises.items import ItemRef, names, ref_of
 from app.exercises.registry import DEFAULT_MODE, get_exercise
 from app.models.deck import Deck, VocabItem
+from app.models.selection import WordSelection
 from app.models.sync import (
     GardenClear,
     GardenGround,
@@ -260,10 +261,8 @@ class SyncService:
             if any(deck.db_id == other.db_id for other, _ in decks.values()):
                 raise Rejected("This practice listed the same deck twice, so it was not counted.")
             decks[part.deck_id] = deck, GeneratorContext(
-                lesson_keys=part.lesson_keys,
-                max_level=part.max_level,
+                words=part,
                 language=op.meaning_language,
-                labels=part.labels,
                 options=op.options,
             )
 
@@ -309,15 +308,12 @@ class SyncService:
         deck = scope.deck
         if assignment.deck_id != deck.db_id or (assignment.mode or DEFAULT_MODE) != exercise.key:
             raise Rejected("This homework has changed since it was done, so it was not filed.")
-        # The lessons and level the teacher set, not a friendlier choice of the
-        # student's. Compared as sets: the order the device lists them in is
-        # not part of the homework.
-        if set(assignment.lesson_keys or []) != set(part.lesson_keys or []) or (
-            assignment.max_level != part.max_level
-        ):
-            raise Rejected("This attempt practised different lessons than the homework set.")
-        if set(assignment.labels or []) != set(part.labels or []):
-            raise Rejected("This attempt practised different tags than the homework set.")
+        # The words the teacher set, not a friendlier choice of the student's.
+        chosen = WordSelection(
+            lesson_keys=assignment.lesson_keys, max_level=assignment.max_level, labels=assignment.labels
+        )
+        if not chosen.same_as(part):
+            raise Rejected("This attempt practised other words than the homework set.")
         # How many words there are to ask depends on the language, so only one the
         # teacher allows counts: a sparsely translated one would be a short paper.
         # Homework from before there was a choice allows any its deck has.

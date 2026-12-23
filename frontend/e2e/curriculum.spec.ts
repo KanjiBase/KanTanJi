@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { World, enter, expectLessons, openAs, tab } from './world';
+import { World, enter, expectLessons, lessons, openAs, tab } from './world';
 
 /** `YYYY-MM-DD HH:MM` on this machine's clock, as the forms take it. */
 function typed(when: Date): string {
@@ -16,20 +16,19 @@ test('a unit opens by itself on a page left open, and Practise moves on with it'
   const [teacher, student] = [await world.account('teacher'), await world.account('student')];
   const deck = await world.deck(teacher);
   const room = await world.room(teacher, 'The class', [student]);
-  const lessons = (...keys: string[]) => ({ kind: 'lessons', deck_id: deck.id, lesson_keys: keys });
-  await world.unit(teacher, room, 'Week 1', [lessons(deck.keys[0], deck.keys[1])], -60);
-  const second = await world.unit(teacher, room, 'Week 2', [lessons(deck.keys[2])], 25);
+  await world.unit(teacher, room, 'Week 1', [lessons(deck.id, deck.keys.slice(0, 2))], -60);
+  const second = await world.unit(teacher, room, 'Week 2', [lessons(deck.id, [deck.keys[2]])], 25);
   await world.homework(teacher, room, deck.id, 'Count in week two', second);
-  await world.unit(teacher, room, 'Week 3', [{ kind: 'note', text: 'Bring a brush' }], null);
+  await world.unit(teacher, room, 'Week 3', [{ kind: 'note', settings: { text: 'Bring a brush' } }], null);
 
   await openAs(page, student, '#/classes');
   await enter(page, 'The class');
   await expect(page.getByText('Now', { exact: true })).toHaveCount(1);
   await expect(page.getByText('Lesson 1, Lesson 2', { exact: true })).toBeVisible();
   // Closed: a title and when, nothing of what is in it.
-  await expect(page.getByText('🔒 Week 2')).toBeVisible();
+  await expect(page.getByText('Week 2', { exact: true })).toBeVisible();
   await expect(opensLines(page)).toHaveCount(1);
-  await expect(page.getByText('🔒 Week 3')).toBeVisible();
+  await expect(page.getByText('Week 3', { exact: true })).toBeVisible();
   await expect(page.getByText('Date not set yet')).toBeVisible();
   await expect(page.getByText('Count in week two')).toBeHidden();
 
@@ -46,8 +45,8 @@ test('a student practises and starts homework from the unit', async ({ page, req
   const deck = await world.deck(teacher);
   const room = await world.room(teacher, 'The class', [student]);
   const unit = await world.unit(teacher, room, 'Week 1', [
-    { kind: 'lessons', deck_id: deck.id, lesson_keys: [deck.keys[0], deck.keys[1]] },
-    { kind: 'note', title: 'Textbook', text: 'Page 24', url: 'https://example.org/24' },
+    lessons(deck.id, deck.keys.slice(0, 2)),
+    { kind: 'note', title: 'Textbook', settings: { text: 'Page 24', url: 'https://example.org/24' } },
   ]);
   await world.homework(teacher, room, deck.id, 'In the unit', unit);
   await world.homework(teacher, room, deck.id, 'Outside of it');
@@ -57,6 +56,8 @@ test('a student practises and starts homework from the unit', async ({ page, req
   await expect(page.getByText('Page 24')).toBeVisible();
   await expect(page.getByRole('link', { name: 'https://example.org/24' })).toBeVisible();
   await expect(page.getByText('Also to do')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Open: In the unit' }).click();
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(2);
   await page.getByRole('button', { name: /^Practise: / }).click();
   await expect(page).toHaveURL(/#\/quiz/);
@@ -71,8 +72,8 @@ test('a teacher builds a curriculum, moves it and deletes a unit', async ({ page
 
   await openAs(page, teacher, '#/classes');
   await enter(page, 'The class');
-  await page.getByRole('button', { name: 'Build from a course' }).click();
-  await page.getByRole('button', { name: 'Course or deck' }).click();
+  await page.getByRole('button', { name: 'Plan from an ordering' }).click();
+  await page.getByRole('button', { name: 'Ordering', exact: true }).click();
   await page.getByRole('radio', { name: /Numbers to study/ }).click();
   await page.getByLabel('Lessons in a unit').fill('2');
   await page.getByLabel('The first opens at').fill('soon');
@@ -84,6 +85,7 @@ test('a teacher builds a curriculum, moves it and deletes a unit', async ({ page
   await expect(opensLines(page)).toHaveCount(3);
 
   const before = await opensLines(page).allTextContents();
+  await page.getByRole('button', { name: 'Actions: Lesson 3 – Lesson 4' }).click();
   await page.getByRole('button', { name: 'Move Lesson 3 – Lesson 4 and the later units a week later' }).click();
   await expect(opensLines(page).nth(1)).not.toHaveText(before[1]);
   const after = await opensLines(page).allTextContents();
@@ -91,7 +93,10 @@ test('a teacher builds a curriculum, moves it and deletes a unit', async ({ page
   expect(after.map((line) => line.slice(0, 9))).toEqual(before.map((line) => line.slice(0, 9)));
 
   // New homework from a unit goes into it.
-  await page.getByRole('button', { name: 'New homework: Lesson 5' }).click();
+  await page.getByRole('button', { name: 'Show: Lesson 5' }).click();
+  await page.getByRole('button', { name: 'Add step: Lesson 5' }).click();
+  await page.getByRole('button', { name: 'Homework', exact: true }).click();
+  await page.getByRole('button', { name: 'New homework', exact: true }).click();
   await expect(page.getByText('Goes into the unit “Lesson 5”', { exact: false })).toBeVisible();
   await page.goto('/#/classes');
 
@@ -99,17 +104,17 @@ test('a teacher builds a curriculum, moves it and deletes a unit', async ({ page
   const unit = await world.unit(teacher, room, 'Last one', [], null);
   await world.homework(teacher, room, deck.id, 'Count along', unit);
   await page.reload();
-  await expect(page.getByText('Homework: 1', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Actions: Last one' }).click();
   await page.getByRole('button', { name: 'Delete: Last one' }).click();
   await page.getByRole('button', { name: 'Keep homework and tests' }).click();
-  await expect(page.getByText('🔒 Last one')).toBeHidden();
+  await expect(page.getByText('Last one', { exact: true })).toBeHidden();
   await tab(page, 'Work').click();
   await expect(page.getByText('Count along')).toBeVisible();
 
   // On a phone nothing runs off the screen.
   await tab(page, 'Plan').click();
   await page.setViewportSize({ width: 390, height: 800 });
-  await expect(page.getByRole('button', { name: 'Delete: Lesson 5' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Actions: Lesson 5' })).toBeVisible();
   for (const button of await page.getByRole('button', { name: /Lesson/ }).all()) {
     const box = (await button.boundingBox())!;
     expect(box.x + box.width).toBeLessThanOrEqual(390);
@@ -122,9 +127,9 @@ test('a teacher copies a class to a new term on the same weekdays', async ({ pag
   const deck = await world.deck(teacher);
   const room = await world.room(teacher, 'Spring', [student]);
   const week = 7 * 86_400;
-  const lessons = [{ kind: 'lessons', deck_id: deck.id, lesson_keys: [deck.keys[0]] }];
-  const first = await world.unit(teacher, room, 'Week 1', lessons, -4 * week);
-  await world.unit(teacher, room, 'Week 2', lessons, -3 * week);
+  const items = [lessons(deck.id, [deck.keys[0]])];
+  const first = await world.unit(teacher, room, 'Week 1', items, -4 * week);
+  await world.unit(teacher, room, 'Week 2', items, -3 * week);
   await world.homework(teacher, room, deck.id, 'Count', first);
 
   await openAs(page, teacher, '#/classes');
@@ -156,9 +161,10 @@ test('a teacher copies a class to a new term on the same weekdays', async ({ pag
   await expect(page.getByText('Created Autumn.')).toBeVisible();
   await expect(page.getByText('Students: 0')).toBeVisible();
   await expect(opensLines(page)).toHaveCount(2);
-  await expect(page.getByText('Decks: 1 · Homework: 1')).toBeVisible();
+  await page.getByRole('button', { name: 'Show: Week 1' }).click();
+  await expect(page.getByRole('button', { name: 'Edit: Count' })).toBeVisible();
   await page.reload();
-  await expect(page.getByText('🔒 Week 2')).toBeVisible();
+  await expect(page.getByText('Week 2', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'All classes', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Enter Spring' })).toBeVisible();
 });
@@ -168,7 +174,7 @@ test('what is done shows to the student, and to the teacher who has finished', a
   const [teacher, student] = [await world.account('teacher'), await world.account('student')];
   const deck = await world.deck(teacher);
   const room = await world.room(teacher, 'The class', [student]);
-  await world.unit(teacher, room, 'Week 1', [{ kind: 'lessons', deck_id: deck.id, lesson_keys: deck.keys }]);
+  await world.unit(teacher, room, 'Week 1', [lessons(deck.id, deck.keys)]);
 
   await openAs(page, student, '#/classes');
   await enter(page, 'The class');

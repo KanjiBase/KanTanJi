@@ -28,6 +28,7 @@ import { useNavigation } from '../navigation/NavigationContext';
 import { kanjibaseWordUrl } from '../lib/kanjibase';
 import { formatScore } from '../lib/score';
 import { earnsPracticeChest } from '../offline/garden';
+import type { WordChoice } from '../offline/generators';
 import { multiplierFor, payoutRules } from '../offline/payout';
 import { radius, spacing, useTheme } from '../theme';
 
@@ -47,6 +48,8 @@ type Props = {
   lessonKeys?: string[];
   maxLevel?: number;
   labels?: string[];
+  /** Which words besides, as a step of a class chooses them. */
+  words?: WordChoice;
   /** The exercise's switches that are on. */
   options?: ExerciseOptions;
   /** The language meanings are shown in (missing = the one chosen in Settings). */
@@ -62,6 +65,7 @@ export default function QuizScreen({
   lessonKeys,
   maxLevel,
   labels,
+  words,
   options,
   meaningLanguage,
 }: Props) {
@@ -94,6 +98,7 @@ export default function QuizScreen({
     lessonKeys,
     maxLevel,
     labels,
+    words,
     options,
     meaningLanguage,
   });

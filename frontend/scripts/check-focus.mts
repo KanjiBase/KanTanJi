@@ -5,15 +5,19 @@
  *   npm run check:focus        # no server needed
  */
 
-import { classDecks, focusedClass, pickedLessons, startingDeck, studyOf } from '../src/lib/focus.ts';
+import { classDecks, focusedClass, pickedCharacters, pickedLessons, startingDeck, studyOf } from '../src/lib/focus.ts';
 import { legacyPracticeChoice, withDeckChoice, type PracticeChoice } from '../src/lib/preferences.ts';
-import { draftOf, draftProblem, isWaiting, lessonsGone, moved, partsDone, unitToSave } from '../src/lib/curriculum.ts';
+import { between, characterAt, parseCharacters, spanOf } from '../src/lib/characters.ts';
+import {
+  earlier, isWaiting, lessonsGone, moved, nextUnit, partsDone, stepDraft, stepInput, stepProblem, unitDraft, unitProblem, upgraded,
+} from '../src/lib/curriculum.ts';
+import { getKind } from '../src/steps/registry.ts';
 import { copyToSave, dateIssues, datesOf, type CopyPlan } from '../src/lib/copyClass.ts';
 import { inputWhen, isDay } from '../src/lib/when.ts';
 import { readStored, store, takePulled } from '../src/offline/preferenceStore.ts';
 import { syncTurns, type SyncRequest } from '../src/offline/syncTurns.ts';
 import { memoryStore } from '../src/offline/store/memory.ts';
-import type { ClassUnit, Classroom, DeckMeta, UnitItem } from '../src/types/index.ts';
+import type { ClassUnit, Classroom, DeckMeta, Step } from '../src/types/index.ts';
 
 let failures = 0;
 function check(ok: boolean, label: string): void {
@@ -80,46 +84,96 @@ same(classDecks(decks, under).map((d) => d.id), ['two', 'one', 'shared'], 'the d
 same(studyOf(under, 'two')?.lesson_keys, ['3'], 'starting on that unit’s lessons');
 same(studyOf(under, 'one')?.lesson_keys, ['1', '2'], 'and in another deck on all it has opened');
 
-console.log('--- editing a unit ---');
-const item = (fields: Partial<UnitItem>): UnitItem => ({
-  id: 'i', kind: 'note', title: '', deck_id: null, lesson_keys: null, available: true,
-  assignment_id: null, test_id: null, due_at: null, text: '', url: null, ...fields,
+const byKanji = (characters: string[], keys: string[] | null = null) => ({ ...study('d', keys), characters });
+const lessonsOf = [{ key: '1', name: '1', kanji: ['山', '川'] }, { key: '2', name: '2', kanji: ['空'] }];
+same(pickedCharacters(byKanji(['空']), null, lessonsOf), ['空'], 'covered by kanji: those');
+same(pickedCharacters(byKanji(['花'], ['1']), null, lessonsOf), ['山', '川', '花'], 'and those of the lessons besides');
+same(pickedLessons(byKanji(['花'], ['1']), null, known), { lessons: [], gone: false }, 'then no lesson is singled out');
+const mine = { lessons: ['2'], class_lessons: ['花'], at: 1 };
+same(pickedCharacters(byKanji(['花']), mine, lessonsOf), [], 'their own lessons instead');
+same(pickedLessons(byKanji(['花']), mine, known).lessons, ['2'], 'stay picked');
+same(pickedCharacters(byKanji(['空']), mine, lessonsOf), ['空'], 'until the class goes on to other kanji');
+
+console.log('--- choosing kanji ---');
+const order = [...'一二三四五六七八九十'];
+const typed = (text: string) => parseCharacters(text, order);
+same(typed('1-3').characters.join(''), '一二三', 'by their numbers');
+same(typed('四 – 六, 10').characters.join(''), '四五六十', 'from one to another, and one more');
+same(typed('九一').characters.join(''), '一九', 'typed, put in order');
+same(typed('山 2 99 5-2'), { characters: ['二'], unknown: ['山', '99', '5-2'] }, 'and what is not among them');
+same([characterAt('10', order), characterAt('三', order), characterAt('11', order), characterAt('x', order)], ['十', '三', null, null], 'one end of a range');
+same(between(order, null, '三').join(''), '一二三', 'an end left out is the first or the last');
+same([between(order, '三', '一'), between(order, '山', null)], [[], []], 'nothing backwards, nor from what is not there');
+same([spanOf([...'三一二']), spanOf([...'六五四三二一'], order), spanOf([...'一二三四五七'], order)], ['三一二', '一 – 六 (6)', '一二三四五 +1'], 'as one short line');
+
+console.log('--- editing the plan ---');
+const item = (fields: Partial<Step>): Step => ({
+  id: 'i', kind: 'note', title: '', settings: {}, is_open: true, opens_at: null, deck_id: null, deck_title: '',
+  available: true, assignment_id: null, test_id: null, due_at: null, ...fields,
 });
 const unit = (id: string, fields: Partial<ClassUnit> = {}): ClassUnit => ({
   id, title: id, opening: 'now', opens_at: null, is_open: true, is_current: false, items: [], ...fields,
 });
-const draft = draftOf(
-  unit('Week 1', {
-    items: [
-      item({ kind: 'lessons', deck_id: 'a', lesson_keys: ['1', '9'] }),
-      item({ kind: 'lessons', deck_id: 'b' }),
-      item({ kind: 'homework', assignment_id: 'h', title: 'Reading' }),
-      item({ title: ' Book ', url: 'example.org/24' }),
-    ],
-  }),
-);
+const sent = (step: Step) => stepInput(getKind(step.kind)!, stepDraft(step));
+const wrong = (step: Step) => stepProblem(getKind(step.kind)!, stepDraft(step));
+const always = { opens_at: null, after: [] };
 same(moved(['a', 'b', 'c'], 1, -1), ['b', 'a', 'c'], 'one moves up');
 same(moved(['a', 'b', 'c'], 2, 1), ['a', 'b', 'c'], 'the last cannot move down');
 same(
-  unitToSave(draft, { a: known }).items,
-  [
-    { kind: 'lessons', deck_id: 'a', lesson_keys: ['1'] },
-    { kind: 'lessons', deck_id: 'b', lesson_keys: null },
-    { kind: 'homework', assignment_id: 'h' },
-    { kind: 'note', title: 'Book', text: '', url: 'https://example.org/24' },
-  ],
-  'a lesson the deck lost is not sent, the whole deck is null, and a link gets its https',
+  sent(item({ kind: 'exercise', deck_id: 'a', settings: { characters: ['山'], lesson_keys: [], labels: null, mode: 'tango_to_imi', options: {} } })),
+  { title: '', deck_id: 'a', settings: { characters: ['山'], mode: 'tango_to_imi' }, kind: 'exercise', ...always },
+  'an exercise is sent with only what was chosen',
 );
-const lessonsSent = (keys: string[]) => unitToSave({ ...draft, items: [{ ...draft.items[0], lesson_keys: keys }] }, {}).items[0].lesson_keys;
-same(lessonsSent(['1', '9']), ['1', '9'], 'an unread deck keeps what it had');
+same(
+  sent(item({ title: ' Book ', settings: { url: 'example.org/24' } })),
+  { title: 'Book', settings: { url: 'https://example.org/24' }, kind: 'note', ...always },
+  'a link gets its https',
+);
+same(sent(item({ kind: 'homework', assignment_id: 'h', title: 'Reading' })), { assignment_id: 'h', kind: 'homework', ...always }, 'homework by what it refers to');
+same(
+  sent(item({ title: 'x', after: [{ unit_id: null, step_id: 's', handed_in: true, title: 'S', kind: 'homework', met: null }] })).after,
+  [{ unit_id: null, step_id: 's', handed_in: true }],
+  'with what it waits for',
+);
+same(
+  [wrong(item({})), wrong(item({ settings: { url: 'javascript:alert(1)' } })), wrong(item({ kind: 'exercise' })), wrong(item({ kind: 'test' })), wrong(item({ title: 'x' }))],
+  ['curriculum.needNote', 'curriculum.badLink', 'steps.needDeck', 'steps.needWork', null],
+  'what is missing is said',
+);
 same([lessonsGone(['9'], known), lessonsGone([], known), lessonsGone(['9'], null)], [true, false, false], 'lessons all gone are not the whole deck, and not judged before the deck is read');
-const problem = (fields: Partial<typeof draft>) => draftProblem({ ...draft, ...fields }, { a: known });
-same(problem({}), null, 'nothing wrong with it');
-same(problem({ title: ' ' }), 'title', 'it needs a title');
-same([problem({ opening: 'at' }), problem({ opening: 'at', opens_at: 'soon' })], ['when', 'when'], 'and a date when it opens at one');
-same(problem({ items: draftOf(unit('x', { items: [item({})] })).items }), 'note', 'a note says something');
-same(problem({ items: draftOf(unit('x', { items: [item({ url: 'javascript:alert(1)' })] })).items }), 'link', 'a link goes to the web');
-same(problem({ items: draftOf(unit('x', { items: [item({ kind: 'lessons', deck_id: 'a', lesson_keys: ['9'] })] })).items }), 'lessons', 'lessons all gone are settled first');
+const unitWrong = (fields: Partial<ReturnType<typeof unitDraft>>) => unitProblem({ ...unitDraft(unit('Week 1')), ...fields });
+same(
+  [unitWrong({}), unitWrong({ title: ' ' }), unitWrong({ opening: 'at' }), unitWrong({ opening: 'at', opens_at: 'soon' })],
+  [null, 'curriculum.needTitle', 'curriculum.needDate', 'curriculum.needDate'],
+  'a unit needs a title, and a date when it opens at one',
+);
+const three = [unit('a', { items: [item({ id: 'a1' })] }), unit('b', { items: [item({ id: 'b1' }), item({ id: 'b2' })] }), unit('c')];
+const ids = (units: ClassUnit[]) => units.map((one) => [one.id, ...one.items.map((step) => step.id)].join(' '));
+same(ids(earlier(three, 'b')), ['a a1'], 'a unit waits for those before it');
+same(ids(earlier(three, 'b', 'b2')), ['a a1', 'b b1'], 'a step also for those before it in its unit');
+same([ids(earlier(three, null)).length, ids(earlier(three, 'b', null))[1]], [3, 'b b1 b2'], 'and a new one for all there is');
+
+console.log('--- the next unit ---');
+const following = room('f', { ordering: { deck_id: 'd', title: 'D' } });
+const day = (n: number) => new Date(Date.UTC(2030, 0, n)).toISOString();
+const planned = (id: string, n: number) =>
+  unit(id, {
+    opening: 'at', opens_at: day(n), characters: ['一', '二', '三'],
+    items: [item({ kind: 'exercise', deck_id: 'd', settings: { characters: ['一'], mode: 'tango_to_reading', readable_to: '三' } })],
+  });
+const next = nextUnit(following, [planned('a', 1), planned('b', 4)], ['四', '五'])!;
+same(
+  [next.pace, next.size, next.first_at, next.exercises, next.readable, next.characters, next.limit],
+  ['characters', 3, day(7), ['tango_to_reading'], true, ['四', '五'], 1],
+  'as many kanji, as far apart and with the same exercises as the last',
+);
+same(nextUnit(following, [], ['四'])!.opening, 'later', 'without a date where there are none');
+same([nextUnit(following, [], []), nextUnit(room('x'), [], ['四'])], [null, null], 'none with nothing left, or no ordering');
+
+console.log('--- a plan kept by an older version ---');
+const old1 = { id: 'o', kind: 'lessons', title: 'Course', deck_id: 'd', lesson_keys: ['1'], available: true, text: '', url: null };
+const [read] = upgraded({ classroom_id: 'a', next_opening_at: null, units: [unit('u', { items: [old1 as unknown as Step] })] }).units[0].items;
+same([read.kind, read.title, read.deck_title, read.settings.lesson_keys, read.is_open], ['exercise', '', 'Course', ['1'], true], 'its lessons are an exercise');
 
 console.log('--- work nobody can start yet ---');
 const plans = [

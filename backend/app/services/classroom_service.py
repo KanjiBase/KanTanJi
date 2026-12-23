@@ -12,6 +12,7 @@ from app.models.classroom import Classroom, ClassroomDetail
 from app.models.user import User
 from app.repositories.classroom_repository import ClassroomRepository, as_uuid, generate_join_code
 from app.repositories.deck_repository import DeckRepository
+from app.services.unit_access import UnitAccess
 
 logger = logging.getLogger(__name__)
 
@@ -28,10 +29,12 @@ class ClassroomService:
         session: AsyncSession,
         classrooms: ClassroomRepository,
         decks: DeckRepository,
+        access: UnitAccess,
     ) -> None:
         self._session = session
         self._classrooms = classrooms
         self._decks = decks
+        self._access = access
 
     # -- access ----------------------------------------------------------
     async def _owned(self, classroom_id: str, teacher: User) -> models.Classroom:
@@ -54,8 +57,9 @@ class ClassroomService:
             return classroom, False
         raise ClassroomError("Class was not found.")
 
-    async def _one(self, classroom: models.Classroom, *, include_code: bool) -> Classroom:
-        [result] = await self._classrooms.to_domain([classroom], include_code=include_code)
+    async def _one(self, classroom: models.Classroom) -> Classroom:
+        """As its teacher sees it."""
+        [result] = await self._classrooms.to_domain([classroom], include_code=True)
         return result
 
     # -- reading ---------------------------------------------------------
@@ -70,12 +74,18 @@ class ClassroomService:
         joined = await self._classrooms.for_student(user_id)
         return [
             *await self._classrooms.to_domain(taught, include_code=True),
-            *await self._classrooms.to_domain(joined, include_code=False),
+            *await self._classrooms.to_domain(
+                joined, include_code=False, access=await self._access.of([room.id for room in joined], user)
+            ),
         ]
+
+    async def one(self, classroom_id: str, teacher: User) -> Classroom:
+        return await self._one(await self._owned(classroom_id, teacher))
 
     async def detail(self, classroom_id: str, user: User) -> ClassroomDetail:
         classroom, is_teacher = await self._visible(classroom_id, user)
-        return await self._classrooms.to_detail(classroom, for_teacher=is_teacher)
+        access = None if is_teacher else await self._access.of([classroom.id], user)
+        return await self._classrooms.to_detail(classroom, for_teacher=is_teacher, access=access)
 
     # -- teacher actions -------------------------------------------------
     async def create(
@@ -91,7 +101,7 @@ class ClassroomService:
             meaning_language=meaning_language,
         )
         classroom.teacher = await self._session.get(models.User, teacher_id)
-        return await self._one(classroom, include_code=True)
+        return await self._one(classroom)
 
     async def update(
         self,
@@ -118,7 +128,7 @@ class ClassroomService:
             classroom.join_code = generate_join_code()
         await self._session.flush()
 
-        return await self._one(classroom, include_code=True)
+        return await self._one(classroom)
 
     async def delete(self, classroom_id: str, teacher: User) -> None:
         await self._classrooms.delete(await self._owned(classroom_id, teacher))
@@ -145,7 +155,10 @@ class ClassroomService:
         if not await self._classrooms.add_member(classroom, student_id):
             raise ClassroomError("You are already in this class.")
 
-        return await self._one(classroom, include_code=False)
+        [result] = await self._classrooms.to_domain(
+            [classroom], include_code=False, access=await self._access.of([classroom.id], student)
+        )
+        return result
 
     async def leave(self, classroom_id: str, student: User) -> None:
         parsed_class = as_uuid(classroom_id)

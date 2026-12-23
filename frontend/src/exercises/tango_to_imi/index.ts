@@ -1,5 +1,5 @@
 import { meaningOf } from '../../lib/meaning';
-import { choiceQuestions, deckVocab, promptFor, sample } from '../../offline/generators';
+import { choiceQuestions, deckVocab, promptFor, pick } from '../../offline/generators';
 import type { VocabItem } from '../../types';
 import type { Exercise } from '../base';
 import { gradeChoice } from '../shared/grading';
@@ -24,7 +24,7 @@ export const tangoToImi = {
     const meaning = (item: VocabItem) => meaningOf(item, pool.language);
     return choiceQuestions({
       deck,
-      prompts: sample(words, questionCount),
+      prompts: pick(words, questionCount, pool.first),
       words,
       choiceCount,
       meaning,

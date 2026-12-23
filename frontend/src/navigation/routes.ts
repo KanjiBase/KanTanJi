@@ -1,3 +1,4 @@
+import type { WordChoice } from '../offline/generators';
 import type { ComponentType } from 'react';
 
 import type { ExerciseOptions } from '../exercises/base';
@@ -45,6 +46,8 @@ export type RouteParamList = {
         maxLevel?: number;
         /** Only words with one of these tags (missing = any word). */
         labels?: string[];
+        /** Which words besides, as a step of a class chooses them. */
+        words?: WordChoice;
         /** The exercise's switches that are on. */
         options?: ExerciseOptions;
         /** The language meanings are shown in (missing = the one chosen in Settings). */

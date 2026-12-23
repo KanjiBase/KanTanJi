@@ -11,6 +11,7 @@ import type { ExerciseOptions } from '../exercises/base';
 import { DEFAULT_MODE } from '../exercises/registry';
 import { useI18n } from '../i18n';
 import { cachedDeckList, getOfflineDeck } from '../offline/cache';
+import type { WordChoice } from '../offline/generators';
 import { enqueue } from '../offline/outbox';
 import { payoutRules, settle } from '../offline/payout';
 import {
@@ -52,6 +53,8 @@ export type UseQuizSessionOptions = {
   maxLevel?: number;
   /** Only words with one of these tags (missing = any word). */
   labels?: string[];
+  /** Which words besides, as a step of a class chooses them. */
+  words?: WordChoice;
   /** The exercise's switches that are on. */
   options?: ExerciseOptions;
   /** The language meanings are shown in (missing = the one chosen in Settings). */
@@ -106,6 +109,7 @@ export function useQuizSession({
   lessonKeys,
   maxLevel,
   labels,
+  words,
   options,
   meaningLanguage: sessionLanguage,
 }: UseQuizSessionOptions) {
@@ -119,6 +123,7 @@ export function useQuizSession({
   const lessonKey = lessonKeys && lessonKeys.length > 0 ? [...lessonKeys].sort().join('|') : '';
   //-- The same for the tags. A tab cannot appear in a tag (they are trimmed).
   const labelKey = labels && labels.length > 0 ? [...labels].sort().join('\t') : '';
+  const wordKey = JSON.stringify(words ?? {});
   //-- And for the exercise's switches: those that are on.
   const optionKey = Object.keys(options ?? {}).filter((key) => options?.[key]).sort().join('|');
   //-- Read when a session is built, so what an answer pays cannot change
@@ -192,6 +197,7 @@ export function useQuizSession({
           lessonKeys: lessonKey ? lessonKey.split('|') : null,
           maxLevel: maxLevel ?? null,
           labels: labelKey ? labelKey.split('\t') : null,
+          ...(JSON.parse(wordKey) as WordChoice),
           language: meaningLanguage,
           options: Object.fromEntries(optionKey.split('|').filter(Boolean).map((key) => [key, true])),
         });
@@ -220,6 +226,7 @@ export function useQuizSession({
     lessonKey,
     maxLevel,
     labelKey,
+    wordKey,
     optionKey,
     meaningLanguage,
     attempt,

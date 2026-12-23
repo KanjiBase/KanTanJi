@@ -41,6 +41,7 @@ from app.exercises.base import FULL_CREDIT, PARTIAL_CREDIT, GeneratorContext, Gr
 from app.exercises.registry import get_exercise
 from app.services.garden_service import GardenService
 from app.models.deck import KanjiEntry, RubySegment, VocabItem
+from app.models.selection import WordSelection
 from app.exercises import similarity
 from app.exercises.imi_to_reading import ImiToReading
 from app.exercises.imi_to_tango import ImiToTango
@@ -235,7 +236,7 @@ for number, case in enumerate(TAG_FIXTURES["cases"]):
         segments=[], imi="x", labels=case["word"],
     )
     deck = DomainDeck(id="tags", db_id=uuid.uuid4(), title="tags", entries=[KanjiEntry(kanji="", kana=True, vocab=[word])])
-    got = len(deck.vocab_in(labels=case["chosen"] or None)) == 1
+    got = len(deck.vocab_in(WordSelection(labels=case["chosen"]))) == 1
     assert got == case["in"], (case, got)
 print(f"{len(TAG_FIXTURES['groups'])} groups and {len(TAG_FIXTURES['cases'])} choices agree")
 

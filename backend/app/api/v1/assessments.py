@@ -20,6 +20,7 @@ from app.models.classroom import (
     TestForStudent,
     TestForTeacher,
 )
+from app.models.selection import WordSelection
 from app.schemas.classroom import (
     AnswerPreviewRequest,
     AnswerPreviewResponse,
@@ -402,9 +403,11 @@ async def start_attempt(
                 owner_id=user.id,
                 assignment_id=str(assignment.id),
                 # The part of the deck the teacher set, as for an attempt that syncs.
-                lesson_keys=assignment.lesson_keys,
-                max_level=assignment.max_level,
-                labels=assignment.labels,
+                words=WordSelection(
+                    lesson_keys=assignment.lesson_keys,
+                    max_level=assignment.max_level,
+                    labels=assignment.labels,
+                ),
                 language=assignment.meaning_languages[0] if assignment.meaning_languages else None,
             )
     except (AssessmentError, QuizError) as exc:

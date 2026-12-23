@@ -7,6 +7,7 @@ import type {
   AssignmentKind,
   AttemptRecord,
   Classroom,
+  Condition,
   ClassroomDetail,
   Curriculum,
   MyResults,
@@ -15,7 +16,7 @@ import type {
   Test,
   TestForStudent,
   TestForTeacher,
-  UnitItem,
+  StepSettings,
   UnitOpening,
 } from '../types';
 import { apiRequest } from './client';
@@ -33,11 +34,18 @@ export function fetchClassroom(id: string, signal?: AbortSignal): Promise<Classr
   return apiRequest<ClassroomDetail>(`/classrooms/${encodeURIComponent(id)}`, { signal });
 }
 
-export function createClassroom(name: string, description: string, meaningLanguage: string): Promise<Classroom> {
-  return apiRequest<Classroom>('/classrooms', {
-    method: 'POST',
-    body: { name, description, meaning_language: meaningLanguage },
-  });
+export type NewClassroom = {
+  name: string;
+  description: string;
+  meaning_language: string;
+  /** Whose order of kanji it follows. */
+  ordering?: OrderingInput | null;
+  /** The units to start with. */
+  plan?: PlanRequest | null;
+};
+
+export function createClassroom(input: NewClassroom): Promise<Classroom> {
+  return apiRequest<Classroom>('/classrooms', { method: 'POST', body: input });
 }
 
 export function joinClassroom(joinCode: string): Promise<Classroom> {
@@ -48,6 +56,8 @@ export function joinClassroom(joinCode: string): Promise<Classroom> {
 }
 
 export type ClassroomPatch = {
+  /** Replaces the whole of it. */
+  ordering?: OrderingInput;
   name?: string;
   description?: string;
   archived?: boolean;
@@ -123,33 +133,69 @@ export function fetchCurriculum(classroomId: string, signal?: AbortSignal): Prom
   );
 }
 
-export type UnitItemInput = { kind: UnitItem['kind'] } & Partial<
-  Pick<UnitItem, 'deck_id' | 'lesson_keys' | 'assignment_id' | 'test_id' | 'title' | 'text' | 'url'>
->;
+export type ConditionInput = Pick<Condition, 'unit_id' | 'step_id' | 'handed_in'>;
+
+export type StepInput = {
+  kind: string;
+  title?: string;
+  settings?: StepSettings;
+  deck_id?: string | null;
+  assignment_id?: string | null;
+  test_id?: string | null;
+  opens_at?: string | null;
+  after?: ConditionInput[];
+};
 
 export type UnitInput = {
   title: string;
   opening: UnitOpening;
   opens_at: string | null;
-  items: UnitItemInput[];
+  characters?: string[] | null;
+  after?: ConditionInput[];
 };
 
-export type BuildUnitsInput = {
+export type OrderingInput = {
+  /** Null for none. */
+  deck_id: string | null;
+  first_character?: string | null;
+  last_character?: string | null;
+};
+
+/** Units worked out from the order a deck teaches its kanji in. */
+export type PlanRequest = {
   deck_id: string;
-  /** Null: all of them. */
-  lesson_keys: string[] | null;
-  lessons_per_unit: number;
+  first_character?: string | null;
+  last_character?: string | null;
+  /** Of that range, only these. */
+  characters?: string[] | null;
+  /** So many lessons, or so many kanji, to a unit. */
+  pace: 'lessons' | 'characters';
+  size: number;
   opening: UnitOpening;
+  /** With `at`: when the first opens, and the days they open on, 0 being Monday; none is a week apart. */
   first_at: string | null;
-  /** The days they open on, 0 being Monday; none is a week apart. */
   weekdays: number[];
   time_zone: string;
+  /** The exercises each unit gets; null is one the student chooses. */
+  exercises: (string | null)[];
+  /** Ask only words whose kanji are all taught by the end of the unit. */
+  readable: boolean;
+  limit?: number | null;
 };
 
-/** Every change answers with the whole curriculum as it is now. */
-function changeUnits(classroomId: string, path: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<Curriculum> {
-  return apiRequest<Curriculum>(`/classrooms/${encodeURIComponent(classroomId)}/units${path}`, { method, body });
+export type PlannedUnit = { title: string; characters: string[]; opens_at: string | null };
+
+/** The units a plan would make, for a class that need not exist yet. */
+export function previewPlan(plan: PlanRequest, language: string, signal?: AbortSignal): Promise<{ units: PlannedUnit[] }> {
+  return apiRequest(`/class-plans/preview?language=${encodeURIComponent(language)}`, { method: 'POST', body: plan, signal });
 }
+
+/** Every change answers with the whole curriculum as it is now. */
+function changePlan(classroomId: string, path: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<Curriculum> {
+  return apiRequest<Curriculum>(`/classrooms/${encodeURIComponent(classroomId)}${path}`, { method, body });
+}
+const changeUnits = (classroomId: string, path: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown) =>
+  changePlan(classroomId, `/units${path}`, method, body);
 const unitPath = (unitId: string) => `/${encodeURIComponent(unitId)}`;
 
 export const addUnit = (classroomId: string, unit: UnitInput) => changeUnits(classroomId, '', 'POST', unit);
@@ -170,8 +216,27 @@ export const openAllUnits = (classroomId: string) => changeUnits(classroomId, '/
 export const moveUnits = (classroomId: string, unitId: string, days: number, timeZone: string) =>
   changeUnits(classroomId, `${unitPath(unitId)}/move`, 'POST', { days, time_zone: timeZone });
 
-export const buildUnits = (classroomId: string, input: BuildUnitsInput) =>
-  changeUnits(classroomId, '/build', 'POST', input);
+export const buildUnits = (classroomId: string, plan: PlanRequest) =>
+  changeUnits(classroomId, '/build', 'POST', plan);
+
+const stepPath = (stepId: string) => `/steps/${encodeURIComponent(stepId)}`;
+
+export const addStep = (classroomId: string, unitId: string, step: StepInput) =>
+  changeUnits(classroomId, `${unitPath(unitId)}/steps`, 'POST', step);
+
+export const changeStep = (classroomId: string, stepId: string, step: StepInput) =>
+  changePlan(classroomId, stepPath(stepId), 'PUT', step);
+
+/** Into a unit, before so many of its other steps. */
+export const placeStep = (classroomId: string, stepId: string, unitId: string, position: number) =>
+  changePlan(classroomId, `${stepPath(stepId)}/place`, 'PUT', { unit_id: unitId, position });
+
+export const duplicateStep = (classroomId: string, stepId: string) =>
+  changePlan(classroomId, `${stepPath(stepId)}/copy`, 'POST');
+
+/** `work`: what becomes of the homework or the test; needed for those. */
+export const deleteStep = (classroomId: string, stepId: string, work?: 'keep' | 'delete') =>
+  changePlan(classroomId, `${stepPath(stepId)}${work ? `?work=${work}` : ''}`, 'DELETE');
 
 // --- tests -----------------------------------------------------------------
 export type QuestionDraft = {

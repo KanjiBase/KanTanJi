@@ -1,5 +1,5 @@
 import { meaningOf } from '../../lib/meaning';
-import { deckVocab, promptFor, sample, typedQuestions, type PoolOptions } from '../../offline/generators';
+import { deckVocab, promptFor, pick, typedQuestions, type PoolOptions } from '../../offline/generators';
 import { containsKanji, isTypableReading } from '../../offline/kana';
 import { wordReadingAnswers, wordReadings } from '../../offline/readings';
 import type { DeckDetail, VocabItem } from '../../types';
@@ -39,7 +39,7 @@ export const tangoToReading = {
     // lesson teaches the other reading.
     const everyWord = deck.entries.flatMap((entry) => entry.vocab);
     const meaning = (item: VocabItem) => meaningOf(item, pool.language);
-    return typedQuestions(sample(readingPool(deck, pool), questionCount), (item) => {
+    return typedQuestions(pick(readingPool(deck, pool), questionCount, pool.first), (item) => {
       const readings = wordReadings(item, everyWord, meaning);
       const { model, accepted } = wordReadingAnswers(readings);
       return {

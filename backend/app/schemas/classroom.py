@@ -13,6 +13,7 @@ from app.models.classroom import (
     ClassroomDetail,
     ResultsShown,
 )
+from app.schemas.curriculum import Character, PlanRequest
 
 
 # --------------------------------------------------------------------------
@@ -22,11 +23,23 @@ class ClassroomListResponse(BaseModel):
     classrooms: list[Classroom]
 
 
+class OrderingInput(BaseModel):
+    #: Omit for none.
+    deck_id: str | None = Field(default=None, max_length=128)
+    #: Left out: from its first kanji, to its last.
+    first_character: Character | None = None
+    last_character: Character | None = None
+
+
 class CreateClassroomRequest(BaseModel):
     name: str = Field(min_length=1, max_length=96)
     description: str = ""
     #: The language its homework is in by default.
     meaning_language: str | None = Field(default=None, min_length=1, max_length=16)
+    #: Whose order of kanji it follows.
+    ordering: OrderingInput | None = None
+    #: The units to start with.
+    plan: PlanRequest | None = None
 
 
 class UpdateClassroomRequest(BaseModel):
@@ -35,6 +48,8 @@ class UpdateClassroomRequest(BaseModel):
     archived: bool | None = None
     #: For homework set from now on; what is set keeps its own languages.
     meaning_language: str | None = Field(default=None, min_length=1, max_length=16)
+    #: Replaces the whole of it; one without a deck is none.
+    ordering: OrderingInput | None = None
     #: Issues a new join code, locking out anyone holding the old one.
     regenerate_code: bool = False
 

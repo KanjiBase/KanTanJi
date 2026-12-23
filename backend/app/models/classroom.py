@@ -53,16 +53,25 @@ class ClassroomMember(BaseModel):
 
 
 class ClassStudy(BaseModel):
-    """A deck of a class's curriculum, and the lessons of it that are open."""
+    """A deck of a class's curriculum, and the part of it that is open: these
+    lessons and these characters, or the whole deck when neither is named."""
 
     deck_id: str
     title: str
     #: A course's name per language, where it has one.
     titles: dict[str, str] = {}
-    #: ``None``: the whole deck. A key the deck no longer has is still listed.
+    #: A key the deck no longer has is still listed.
     lesson_keys: list[str] | None = None
+    characters: list[str] | None = None
     #: False for a course that has left the catalogue: no longer in deck lists.
     available: bool = True
+
+
+class Ordering(BaseModel):
+    deck_id: str
+    title: str
+    #: A course's name per language, where it has one.
+    titles: dict[str, str] = {}
 
 
 class Classroom(BaseModel):
@@ -76,6 +85,11 @@ class Classroom(BaseModel):
     archived: bool = False
     #: What its new homework is in (``None`` = the language of the homework's course).
     meaning_language: str | None = None
+    #: The deck whose order of kanji it follows, and the part of it: ``None``
+    #: is from its first kanji, to its last.
+    ordering: Ordering | None = None
+    first_character: str | None = None
+    last_character: str | None = None
     member_count: int = 0
     assignment_count: int = 0
     #: What the class studies: the decks and lessons of every unit open by now.

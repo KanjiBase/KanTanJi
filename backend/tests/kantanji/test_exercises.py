@@ -11,6 +11,7 @@ import pytest
 from app.exercises.base import GeneratorContext, GradeScope
 from app.exercises.registry import DEFAULT_MODE, available_exercises, get_exercise
 from app.models.deck import Deck, KanjiEntry, Lesson, RubySegment, VocabItem
+from app.models.selection import WordSelection
 from app.models.sync import PracticeAnswer
 
 FIXTURES = json.loads(
@@ -47,8 +48,10 @@ def fixture_deck() -> Deck:
 def _scope(case: dict) -> GradeScope:
     deck = fixture_deck()
     context = GeneratorContext(
-        lesson_keys=case.get("lesson_keys"), max_level=case.get("max_level"), language=case["language"],
-        labels=case.get("labels"), options=case.get("options", {}),
+        words=WordSelection(
+            lesson_keys=case.get("lesson_keys"), max_level=case.get("max_level"), labels=case.get("labels")
+        ),
+        language=case["language"], options=case.get("options", {}),
     )
     return GradeScope(deck, get_exercise(case["mode"]).pool(deck, context), context)
 

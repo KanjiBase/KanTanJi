@@ -1,18 +1,21 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
+import { listDecks } from '../../api/decks';
 import * as teaching from '../../api/teaching';
 import { useNetwork } from '../../context/NetworkContext';
 import { useI18n } from '../../i18n';
+import { teachable } from '../../lib/focus';
 import { useUnsavedChanges } from '../../navigation/NavigationContext';
 import { spacing, useTheme } from '../../theme';
-import type { Classroom } from '../../types';
+import type { Classroom, DeckMeta } from '../../types';
 import Banner from '../Banner';
 import Button from '../Button';
 import ClassLanguage from '../ClassLanguage';
 import ConfirmDialog from '../ConfirmDialog';
 import TextField from '../TextField';
+import OrderingFields, { useOrdering, type RangeDraft } from './OrderingFields';
 
 type Props = {
   room: Classroom;
@@ -33,7 +36,21 @@ export default function ClassSettings({ room, teacher, onChanged, onCopy }: Prop
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const changed = teacher && (name.trim() !== room.name || description.trim() !== room.description);
-  useUnsavedChanges(changed);
+  const [decks, setDecks] = useState<DeckMeta[]>([]);
+  const saved: RangeDraft = {
+    deck_id: room.ordering?.deck_id ?? null, first: room.first_character ?? '', last: room.last_character ?? '',
+  };
+  const [range, setRange] = useState(saved);
+  const rangeChanged = teacher && JSON.stringify(range) !== JSON.stringify(saved);
+  const ordering = useOrdering(teacher ? range : { deck_id: null, first: '', last: '' });
+  useUnsavedChanges(changed || rangeChanged);
+  useEffect(() => {
+    if (!teacher) return;
+    const controller = new AbortController();
+    // Without them the ordering cannot be changed, and the rest still can.
+    listDecks(controller.signal).then((list) => setDecks(teachable(list))).catch(() => undefined);
+    return () => controller.abort();
+  }, [teacher]);
 
   const run = async (action: () => Promise<unknown>, done?: string) => {
     setError(null);
@@ -91,6 +108,35 @@ export default function ClassSettings({ room, teacher, onChanged, onCopy }: Prop
             selected={room.meaning_language ?? null}
             onSelect={(code) => void run(() => teaching.updateClassroom(room.id, { meaning_language: code }))}
           />
+          <View style={styles.ordering}>
+            <Text style={[styles.text, { color: palette.textMuted }]}>{t('ordering.hint')}</Text>
+            <OrderingFields decks={decks} draft={range} onChange={setRange} range={ordering} disabled={locked} />
+            <View style={styles.row}>
+              <Button
+                size="sm"
+                label={t('ordering.save')}
+                accessibilityLabel={t('ordering.save')}
+                disabled={locked || !rangeChanged || !ordering.input}
+                onPress={() =>
+                  void run(() => teaching.updateClassroom(room.id, { ordering: ordering.input! }), t('classes.saved'))
+                }
+              />
+              {room.ordering ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  label={t('ordering.drop')}
+                  disabled={locked}
+                  onPress={() =>
+                    void run(async () => {
+                      await teaching.updateClassroom(room.id, { ordering: { deck_id: null } });
+                      setRange({ deck_id: null, first: '', last: '' });
+                    }, t('classes.saved'))
+                  }
+                />
+              ) : null}
+            </View>
+          </View>
           {room.join_code ? (
             <View style={styles.row}>
               <Text style={[styles.text, { color: palette.text }]}>
@@ -160,5 +206,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
   last: { borderTopWidth: 1, paddingTop: spacing.lg },
   text: { fontSize: 15, lineHeight: 22 },
+  ordering: { gap: spacing.sm },
   code: { fontWeight: '800', letterSpacing: 2 },
 });

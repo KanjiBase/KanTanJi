@@ -5,8 +5,8 @@ import { ApiError } from '../api/client';
 import * as teaching from '../api/teaching';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
-import ClassLanguage from '../components/ClassLanguage';
 import ClassDashboard from '../components/classes/ClassDashboard';
+import CreateClass from '../components/classes/CreateClass';
 import CopyClassDialog from '../components/classes/CopyClassDialog';
 import ClassSettings from '../components/classes/ClassSettings';
 import CurriculumTab from '../components/classes/CurriculumTab';
@@ -50,7 +50,7 @@ type Props = { tab?: ClassTab; all?: boolean };
  */
 export default function ClassesScreen({ tab, all = false }: Props) {
   const { palette } = useTheme();
-  const { t, meaningLanguage } = useI18n();
+  const { t } = useI18n();
   const { navigate, replace, confirmLeave } = useNavigation();
   const { user } = useAuth();
   const { isOnline } = useNetwork();
@@ -80,67 +80,44 @@ export default function ClassesScreen({ tab, all = false }: Props) {
   const first = ownsClass || focused?.unit_count ? 'plan' : 'work';
   const active = picked && tabs.includes(picked) ? picked : first;
 
-  const [dialog, setDialog] = useState<'create' | 'join' | null>(null);
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  //-- The new class's language: the teacher's own until another is picked.
-  const [pickedLanguage, setPickedLanguage] = useState<string | null>(null);
-  const language = pickedLanguage ?? meaningLanguage;
+  const [joining, setJoining] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [joinCode, setJoinCode] = useState('');
   const [busy, setBusy] = useState(false);
-  //-- A failed create or join is reported in its dialog, which stays open.
+  //-- A failed join is reported in its dialog, which stays open.
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [copying, setCopying] = useState<Classroom | null>(null);
 
-  /** Create or join a class, and turn to it. */
-  const enter = async (action: () => Promise<Classroom>, message: (room: Classroom) => string) => {
+  /** Turn to a class just made or joined. */
+  const turnTo = async (room: Classroom, message: string) => {
+    setNotice(message);
+    await refresh();
+    setFocus(room.id);
+    if (all) replace('classes');
+  };
+  const join = async () => {
     setDialogError(null);
     setBusy(true);
     try {
-      const room = await action();
-      setName('');
-      setDescription('');
-      setPickedLanguage(null);
+      const room = await teaching.joinClassroom(joinCode.trim());
       setJoinCode('');
-      setDialog(null);
-      setNotice(message(room));
-      await refresh();
-      setFocus(room.id);
-      if (all) replace('classes');
+      setJoining(false);
+      await turnTo(room, t('classes.joined', { name: room.name }));
     } catch (err) {
       setDialogError(err instanceof ApiError ? err.message : t('common.unknownError'));
     } finally {
       setBusy(false);
     }
   };
-  const create = () =>
-    enter(
-      () => teaching.createClassroom(name.trim(), description.trim(), language),
-      (room) => t('classes.created', { name: room.name }),
-    );
-  const join = () =>
-    enter(
-      () => teaching.joinClassroom(joinCode.trim()),
-      (room) => t('classes.joined', { name: room.name }),
-    );
-
-  const copied = async (room: Classroom) => {
+  const made = async (room: Classroom) => {
     setCopying(null);
-    setNotice(t('classes.created', { name: room.name }));
-    await refresh();
-    setFocus(room.id);
+    setCreating(false);
     setPicked('plan');
-    if (all) replace('classes');
+    await turnTo(room, t('classes.created', { name: room.name }));
   };
 
-  const openDialog = (which: 'create' | 'join') => {
-    setNotice(null);
-    setDialogError(null);
-    setDialog(which);
-  };
-
-    return (
+  return (
     <Screen>
       {/* Creating or joining a class is occasional, so it is a button beside
           the title rather than a form at the top of every visit. */}
@@ -174,14 +151,25 @@ export default function ClassesScreen({ tab, all = false }: Props) {
                   variant={classrooms?.length ? 'secondary' : 'primary'}
                   label={t('classes.create')}
                   disabled={!isOnline}
-                  onPress={() => confirmLeave(() => openDialog('create'))}
+                  onPress={() =>
+                    confirmLeave(() => {
+                      setNotice(null);
+                      setCreating(true);
+                    })
+                  }
                 />
               ) : null}
               <Button
                 variant={teaches || classrooms?.length ? 'secondary' : 'primary'}
                 label={t('classes.join')}
                 disabled={!isOnline}
-                onPress={() => confirmLeave(() => openDialog('join'))}
+                onPress={() =>
+                  confirmLeave(() => {
+                    setNotice(null);
+                    setDialogError(null);
+                    setJoining(true);
+                  })
+                }
               />
             </>
           }
@@ -189,6 +177,14 @@ export default function ClassesScreen({ tab, all = false }: Props) {
       )}
 
       {notice ? <Banner tone="success">{notice}</Banner> : null}
+      {creating && !focused ? (
+        <CreateClass
+          own={(classrooms ?? []).filter((room) => teachesClass(user, room))}
+          onCreated={made}
+          onCopy={setCopying}
+          onCancel={() => confirmLeave(() => setCreating(false))}
+        />
+      ) : null}
 
       {focused === undefined ? (
         <ActivityIndicator color={palette.primary} />
@@ -239,66 +235,26 @@ export default function ClassesScreen({ tab, all = false }: Props) {
           key={copying.id}
           room={copying}
           onClose={() => setCopying(null)}
-          onCopied={(room) => void copied(room)}
+          onCopied={(room) => void made(room)}
         />
       ) : null}
 
       <Dialog
-        visible={dialog === 'create'}
-        title={t('classes.create')}
-        subtitle={t('classes.createHint')}
-        onClose={() => setDialog(null)}
-        footer={
-          <>
-            <Button
-              label={t('common.cancel')}
-              variant="secondary"
-              onPress={() => setDialog(null)}
-              style={styles.dialogAction}
-            />
-            <Button
-              label={t('classes.create')}
-              onPress={create}
-              loading={busy}
-              disabled={!name.trim()}
-              style={styles.dialogAction}
-            />
-          </>
-        }
-      >
-        {dialogError ? <Banner tone="error">{dialogError}</Banner> : null}
-        <TextField
-          label={t('classes.className')}
-          value={name}
-          onChangeText={setName}
-          placeholder={t('classes.classNamePlaceholder')}
-          editable={!busy}
-        />
-        <TextField
-          label={t('classes.description', { optional: t('common.optional') })}
-          value={description}
-          onChangeText={setDescription}
-          editable={!busy}
-        />
-        <ClassLanguage selected={language} onSelect={setPickedLanguage} />
-      </Dialog>
-
-      <Dialog
-        visible={dialog === 'join'}
+        visible={joining}
         title={t('classes.join')}
         subtitle={t('classes.joinHint')}
-        onClose={() => setDialog(null)}
+        onClose={() => setJoining(false)}
         footer={
           <>
             <Button
               label={t('common.cancel')}
               variant="secondary"
-              onPress={() => setDialog(null)}
+              onPress={() => setJoining(false)}
               style={styles.dialogAction}
             />
             <Button
               label={t('classes.joinAction')}
-              onPress={join}
+              onPress={() => void join()}
               loading={busy}
               disabled={!joinCode.trim()}
               style={styles.dialogAction}
@@ -316,7 +272,7 @@ export default function ClassesScreen({ tab, all = false }: Props) {
           autoCorrect={false}
           autoFocus
           editable={!busy}
-          onSubmitEditing={() => (joinCode.trim() ? join() : undefined)}
+          onSubmitEditing={() => (joinCode.trim() ? void join() : undefined)}
         />
       </Dialog>
     </Screen>

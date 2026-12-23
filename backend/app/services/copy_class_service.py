@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
 from app.models.classroom import Classroom, ResultsShown
-from app.models.curriculum import Opening, UnitItemKind
+from app.models.curriculum import Opening
 from app.models.user import User
 from app.repositories.assessment_repository import AssessmentRepository
 from app.repositories.classroom_repository import ClassroomRepository
@@ -23,6 +23,7 @@ from app.schemas.copy_class import (
     PlannedUnit,
     PlannedWork,
 )
+from app.steps.registry import get_kind, title_of
 from app.services.curriculum_dates import CopyMode, DoesNotFit, move_days, shifts, time_zone
 
 
@@ -36,8 +37,12 @@ class _Class:
     units: list[models.ClassUnit]
     tests: list[models.Test]
     homework: list[models.Assignment]
-    #: The unit each homework and test is in, by its id.
+    #: The unit each homework, test and dated step is in, by its id.
     placed: dict[uuid.UUID, models.ClassUnit]
+
+    @property
+    def dated_steps(self) -> list[models.Step]:
+        return [step for unit in self.units for step in unit.steps if step.opens_at]
 
 
 class CopyClassService:
@@ -69,11 +74,12 @@ class CopyClassService:
                 await self._assessments.for_classrooms([room.id]), key=lambda item: item.created_at
             ),
             placed={
-                item.assignment_id or item.test_id: unit
+                step.assignment_id or step.test_id: unit
                 for unit in units
-                for item in unit.items
-                if item.assignment_id or item.test_id
-            },
+                for step in unit.steps
+                if step.assignment_id or step.test_id
+            }
+            | {step.id: unit for unit in units for step in unit.steps if step.opens_at},
         )
 
     # -- preview -----------------------------------------------------------
@@ -92,8 +98,10 @@ class CopyClassService:
         # A class planned by its deadlines alone moves by the first of them.
         steps = [unit.opens_at for unit in dated] or sorted(
             moment
-            for item in [*old.tests, *old.homework]
-            for moment in (getattr(item, "available_from", None), item.due_at)
+            for moment in [
+                *(date for item in [*old.tests, *old.homework] for date in _dates(item)),
+                *(step.opens_at for step in old.dated_steps),
+            ]
             if moment
         )
         try:
@@ -112,8 +120,8 @@ class CopyClassService:
             return passed[-1] if passed else days[0]
 
         def planned(kind: str, item: models.Test | models.Assignment, test: models.Test | None) -> PlannedWork:
-            opens = getattr(item, "available_from", None)
-            first = opens or item.due_at
+            opens, due = _dates(item)
+            first = opens or due
             moved = days_for(item.id, first) if first and not undated else None
             unit = old.placed.get(item.id)
             return PlannedWork(
@@ -142,6 +150,22 @@ class CopyClassService:
             work=[
                 *(planned("homework", item, item.test) for item in old.homework),
                 *(planned("test", test, test) for test in old.tests),
+                *(
+                    PlannedWork(
+                        kind="step",
+                        id=str(step.id),
+                        title=title_of(step),
+                        unit_id=str(old.placed[step.id].id),
+                        old_available_from=step.opens_at,
+                        old_due_at=None,
+                        available_from=None
+                        if undated
+                        else move_days(step.opens_at, days_for(step.id, step.opens_at), zone),
+                        due_at=None,
+                        needs_deadline=False,
+                    )
+                    for step in old.dated_steps
+                ),
             ],
         )
 
@@ -151,7 +175,7 @@ class CopyClassService:
         units = {unit.id: unit for unit in payload.units}
         work = {item.id: item for item in payload.work}
         if set(units) != {str(unit.id) for unit in old.units} or set(work) != {
-            str(item.id) for item in [*old.tests, *old.homework]
+            str(item.id) for item in [*old.tests, *old.homework, *old.dated_steps]
         }:
             raise CopyClassError("The class has changed since. Look at the dates again.")
         for item in work.values():
@@ -166,6 +190,9 @@ class CopyClassService:
             name=name,
             description=payload.description.strip(),
             meaning_language=payload.meaning_language or old.room.meaning_language,
+            ordering_id=old.room.ordering_id,
+            first_character=old.room.first_character,
+            last_character=old.room.last_character,
         )
         room.teacher = await self._session.get(models.User, old.room.teacher_id)
         await self._classrooms.copy_shared_decks(old.room.id, room.id)
@@ -193,7 +220,8 @@ class CopyClassService:
             )
             copies[homework.id] = copied.id
 
-        await self._copy_units(old, room, units, copies, payload.loose_unit_title)
+        opening = {one: item.available_from for one, item in work.items()}
+        await self._copy_units(old, room, units, opening, copies, payload.loose_unit_title)
         if payload.archive_old:
             old.room.archived = True
         await self._session.flush()
@@ -212,40 +240,56 @@ class CopyClassService:
         old: _Class,
         room: models.Classroom,
         units: dict[str, CopiedUnit],
+        opening: dict[str, datetime | None],
         copies: dict[uuid.UUID, uuid.UUID],
         loose_title: str | None,
     ) -> None:
         loose = [item.id for item in [*old.homework, *old.tests] if item.id not in old.placed]
         columns = [
-            {"title": unit.title, "opening": units[str(unit.id)].opening.value, "opens_at": units[str(unit.id)].opens_at}
+            {
+                "title": unit.title,
+                "characters": unit.characters,
+                "opening": units[str(unit.id)].opening.value,
+                "opens_at": units[str(unit.id)].opens_at,
+            }
             for unit in old.units
         ]
-        contents = [
-            [
-                {
-                    "kind": item.kind,
-                    "deck_id": item.deck_id,
-                    "lesson_keys": item.lesson_keys,
-                    "assignment_id": copies[item.assignment_id] if item.assignment_id else None,
-                    "test_id": copies[item.test_id] if item.test_id else None,
-                    "title": item.title,
-                    "text": item.text,
-                    "url": item.url,
-                }
-                for item in unit.items
-            ]
-            for unit in old.units
-        ]
+        rows = await self._curricula.add_units(room.id, columns)
+        #: Old units and steps, by id, to their copies.
+        twins: dict[uuid.UUID, models.ClassUnit | models.Step] = {}
+        for unit, copy in zip(old.units, rows):
+            twins[unit.id] = copy
+            for step in unit.steps:
+                twins[step.id] = await self._curricula.add_step(
+                    copy,
+                    {
+                        "kind": step.kind,
+                        "opens_at": opening.get(str(step.id)),
+                        **get_kind(step.kind).copied(step, copies),
+                    },
+                )
+        for unit in old.units:
+            for part in (unit, *unit.steps):
+                await self._curricula.set_conditions(
+                    twins[part.id],
+                    [
+                        {
+                            "needs_unit_id": one.needs_unit_id and twins[one.needs_unit_id].id,
+                            "needs_step_id": one.needs_step_id and twins[one.needs_step_id].id,
+                            "handed_in": one.handed_in,
+                        }
+                        for one in part.conditions
+                    ],
+                )
         if loose and loose_title:
-            homework = {item.id for item in old.homework}
-            columns.append({"title": loose_title.strip(), "opening": Opening.later.value, "opens_at": None})
-            contents.append(
-                [
-                    {"kind": UnitItemKind.homework.value, "assignment_id": copies[one]}
-                    if one in homework
-                    else {"kind": UnitItemKind.test.value, "test_id": copies[one]}
-                    for one in loose
-                ]
+            [waiting] = await self._curricula.add_units(
+                room.id, [{"title": loose_title.strip(), "opening": Opening.later.value, "opens_at": None}]
             )
-        for unit, items in zip(await self._curricula.add_units(room.id, columns), contents):
-            await self._curricula.set_items(unit, items)
+            homework = {item.id for item in old.homework}
+            for one in loose:
+                kind, column = ("homework", "assignment_id") if one in homework else ("test", "test_id")
+                await self._curricula.add_step(waiting, {"kind": kind, column: copies[one]})
+
+
+def _dates(item: models.Test | models.Assignment) -> tuple[datetime | None, datetime | None]:
+    return getattr(item, "available_from", None), item.due_at

@@ -949,7 +949,7 @@ with TestClient(app) as client:
         tag_op(["一", "一つ"], None, assignment_id=tag_homework["id"]),
     ])["results"]
     assert done[0]["status"] == "applied" and done[0]["submission"], done[0]
-    assert done[1]["status"] == "rejected" and "tags" in done[1]["reason"], done[1]
+    assert done[1]["status"] == "rejected" and "other words" in done[1]["reason"], done[1]
     print(f"homework on a tag: filed; without the tag refused ({done[1]['reason']})")
 
     # -------------------------------------------------- a personal deck's lessons --

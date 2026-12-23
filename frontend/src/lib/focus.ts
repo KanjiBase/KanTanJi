@@ -1,4 +1,4 @@
-import type { Classroom, ClassStudy, DeckMeta } from '../types';
+import type { Classroom, ClassStudy, DeckMeta, Lesson } from '../types';
 import type { DeckChoice, FocusChoice, PracticeChoice } from './preferences';
 
 /**
@@ -30,6 +30,10 @@ export function studyOf(room: Classroom | null, deckId: string | null): ClassStu
   return (room && classStudies(room).find((study) => study.deck_id === deckId)) ?? null;
 }
 
+/** The decks a class can study: courses and the teacher's own (the server checks). */
+export const teachable = (decks: DeckMeta[]): DeckMeta[] =>
+  decks.filter((deck) => deck.kind === 'library' || deck.is_owner);
+
 /** The deck to open on: the one picked last if it is offered, else the first. */
 export function startingDeck(offered: DeckMeta[], choice: PracticeChoice | null): DeckMeta | null {
   return offered.find((deck) => deck.id === choice?.deck_id) ?? offered[0] ?? null;
@@ -37,6 +41,26 @@ export function startingDeck(offered: DeckMeta[], choice: PracticeChoice | null)
 
 const sameLessons = (a: string[] | null | undefined, b: string[] | null | undefined): boolean =>
   JSON.stringify([...(a ?? [])].sort()) === JSON.stringify([...(b ?? [])].sort());
+
+/** All a class covers of a deck, to tell when that changes: its lessons and its kanji. */
+export const coverage = (study: ClassStudy | null): string[] | null =>
+  study && (study.lesson_keys || study.characters) ? [...(study.lesson_keys ?? []), ...(study.characters ?? [])] : null;
+
+/**
+ * The kanji to start from in a deck, when the class covers it by kanji: those,
+ * and those of the lessons it covers besides. None once the learner has made
+ * their own pick, until the class goes on.
+ */
+export function pickedCharacters(
+  study: ClassStudy | null,
+  saved: DeckChoice | null | undefined,
+  lessons: Lesson[],
+): string[] {
+  if (!study?.characters?.length) return [];
+  if (saved?.lessons && sameLessons(saved.class_lessons, coverage(study))) return [];
+  const taught = lessons.filter((lesson) => study.lesson_keys?.includes(lesson.key)).flatMap((lesson) => lesson.kanji);
+  return [...new Set([...taught, ...study.characters])];
+}
 
 /**
  * The lessons to start from in a deck (none = the whole deck).
@@ -52,9 +76,10 @@ export function pickedLessons(
   known: ReadonlySet<string>,
 ): { lessons: string[]; gone: boolean } {
   const present = (keys: string[]) => keys.filter((key) => known.has(key));
-  const covered = study?.lesson_keys ?? [];
+  // Covered by kanji too, it is not lessons that are chosen (`pickedCharacters`).
+  const covered = study?.characters?.length ? [] : study?.lesson_keys ?? [];
   const gone = covered.length > 0 && present(covered).length === 0;
-  if (saved?.lessons && (study === null || sameLessons(saved.class_lessons, study.lesson_keys))) {
+  if (saved?.lessons && (study === null || sameLessons(saved.class_lessons, coverage(study)))) {
     return { lessons: present(saved.lessons), gone };
   }
   return { lessons: present(covered), gone };

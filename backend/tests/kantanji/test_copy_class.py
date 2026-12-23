@@ -11,6 +11,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from tests.kantanji.conftest import exercise
+
 pytestmark = pytest.mark.skipif(
     not os.environ.get("KANTANJI_DATABASE_URL"), reason="KANTANJI_DATABASE_URL is not set"
 )
@@ -46,9 +48,9 @@ async def term(api, classroom, course, own_deck, plan):
     units = (
         await plan(
             classroom,
-            {"title": "Always", "items": [{"kind": "note", "title": "Book", "text": "p. 1", "url": "https://example.org"}]},
-            {"title": "One", "opening": "at", "opens_at": _day(0), "items": [{"kind": "lessons", "deck_id": deck["slug"], "lesson_keys": ["1"]}]},
-            {"title": "Two", "opening": "at", "opens_at": _day(9), "items": [{"kind": "lessons", "deck_id": own}]},
+            {"title": "Always", "items": [{"kind": "note", "title": "Book", "settings": {"text": "p. 1", "url": "https://example.org"}}]},
+            {"title": "One", "opening": "at", "opens_at": _day(0), "items": [exercise(deck["slug"], lesson_keys=["1"])]},
+            {"title": "Two", "opening": "at", "opens_at": _day(9), "items": [exercise(own)]},
         )
     )["units"]
     question = {
@@ -147,7 +149,7 @@ async def test_the_copy_is_the_same_class_for_new_students(api, term):
     async def contents(room_id: str) -> list:
         units = (await api.get(f"/classrooms/{room_id}/curriculum", headers=term["teacher"])).json()["units"]
         return [
-            (unit["title"], [(i["kind"], i["title"], i["deck_id"], i["lesson_keys"], i["text"], i["url"]) for i in unit["items"]])
+            (unit["title"], [(i["kind"], i["title"], i["deck_id"], i["settings"]) for i in unit["items"]])
             for unit in units
         ]
 

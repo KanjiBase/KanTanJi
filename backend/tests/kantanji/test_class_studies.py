@@ -10,6 +10,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from tests.kantanji.conftest import exercise
+
 pytestmark = pytest.mark.skipif(
     not os.environ.get("KANTANJI_DATABASE_URL"), reason="KANTANJI_DATABASE_URL is not set"
 )
@@ -26,7 +28,7 @@ def _day(offset: int) -> dict:
 
 
 def _lessons(deck: dict, *keys: str) -> dict:
-    return {"kind": "lessons", "deck_id": deck["slug"], "lesson_keys": list(keys) or None}
+    return exercise(deck["slug"], lesson_keys=list(keys) or None)
 
 
 async def _listed(api, room: dict, who: str = "student") -> dict:
@@ -58,7 +60,7 @@ async def test_with_everything_open_at_once_the_class_starts_at_the_beginning(ap
     deck = await course(LESSONS)
     await plan(
         classroom,
-        {"title": "Hello", "items": [{"kind": "note", "text": "Welcome"}]},
+        {"title": "Hello", "items": [{"kind": "note", "title": "Welcome"}]},
         *({"title": key, "items": [_lessons(deck, key)]} for key in LESSONS),
     )
     seen = await _listed(api, classroom)
@@ -104,8 +106,8 @@ async def test_what_cannot_be_studied_is_refused_and_changes_nothing(
         {"deck_id": deck["slug"], "lesson_keys": ["1", "99"]},
     ):
         response = await api.put(
-            f"/classrooms/{classroom['id']}/units/{unit['id']}",
-            json={"title": "Changed", "items": [{"kind": "lessons", **refused}]},
+            f"/classrooms/{classroom['id']}/steps/{unit['items'][0]['id']}",
+            json=exercise(**refused),
             headers=classroom["teacher"],
         )
         assert response.status_code == 400, (refused, response.text)
@@ -128,8 +130,8 @@ async def test_a_course_that_left_the_catalogue_stays_until_taken_out(api, class
     [studied] = (await _listed(api, classroom))["studies"]
     assert studied["available"] is False
     kept = await api.put(
-        f"/classrooms/{classroom['id']}/units/{unit['id']}",
-        json={"title": "Unit", "items": [_lessons(deck, "1")]},
+        f"/classrooms/{classroom['id']}/steps/{unit['items'][0]['id']}",
+        json=_lessons(deck, "1"),
         headers=classroom["teacher"],
     )
     assert kept.status_code == 200, kept.text

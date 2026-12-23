@@ -149,14 +149,18 @@ test('a teacher plans what the class studies', async ({ page, request }) => {
   await enter(page, 'The class');
   await page.getByRole('button', { name: 'Add a unit' }).click();
   await page.getByLabel('Unit title').fill('Week 1');
-  await page.getByRole('button', { name: 'Add lessons from a deck' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Add step: Week 1' }).click();
+  await page.getByRole('button', { name: 'Exercise', exact: true }).click();
+  await page.getByRole('button', { name: 'Words from' }).click();
   await page.getByRole('radio', { name: /Numbers to study/ }).click();
+  await page.getByRole('radio', { name: 'By lesson' }).click();
   await page.getByRole('checkbox', { name: 'Lesson 5', exact: true }).click();
 
   // Not saved yet, so turning to another tab asks first.
   await tab(page, 'Students').click();
   await page.getByRole('button', { name: 'Keep editing' }).click();
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Add step', exact: true }).click();
   await expect(page.getByText('Now', { exact: true })).toBeVisible();
   await expect(page.getByText('Lesson 5', { exact: true })).toBeVisible();
 

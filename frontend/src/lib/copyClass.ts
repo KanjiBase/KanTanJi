@@ -11,7 +11,7 @@ export type CopyPlan = {
     opens_at: string | null;
   }[];
   work: {
-    kind: 'homework' | 'test';
+    kind: 'homework' | 'test' | 'step';
     id: string;
     title: string;
     unit_id: string | null;

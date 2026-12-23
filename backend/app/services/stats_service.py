@@ -59,6 +59,7 @@ from app.schemas.stats import (
 )
 from app.services.deck_catalog import DeckCatalog
 from app.services.mistakes import MISTAKE_KINDS, kanji_of
+from app.services.unit_access import UnitAccess
 
 # -- the rules, in one place ---------------------------------------------------
 #: Answers before a kanji or word is judged at all.
@@ -108,13 +109,18 @@ class StatsError(Exception):
 
 @dataclass
 class _Part:
-    """A deck, or the lessons of it that count."""
+    """A deck, or the lessons and characters of it that count."""
 
     deck: Deck
     lesson_keys: list[str] | None = None
+    characters: list[str] | None = None
 
-    def covers(self, lesson: str | None) -> bool:
-        return self.lesson_keys is None or lesson in self.lesson_keys
+    @property
+    def is_whole(self) -> bool:
+        return self.lesson_keys is None and self.characters is None
+
+    def covers(self, lesson: str | None, kanji: str = "") -> bool:
+        return self.is_whole or lesson in (self.lesson_keys or ()) or kanji in (self.characters or ())
 
 
 @dataclass
@@ -140,15 +146,15 @@ class _Scope:
             "sinces": [max(since, start) if start else since for _, since in self.users],
             "deck_filter": bool(self.parts),
             "deck_kanji": sorted(
-                {entry.kanji for part, entry in entries if entry.kanji and part.covers(entry.lesson)}
+                {entry.kanji for part, entry in entries if entry.kanji and part.covers(entry.lesson, entry.kanji)}
             ),
-            "whole_decks": [part.deck.db_id for part in self.parts if part.lesson_keys is None],
+            "whole_decks": [part.deck.db_id for part in self.parts if part.is_whole],
             # Words without kanji: of some lessons, only the word tells them apart.
             "deck_items": sorted(
                 {
                     str(ref_of(word))
                     for part, entry in entries
-                    if entry.kana and part.lesson_keys is not None
+                    if entry.kana and not part.is_whole
                     for word in entry.vocab
                     if part.covers(entry.lesson_of(word))
                 }
@@ -178,11 +184,16 @@ _WORDS_ONLY = "mode <> 'test'"
 
 class StatsService:
     def __init__(
-        self, session: AsyncSession, classrooms: ClassroomRepository, catalog: DeckCatalog
+        self,
+        session: AsyncSession,
+        classrooms: ClassroomRepository,
+        catalog: DeckCatalog,
+        access: UnitAccess,
     ) -> None:
         self._session = session
         self._classrooms = classrooms
         self._catalog = catalog
+        self._access = access
 
     # -- entry points ----------------------------------------------------------
     async def for_me(
@@ -196,7 +207,8 @@ class StatsService:
             return await self._report(subject, scope, days, single=True)
         classroom = await self._joined(classroom_id, user)
         parts = [
-            _Part(await self._deck(study.deck_id, user), study.lesson_keys) for study in classroom.studies
+            _Part(await self._deck(study.deck_id, user), study.lesson_keys, study.characters)
+            for study in classroom.studies
         ]
         report = await self._report(subject, _Scope(me, _window(days), parts), days, single=True)
         report.scope = report.scope.model_copy(
@@ -345,7 +357,8 @@ class StatsService:
             row.teacher_id == user_id or await self._classrooms.is_member(row.id, user_id)
         ):
             raise StatsError("Class was not found.")
-        [classroom] = await self._classrooms.to_domain([row], include_code=False)
+        access = None if row.teacher_id == user_id else await self._access.of([row.id], user)
+        [classroom] = await self._classrooms.to_domain([row], include_code=False, access=access)
         return classroom
 
     async def _parts(self, deck_id: str | None, viewer: User) -> list[_Part]:
@@ -741,7 +754,7 @@ def _lessons(part: _Part | None, kanji: list[KanjiStat]) -> list[LessonStat]:
     by_char = {stat.kanji: stat for stat in kanji}
     lessons = []
     for position, lesson in enumerate(part.deck.lessons):
-        if not part.covers(lesson.key):
+        if not (part.covers(lesson.key) or any(part.covers(None, kanji) for kanji in lesson.kanji)):
             continue
         stats = [by_char[char] for char in lesson.kanji if char in by_char]
         answers = sum(s.answers for s in stats)

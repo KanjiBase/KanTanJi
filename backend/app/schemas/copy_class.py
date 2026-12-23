@@ -36,8 +36,11 @@ class PlannedUnit(BaseModel):
 
 
 class PlannedWork(BaseModel):
-    kind: Literal["homework", "test"]
-    #: The homework or test it is a copy of.
+    """Whatever has dates of its own: homework, a test, or a step that opens
+    later than its unit (``available_from``)."""
+
+    kind: Literal["homework", "test", "step"]
+    #: The homework, test or step it is a copy of.
     id: str
     title: str
     unit_id: str | None

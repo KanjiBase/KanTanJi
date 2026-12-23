@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Response, status
 
-from app.api.deps import ClassroomServiceDep, CopyClassServiceDep, CurrentUserDep, SessionDep, TeacherDep
+from app.api.deps import (
+    ClassroomServiceDep,
+    CopyClassServiceDep,
+    CurrentUserDep,
+    CurriculumServiceDep,
+    SessionDep,
+    TeacherDep,
+)
 from app.models.classroom import Classroom, ClassroomDetail
 from app.schemas.classroom import (
     ClassroomListResponse,
@@ -15,11 +22,12 @@ from app.schemas.classroom import (
 from app.schemas.copy_class import CopyClassRequest, CopyPlan, CopyPreviewRequest
 from app.services.classroom_service import ClassroomError
 from app.services.copy_class_service import CopyClassError
+from app.services.curriculum_service import CurriculumError
 
 router = APIRouter(prefix="/classrooms", tags=["classrooms"])
 
 
-def _failed(exc: ClassroomError | CopyClassError) -> HTTPException:
+def _failed(exc: ClassroomError | CopyClassError | CurriculumError) -> HTTPException:
     # "Not found" and "not yours" deliberately look the same from outside.
     message = str(exc)
     code = (
@@ -42,9 +50,11 @@ async def list_classrooms(
 async def create_classroom(
     payload: CreateClassroomRequest,
     classrooms: ClassroomServiceDep,
+    curricula: CurriculumServiceDep,
     session: SessionDep,
     teacher: TeacherDep,
 ) -> Classroom:
+    """An empty class, or with a plan one whose units are made already."""
     try:
         classroom = await classrooms.create(
             teacher,
@@ -52,7 +62,13 @@ async def create_classroom(
             description=payload.description,
             meaning_language=payload.meaning_language,
         )
-    except ClassroomError as exc:
+        if payload.ordering:
+            await curricula.set_ordering(classroom.id, teacher, payload.ordering)
+        if payload.plan:
+            await curricula.build(classroom.id, teacher, payload.plan)
+        if payload.ordering or payload.plan:
+            classroom = await classrooms.one(classroom.id, teacher)
+    except (ClassroomError, CurriculumError) as exc:
         raise _failed(exc) from exc
     await session.commit()
     return classroom
@@ -117,10 +133,13 @@ async def update_classroom(
     classroom_id: str,
     payload: UpdateClassroomRequest,
     classrooms: ClassroomServiceDep,
+    curricula: CurriculumServiceDep,
     session: SessionDep,
     teacher: TeacherDep,
 ) -> Classroom:
     try:
+        if payload.ordering:
+            await curricula.set_ordering(classroom_id, teacher, payload.ordering)
         classroom = await classrooms.update(
             classroom_id,
             teacher,
@@ -130,7 +149,7 @@ async def update_classroom(
             meaning_language=payload.meaning_language,
             regenerate_code=payload.regenerate_code,
         )
-    except ClassroomError as exc:
+    except (ClassroomError, CurriculumError) as exc:
         raise _failed(exc) from exc
     await session.commit()
     return classroom

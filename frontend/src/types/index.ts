@@ -416,11 +416,16 @@ export type ClassStudy = {
   deck_id: string;
   title: string;
   titles?: Record<string, string>;
-  /** Null: the whole deck. May name a lesson the deck no longer has. */
+  /** Null, with no characters either: the whole deck. May name a lesson the deck no longer has. */
   lesson_keys: string[] | null;
+  /** Kanji it covers besides those lessons. */
+  characters?: string[] | null;
   /** False for a course that has left the catalogue. */
   available: boolean;
 };
+
+/** The deck whose order of kanji a class follows. */
+export type Ordering = { deck_id: string; title: string; titles?: Record<string, string> };
 
 export type Classroom = {
   id: string;
@@ -433,6 +438,10 @@ export type Classroom = {
   archived: boolean;
   /** What its new homework is in (null = the language of the homework's course). */
   meaning_language?: string | null;
+  ordering?: Ordering | null;
+  /** The part of it the class goes through; null is from its first, to its last. */
+  first_character?: string | null;
+  last_character?: string | null;
   member_count: number;
   assignment_count: number;
   /** What it studies: the lessons of every unit open by now. */
@@ -450,15 +459,62 @@ export type Classroom = {
 
 export type UnitOpening = 'now' | 'at' | 'later';
 
-export type UnitItem = {
-  id: string;
-  kind: 'lessons' | 'homework' | 'test' | 'note';
-  /** The deck's, the homework's or the test's; a note's own, possibly empty. */
+/** Which words of a deck: everything given has to hold, and what is missing limits nothing. */
+export type WordSelection = {
+  lesson_keys?: string[] | null;
+  /** The words listed under these kanji. */
+  characters?: string[] | null;
+  /** Only words that can be read once the deck is learnt up to this kanji. */
+  readable_to?: string | null;
+  word_ids?: string[] | null;
+  max_level?: number | null;
+  labels?: string[] | null;
+};
+
+/** What was chosen in a step; which of these it has is up to its kind (`src/steps`). */
+export type StepSettings = WordSelection & {
+  /** The exercise; missing: whichever the student likes. */
+  mode?: string | null;
+  options?: Record<string, boolean>;
+  question_count?: number | null;
+  text?: string;
+  url?: string | null;
+};
+
+/** What has to be done before a unit or a step opens to a student. */
+export type Condition = {
+  unit_id: string | null;
+  step_id: string | null;
+  /** Handing it in is enough, passed or not. */
+  handed_in: boolean;
+  /** What is waited for, and of a step its kind. */
   title: string;
-  titles?: Record<string, string>;
+  kind: string | null;
+  /** A student's: whether they have done it. */
+  met: boolean | null;
+};
+
+/** What waiting looks like, for a unit and for a step. Missing from a copy an older version kept. */
+type Waiting = {
+  after?: Condition[];
+  /** A teacher's: how many students the conditions hold back. */
+  held_count?: number | null;
+};
+
+/** One thing to do or look at in a unit. */
+export type Step = Waiting & {
+  id: string;
+  /** A kind of `src/steps`, or one newer than this app. */
+  kind: string;
+  /** The homework's or the test's; else its own, possibly empty. */
+  title: string;
+  settings: StepSettings;
+  /** False for a student while it waits; they get its title and why. */
+  is_open: boolean;
+  opens_at: string | null;
   deck_id: string | null;
-  /** Null: the whole deck. May name a lesson the deck no longer has. */
-  lesson_keys: string[] | null;
+  deck_title: string;
+  deck_titles?: Record<string, string>;
   /** False for a course that has left the catalogue. */
   available: boolean;
   assignment_id: string | null;
@@ -468,11 +524,11 @@ export type UnitItem = {
   done?: number | null;
   /** Null where nothing can be done. */
   total?: number | null;
-  text: string;
-  url: string | null;
+  /** A student's, of an exercise: the words still to get right. */
+  left?: string[] | null;
 };
 
-export type ClassUnit = {
+export type ClassUnit = Waiting & {
   id: string;
   title: string;
   opening: UnitOpening;
@@ -482,14 +538,18 @@ export type ClassUnit = {
   is_current: boolean;
   /** A teacher's: students who have done all of it. Null while nothing in it can be done. */
   finished_count?: number | null;
-  /** Empty for a student until the unit opens. */
-  items: UnitItem[];
+  /** The kanji it is about; null when that was not said, or it has not opened. */
+  characters?: string[] | null;
+  /** Its steps. Empty for a student until the unit opens. */
+  items: Step[];
 };
 
 export type Curriculum = {
   classroom_id: string;
   units: ClassUnit[];
   next_opening_at: string | null;
+  /** A teacher's: the kanji of the class's range that no unit is about. */
+  unplanned?: string[];
 };
 
 /** Whether the class is the user's to run. A teacher may also be a student in a colleague's. */

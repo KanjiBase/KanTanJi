@@ -19,6 +19,7 @@ from app.db import models
 from app.exercises.base import FULL_CREDIT, GeneratedQuestion, GeneratorContext, QuestionOption
 from app.exercises.registry import DEFAULT_MODE, get_exercise
 from app.models.deck import RubySegment, VocabItem
+from app.models.selection import WordSelection
 from app.services.answer_matching import AcceptedAnswer, grade_typed, typed_input_for
 from app.services.deck_catalog import DeckCatalog
 from app.services.kana import normalise_reading
@@ -155,9 +156,7 @@ class QuizService:
         choice_count: int | None = None,
         owner_id: str | None = None,
         assignment_id: str | None = None,
-        lesson_keys: list[str] | None = None,
-        max_level: int | None = None,
-        labels: list[str] | None = None,
+        words: WordSelection | None = None,
         language: str | None = None,
         seed: int | None = None,
     ) -> QuizSession:
@@ -177,9 +176,7 @@ class QuizService:
             ),
             choice_count=choice_count or self._settings.default_choice_count,
             rng=random.Random(seed),
-            lesson_keys=lesson_keys,
-            max_level=max_level,
-            labels=labels,
+            words=words or WordSelection(),
             language=language,
         )
         questions = exercise.generate(deck, context)

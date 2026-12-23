@@ -41,6 +41,7 @@ from app.services.stats_recorder import StatsRecorder
 from app.services.stats_service import StatsService
 from app.services.sync_service import SyncService
 from app.services.text_analyzer import TextAnalyzer
+from app.services.unit_access import UnitAccess
 from app.services.unit_progress import UnitProgress
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
@@ -101,10 +102,28 @@ def get_text_analyzer(decks: DeckRepositoryDep) -> TextAnalyzer:
     return TextAnalyzer(decks)
 
 
+def get_unit_progress(
+    curricula: CurriculumRepositoryDep, catalog: Annotated[DeckCatalog, Depends(get_deck_catalog)]
+) -> UnitProgress:
+    return UnitProgress(curricula, catalog)
+
+
+UnitProgressDep = Annotated[UnitProgress, Depends(get_unit_progress)]
+
+
+def get_unit_access(
+    classrooms: ClassroomRepositoryDep, curricula: CurriculumRepositoryDep, progress: UnitProgressDep
+) -> UnitAccess:
+    return UnitAccess(classrooms, curricula, progress)
+
+
+UnitAccessDep = Annotated[UnitAccess, Depends(get_unit_access)]
+
+
 def get_classroom_service(
-    session: SessionDep, classrooms: ClassroomRepositoryDep, decks: DeckRepositoryDep
+    session: SessionDep, classrooms: ClassroomRepositoryDep, decks: DeckRepositoryDep, access: UnitAccessDep
 ) -> ClassroomService:
-    return ClassroomService(session, classrooms, decks)
+    return ClassroomService(session, classrooms, decks, access)
 
 
 def get_assessment_service(
@@ -113,8 +132,9 @@ def get_assessment_service(
     classrooms: ClassroomRepositoryDep,
     decks: DeckRepositoryDep,
     curricula: CurriculumRepositoryDep,
+    access: UnitAccessDep,
 ) -> AssessmentService:
-    return AssessmentService(session, assessments, classrooms, decks, curricula)
+    return AssessmentService(session, assessments, classrooms, decks, curricula, access)
 
 
 def get_curriculum_service(
@@ -123,10 +143,10 @@ def get_curriculum_service(
     classrooms: ClassroomRepositoryDep,
     assessments: AssessmentRepositoryDep,
     decks: DeckRepositoryDep,
-    catalog: Annotated[DeckCatalog, Depends(get_deck_catalog)],
+    progress: UnitProgressDep,
+    access: UnitAccessDep,
 ) -> CurriculumService:
-    progress = UnitProgress(curricula, catalog)
-    return CurriculumService(session, curricula, classrooms, assessments, decks, progress)
+    return CurriculumService(session, curricula, classrooms, assessments, decks, progress, access)
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
@@ -189,9 +209,9 @@ StatsRecorderDep = Annotated[StatsRecorder, Depends(get_stats_recorder)]
 
 
 def get_stats_service(
-    session: SessionDep, classrooms: ClassroomRepositoryDep, catalog: DeckCatalogDep
+    session: SessionDep, classrooms: ClassroomRepositoryDep, catalog: DeckCatalogDep, access: UnitAccessDep
 ) -> StatsService:
-    return StatsService(session, classrooms, catalog)
+    return StatsService(session, classrooms, catalog, access)
 
 
 StatsServiceDep = Annotated[StatsService, Depends(get_stats_service)]

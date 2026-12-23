@@ -6,49 +6,21 @@ Runs in a database of its own beside ``KANTANJI_DATABASE_URL``.
 from __future__ import annotations
 
 import json
-import os
-import subprocess
-import sys
 import uuid
-from pathlib import Path
 
-import asyncpg
 import pytest
 
-URL = os.environ.get("KANTANJI_DATABASE_URL", "")
-pytestmark = pytest.mark.skipif(not URL, reason="KANTANJI_DATABASE_URL is not set")
+from tests.kantanji.migrating import alembic, needs_database, scratch_database
 
-BACKEND = Path(__file__).resolve().parents[2]
+pytestmark = needs_database
+
 BEFORE, AFTER = "d6b9e3f8a025", "e8c4a1f6d273"
-
-
-def _alembic(database: str, *command: str) -> None:
-    done = subprocess.run(
-        [sys.executable, "-m", "alembic", *command],
-        cwd=BACKEND,
-        env={**os.environ, "KANTANJI_DATABASE_URL": f"{URL.rsplit('/', 1)[0]}/{database}"},
-        capture_output=True,
-        text=True,
-    )
-    assert done.returncode == 0, done.stderr
 
 
 @pytest.fixture
 async def database():
-    name = f"curriculum_{uuid.uuid4().hex[:8]}"
-    server = URL.replace("postgresql+asyncpg", "postgresql")
-    admin = await asyncpg.connect(server)
-    await admin.execute(f'CREATE DATABASE "{name}"')
-    try:
-        _alembic(name, "upgrade", BEFORE)
-        connection = await asyncpg.connect(f"{server.rsplit('/', 1)[0]}/{name}")
-        try:
-            yield name, connection
-        finally:
-            await connection.close()
-    finally:
-        await admin.execute(f'DROP DATABASE "{name}" WITH (FORCE)')
-        await admin.close()
+    async with scratch_database(BEFORE) as made:
+        yield made
 
 
 async def test_what_a_class_studied_survives_both_ways(database):
@@ -84,7 +56,7 @@ async def test_what_a_class_studied_survives_both_ways(database):
         return [(r["classroom_id"], r["deck_id"], r["lesson_keys"] and json.loads(r["lesson_keys"])) for r in rows]
 
     before = await studies()
-    _alembic(name, "upgrade", AFTER)
+    alembic(name, "upgrade", AFTER)
     units = await connection.fetch("SELECT id, classroom_id, title, opening, opens_at FROM class_units")
     assert {(u["classroom_id"], u["title"], u["opening"], u["opens_at"]) for u in units} == {
         (czech, "Co studujeme", "now", None), (plain, "What we study", "now", None),
@@ -103,7 +75,7 @@ async def test_what_a_class_studied_survives_both_ways(database):
             " VALUES ($1, $2, $3, 0, 'lessons', $4, $5, '', '')",
             uuid.uuid4(), extra, plain, decks[0], json.dumps(keys),
         )
-    _alembic(name, "downgrade", BEFORE)
+    alembic(name, "downgrade", BEFORE)
     assert await studies() == [
         (room, deck, ["1", "2"] if room == plain else keys) for room, deck, keys in before
     ]

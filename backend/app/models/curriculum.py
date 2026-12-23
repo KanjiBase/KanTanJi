@@ -7,11 +7,15 @@ nothing has to run when the time comes.
 from __future__ import annotations
 
 import enum
-from collections.abc import Iterable, Sequence
+import uuid
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Protocol, TypeVar
+from typing import Any, Protocol, TypeVar
 
 from pydantic import BaseModel
+
+from app.models.selection import WordSelection
 
 
 class Opening(str, enum.Enum):
@@ -22,22 +26,43 @@ class Opening(str, enum.Enum):
     later = "later"
 
 
-class UnitItemKind(str, enum.Enum):
-    lessons = "lessons"
-    homework = "homework"
-    test = "test"
-    note = "note"
+class Condition(BaseModel):
+    """What has to be done before a unit or a step opens to a student: one
+    earlier unit, or one earlier step."""
 
-
-class UnitItem(BaseModel):
-    id: str
-    kind: UnitItemKind
-    #: The deck's, the homework's or the test's; a note's own, possibly empty.
+    unit_id: str | None = None
+    step_id: str | None = None
+    #: Handing it in is enough, passed or not.
+    handed_in: bool = False
+    #: What is waited for: its title, and of a step without one its kind.
     title: str = ""
-    #: lessons. ``lesson_keys`` ``None``: the whole deck.
-    titles: dict[str, str] = {}
+    kind: str | None = None
+    #: For a student: whether they have done it.
+    met: bool | None = None
+
+
+class Step(BaseModel):
+    """One thing to do or look at in a unit (``app.steps``)."""
+
+    id: str
+    kind: str
+    #: The homework's or the test's; else its own, possibly empty.
+    title: str = ""
+    #: What was chosen in it, by kind (the kind's ``Settings``).
+    settings: dict[str, Any] = {}
+    #: False for a student while it waits for a date or for something to be
+    #: done; they then get its title and why, not what is in it.
+    is_open: bool = True
+    opens_at: datetime | None = None
+    after: list[Condition] = []
+    #: For a teacher: how many students the conditions hold back.
+    held_count: int | None = None
+    #: exercise
     deck_id: str | None = None
-    lesson_keys: list[str] | None = None
+    deck_title: str = ""
+    #: A course's name per language, where it has one.
+    deck_titles: dict[str, str] = {}
+    #: False for a course that has left the catalogue.
     available: bool = True
     #: homework, test
     assignment_id: str | None = None
@@ -47,9 +72,8 @@ class UnitItem(BaseModel):
     #: homework and a test. None where nothing can be done.
     done: int | None = None
     total: int | None = None
-    #: note
-    text: str = ""
-    url: str | None = None
+    #: For a student, of an exercise: the words still to get right.
+    left: list[str] | None = None
 
 
 class ClassUnit(BaseModel):
@@ -58,13 +82,19 @@ class ClassUnit(BaseModel):
     opening: Opening
     opens_at: datetime | None = None
     is_open: bool
+    after: list[Condition] = []
+    #: For a teacher: how many students the conditions hold back.
+    held_count: int | None = None
     #: The unit the class is at (``current_unit``).
     is_current: bool = False
     #: For a teacher: how many students have done all of it. None until it
     #: opens, and when nothing in it can be done.
     finished_count: int | None = None
+    #: The kanji it is about; ``None``: not said, and for a student not until
+    #: it opens.
+    characters: list[str] | None = None
     #: Empty for a student until the unit opens.
-    items: list[UnitItem] = []
+    items: list[Step] = []
 
 
 class Curriculum(BaseModel):
@@ -72,10 +102,16 @@ class Curriculum(BaseModel):
     units: list[ClassUnit] = []
     #: When the next unit opens, for a page left open to read it again.
     next_opening_at: datetime | None = None
+    #: For its teacher: the kanji of the class's range that no unit is about.
+    unplanned: list[str] = []
 
 
 class Opens(Protocol):
     opening: str
+    opens_at: datetime | None
+
+
+class Dated(Protocol):
     opens_at: datetime | None
 
 
@@ -86,6 +122,30 @@ def is_open(unit: Opens, moment: datetime) -> bool:
     if unit.opening == Opening.at.value:
         return unit.opens_at is not None and unit.opens_at <= moment
     return unit.opening == Opening.now.value
+
+
+@dataclass
+class Opened:
+    """The units and steps open to somebody, by id."""
+
+    units: set[uuid.UUID] = field(default_factory=set)
+    steps: set[uuid.UUID] = field(default_factory=set)
+
+
+def opened(units: Iterable[Any], moment: datetime, met: Callable[[Any], bool] = lambda condition: True) -> Opened:
+    """What of these units is open, ``met`` saying which conditions are; by the
+    dates alone without it."""
+    result = Opened()
+    for unit in units:
+        if not is_open(unit, moment) or not all(map(met, unit.conditions)):
+            continue
+        result.units.add(unit.id)
+        result.steps.update(
+            step.id
+            for step in unit.steps
+            if (step.opens_at is None or step.opens_at <= moment) and all(map(met, step.conditions))
+        )
+    return result
 
 
 def current_unit(units: Sequence[U], moment: datetime) -> U | None:
@@ -100,18 +160,20 @@ def current_unit(units: Sequence[U], moment: datetime) -> U | None:
     return [unit for unit in dated if unit.opens_at == latest][-1]
 
 
-def next_opening(units: Iterable[Opens], moment: datetime) -> datetime | None:
-    return min(
-        (unit.opens_at for unit in units if unit.opening == Opening.at.value and not is_open(unit, moment)),
-        default=None,
-    )
+def next_opening(parts: Iterable[Dated], moment: datetime) -> datetime | None:
+    return min((part.opens_at for part in parts if part.opens_at and part.opens_at > moment), default=None)
 
 
-def merged_lessons(parts: Iterable[list[str] | None]) -> list[str] | None:
-    """The lessons several units cover of one deck; ``None`` is the whole deck."""
-    merged: list[str] = []
-    for keys in parts:
-        if keys is None:
-            return None
-        merged += [key for key in keys if key not in merged]
-    return merged
+def merged_parts(parts: Iterable[WordSelection]) -> tuple[list[str] | None, list[str] | None]:
+    """The lessons, and the characters besides, that several steps cover of
+    one deck; both ``None`` is the whole deck."""
+    lessons: dict[str, None] = {}
+    characters: dict[str, None] = {}
+    for part in parts:
+        if part.characters:
+            characters.update(dict.fromkeys(part.characters))
+        elif part.lesson_keys:
+            lessons.update(dict.fromkeys(part.lesson_keys))
+        else:
+            return None, None
+    return list(lessons) or None, list(characters) or None

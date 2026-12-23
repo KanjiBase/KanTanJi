@@ -294,7 +294,7 @@ async def main() -> None:
             ]
         )
         assert results[0]["status"] == "applied" and results[0]["submission"]["passed"], results[0]
-        assert results[1]["status"] == "rejected" and "lessons" in results[1]["reason"], results[1]
+        assert results[1]["status"] == "rejected" and "other words" in results[1]["reason"], results[1]
         ok("homework covers chosen lessons and a level; an attempt on other lessons is refused")
 
         # Meaning -> word can be set as homework too, and is filed by the word picked.

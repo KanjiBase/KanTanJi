@@ -97,9 +97,10 @@ export function buildOfflineSession(
   mode: string,
   questionCount: number,
   choiceCount: number,
-  { lessonKeys, maxLevel, labels, ...shared }: LocalSessionOptions = {},
+  { lessonKeys, maxLevel, labels, characters, readableTo, wordIds, first, ...shared }: LocalSessionOptions = {},
 ): QuizSession {
-  const part = { deck, pool: { lessonKeys, maxLevel, labels }, exercises: [{ mode, questionCount }] };
+  const pool = { lessonKeys, maxLevel, labels, characters, readableTo, wordIds, first };
+  const part = { deck, pool, exercises: [{ mode, questionCount }] };
   return buildMixedSession([part], choiceCount, shared);
 }
 
@@ -121,6 +122,10 @@ export function buildMixedSession(
       lessonKeys: pool?.lessonKeys?.length ? pool.lessonKeys : null,
       maxLevel: pool?.maxLevel ?? null,
       labels: pool?.labels?.length ? pool.labels : null,
+      characters: pool?.characters?.length ? pool.characters : null,
+      readableTo: pool?.readableTo ?? null,
+      wordIds: pool?.wordIds?.length ? pool.wordIds : null,
+      first: pool?.first ?? null,
     },
   }));
 
@@ -306,6 +311,9 @@ const partSent = ({ deck, pool }: SessionPart) => ({
   lesson_keys: pool?.lessonKeys ?? null,
   max_level: pool?.maxLevel ?? null,
   labels: pool?.labels ?? null,
+  characters: pool?.characters ?? null,
+  readable_to: pool?.readableTo ?? null,
+  word_ids: pool?.wordIds ?? null,
 });
 
 /**

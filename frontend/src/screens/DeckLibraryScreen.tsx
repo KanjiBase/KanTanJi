@@ -24,7 +24,8 @@ import { canPractise, DEFAULT_MODE, exercisePool, EXERCISES, getExercise, option
 import { usePreference } from '../hooks/usePreference';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n, type TranslationKey } from '../i18n';
-import { classDecks, classStudies, pickedLessons, startingDeck, studyOf } from '../lib/focus';
+import { spanOf } from '../lib/characters';
+import { classDecks, classStudies, coverage as coveredBy, pickedCharacters, pickedLessons, startingDeck, studyOf } from '../lib/focus';
 import { coverageIn, languageName, titleOf } from '../lib/languages';
 import { withDeckChoice, type DeckChoice, type PracticeChoice } from '../lib/preferences';
 import { countTags } from '../lib/tags';
@@ -144,6 +145,8 @@ function Practice({ room, saved, onChoice }: PracticeProps) {
   //-- A course deck's lessons, and which of them to practise. Empty = all.
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [chosenLessons, setChosenLessons] = useState<string[]>([]);
+  //-- The kanji the class is at, where it is planned by kanji; choosing lessons ends it.
+  const [classCharacters, setClassCharacters] = useState<string[]>([]);
   //-- The chosen deck in full: its word tags are counted over the words the
   //-- chosen lessons and level put in play. Which tags to practise; empty = any.
   const [deckDetail, setDeckDetail] = useState<DeckDetail | null>(null);
@@ -240,9 +243,13 @@ function Practice({ room, saved, onChoice }: PracticeProps) {
   const tags = useMemo(
     () =>
       deckDetail
-        ? countTags(deckVocab(deckDetail, { lessonKeys: chosenLessons, maxLevel, language: meaningLanguage }))
+        ? countTags(
+            deckVocab(deckDetail, {
+              lessonKeys: chosenLessons, characters: classCharacters, maxLevel, language: meaningLanguage,
+            }),
+          )
         : [],
-    [deckDetail, chosenLessons, maxLevel, meaningLanguage],
+    [deckDetail, chosenLessons, classCharacters, maxLevel, meaningLanguage],
   );
 
   // The words the exercise can ask with everything chosen above. A course word
@@ -252,12 +259,12 @@ function Practice({ room, saved, onChoice }: PracticeProps) {
   // language would ask is compared too.
   const [wordsToAsk, wordsInPrimary] = useMemo(() => {
     if (!deckDetail) return [null, 0];
-    const pool = { lessonKeys: chosenLessons, maxLevel, labels: chosenTags };
+    const pool = { lessonKeys: chosenLessons, characters: classCharacters, maxLevel, labels: chosenTags };
     return [
       exercisePool(deckDetail, mode, { ...pool, language: meaningLanguage }).length,
       exercisePool(deckDetail, mode, pool).length,
     ];
-  }, [deckDetail, mode, chosenLessons, maxLevel, chosenTags, meaningLanguage]);
+  }, [deckDetail, mode, chosenLessons, classCharacters, maxLevel, chosenTags, meaningLanguage]);
   const coverage = selectedDeck ? coverageIn(selectedDeck, meaningLanguage) : null;
   const untranslated =
     wordsToAsk !== null && (wordsToAsk < wordsInPrimary || (coverage !== null && coverage < 100));
@@ -300,10 +307,11 @@ function Practice({ room, saved, onChoice }: PracticeProps) {
   // server's, which may have some the device's does not yet. Chosen again when
   // the class turns out to cover other lessons than the device's copy says.
   const study = studyOf(room, selected);
-  const covered = JSON.stringify(study && study.lesson_keys);
+  const covered = JSON.stringify(coveredBy(study));
   const [lessonsGone, setLessonsGone] = useState(false);
   useEffect(() => {
     const last = selected ? remembered.current.decks?.[selected] : undefined;
+    setClassCharacters(pickedCharacters(study, last, deckDetail?.id === selected ? deckDetail?.lessons ?? [] : []));
     if (!deckDetail || deckDetail.id !== selected) {
       const all = new Set([...(study?.lesson_keys ?? []), ...(last?.lessons ?? [])]);
       setChosenLessons(pickedLessons(study, last, all).lessons);
@@ -334,6 +342,7 @@ function Practice({ room, saved, onChoice }: PracticeProps) {
       lessonKeys: chosenLessons.length > 0 ? chosenLessons : undefined,
       maxLevel: words === 'readable' && isCourse ? 0 : undefined,
       labels: chosenTags.length > 0 ? chosenTags : undefined,
+      words: classCharacters.length > 0 ? { characters: classCharacters } : undefined,
       options: optionsFor(selectedMode, options),
     });
   };
@@ -589,13 +598,22 @@ function Practice({ room, saved, onChoice }: PracticeProps) {
           {/* Names only: a lesson can hold a hundred kanji, which come up
               in a tooltip on hover (or a long press). */}
           {lessonsGone ? <Banner>{t('practice.classLessonsGone')}</Banner> : null}
+          {classCharacters.length > 0 ? (
+            <Text style={[styles.deckMeta, { color: palette.textMuted }]}>
+              {t('practice.classCharacters', {
+                kanji: spanOf(classCharacters, lessons.flatMap((lesson) => lesson.kanji)),
+              })}
+            </Text>
+          ) : null}
           <LessonPicker
             lessons={lessons}
             selected={chosenLessons}
+            other={classCharacters.length > 0}
             onChange={(next) => {
               setChosenLessons(next);
+              setClassCharacters([]);
               setLessonsGone(false);
-              rememberDeck(selected, { lessons: next, class_lessons: study?.lesson_keys });
+              rememberDeck(selected, { lessons: next, class_lessons: coveredBy(study) });
             }}
           />
           {isCourse && SHOW_READABLE_CHOICE ? (

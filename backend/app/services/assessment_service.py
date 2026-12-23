@@ -27,7 +27,6 @@ from app.models.classroom import (
     TestForStudent,
     TestForTeacher,
 )
-from app.models.curriculum import UnitItemKind
 from app.models.user import User
 from app.repositories.assessment_repository import AssessmentRepository
 from app.repositories.classroom_repository import ClassroomRepository, as_uuid
@@ -51,6 +50,7 @@ from app.services.deck_io import clean_labels
 from app.services.kana import contains_kanji, normalise_reading
 from app.services.test_review import attempt_of
 from app.services.text_analyzer import TextAnalyzer
+from app.services.unit_access import UnitAccess
 
 logger = logging.getLogger(__name__)
 
@@ -71,12 +71,14 @@ class AssessmentService:
         classrooms: ClassroomRepository,
         decks: DeckRepository,
         curricula: CurriculumRepository,
+        access: UnitAccess,
     ) -> None:
         self._session = session
         self._assessments = assessments
         self._classrooms = classrooms
         self._decks = decks
         self._curricula = curricula
+        self._access = access
 
     # ==================================================================
     # Tests
@@ -160,7 +162,7 @@ class AssessmentService:
         )
         await self._assessments.set_test_classrooms(test, rooms)
         if unit is not None:
-            await self._curricula.add_item(unit, {"kind": UnitItemKind.test.value, "test_id": test.id})
+            await self._curricula.add_step(unit, {"kind": "test", "test_id": test.id})
         await self._check_test_release(test)
         test = await self._assessments.replace_questions(test, validated)
         return AssessmentRepository.test_to_domain(test, include_answers=True)
@@ -248,7 +250,7 @@ class AssessmentService:
         )
 
         now = datetime.now(timezone.utc)
-        closed = await self._curricula.closed_in([row.id for row in rows], now)
+        closed = await self._access.closed_in([row.id for row in rows], student)
         tests: list[TestForStudent] = []
         for row in rows:
             mine = {room.id for room in row.classrooms} & set(classroom_ids) - closed.get(row.id, set())
@@ -518,9 +520,7 @@ class AssessmentService:
         )
         assignment = await self._assessments.create_assignment(rooms, **fields)
         if unit is not None:
-            await self._curricula.add_item(
-                unit, {"kind": UnitItemKind.homework.value, "assignment_id": assignment.id}
-            )
+            await self._curricula.add_step(unit, {"kind": "homework", "assignment_id": assignment.id})
         await self._check_homework_closes(assignment)
         # Loaded explicitly: a lazy load is not allowed on the async session.
         await self._session.refresh(assignment, ["test"])
@@ -701,9 +701,7 @@ class AssessmentService:
             taught, joined = taught & wanted, joined & wanted
 
         assignments = await self._assessments.for_classrooms([*taught, *joined])
-        closed = await self._curricula.closed_in(
-            [item.id for item in assignments], datetime.now(timezone.utc)
-        )
+        closed = await self._access.closed_in([item.id for item in assignments], user)
         opened = {
             item.id: {room.id for room in item.classrooms} & joined - closed.get(item.id, set())
             for item in assignments
@@ -851,9 +849,9 @@ class AssessmentService:
     async def _opened_to(
         self, work: models.Assignment | models.Test, user: User
     ) -> set[uuid.UUID]:
-        """The user's classes that have this homework or test by now: one whose
-        curriculum has not reached it does not count."""
-        closed = await self._curricula.closed_in([work.id], datetime.now(timezone.utc))
+        """The user's classes in which this homework or test has opened to them:
+        one whose curriculum has not reached it does not count."""
+        closed = await self._access.closed_in([work.id], user)
         return await self._member_of(work.classrooms, user) - closed.get(work.id, set())
 
     async def _unscheduled(self, work_id: uuid.UUID, rooms: list[models.Classroom]) -> bool:

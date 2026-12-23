@@ -1,5 +1,5 @@
 import { meaningOf } from '../../lib/meaning';
-import { deckVocab, meaningPrompt, sample, typedQuestions, type PoolOptions } from '../../offline/generators';
+import { deckVocab, meaningPrompt, pick, typedQuestions, type PoolOptions } from '../../offline/generators';
 import { containsKanji, isTypableWord, optionalForms } from '../../offline/kana';
 import { meaningsTooClose } from '../../offline/similarity';
 import type { DeckDetail, VocabItem } from '../../types';
@@ -92,7 +92,7 @@ export const imiToReading = {
     const words = writtenWordPool(deck, pool);
     const meaning = (item: VocabItem) => meaningOf(item, pool.language);
     const requireKanji = options[REQUIRE_KANJI] === true;
-    return typedQuestions(sample(words, questionCount), (item) => ({
+    return typedQuestions(pick(words, questionCount, pool.first), (item) => ({
       prompt: meaningPrompt(item, meaning(item)),
       answer: {
         // (お)みず: the full form; みず is among the accepted ones.

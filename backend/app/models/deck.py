@@ -11,6 +11,8 @@ import uuid
 
 from pydantic import BaseModel, Field
 
+from app.models.selection import WordSelection
+from app.services.kana import is_kanji
 from app.services.tag_groups import matches_tags
 
 
@@ -199,30 +201,45 @@ class Deck(BaseModel):
     def vocab(self) -> list[VocabItem]:
         return [item for entry in self.entries for item in entry.vocab]
 
-    def vocab_in(
-        self,
-        lesson_keys: list[str] | None = None,
-        max_level: int | None = None,
-        labels: list[str] | None = None,
-    ) -> list[VocabItem]:
-        """The words in play for a choice of lessons, importance level and tags.
+    @property
+    def characters(self) -> list[str]:
+        """Its kanji in the order they are taught, those without words too."""
+        listed = [char for lesson in self.lessons for char in lesson.kanji]
+        return list(dict.fromkeys([*listed, *(entry.kanji for entry in self.entries if entry.kanji)]))
+
+    def vocab_in(self, chosen: WordSelection) -> list[VocabItem]:
+        """The words in play for a choice.
 
         The one definition of "which words does this exercise draw from",
         shared by the exercises and by the re-grading of synced sessions —
         and mirrored by ``deckVocab`` in ``frontend/src/offline/generators.ts``.
-        ``None`` means "all lessons", "every level" and "any tags"; with tags,
-        a word needs one of the chosen tags from each group they are in
-        (``app.services.tag_groups``).
         """
-        wanted = set(lesson_keys) if lesson_keys else None
+        lessons, characters, words = (
+            set(part) if part else None for part in (chosen.lesson_keys, chosen.characters, chosen.word_ids)
+        )
+        readable = self._learnt(chosen) if chosen.readable_to else None
         return [
             item
             for entry in self.entries
+            if characters is None or entry.kanji in characters
             for item in entry.vocab
-            if (wanted is None or entry.lesson_of(item) in wanted)
-            and (max_level is None or item.level <= max_level)
-            and matches_tags(item.labels, labels)
+            if (lessons is None or entry.lesson_of(item) in lessons)
+            and (words is None or item.id in words)
+            and (chosen.max_level is None or item.level <= chosen.max_level)
+            and (readable is None or all(char in readable for char in item.surface if is_kanji(char)))
+            and matches_tags(item.labels, chosen.labels)
         ]
+
+    def _learnt(self, chosen: WordSelection) -> set[str]:
+        """The kanji known once ``chosen.readable_to`` is."""
+        order = self.characters
+        if chosen.readable_to in order:
+            return set(order[: order.index(chosen.readable_to) + 1])
+        picked = set(chosen.characters or ()) | {
+            char for lesson in self.lessons if lesson.key in (chosen.lesson_keys or ()) for char in lesson.kanji
+        }
+        last = max((place for place, char in enumerate(order) if char in picked), default=len(order) - 1)
+        return set(order[: last + 1])
 
     @property
     def meta(self) -> DeckMeta:

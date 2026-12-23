@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field, model_validator
 from app.models.classroom import SubmissionSummary
 from app.models.garden import Ground, StreakOutcome
 from app.models.preference import check_preference
+from app.models.selection import WordSelection
 
 #: How many operations one request may carry. The device sends in batches.
 MAX_OPERATIONS = 200
@@ -57,19 +58,13 @@ class PracticeAnswer(BaseModel):
     chosen_word: str | None = Field(default=None, max_length=100)
 
 
-class PracticeDeck(BaseModel):
+class PracticeDeck(WordSelection):
     """A deck a session drew from, and which part of it."""
 
     deck_id: str
-    #: Course decks: which lessons and which importance level the session drew
-    #: from. Omitted by older clients, which means "the whole deck".
-    lesson_keys: list[str] | None = Field(default=None, max_length=200)
-    max_level: int | None = Field(default=None, ge=0, le=9)
-    #: Only words with one of these tags. Omitted by older clients: any word.
-    labels: list[str] | None = Field(default=None, max_length=100)
 
 
-class PracticeFinished(_Operation):
+class PracticeFinished(_Operation, WordSelection):
     """A finished session, of one deck and exercise or of several.
 
     A session of one may name them once, on the operation, with the part of the
@@ -90,10 +85,6 @@ class PracticeFinished(_Operation):
     #: When the device says the last answer was given. Used for the garden's
     #: care clock and for homework lateness, within the limits the service sets.
     completed_at: datetime
-    #: The short form of ``PracticeDeck``.
-    lesson_keys: list[str] | None = Field(default=None, max_length=200)
-    max_level: int | None = Field(default=None, ge=0, le=9)
-    labels: list[str] | None = Field(default=None, max_length=100)
     #: The language the meanings were shown in (word <-> meaning). Omitted by
     #: older clients, which means the library's primary language.
     meaning_language: str | None = Field(default=None, max_length=16)
@@ -111,12 +102,7 @@ class PracticeFinished(_Operation):
             if self.deck_id is None:
                 raise ValueError("Name the deck, or list the decks.")
             self.decks = [
-                PracticeDeck(
-                    deck_id=self.deck_id,
-                    lesson_keys=self.lesson_keys,
-                    max_level=self.max_level,
-                    labels=self.labels,
-                )
+                PracticeDeck(deck_id=self.deck_id, **self.model_dump(include=set(WordSelection.model_fields)))
             ]
         for answer in self.answers:
             answer.deck_id = answer.deck_id or self.deck_id

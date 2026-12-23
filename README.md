@@ -105,9 +105,9 @@ the back arrow beside its name or *Exit class*.
 
 - **Never entered:** all your study, even with a single class. Joining or creating a class enters it.
 - **Practise** then lists only that class's decks, the ones of its current unit first, and opens on
-  that unit's lessons (see *A class's curriculum*). Your own pick of lessons is kept until the class
+  that unit's lessons or kanji (see *A class's curriculum*). Your own pick of lessons is kept until the class
   moves on.
-- **My progress** counts every unit opened so far: all its decks, and only those lessons.
+- **My progress** counts every unit opened so far: all its decks, and only those lessons and kanji.
 - **Choices are kept for each class and for all your study**, and follow the account to its other
   devices with the next sync; the newest change wins. A guest's stay on the device. The rules are in
   `src/lib/focus.ts`, the storage in `src/offline/preferences.ts`.
@@ -153,7 +153,7 @@ retroactively change who was late.
 **The Classes page** lists your classes until you enter one, and then holds everything to do with it on
 tabs: **Plan** (its curriculum), **Work** (homework and tests in one place, with a filter) and
 **Settings**, plus **Students** (with the join code) and **Progress** for its teacher. Settings has the
-name, language and join code, and copying, archiving or deleting the class; for a student, what the
+name, ordering, language and join code, and copying, archiving or deleting the class; for a student, what the
 teacher can see and leaving the class. With no class entered, the work of every class is under the
 list, with a teacher's test templates. Old links to the homework, tests and class pages open it.
 
@@ -164,35 +164,60 @@ many they are.
 
 #### A class's curriculum
 
-A class goes through **units**, in the order its teacher gives them. A unit holds lessons of courses
-or of the teacher's own decks, homework, tests, and notes with a text and a link. It opens to the
-students right away, on a date, or stays closed until the teacher gives it one.
+**Creating a class** starts from an **ordering**: a course or a deck of the teacher's own, whose order of
+kanji the class follows, and which part of it (from – to, by number or by the kanji itself). With a pace
+(lessons or kanji to a unit), weekdays, a first date and the exercises every unit gets, that makes the
+whole plan, shown before anything is saved. A class can also be copied from another or start empty, and
+the ordering can be changed in its settings. The class keeps the kanji themselves, not their numbers,
+which shift when a course is updated.
 
+A class goes through **units**, in the order its teacher gives them. A unit is about some kanji and
+holds **steps**:
+
+| Step | What it is | Done when |
+| --- | --- | --- |
+| Exercise | Words of a course or deck, by kanji, by lesson or picked by hand, with one exercise or any | Every word was answered right once (in that exercise, if one is set) |
+| Homework | See above | Passed |
+| Test | See above | Handed in |
+| Note or link | A message, a web page | Does not count |
+
+An exercise asks *all words* of its kanji, *only readable ones* (every kanji in the word is taught by
+then; what a new unit starts with), or those picked. The rule is in `Deck.vocab_in` and `deckVocab`,
+held together by `data/selection-fixtures.json`. A step is added, changed, duplicated, moved and deleted
+on its own line of the plan. *Add next unit* continues with the kanji not planned yet, the way the last
+units went.
+
+A unit opens to the students right away, on a date, or stays closed until the teacher gives it one.
+
+- **A unit or a step can wait** for units and steps before it, until they are done or, if the teacher
+  says so, only handed in; a step also for a date. Each student gets it as soon as they are there. Only
+  what comes before can be waited for, so nothing locks itself, and a move that would break this is
+  refused. The teacher sees how many students each one holds back. What was met offline opens
+  with the next sync. (`app/services/unit_access.py`)
 - **Units open by themselves.** The server decides whether a unit is open each time it is asked, so
   there is no job to run. A page left open reads the class again when the next unit opens; a device
   that was offline has it after its next sync.
-- **A closed unit shows students its title and date**, never what is in it. Its homework and tests are
+- **A closed unit shows students its title and what opens it**, never what is in it; a closed step, only its
+  title and kind as well. Homework and tests in them are
   missing from their lists and cannot be read or started. Work finished before a unit was closed again
   is still filed.
 - **Decks are not locked, only units.** Courses are public, and a deck of the teacher's own is shared
   with the class as soon as it is in any unit, closed ones too, so students can find it on the
   Practise page. The editor says so.
 - **The unit marked Now** is the open one whose date came last, or the first open one when none has a
-  date. Practise starts on its lessons.
+  date. Practise starts on its lessons or kanji.
 - **Homework and tests outside any unit** work as they always did, and students see them under the
   units too. Someone in two classes gets homework set for both as soon as one of them opens it.
 - **A test that shows its answers when it closes** needs a deadline before its unit can open; while the
   unit has no date it may be missing.
 
-Its teacher can write units one by one, or **build them from a course**: so many lessons to a unit,
-opening on chosen weekdays. *A week later* moves a unit and every later one that has not opened yet,
+More units can be made at once with *Plan from an ordering*. *A week later* moves a unit and every later one that has not opened yet,
 with the dates of their homework and tests (except those set for other classes too). Deleting a unit
 that holds homework or tests asks whether to keep them. The rules are in `app/models/curriculum.py`
 and `app/services/curriculum_service.py`.
 
-**What is done** is worked out from what is recorded anyway (`app/services/unit_progress.py`): lessons
-word by word, each once it has been answered right, in any exercise and also before the unit existed;
-homework once passed; a test once handed in. Notes do not count. A student sees how far each unit is,
+**What is done** is worked out from what is recorded anyway (`app/services/unit_progress.py`), so
+answers from before the unit existed count too. A student sees how far each unit is,
 the teacher how many students have finished it.
 
 **Copying a class** makes a new one with the same units, homework, tests and shared decks, for the
@@ -1422,6 +1447,12 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
     `index.ts` must not import a component: the check scripts load it in Node, which cannot read JSX.
   - Both: add it to `exercises` in `data/exercise-fixtures.json`, with pools and answers. The tests on
     either side fail when the two registries differ.
+- **New kind of step in a class** — the same on both sides; nothing else asks for a step's kind.
+  - Server: a `StepKind` in `backend/app/steps/<key>.py` (`base.py`): what settings it takes, what a
+    student is shown, when it is done and how it is copied. Register it in `registry.py`.
+  - Device: `frontend/src/steps/<key>.ts` with its name, texts and what is missing, registered in
+    `registry.ts`; its editor in `editors.tsx`, what a student gets in `views.tsx`, and its icon in
+    `components/StepIcon.tsx`.
 - **New screen** — add a component in `frontend/src/screens/` and one entry in `ROUTES` in
   `frontend/src/navigation/routes.ts`; an entry in `MENU_GROUPS` (same file) puts it in the sidebar,
   `requiresAuth: true` gates it behind sign-in, and `roles: ['teacher', 'admin']` restricts both the
@@ -1588,7 +1619,7 @@ python -m pytest
 ```
 
 ```bash
-# The device side. check:grading, check:exercises, check:garden, check:garden-images, check:builder, check:tags, check:focus, check:payout and check:errors need nothing; the rest need the stack up.
+# The device side. check:grading, check:exercises, check:garden, check:garden-images, check:builder, check:tags, check:selection, check:focus, check:payout and check:errors need nothing; the rest need the stack up.
 cd frontend
 npm run check:offline      # all below but check:pwa
 npm run check:grading      # TS grading, and meanings per language, vs the shared fixtures
@@ -1600,7 +1631,8 @@ npm run check:garden-images # the PNG garden pictures are registered (npm run ga
 npm run check:sync         # sessions played by the TS engine, re-graded by the real server
 npm run check:builder      # the deck builder's lessons, what ticking them picks, a built deck's own lessons, languages and coverage
 npm run check:tags         # tag groups and the filter vs data/tag-filter-fixtures.json, names, counts; homework languages, notes
-npm run check:focus        # the class studied for, its decks and lessons, keeping and handing in choices, syncs taking turns
+npm run check:selection    # which words an exercise asks, vs data/selection-fixtures.json
+npm run check:focus        # the class studied for, its decks, lessons and kanji, editing its plan, keeping and handing in choices, syncs taking turns
 npm run check:payout       # the combo and the penalties vs data/practice-payout-fixtures.json
 npm run check:errors       # how a server's 422 is worded per field, in English and Czech
 npm run check:pwa          # headless Chrome: install, stop the server, practise, read the saved copies, recover

@@ -4,14 +4,12 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterable
-from datetime import datetime
-
 from sqlalchemy import ARRAY, Select, Text, any_, delete, func, literal, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
 from app.models.classroom import ResultsShown
-from app.models.curriculum import Opening, is_open
+from app.models.curriculum import Opening
 from app.repositories.classroom_repository import ClassroomRepository, as_uuid
 
 
@@ -24,14 +22,23 @@ class CurriculumRepository:
         return (await ClassroomRepository(self._session).units([classroom_id]))[classroom_id]
 
     # -- what learners have done -------------------------------------------
-    async def words_known(self, learners: list[uuid.UUID], words: set[str]) -> dict[uuid.UUID, set[str]]:
-        """Which of these words (``app.exercises.items``) each has answered right."""
+    async def words_known(
+        self, learners: list[uuid.UUID], words: set[str]
+    ) -> dict[uuid.UUID, dict[str, set[str]]]:
+        """Which of these words (``app.exercises.items``) each has answered
+        right, and in which exercises."""
         event = models.AnswerEvent
-        return await self._pairs(
-            select(event.user_id, event.item).where(
+        rows = await self._session.execute(
+            select(event.user_id, event.item, event.mode)
+            .where(
                 event.user_id.in_(learners), event.credit >= 1, event.item == any_(literal(sorted(words), ARRAY(Text)))
             )
+            .distinct()
         )
+        known: dict[uuid.UUID, dict[str, set[str]]] = {}
+        for learner, word, mode in rows:
+            known.setdefault(learner, {}).setdefault(word, set()).add(mode)
+        return known
 
     async def homework_passed(
         self, learners: list[uuid.UUID], assignment_ids: list[uuid.UUID]
@@ -41,6 +48,17 @@ class CurriculumRepository:
         return await self._pairs(
             select(handed_in.assignment_id, handed_in.student_id).where(
                 handed_in.assignment_id.in_(assignment_ids), handed_in.student_id.in_(learners), handed_in.passed
+            )
+        )
+
+    async def homework_handed_in(
+        self, learners: list[uuid.UUID], assignment_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, set[uuid.UUID]]:
+        """By homework, who has handed it in, passed or not."""
+        handed_in = models.AssignmentSubmission
+        return await self._pairs(
+            select(handed_in.assignment_id, handed_in.student_id).where(
+                handed_in.assignment_id.in_(assignment_ids), handed_in.student_id.in_(learners)
             )
         )
 
@@ -72,7 +90,7 @@ class CurriculumRepository:
         )
         first = 0 if last is None else last + 1
         rows = [
-            models.ClassUnit(classroom_id=classroom_id, position=first + index, items=[], **fields)
+            models.ClassUnit(classroom_id=classroom_id, position=first + index, steps=[], **fields)
             for index, fields in enumerate(units)
         ]
         self._session.add_all(rows)
@@ -88,35 +106,79 @@ class CurriculumRepository:
     async def delete_unit(self, unit: models.ClassUnit) -> None:
         await self._session.execute(delete(models.ClassUnit).where(models.ClassUnit.id == unit.id))
 
-    async def set_items(self, unit: models.ClassUnit, items: list[dict]) -> None:
-        """Replace what is in a unit, from the items' columns. Homework and
-        tests another unit of the class held move here."""
-        await self._session.execute(
-            delete(models.ClassUnitItem).where(models.ClassUnitItem.unit_id == unit.id)
-        )
-        for index, fields in enumerate(items):
-            await self._place(unit, index, fields)
+    # -- steps -------------------------------------------------------------
+    async def get_step(self, classroom_id: uuid.UUID, step_id: str) -> models.Step | None:
+        parsed = as_uuid(step_id)
+        step = await self._session.get(models.Step, parsed) if parsed else None
+        return step if step is not None and step.classroom_id == classroom_id else None
 
-    async def add_item(self, unit: models.ClassUnit, fields: dict) -> None:
+    async def add_step(self, unit: models.ClassUnit, fields: dict) -> models.Step:
+        """At the end. Homework or a test another unit of the class holds
+        moves here instead, with what waits for it."""
         last = await self._session.scalar(
-            select(func.max(models.ClassUnitItem.position)).where(models.ClassUnitItem.unit_id == unit.id)
+            select(func.max(models.Step.position)).where(models.Step.unit_id == unit.id)
         )
-        await self._place(unit, 0 if last is None else last + 1, fields)
+        step = await self._holding(unit.classroom_id, fields)
+        if step is None:
+            step = models.Step(classroom_id=unit.classroom_id, conditions=[])
+            self._session.add(step)
+        step.unit_id, step.position = unit.id, 0 if last is None else last + 1
+        await self.change_step(step, fields)
+        return step
 
-    async def _place(self, unit: models.ClassUnit, position: int, fields: dict) -> None:
-        for column in (models.ClassUnitItem.assignment_id, models.ClassUnitItem.test_id):
+    async def _holding(self, classroom_id: uuid.UUID, fields: dict) -> models.Step | None:
+        for column in (models.Step.assignment_id, models.Step.test_id):
             if fields.get(column.key):
-                await self._session.execute(
-                    delete(models.ClassUnitItem).where(
-                        models.ClassUnitItem.classroom_id == unit.classroom_id,
-                        column == fields[column.key],
+                return await self._session.scalar(
+                    select(models.Step).where(
+                        models.Step.classroom_id == classroom_id, column == fields[column.key]
                     )
                 )
-        self._session.add(
-            models.ClassUnitItem(
-                unit_id=unit.id, classroom_id=unit.classroom_id, position=position, **fields
+        return None
+
+    async def count_steps(self, unit: models.ClassUnit) -> int:
+        return await self._session.scalar(
+            select(func.count()).select_from(models.Step).where(models.Step.unit_id == unit.id)
+        )
+
+    async def conditions_of(self, step: models.Step) -> list[dict]:
+        """What it waits for, as columns for ``set_conditions``."""
+        condition = models.UnlockCondition
+        rows = await self._session.execute(
+            select(condition.needs_unit_id, condition.needs_step_id, condition.handed_in).where(
+                condition.step_id == step.id
             )
         )
+        return [dict(row._mapping) for row in rows]
+
+    async def change_step(self, step: models.Step, fields: dict) -> None:
+        for name, value in fields.items():
+            setattr(step, name, value)
+        await self._session.flush()
+
+    async def place_step(self, step: models.Step, unit: models.ClassUnit, position: int) -> None:
+        """Into a unit, after so many of its other steps."""
+        item = models.Step
+        others = list(
+            await self._session.scalars(
+                select(item.id).where(item.unit_id == unit.id, item.id != step.id).order_by(item.position)
+            )
+        )
+        others.insert(position, step.id)
+        step.unit_id = unit.id
+        await self._session.flush()
+        for index, step_id in enumerate(others):
+            await self._session.execute(update(item).where(item.id == step_id).values(position=index))
+
+    async def delete_step(self, step: models.Step) -> None:
+        await self._session.execute(delete(models.Step).where(models.Step.id == step.id))
+
+    async def set_conditions(self, subject: models.ClassUnit | models.Step, conditions: list[dict]) -> None:
+        """Replace what a unit or a step waits for."""
+        condition = models.UnlockCondition
+        own = "step_id" if isinstance(subject, models.Step) else "unit_id"
+        await self._session.execute(delete(condition).where(getattr(condition, own) == subject.id))
+        self._session.add_all([condition(**{own: subject.id, **fields}) for fields in conditions])
         await self._session.flush()
 
     # -- homework and tests in units ------------------------------------------
@@ -127,22 +189,16 @@ class CurriculumRepository:
         ids = list(work)
         if not ids:
             return []
-        item = models.ClassUnitItem
+        item = models.Step
         placed = func.coalesce(item.assignment_id, item.test_id)
         stmt = select(placed, item.classroom_id, models.ClassUnit).join(
             models.ClassUnit, models.ClassUnit.id == item.unit_id
         ).where(placed.in_(ids))
         return [tuple(row) for row in await self._session.execute(stmt)]
 
-    async def closed_in(
-        self, work: Iterable[uuid.UUID], now: datetime
-    ) -> dict[uuid.UUID, set[uuid.UUID]]:
-        """The classes each homework or test has not opened in yet."""
-        closed: dict[uuid.UUID, set[uuid.UUID]] = {}
-        for work_id, classroom_id, unit in await self._places(work):
-            if not is_open(unit, now):
-                closed.setdefault(work_id, set()).add(classroom_id)
-        return closed
+    async def classes_of(self, work: Iterable[uuid.UUID]) -> set[uuid.UUID]:
+        """The classes whose curriculum any of this homework and these tests is in."""
+        return {classroom_id for _, classroom_id, _ in await self._places(work)}
 
     async def unscheduled_in(self, work_id: uuid.UUID) -> set[uuid.UUID]:
         """The classes where it waits in a unit without a date."""
@@ -154,7 +210,7 @@ class CurriculumRepository:
 
     async def keep_classes(self, work_id: uuid.UUID, classroom_ids: Iterable[uuid.UUID]) -> None:
         """Take homework or a test out of the curricula of all other classes."""
-        item = models.ClassUnitItem
+        item = models.Step
         await self._session.execute(
             delete(item).where(
                 func.coalesce(item.assignment_id, item.test_id) == work_id,
@@ -166,7 +222,7 @@ class CurriculumRepository:
         """Titles of the class's work that shows answers on closing but has no
         deadline, so they would never come out. One waiting in a unit without a
         date is not among them: nobody can start it yet."""
-        item, test, homework = models.ClassUnitItem, models.Test, models.Assignment
+        item, test, homework = models.Step, models.Test, models.Assignment
         waiting = (
             select(func.coalesce(item.assignment_id, item.test_id))
             .join(models.ClassUnit, models.ClassUnit.id == item.unit_id)
@@ -204,14 +260,14 @@ class CurriculumRepository:
         """The homework and tests in these units that no other class has."""
         found: list[models.Assignment | models.Test] = []
         for model, column, links, key in (
-            (models.Assignment, models.ClassUnitItem.assignment_id, models.assignment_classrooms, "assignment_id"),
-            (models.Test, models.ClassUnitItem.test_id, models.test_classrooms, "test_id"),
+            (models.Assignment, models.Step.assignment_id, models.assignment_classrooms, "assignment_id"),
+            (models.Test, models.Step.test_id, models.test_classrooms, "test_id"),
         ):
             sole = select(links.c[key]).group_by(links.c[key]).having(func.count() == 1)
             stmt = (
                 select(model)
-                .join(models.ClassUnitItem, column == model.id)
-                .where(models.ClassUnitItem.unit_id.in_(unit_ids), model.id.in_(sole))
+                .join(models.Step, column == model.id)
+                .where(models.Step.unit_id.in_(unit_ids), model.id.in_(sole))
             )
             found += list(await self._session.scalars(stmt))
         return found

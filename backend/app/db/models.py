@@ -443,8 +443,16 @@ class Classroom(Base, TimestampMixin):
     #: The language its homework is in unless the teacher says otherwise there.
     #: Null: the one the homework's course is written in.
     meaning_language: Mapped[str | None] = mapped_column(String(16))
+    #: The course (or deck of the teacher's) whose order of kanji it follows,
+    #: and from which kanji to which; null = from its first, to its last.
+    ordering_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("decks.id", ondelete="SET NULL"), index=True
+    )
+    first_character: Mapped[str | None] = mapped_column(String(2))
+    last_character: Mapped[str | None] = mapped_column(String(2))
 
     teacher: Mapped[User] = relationship(back_populates="classrooms_taught")
+    ordering: Mapped["Deck | None"] = relationship()
     members: Mapped[list["ClassroomMember"]] = relationship(
         back_populates="classroom", cascade="all, delete-orphan"
     )
@@ -486,7 +494,7 @@ deck_classrooms = Table(
 
 
 class ClassUnit(Base):
-    """One step of a class's curriculum, and when it opens to its students."""
+    """One part of a class's curriculum, and when it opens to its students."""
 
     __tablename__ = "class_units"
     __table_args__ = (
@@ -504,32 +512,40 @@ class ClassUnit(Base):
     opening: Mapped[str] = mapped_column(String(8), nullable=False)
     opens_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    items: Mapped[list["ClassUnitItem"]] = relationship(
-        back_populates="unit", cascade="all, delete-orphan", order_by="ClassUnitItem.position"
+    #: The kanji it is about, in the order they are taught; null = not said.
+    #: New steps start from them, and they tell what is planned already.
+    characters: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
+
+    steps: Mapped[list["Step"]] = relationship(
+        back_populates="unit", cascade="all, delete-orphan", order_by="Step.position"
+    )
+    conditions: Mapped[list["UnlockCondition"]] = relationship(
+        cascade="all, delete-orphan", foreign_keys="UnlockCondition.unit_id"
     )
 
 
-class ClassUnitItem(Base):
-    """What a unit holds: lessons of a deck, a piece of homework, a test or a note.
+class Step(Base):
+    """One thing to do or look at in a unit: an exercise, a note, homework, a test.
 
-    A deck of the teacher's own is also shared with the class
+    What each kind keeps, and how, is said by its module in ``app/steps/``. A
+    deck of the teacher's own is also shared with the class
     (``deck_classrooms``), or its students could not open it.
     """
 
-    __tablename__ = "class_unit_items"
+    __tablename__ = "steps"
     __table_args__ = (
+        # What a kind refers to has a column, so that it goes with it.
         CheckConstraint(
             "CASE kind"
-            " WHEN 'lessons' THEN deck_id IS NOT NULL AND assignment_id IS NULL AND test_id IS NULL"
+            " WHEN 'exercise' THEN deck_id IS NOT NULL AND assignment_id IS NULL AND test_id IS NULL"
             " WHEN 'homework' THEN assignment_id IS NOT NULL AND deck_id IS NULL AND test_id IS NULL"
             " WHEN 'test' THEN test_id IS NOT NULL AND deck_id IS NULL AND assignment_id IS NULL"
-            " WHEN 'note' THEN deck_id IS NULL AND assignment_id IS NULL AND test_id IS NULL"
-            " ELSE false END",
+            " ELSE deck_id IS NULL AND assignment_id IS NULL AND test_id IS NULL END",
             name="kind",
         ),
         # One unit decides when a class gets a piece of work.
         UniqueConstraint("classroom_id", "assignment_id"),
-        UniqueConstraint("classroom_id", "test_id", name="uq_class_unit_items_classroom_id_test_id"),
+        UniqueConstraint("classroom_id", "test_id", name="uq_steps_classroom_id_test_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -541,28 +557,61 @@ class ClassUnitItem(Base):
         Uuid, ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False
     )
     position: Mapped[int] = mapped_column(Integer, nullable=False)
-    #: ``app.models.curriculum.UnitItemKind``.
+    #: A key of ``app.steps.registry``.
     kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    #: Its own; empty for what is called by what it refers to.
+    title: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    #: The kind's ``Settings``.
+    settings: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     deck_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("decks.id", ondelete="CASCADE"), index=True
     )
-    #: ``DeckLesson.key``s, as homework keeps them; null = the whole deck.
-    lesson_keys: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
     assignment_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("assignments.id", ondelete="CASCADE"), index=True
     )
     test_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("tests.id", ondelete="CASCADE"), index=True
     )
-    #: A note's heading, text and link.
-    title: Mapped[str] = mapped_column(String(128), nullable=False, default="")
-    text: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    url: Mapped[str | None] = mapped_column(String(2048))
 
-    unit: Mapped[ClassUnit] = relationship(back_populates="items")
+    #: Not before this, however long its unit has been open; null = with it.
+    opens_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    conditions: Mapped[list["UnlockCondition"]] = relationship(
+        cascade="all, delete-orphan", foreign_keys="UnlockCondition.step_id"
+    )
+    unit: Mapped[ClassUnit] = relationship(back_populates="steps")
     deck: Mapped["Deck | None"] = relationship()
     assignment: Mapped["Assignment | None"] = relationship()
     test: Mapped["Test | None"] = relationship()
+
+
+class UnlockCondition(Base):
+    """What a student has to do before a unit or a step opens to them. It goes
+    with either end: nothing waits for what no longer exists."""
+
+    __tablename__ = "unlock_conditions"
+    __table_args__ = (
+        CheckConstraint("num_nonnulls(unit_id, step_id) = 1", name="subject"),
+        CheckConstraint("num_nonnulls(needs_unit_id, needs_step_id) = 1", name="needs"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    #: What waits...
+    unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("class_units.id", ondelete="CASCADE"), index=True
+    )
+    step_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("steps.id", ondelete="CASCADE"), index=True
+    )
+    #: ...and for what.
+    needs_unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("class_units.id", ondelete="CASCADE"), index=True
+    )
+    needs_step_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("steps.id", ondelete="CASCADE"), index=True
+    )
+    #: Enough to have handed it in, passed or not.
+    handed_in: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
 #: Which classes a test has been set for. A test with no rows here is a

@@ -1,4 +1,5 @@
 import type { Assignment, Classroom, Curriculum, DeckDetail, DeckMeta, GardenRules, GardenState, Plant, TestForStudent } from '../types';
+import { upgraded } from '../lib/curriculum';
 import * as storage from './storage';
 
 /**
@@ -126,7 +127,8 @@ export async function cachedClassrooms(): Promise<Classroom[] | null> {
 }
 
 export async function cachedCurriculum(classroomId: string): Promise<Curriculum | null> {
-  return storage.readData<Curriculum>(curriculumKey(classroomId));
+  const kept = await storage.readData<Curriculum>(curriculumKey(classroomId));
+  return kept && upgraded(kept);
 }
 
 export async function cachedAssignments(): Promise<Assignment[] | null> {

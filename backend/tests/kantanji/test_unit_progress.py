@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 
 import pytest
 
+from tests.kantanji.conftest import exercise
+
 pytestmark = pytest.mark.skipif(
     not os.environ.get("KANTANJI_DATABASE_URL"), reason="KANTANJI_DATABASE_URL is not set"
 )
@@ -45,7 +47,7 @@ async def _finished(api, room: dict) -> list[int | None]:
 
 
 def _lessons(deck_id: str, keys: list[str] | None = None) -> dict:
-    return {"kind": "lessons", "deck_id": deck_id, "lesson_keys": keys}
+    return exercise(deck_id, lesson_keys=keys)
 
 
 async def test_lessons_are_done_word_by_word(api, classroom, course, plan):

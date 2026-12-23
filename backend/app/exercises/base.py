@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Callable, ClassVar, Literal, Mapping
 
 from app.exercises.items import ItemType
 from app.models.deck import Deck, RubySegment, VocabItem
+from app.models.selection import WordSelection
 from app.services.kana import DiffCell
 
 if TYPE_CHECKING:  # answer_matching imports this module
@@ -135,14 +136,10 @@ class GeneratorContext:
     question_count: int = 0
     choice_count: int = 0
     rng: random.Random = field(default_factory=random.Random)
-    #: Course decks: draw only from these lessons (``None`` = all of them)...
-    lesson_keys: list[str] | None = None
-    #: ...and only words up to this importance level (``None`` = every word).
-    max_level: int | None = None
+    #: Which of the deck's words to draw from.
+    words: WordSelection = field(default_factory=WordSelection)
     #: Which language's meaning to ask with. ``None`` = the primary one.
     language: str | None = None
-    #: Only words with at least one of these tags (``None`` = any word).
-    labels: list[str] | None = None
     #: The exercise's own switches (``Exercise.options``) that are on.
     options: Mapping[str, bool] = field(default_factory=dict)
 
@@ -235,11 +232,11 @@ def usable_vocab(deck: Deck, context: GeneratorContext | None = None) -> list[Vo
     """The words an exercise may ask about.
 
     The same rule the device applies (``deckVocab`` in
-    ``frontend/src/offline/generators.ts``): within the chosen lessons and
-    importance level, and with a meaning in the chosen language.
+    ``frontend/src/offline/generators.ts``): among those chosen, and with a
+    meaning in the chosen language.
     """
     language = context.language if context else None
-    pool = deck.vocab_in(context.lesson_keys, context.max_level, context.labels) if context else deck.vocab
+    pool = deck.vocab_in(context.words) if context else deck.vocab
     return [item for item in pool if item.meaning_in(language) and item.surface]
 
 

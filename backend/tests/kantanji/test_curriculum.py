@@ -11,6 +11,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from tests.kantanji.conftest import exercise
+
 pytestmark = pytest.mark.skipif(
     not os.environ.get("KANTANJI_DATABASE_URL"), reason="KANTANJI_DATABASE_URL is not set"
 )
@@ -75,16 +77,17 @@ async def locked(api, classroom, course, plan):
     sat = await _homework(api, teacher, room, kind="test", test_id=test.json()["id"], unit_id=unit["id"])
     assert sat.status_code == 201, sat.text
     items = [
-        {"kind": "lessons", "deck_id": deck["slug"], "lesson_keys": ["1"]},
-        {"kind": "homework", "assignment_id": practice.json()["id"]},
-        {"kind": "homework", "assignment_id": sat.json()["id"]},
-        {"kind": "test", "test_id": test.json()["id"]},
-        {"kind": "note", "title": "Read", "text": "secret page 24", "url": "https://example.org/24"},
+        exercise(deck["slug"], lesson_keys=["1"]),
+        {
+            "kind": "note", "title": "Read",
+            "settings": {"text": "secret page 24", "url": "https://example.org/24"},
+        },
     ]
-    unit_input = {"title": "Next week", "opening": "at", "opens_at": unit["opens_at"], "items": items}
+    unit_input = {"title": "Next week", "opening": "at", "opens_at": unit["opens_at"]}
     path = f"/classrooms/{classroom['id']}/units/{unit['id']}"
-    saved = await api.put(path, json=unit_input, headers=teacher)
-    assert saved.status_code == 200, saved.text
+    for item in items:
+        saved = await api.post(f"{path}/steps", json=item, headers=teacher)
+        assert saved.status_code == 201, saved.text
     return {
         **classroom, "unit": unit["id"], "path": path, "input": unit_input, "deck": deck,
         "test": test.json()["id"], "practice": practice.json()["id"], "sat": sat.json()["id"],
@@ -111,7 +114,7 @@ async def test_a_unit_not_open_yet_tells_a_student_its_title_and_date_and_nothin
 
     # Its teacher sees it all.
     [unit] = (await _curriculum(api, locked))["units"]
-    assert [item["kind"] for item in unit["items"]] == ["lessons", "homework", "homework", "test", "note"]
+    assert [item["kind"] for item in unit["items"]] == ["test", "homework", "homework", "exercise", "note"]
     assert len((await api.get("/assignments", headers=locked["teacher"])).json()["assignments"]) == 2
 
 
@@ -223,7 +226,7 @@ async def test_work_taken_off_a_class_leaves_its_unit(api, locked):
         moved = await api.patch(path, json={"classroom_ids": [other["id"]]}, headers=teacher)
         assert moved.status_code == 200, moved.text
     [unit] = (await _curriculum(api, locked))["units"]
-    assert [item["assignment_id"] for item in unit["items"] if item["kind"] != "lessons"] == [locked["sat"], None]
+    assert [item["assignment_id"] for item in unit["items"] if item["kind"] != "exercise"] == [locked["sat"], None]
 
 
 async def test_work_put_into_another_unit_moves_there(api, locked):
@@ -239,7 +242,7 @@ async def test_work_put_into_another_unit_moves_there(api, locked):
 
 async def test_answers_shown_on_closing_need_a_deadline_before_the_unit_opens(api, classroom, plan):
     teacher, room = classroom["teacher"], [classroom["id"]]
-    note = {"kind": "note", "text": "Not dated either"}
+    note = {"kind": "note", "title": "Not dated either"}
     unit, _ = (await plan(classroom, {"opening": "later"}, {"opening": "later", "items": [note]}))["units"]
     assert (await _test(api, teacher, room, results_shown="on_close")).status_code == 400
     test = await _test(api, teacher, room, results_shown="on_close", unit_id=unit["id"])
@@ -248,13 +251,7 @@ async def test_answers_shown_on_closing_need_a_deadline_before_the_unit_opens(ap
     assert homework.status_code == 201, homework.text
 
     path = f"/classrooms/{classroom['id']}"
-    now_open = {
-        "title": "Unit", "opening": "now",
-        "items": [
-            {"kind": "test", "test_id": test.json()["id"]},
-            {"kind": "homework", "assignment_id": homework.json()["id"]},
-        ],
-    }
+    now_open = {"title": "Unit", "opening": "now"}
     for method, url, body in (
         ("PUT", f"{path}/units/{unit['id']}", now_open),
         ("POST", f"{path}/units/open", None),
@@ -280,7 +277,7 @@ async def test_units_from_a_course(api, classroom, course):
     built = await api.post(
         path,
         json={
-            "deck_id": deck["slug"], "lessons_per_unit": 2, "opening": "at", "weekdays": [0, 4],
+            "deck_id": deck["slug"], "size": 2, "opening": "at", "weekdays": [0, 4],
             "first_at": "2027-03-26T11:00:00Z", "time_zone": "Europe/Prague",
         },
         headers=classroom["teacher"],
@@ -288,7 +285,7 @@ async def test_units_from_a_course(api, classroom, course):
     assert built.status_code == 201, built.text
     units = built.json()["units"]
     assert [unit["title"] for unit in units] == ["Lesson 1 – Lesson 2", "Lesson 3 – Lesson 4", "Lesson 5"]
-    assert [unit["items"][0]["lesson_keys"] for unit in units] == [["1", "2"], ["3", "4"], ["5"]]
+    assert [unit["items"][0]["settings"]["lesson_keys"] for unit in units] == [["1", "2"], ["3", "4"], ["5"]]
     assert [_when(unit["opens_at"]) for unit in units] == [
         _when("2027-03-26T11:00:00Z"), _when("2027-03-29T10:00:00Z"), _when("2027-04-02T10:00:00Z")
     ]
@@ -334,16 +331,16 @@ async def test_moving_a_unit_moves_the_later_ones_and_their_dates(api, classroom
 
 
 async def test_a_changed_unit_is_kept_as_changed(api, classroom, plan):
-    [unit] = (await plan(classroom, {"title": "Old", "items": [{"kind": "note", "text": "old"}]}))["units"]
+    [unit] = (await plan(classroom, {"title": "Old", "items": [{"kind": "note", "title": "old"}]}))["units"]
     opens_at = _in(days=2)
     saved = await api.put(
         f"/classrooms/{classroom['id']}/units/{unit['id']}",
-        json={"title": "New", "opening": "at", "opens_at": opens_at, "items": [{"kind": "note", "text": "new"}]},
+        json={"title": "New", "opening": "at", "opens_at": opens_at},
         headers=classroom["teacher"],
     )
     [seen] = (await _curriculum(api, classroom))["units"]
     assert saved.json()["units"] == [seen]
-    assert (seen["title"], _when(seen["opens_at"]), seen["items"][0]["text"]) == ("New", _when(opens_at), "new")
+    assert (seen["title"], _when(seen["opens_at"]), seen["items"][0]["title"]) == ("New", _when(opens_at), "old")
 
 
 async def test_reordering_needs_every_unit(api, classroom, plan):
@@ -358,7 +355,7 @@ async def test_reordering_needs_every_unit(api, classroom, plan):
 async def test_a_note_links_only_to_the_web(api, classroom, url):
     response = await api.post(
         f"/classrooms/{classroom['id']}/units",
-        json={"title": "x", "items": [{"kind": "note", "text": "t", "url": url}]},
+        json={"title": "x", "items": [{"kind": "note", "title": "t", "settings": {"url": url}}]},
         headers=classroom["teacher"],
     )
-    assert response.status_code == 422
+    assert response.status_code == 400

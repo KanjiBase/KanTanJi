@@ -8,6 +8,14 @@ import httpx
 import pytest
 
 
+def exercise(deck_id: str, **settings) -> dict:
+    """A step to give a unit; ``None`` settings are left out."""
+    return {
+        "kind": "exercise", "deck_id": deck_id,
+        "settings": {name: value for name, value in settings.items() if value is not None},
+    }
+
+
 @pytest.fixture
 async def api(monkeypatch):
     monkeypatch.setenv("KANTANJI_LIBRARY_SYNC_ENABLED", "false")
@@ -148,9 +156,9 @@ def plan(api):
 
 @pytest.fixture
 def study(plan):
-    """Has a class study these decks (``deck_id``, ``lesson_keys``) in one open unit."""
+    """Has a class study these decks (``deck_id`` and what is chosen of it) in one open unit."""
 
     async def make(room: dict, *studies: dict) -> dict:
-        return await plan(room, {"items": [{"kind": "lessons", **item} for item in studies]})
+        return await plan(room, {"items": [exercise(**study) for study in studies]})
 
     return make

@@ -12,8 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.db import models
-from app.models.classroom import Classroom, ClassroomDetail, ClassroomMember, ClassStudy
-from app.models.curriculum import current_unit, is_open, merged_lessons, next_opening
+from app.models.classroom import Classroom, ClassroomDetail, ClassroomMember, ClassStudy, Ordering
+from app.models.curriculum import Opened, current_unit, merged_parts, next_opening, opened
+from app.models.selection import WordSelection
 from app.repositories.deck_repository import public_id
 
 #: No O/0 or I/1 — join codes get read aloud and copied off a whiteboard.
@@ -96,7 +97,15 @@ class ClassroomRepository:
 
     # -- writing ---------------------------------------------------------
     async def create(
-        self, *, teacher_id: uuid.UUID, name: str, description: str, meaning_language: str | None = None
+        self,
+        *,
+        teacher_id: uuid.UUID,
+        name: str,
+        description: str,
+        meaning_language: str | None = None,
+        ordering_id: uuid.UUID | None = None,
+        first_character: str | None = None,
+        last_character: str | None = None,
     ) -> models.Classroom:
         # Codes are short, so a collision is unlikely but not impossible.
         for _ in range(10):
@@ -111,6 +120,9 @@ class ClassroomRepository:
             name=name,
             description=description,
             meaning_language=meaning_language,
+            ordering_id=ordering_id,
+            first_character=first_character,
+            last_character=last_character,
             join_code=code,
             members=[],
         )
@@ -213,20 +225,26 @@ class ClassroomRepository:
             shared[classroom_id].append(slug or str(deck_id))
         return shared
 
-    async def units(self, classroom_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[models.ClassUnit]]:
-        """Each class's curriculum in order, everything in it loaded."""
+    async def units(
+        self, classroom_ids: list[uuid.UUID], *, reread: bool = True
+    ) -> dict[uuid.UUID, list[models.ClassUnit]]:
+        """Each class's curriculum in order, everything in it loaded. Rows
+        read before are read again, which drops what was loaded with them,
+        such as a test's questions; ``reread=False`` leaves them be."""
         stmt = (
             select(models.ClassUnit)
             .where(models.ClassUnit.classroom_id.in_(classroom_ids))
             .options(
-                selectinload(models.ClassUnit.items).options(
-                    joinedload(models.ClassUnitItem.deck),
-                    joinedload(models.ClassUnitItem.assignment),
-                    joinedload(models.ClassUnitItem.test),
+                selectinload(models.ClassUnit.conditions),
+                selectinload(models.ClassUnit.steps).options(
+                    selectinload(models.Step.conditions),
+                    joinedload(models.Step.deck),
+                    joinedload(models.Step.assignment),
+                    joinedload(models.Step.test),
                 )
             )
             .order_by(models.ClassUnit.position)
-            .execution_options(populate_existing=True)
+            .execution_options(populate_existing=reread)
         )
         units: dict[uuid.UUID, list[models.ClassUnit]] = {value: [] for value in classroom_ids}
         for unit in await self._session.scalars(stmt):
@@ -257,9 +275,9 @@ class ClassroomRepository:
         """Stop sharing a deck with one class, which takes it out of its
         curriculum too; its other classes keep it."""
         await self._session.execute(
-            delete(models.ClassUnitItem).where(
-                models.ClassUnitItem.deck_id == deck_id,
-                models.ClassUnitItem.classroom_id == classroom_id,
+            delete(models.Step).where(
+                models.Step.deck_id == deck_id,
+                models.Step.classroom_id == classroom_id,
             )
         )
         links = models.deck_classrooms.c
@@ -272,13 +290,20 @@ class ClassroomRepository:
 
     # -- mapping ---------------------------------------------------------
     async def to_domain(
-        self, classrooms: list[models.Classroom], *, include_code: bool
+        self,
+        classrooms: list[models.Classroom],
+        *,
+        include_code: bool,
+        access: Opened | None = None,
     ) -> list[Classroom]:
+        """``access``: the units and steps open to the student it is for;
+        without it, a teacher's view, by the dates alone."""
         ids = [classroom.id for classroom in classrooms]
         counts = await self.counts(ids)
         units = await self.units(ids)
         now = datetime.now(timezone.utc)
         shared = await self.shared_deck_ids(ids)
+        orderings = await self._orderings(classrooms)
         return [
             Classroom(
                 id=str(classroom.id),
@@ -290,16 +315,33 @@ class ClassroomRepository:
                 join_code=classroom.join_code if include_code else None,
                 archived=classroom.archived,
                 meaning_language=classroom.meaning_language,
+                ordering=orderings.get(classroom.ordering_id),
+                first_character=classroom.first_character,
+                last_character=classroom.last_character,
                 member_count=counts[classroom.id][0],
                 assignment_count=counts[classroom.id][1],
-                **_progress(units[classroom.id], now),
+                **_progress(units[classroom.id], now, access or opened(units[classroom.id], now)),
                 deck_ids=shared[classroom.id],
                 created_at=classroom.created_at,
             )
             for classroom in classrooms
         ]
 
-    async def to_detail(self, classroom: models.Classroom, *, for_teacher: bool) -> ClassroomDetail:
+    async def _orderings(self, classrooms: list[models.Classroom]) -> dict[uuid.UUID, Ordering]:
+        ids = {classroom.ordering_id for classroom in classrooms} - {None}
+        decks = await self._session.scalars(select(models.Deck).where(models.Deck.id.in_(ids))) if ids else []
+        return {
+            deck.id: Ordering(deck_id=public_id(deck), title=deck.title, titles=dict(deck.titles or {}))
+            for deck in decks
+        }
+
+    async def to_detail(
+        self,
+        classroom: models.Classroom,
+        *,
+        for_teacher: bool,
+        access: Opened | None = None,
+    ) -> ClassroomDetail:
         """The join code and who is in the class are for its teacher alone."""
         members = [
             ClassroomMember(
@@ -311,38 +353,48 @@ class ClassroomRepository:
             for member in sorted(classroom.members, key=lambda m: m.joined_at)
             if for_teacher
         ]
-        [base] = await self.to_domain([classroom], include_code=for_teacher)
+        [base] = await self.to_domain([classroom], include_code=for_teacher, access=access)
         return ClassroomDetail(**base.model_dump(), members=members)
 
 
-def _progress(units: list[models.ClassUnit], now: datetime) -> dict:
+def _progress(units: list[models.ClassUnit], now: datetime, access: Opened) -> dict:
     """How far a class is into its curriculum."""
-    opened = [unit for unit in units if is_open(unit, now)]
-    teaching = [unit for unit in opened if any(item.deck_id for item in unit.items)]
-    at, taught = current_unit(opened, now), current_unit(teaching, now)
+    reached = [unit for unit in units if unit.id in access.units]
+    teaching = [unit for unit in reached if _taught(unit, access)]
+    at, taught = current_unit(reached, now), current_unit(teaching, now)
     return {
-        "studies": _studies(opened),
-        "current": _studies([taught] if taught else []),
+        "studies": _studies(reached, access),
+        "current": _studies([taught] if taught else [], access),
         "unit_count": len(units),
         "unit_title": at.title if at else None,
-        "next_opening_at": next_opening(units, now),
+        "next_opening_at": next_opening(
+            [*units, *(step for unit in units for step in unit.steps)], now
+        ),
     }
 
 
-def _studies(units: list[models.ClassUnit]) -> list[ClassStudy]:
-    """The decks these units teach, each once with all their lessons of it."""
-    parts: dict[uuid.UUID, list[models.ClassUnitItem]] = {}
+def _taught(unit: models.ClassUnit, access: Opened) -> list[models.Step]:
+    return [step for step in unit.steps if step.deck_id and step.id in access.steps]
+
+
+def _studies(units: list[models.ClassUnit], access: Opened) -> list[ClassStudy]:
+    """The decks these units teach, each once with all their parts of it."""
+    parts: dict[uuid.UUID, list[models.Step]] = {}
     for unit in units:
-        for item in unit.items:
-            if item.deck_id:
-                parts.setdefault(item.deck_id, []).append(item)
-    return [
-        ClassStudy(
-            deck_id=public_id(items[0].deck),
-            title=items[0].deck.title,
-            titles=dict(items[0].deck.titles or {}),
-            lesson_keys=merged_lessons(item.lesson_keys for item in items),
-            available=items[0].deck.archived_at is None,
+        for step in _taught(unit, access):
+            parts.setdefault(step.deck_id, []).append(step)
+    studies = []
+    for steps in parts.values():
+        lessons, characters = merged_parts(WordSelection.model_validate(step.settings) for step in steps)
+        deck = steps[0].deck
+        studies.append(
+            ClassStudy(
+                deck_id=public_id(deck),
+                title=deck.title,
+                titles=dict(deck.titles or {}),
+                lesson_keys=lessons,
+                characters=characters,
+                available=deck.archived_at is None,
+            )
         )
-        for items in parts.values()
-    ]
+    return studies

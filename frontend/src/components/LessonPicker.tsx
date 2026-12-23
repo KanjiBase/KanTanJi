@@ -11,6 +11,8 @@ type Props = {
   /** Keys of the chosen lessons. Empty means all of them. */
   selected: string[];
   onChange: (keys: string[]) => void;
+  /** Something else is chosen, so no lessons is not all of them. */
+  other?: boolean;
 };
 
 /** The tooltip's widest; a lesson can hold a hundred kanji. */
@@ -24,7 +26,7 @@ const TIP_WIDTH = 300;
  * long press on a touch screen. The first chip, "All lessons", is the same as
  * choosing none.
  */
-export default function LessonPicker({ lessons, selected, onChange }: Props) {
+export default function LessonPicker({ lessons, selected, onChange, other = false }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
   const [rowWidth, setRowWidth] = useState(0);
@@ -36,11 +38,11 @@ export default function LessonPicker({ lessons, selected, onChange }: Props) {
     <View style={styles.row} onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}>
       <Pressable
         accessibilityRole="checkbox"
-        aria-checked={selected.length === 0}
+        aria-checked={selected.length === 0 && !other}
         onPress={() => onChange([])}
         style={({ hovered }: any) => [
           styles.chip,
-          chipColors(palette, selected.length === 0, hovered),
+          chipColors(palette, selected.length === 0 && !other, hovered),
         ]}
       >
         <Text style={[styles.chipText, { color: palette.text }]}>{t('practice.allLessons')}</Text>

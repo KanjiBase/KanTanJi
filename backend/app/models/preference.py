@@ -28,9 +28,9 @@ class DeckChoice(BaseModel):
 
     lessons: _LessonKeys | None = None
     tags: list[Annotated[str, Field(max_length=128)]] | None = Field(default=None, max_length=100)
-    #: The lessons the class covered when these were picked: once the teacher
+    #: The lessons and the kanji the class covered when these were picked: once the teacher
     #: changes them, the class's apply again.
-    class_lessons: _LessonKeys | None = None
+    class_lessons: list[Annotated[str, Field(max_length=64)]] | None = Field(default=None, max_length=3000)
     #: When it was last changed (ms), so a device drops the oldest first.
     at: int = 0
 

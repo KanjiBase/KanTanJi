@@ -14,6 +14,7 @@ import {
   type DateIssue,
 } from '../../lib/copyClass';
 import { dayWhen, deviceTimeZone, inputWhen, isDay, parseWhen } from '../../lib/when';
+import { getKind } from '../../steps/registry';
 import { spacing, useTheme } from '../../theme';
 import type { Classroom } from '../../types';
 import Banner from '../Banner';
@@ -145,12 +146,14 @@ export default function CopyClassDialog({ room, onClose, onCopied }: Props) {
       .map((item) => (
         <View key={item.id} style={[styles.work, { borderColor: palette.border }]}>
           <Text style={[styles.name, { color: palette.text }]}>
-            {`${t(item.kind === 'homework' ? 'curriculum.homework' : 'curriculum.test')}: ${item.title}`}
+            {item.kind === 'step' ? item.title : `${t(getKind(item.kind)!.labelKey)}: ${item.title}`}
           </Text>
-          {item.kind === 'test' && (item.old_available_from || dates[item.id].from)
+          {item.kind !== 'homework' && (item.old_available_from || dates[item.id].from)
             ? dateField(item.id, item.title, t('curriculum.opensAt'), 'from', item.old_available_from, t('curriculum.openingNow'))
             : null}
-          {dateField(item.id, item.title, t('copy.deadline'), 'due', item.old_due_at, t('copy.noDeadline'))}
+          {item.kind === 'step'
+            ? null
+            : dateField(item.id, item.title, t('copy.deadline'), 'due', item.old_due_at, t('copy.noDeadline'))}
           {issueOf(item.id)}
         </View>
       ));

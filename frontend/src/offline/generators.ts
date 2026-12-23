@@ -2,6 +2,7 @@ import { wordLesson } from '../lib/lessons';
 import { matchesTags } from '../lib/tags';
 import { meaningOf } from '../lib/meaning';
 import type { DeckDetail, QuizOption, QuizQuestion, RubySegment, VocabItem } from '../types';
+import { isKanji } from './kana';
 import type { WordReading } from './readings';
 import { pickDistractors, type LessonOf } from './similarity';
 
@@ -69,7 +70,17 @@ export function sample<T>(items: T[], k: number): T[] {
   return shuffle(items).slice(0, Math.max(0, Math.min(k, items.length)));
 }
 
+/** `count` of the words, in random order; as many as there are of those wanted `first`. */
+export function pick(words: VocabItem[], count: number, first?: string[] | null): VocabItem[] {
+  if (!first?.length) return sample(words, count);
+  const wanted = new Set(first);
+  const chosen = sample(words.filter((word) => wanted.has(word.id)), count);
+  const others = words.filter((word) => !wanted.has(word.id));
+  return shuffle([...chosen, ...sample(others, count - chosen.length)]);
+}
+
 /** Which part of a deck an exercise draws from, and in which language. */
+/** Everything chosen has to hold; whatever is empty or missing limits nothing. */
 export type PoolOptions = {
   /** Course decks: only these lessons. Empty or missing = all of them. */
   lessonKeys?: string[] | null;
@@ -79,7 +90,42 @@ export type PoolOptions = {
   language?: string | null;
   /** Only words with at least one of these tags. Empty or missing = any word. */
   labels?: string[] | null;
+  /** Only the words listed under these kanji. */
+  characters?: string[] | null;
+  /**
+   * Only words that can be read by whoever has learnt the deck up to this
+   * kanji. Once the deck no longer has it, up to the last kanji chosen.
+   */
+  readableTo?: string | null;
+  /** Only these words. */
+  wordIds?: string[] | null;
+  /** Of all these words, the ones to ask before any others. */
+  first?: string[] | null;
 };
+
+/** What a step of a class chooses besides lessons and tags. */
+export type WordChoice = Pick<PoolOptions, 'characters' | 'readableTo' | 'wordIds' | 'first'>;
+
+/** The deck's kanji in the order they are taught, those without words too. */
+export function charactersOf(deck: Pick<DeckDetail, 'lessons' | 'entries'>): string[] {
+  const listed = (deck.lessons ?? []).flatMap((lesson) => lesson.kanji);
+  return [...new Set([...listed, ...deck.entries.map((entry) => entry.kanji).filter(Boolean)])];
+}
+
+/** The kanji known once `pool.readableTo` is. */
+function learnt(deck: DeckDetail, pool: PoolOptions): Set<string> {
+  const order = charactersOf(deck);
+  const at = order.indexOf(pool.readableTo!);
+  if (at >= 0) return new Set(order.slice(0, at + 1));
+  const picked = new Set(pool.characters ?? []);
+  for (const lesson of deck.lessons ?? []) {
+    if (pool.lessonKeys?.includes(lesson.key)) lesson.kanji.forEach((char) => picked.add(char));
+  }
+  const last = Math.max(...order.map((char, place) => (picked.has(char) ? place : -1)), -1);
+  return new Set(last < 0 ? order : order.slice(0, last + 1));
+}
+
+const limit = (values: string[] | null | undefined) => (values?.length ? new Set(values) : null);
 
 /**
  * The words an exercise may ask about.
@@ -89,14 +135,20 @@ export type PoolOptions = {
  * makes the whole session unacceptable.
  */
 export function deckVocab(deck: DeckDetail, pool: PoolOptions = {}): VocabItem[] {
-  const wanted = pool.lessonKeys && pool.lessonKeys.length > 0 ? new Set(pool.lessonKeys) : null;
+  const wanted = limit(pool.lessonKeys);
+  const characters = limit(pool.characters);
+  const words = limit(pool.wordIds);
+  const readable = pool.readableTo ? learnt(deck, pool) : null;
   return deck.entries
+    .filter((entry) => characters === null || characters.has(entry.kanji))
     .flatMap((entry) =>
       entry.vocab.filter((item) => {
         const lesson = wordLesson(entry, item);
         return wanted === null || (lesson != null && wanted.has(lesson));
       }),
     )
+    .filter((item) => words === null || words.has(item.id))
+    .filter((item) => readable === null || [...item.surface].every((char) => !isKanji(char) || readable.has(char)))
     .filter((item) => pool.maxLevel == null || (item.level ?? 0) <= pool.maxLevel)
     // One of the chosen tags from each group they are in (see `matchesTags`).
     .filter((item) => matchesTags(item.labels, pool.labels))

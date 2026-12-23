@@ -79,11 +79,11 @@ export class World {
 
   /** Has the class study these lessons of one deck, in one open unit. */
   async studies(teacher: Account, room: Room, deckId: string, lessonKeys: string[] | null): Promise<void> {
-    const items = [{ kind: 'lessons', deck_id: deckId, lesson_keys: lessonKeys }];
+    const step = lessons(deckId, lessonKeys);
     const path = `/classrooms/${room.id}`;
-    const { units } = await this.call<{ units: { id: string }[] }>('GET', `${path}/curriculum`, teacher);
-    if (units.length === 0) await this.unit(teacher, room, 'Now studying', items);
-    else await this.call('PUT', `${path}/units/${units[0].id}`, teacher, { title: 'Now studying', items });
+    const { units } = await this.call<{ units: { items: { id: string }[] }[] }>('GET', `${path}/curriculum`, teacher);
+    if (units.length === 0) await this.unit(teacher, room, 'Now studying', [step]);
+    else await this.call('PUT', `${path}/steps/${units[0].items[0].id}`, teacher, step);
   }
 
   /** The student answers this many words of the deck right, as a device syncs it. */
@@ -116,6 +116,13 @@ export class World {
     });
   }
 }
+
+/** A step practising these lessons of a deck, or all of it. */
+export const lessons = (deckId: string, keys: string[] | null) => ({
+  kind: 'exercise',
+  deck_id: deckId,
+  settings: keys ? { lesson_keys: keys } : {},
+});
 
 /** Open the app already signed in, as somebody coming back to it. */
 export async function openAs(page: Page, account: Account, hash = '#/home'): Promise<void> {
