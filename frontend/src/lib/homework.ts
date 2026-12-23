@@ -49,3 +49,16 @@ export function homeworkDone({ parts }: Assignment): { done: number; total: numb
 /** Whether a paper's answers are out, so that nobody may start it any more (the server refuses too). */
 export const answersOut = (homework: Pick<Assignment, 'due_at'>, part: Pick<WorkPart, 'release'>): boolean =>
   part.release?.rule === 'on_close' && isPast(homework.due_at);
+
+/** What a student has to do next: the first by its deadline that is open, not done and not past it. */
+export function nextHomework(all: Assignment[], classroomId: string | null, now: number): Assignment | null {
+  const open = all.filter((item) => {
+    // The teacher's own list has everybody's results instead.
+    if (item.submissions || isPast(item.due_at, now)) return false;
+    if (classroomId && !item.classroom_ids?.includes(classroomId)) return false;
+    const { done, total } = homeworkDone(item);
+    return done < total;
+  });
+  const deadline = (item: Assignment) => (item.due_at ? Date.parse(item.due_at) : Infinity);
+  return open.sort((a, b) => (deadline(a) < deadline(b) ? -1 : 1))[0] ?? null;
+}

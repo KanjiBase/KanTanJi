@@ -40,7 +40,7 @@ export function daysSince(state: ItemState, now: number): number {
 
 /**
  * The schedule with the practice in these operations added to it, as the
- * server will work it out once they sync.
+ * server will work it out once they sync. What it has already is not added twice.
  */
 export function withPractice(schedule: Schedule, ops: OutboxOp[]): Schedule {
   const states = new Map(schedule.states.map((state) => [stateKey(state.item, state.skill), state]));
@@ -48,8 +48,15 @@ export function withPractice(schedule: Schedule, ops: OutboxOp[]): Schedule {
   for (const op of ops) {
     if (op.kind !== 'practice.finished' || !Array.isArray(op.local_schedule)) continue;
     const at = String(op.completed_at);
-    for (const { item, skill, credit } of op.local_schedule as Reviewed[]) {
+    const reviewed = op.local_schedule as Reviewed[];
+    const had = new Set(
+      reviewed
+        .map(({ item, skill }) => stateKey(item, skill))
+        .filter((key) => Date.parse(states.get(key)?.last_reviewed_at ?? '') === Date.parse(at)),
+    );
+    for (const { item, skill, credit } of reviewed) {
       const key = stateKey(item, skill);
+      if (had.has(key)) continue;
       const before = states.get(key);
       const rating = ratingOf(credit);
       states.set(key, {

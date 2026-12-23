@@ -31,16 +31,21 @@ export type PracticeChoice = {
 /** What My progress last had chosen; `days` 0 is all time. */
 export type ProgressChoice = { days: number; deck_id?: string | null };
 
+/** How many flash cards a set of today has. */
+export type TodayChoice = { size: 5 | 10 | 20 };
+
 /** For one class, or for all of the learner's study. */
 export type Scope = 'all' | (string & {});
 
-export type PreferenceKey = 'focus' | `practice:${Scope}` | `progress:${Scope}`;
+export type PreferenceKey = 'focus' | 'today' | `practice:${Scope}` | `progress:${Scope}`;
 
 export type PreferenceValue<K extends PreferenceKey> = K extends 'focus'
   ? FocusChoice
-  : K extends `practice:${string}`
-    ? PracticeChoice
-    : ProgressChoice;
+  : K extends 'today'
+    ? TodayChoice
+    : K extends `practice:${string}`
+      ? PracticeChoice
+      : ProgressChoice;
 
 /** Lessons and tags are remembered for this many decks, the latest first (the server's limit). */
 const MAX_DECKS = 40;

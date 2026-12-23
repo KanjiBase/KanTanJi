@@ -15,10 +15,13 @@
  */
 
 import { courseLanguages } from '../src/lib/languages.ts';
-import { canPractise, exercisePool } from '../src/exercises/registry.ts';
+import { canPractise, CARDS, exercisePool } from '../src/exercises/registry.ts';
+import { stateKey, withPractice, type Schedule } from '../src/lib/schedule.ts';
+import { chosenSet } from '../src/lib/today.ts';
+import { cardsOperation } from '../src/offline/cards.ts';
 import { buildMixedSession, buildOfflineSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
 import { creditFor } from '../src/offline/kana.ts';
-import { payoutRules } from '../src/offline/payout.ts';
+import { cardsPayout, payoutRules } from '../src/offline/payout.ts';
 import { matchesTags, tagGroup } from '../src/lib/tags.ts';
 import type { DeckDetail, GardenRules } from '../src/types/index.ts';
 
@@ -234,6 +237,38 @@ async function main(): Promise<void> {
       `${session.questions.length} questions: device ${op.local_score} pts / ${op.local_bamboo} bamboo, server ${outcome.score} / ${outcome.bamboo_awarded}${outcome.reason ? ` (${outcome.reason})` : ''}`,
     );
     rounds += 1;
+  }
+
+  // Flash cards: paid by how many, up to so many a day, and scheduled like here.
+  console.log('--- flash cards ---');
+  const cardExercise = CARDS[0];
+  const sync = async (fields: Record<string, unknown>) => {
+    const payload = Object.fromEntries(Object.entries(fields).filter(([key]) => !key.startsWith('local_')));
+    const { results } = await json<{ results: { status: string; bamboo_awarded: number; reason: string | null }[] }>('/sync', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ operations: [{ ...payload, op_id: uuid(), kind: 'practice.finished', created_at: new Date().toISOString() }] }),
+    });
+    return results[0];
+  };
+  const allCards = chosenSet(cardExercise, { deck: withKana }, null, 1000);
+  check(allCards.length > 0, `${allCards.length} cards in the deck`);
+  let ratedToday = 0;
+  for (const ratings of [['again', 'hard', 'good'], ['good'], ['again']] as const) {
+    const before = await json<Schedule>('/schedule', { token });
+    const rated = allCards.map((card, index) => ({ card, rating: ratings[index % ratings.length] }));
+    const fields = cardsOperation(rated, { language: null, startedAt: new Date().toISOString(), completedAt: new Date().toISOString() });
+    const outcome = await sync(fields);
+    const pays = cardsPayout(ratedToday, rated.length, rules);
+    ratedToday += rated.length;
+    check(outcome.status === 'applied' && outcome.bamboo_awarded === pays, `${rated.length} cards: device ${pays} bamboo, server ${outcome.bamboo_awarded}${outcome.reason ? ` (${outcome.reason})` : ''}`);
+    const mine = withPractice(before, [{ ...fields, op_id: '', kind: 'practice.finished', created_at: '' }]);
+    const theirs = new Map((await json<Schedule>('/schedule', { token })).states.map((state) => [stateKey(state.item, state.skill), state]));
+    const differs = mine.states.filter((state) => {
+      const other = theirs.get(stateKey(state.item, state.skill));
+      return !other || Math.abs(other.stability - state.stability) > 1e-3 * state.stability || Math.abs(other.difficulty - state.difficulty) > 1e-3;
+    });
+    check(differs.length === 0 && mine.states.length === theirs.size, `the schedule is the same on both sides (${theirs.size} states, ${differs.length} differ)`);
   }
 
   // A KanjiBase course, when the server has one: a session limited to one

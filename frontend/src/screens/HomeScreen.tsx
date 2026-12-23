@@ -6,6 +6,7 @@ import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
 import Screen from '../components/Screen';
+import TodayCard from '../components/TodayCard';
 import { useAuth } from '../context/AuthContext';
 import { useGarden } from '../context/GardenContext';
 import { useNetwork } from '../context/NetworkContext';
@@ -19,9 +20,8 @@ import { canTeach } from '../types';
 /**
  * The landing page.
  *
- * Holds no deck list and no exercise picker — both live on the Decks screen,
- * which is the only way into practice. What is left is a welcome and a short
- * tour of the parts of the app, so a first-time visitor knows what is here
+ * Today's cards lead it. It holds no deck list and no exercise picker — both
+ * live on the Practise page. What is left is a welcome and a short tour of the parts of the app, so a first-time visitor knows what is here
  * without reading the sidebar top to bottom.
  */
 export default function HomeScreen() {
@@ -38,6 +38,7 @@ export default function HomeScreen() {
 
   return (
     <Screen>
+      {canPractise ? <TodayCard /> : null}
       <Card>
         <View style={styles.hero}>
           <Text style={[styles.eyebrow, { color: palette.primary }]}>

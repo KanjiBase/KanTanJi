@@ -5,8 +5,10 @@ import type { FlashCard } from '../offline/cards';
 import { RETENTION, retrievability } from '../offline/fsrs';
 import { sample, type PoolOptions } from '../offline/generators';
 import { localDay } from '../offline/garden';
-import type { DeckDetail } from '../types';
+import type { Classroom, DeckDetail } from '../types';
+import { classDecks, startingDeck } from './focus';
 import { wordLesson } from './lessons';
+import type { PracticeChoice } from './preferences';
 import { daysSince, stateKey, type ItemState, type Schedule } from './schedule';
 
 /**
@@ -188,4 +190,35 @@ export function doneToday(schedule: Schedule, now: number, utcOffsetMinutes = -n
     schedule.last_cards_at !== null &&
     localDay(Date.parse(schedule.last_cards_at), utcOffsetMinutes) === localDay(now, utcOffsetMinutes)
   );
+}
+
+/**
+ * Where cards come from. In a class, what it has opened so far, beginning with
+ * where it is now. Otherwise what is known out of any deck, and new cards out
+ * of the one practised last, beginning with the lessons picked in it.
+ *
+ * `decks` in the order they are listed.
+ */
+export function sourcesOf(room: Classroom | null, decks: DeckDetail[], choice: PracticeChoice | null): Source[] {
+  if (room) {
+    const now = (room.current ?? []).filter((study) => study.available);
+    const open = [...now, ...room.studies.filter((study) => study.available)].flatMap((study): Source[] => {
+      const deck = decks.find((one) => one.id === study.deck_id);
+      if (!deck) return [];
+      const startWith = now.filter((one) => one.deck_id === deck.id).flatMap((one) => one.lesson_keys ?? []);
+      const parts: Source['pool'][] = [
+        ...(study.lesson_keys?.length ? [{ lessonKeys: study.lesson_keys }] : []),
+        ...(study.characters?.length ? [{ characters: study.characters }] : []),
+      ];
+      return (parts.length ? parts : [undefined]).map((pool) => ({ deck, pool, introduces: true, startWith }));
+    });
+    if (open.length) return open;
+    return classDecks(decks, room).map((deck) => ({ deck, introduces: true }));
+  }
+  const last = startingDeck(decks, choice);
+  return decks.map((deck) => ({
+    deck,
+    introduces: deck.id === last?.id,
+    startWith: choice?.decks?.[deck.id]?.lessons ?? undefined,
+  }));
 }

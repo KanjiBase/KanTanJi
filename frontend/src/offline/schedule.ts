@@ -6,8 +6,11 @@ import type { LocalStore, OutboxOp } from './store/types';
 
 /** What the learner knows by now: the last sync's copy, and what was practised since. */
 export async function readSchedule(): Promise<Schedule> {
+  // The queue first: a sync may end between the two, and what it takes off the
+  // queue is in the copy by then. The other way round it would be in neither.
+  const queue = await pending();
   const saved = await storage.readData<Schedule>(SCHEDULE_KEY);
-  return withPractice(saved ?? EMPTY_SCHEDULE, await pending());
+  return withPractice(saved ?? EMPTY_SCHEDULE, queue);
 }
 
 /**

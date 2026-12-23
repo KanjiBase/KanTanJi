@@ -49,6 +49,14 @@ async def test_the_newest_change_wins_whatever_order_it_arrives_in(api, register
     assert (await _stored(api, auth))["progress:all"]["value"] == {"days": 90, "deck_id": None}
 
 
+async def test_how_big_a_set_of_cards_is_can_be_chosen(api, register):
+    auth = await register("student")
+    [kept] = await _sync(api, auth, _set("today", {"size": 5}))
+    [refused] = await _sync(api, auth, _set("today", {"size": 500}))
+    assert (kept["status"], refused["status"]) == ("applied", "rejected")
+    assert (await _stored(api, auth))["today"]["value"] == {"size": 5}
+
+
 async def test_each_key_is_its_own_choice(api, register):
     auth, other = await register("student"), await register("student")
     room = str(uuid.uuid4())

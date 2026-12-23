@@ -3,19 +3,21 @@ import type { ComponentType } from 'react';
 
 import type { ExerciseOptions } from '../exercises/base';
 import type { TranslationKey } from '../i18n';
+import type { CardSet } from '../hooks/useCardSession';
 import type { UserRole } from '../types';
 import CardCollectionScreen from '../screens/CardCollectionScreen';
 import ClassesScreen from '../screens/ClassesScreen';
 import DeckBuilderScreen from '../screens/DeckBuilderScreen';
 import DeckEditorScreen from '../screens/DeckEditorScreen';
 import DeckImportScreen from '../screens/DeckImportScreen';
-import DeckLibraryScreen from '../screens/DeckLibraryScreen';
 import GardenScreen from '../screens/GardenScreen';
 import HomeScreen from '../screens/HomeScreen';
 import LoginScreen from '../screens/LoginScreen';
+import PractiseScreen from '../screens/PractiseScreen';
 import QuizScreen from '../screens/QuizScreen';
 import ReaderScreen from '../screens/ReaderScreen';
 import ResultsScreen from '../screens/ResultsScreen';
+import ReviewScreen from '../screens/ReviewScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import StatsScreen from '../screens/StatsScreen';
 import { HomeworkEditorScreen, TestEditorScreen } from '../screens/WorkEditorScreen';
@@ -30,7 +32,7 @@ export type ClassTab = 'plan' | 'work' | 'files' | 'students' | 'progress' | 'se
 export type RouteParamList = {
   home: undefined;
   login: { redirectTo?: RouteName } | undefined;
-  /** The deck list: where practice is started from. */
+  /** Practise: today's flash cards, and any other practice. */
   decks: undefined;
   quiz:
     | {
@@ -55,6 +57,8 @@ export type RouteParamList = {
         meaningLanguage?: string;
       }
     | undefined;
+  /** Flash cards: today's set, unless told another one. */
+  review: CardSet | undefined;
   /** With a text it shows that one, such as a reading of a class. */
   reader: { title: string; text: string } | undefined;
   builder: { editDeckId?: string } | undefined;
@@ -117,10 +121,11 @@ export type RouteDefinition = {
 export const ROUTES: Record<RouteName, RouteDefinition> = {
   // Offline-first: these all work from what is on the device.
   home: { component: HomeScreen },
-  decks: { component: DeckLibraryScreen },
+  decks: { component: PractiseScreen },
   reader: { component: ReaderScreen },
   settings: { component: SettingsScreen },
   quiz: { component: QuizScreen },
+  review: { component: ReviewScreen },
 
   builder: { component: DeckBuilderScreen, requiresAuth: true, requiresOnline: true },
   deckEditor: { component: DeckEditorScreen, requiresAuth: true, requiresOnline: true },
@@ -180,8 +185,8 @@ export type MenuGroup = {
  *
  * Labels live with the menu rather than on the route, so "is it in the menu" and
  * "what is it called" are one decision instead of two that can disagree. The
- * routes deliberately missing are `quiz` (reached by choosing a deck, so you
- * always know what you are about to practise), the two editors (opened from
+ * routes deliberately missing are `quiz` and `review` (reached from Practise, so
+ * you always know what you are about to practise), the two editors (opened from
  * the Classes page) and `login`.
  *
  * Grouping is for legibility: a teacher has ten entries, and four short lists
@@ -245,6 +250,7 @@ export function menuRouteOf(name: RouteName, params?: unknown): RouteName {
   if (name === 'homeworkEditor' || name === 'testEditor' || name === 'results') return 'classes';
   // New deck (and editing a deck built from others) lives under the deck builder.
   if (name === 'builder') return 'deckEditor';
+  if (name === 'quiz' || name === 'review') return 'decks';
   return name;
 }
 

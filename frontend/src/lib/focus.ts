@@ -20,7 +20,7 @@ export function classStudies(room: Classroom): ClassStudy[] {
 }
 
 /** The class's decks among those the learner has: where it is now, what else it studies, then what else is shared with it. */
-export function classDecks(decks: DeckMeta[], room: Classroom): DeckMeta[] {
+export function classDecks<D extends DeckMeta>(decks: D[], room: Classroom): D[] {
   const ids = [...new Set([...classStudies(room).map((study) => study.deck_id), ...room.deck_ids])];
   return ids.flatMap((id) => decks.find((deck) => deck.id === id) ?? []);
 }
@@ -35,7 +35,7 @@ export const teachable = (decks: DeckMeta[]): DeckMeta[] =>
   decks.filter((deck) => deck.kind === 'library' || deck.is_owner);
 
 /** The deck to open on: the one picked last if it is offered, else the first. */
-export function startingDeck(offered: DeckMeta[], choice: PracticeChoice | null): DeckMeta | null {
+export function startingDeck<D extends DeckMeta>(offered: D[], choice: PracticeChoice | null): D | null {
   return offered.find((deck) => deck.id === choice?.deck_id) ?? offered[0] ?? null;
 }
 

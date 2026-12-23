@@ -1,7 +1,8 @@
 """What an account has chosen in the app, kept the same on every device.
 
 One entry per key, each with the moment it was changed on a device: the newest
-change wins. ``focus`` is the class being studied for; ``practice:<scope>`` and
+change wins. ``focus`` is the class being studied for; ``today`` how big a set of
+flash cards is; ``practice:<scope>`` and
 ``progress:<scope>`` are what the Practise and My progress pages last had
 chosen, for one class (its id) or for ``all`` of the learner's study.
 """
@@ -10,7 +11,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -48,14 +49,19 @@ class ProgressChoice(BaseModel):
     deck_id: DeckId | None = None
 
 
+class TodayChoice(BaseModel):
+    size: Literal[5, 10, 20]
+
+
+_GLOBAL: dict[str, type[BaseModel]] = {"focus": FocusChoice, "today": TodayChoice}
 _PER_SCOPE: dict[str, type[BaseModel]] = {"practice": PracticeChoice, "progress": ProgressChoice}
 
 
 def check_preference(key: str, value: dict[str, Any]) -> dict[str, Any]:
     """The value as it is stored; ``ValueError`` for a key or value that is not one."""
     name, separator, scope = key.partition(":")
-    if key == "focus":
-        model: type[BaseModel] = FocusChoice
+    if key in _GLOBAL:
+        model = _GLOBAL[key]
     elif separator and name in _PER_SCOPE and _is_scope(scope):
         model = _PER_SCOPE[name]
     else:

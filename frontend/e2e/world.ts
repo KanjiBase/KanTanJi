@@ -104,6 +104,26 @@ export class World {
     });
   }
 
+  /** The student rated this many cards of the deck, so many days ago. */
+  async cards(student: Account, deckId: string, count: number, daysAgo: number): Promise<void> {
+    const deck = await this.call<{ entries: { vocab: { id: string }[] }[] }>('GET', `/decks/${deckId}`, student);
+    const when = new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+    await this.call('POST', '/sync', student, {
+      operations: [
+        {
+          op_id: crypto.randomUUID(), kind: 'practice.finished', decks: [{ deck_id: deckId }],
+          meaning_language: 'cs', started_at: when, completed_at: when,
+          answers: deck.entries.flatMap((entry) => entry.vocab).slice(0, count)
+            .map((word) => ({ deck_id: deckId, mode: 'card_meaning', item: `word:${word.id}`, rating: 'good' })),
+        },
+      ],
+    });
+  }
+
+  async schedule(student: Account): Promise<{ states: { item: string; skill: string }[] }> {
+    return this.call('GET', '/schedule', student);
+  }
+
   async homework(teacher: Account, room: Room, deckId: string, title: string, unitId?: string): Promise<void> {
     await this.call('POST', '/assignments', teacher, {
       unit_id: unitId ?? null,
@@ -147,6 +167,8 @@ export async function signIn(page: Page, account: Account): Promise<void> {
 /** Enter a class from the list of them, and come back to `hash`. */
 export async function enter(page: Page, name: string, hash = '#/classes'): Promise<void> {
   const button = page.getByRole('button', { name: `Enter ${name}`, exact: true });
+  // Custom practice may be open over the page.
+  if (hash !== '#/classes') await page.keyboard.press('Escape');
   if (hash !== '#/classes') await page.getByRole('button', { name: /^(Change|Enter a class)$/ }).click();
   await button.click();
   await expectIn(page, name);
@@ -165,7 +187,15 @@ export const tab = (page: Page, name: string) => page.getByRole('tab', { name, e
 /** What a learning page says it follows. */
 export const studying = (page: Page, name: string) => page.getByText(`Studying in ${name}`, { exact: true });
 
+/** Custom practice, on the Practise page: opened unless it is. */
+export async function openCustom(page: Page): Promise<void> {
+  const heading = page.getByText('1 · Choose an exercise', { exact: true });
+  if (!(await heading.isVisible())) await page.getByRole('button', { name: 'Custom practice…', exact: true }).click();
+  await expect(heading).toBeVisible();
+}
+
 export async function expectLessons(page: Page, chosen: number[]): Promise<void> {
+  await openCustom(page);
   for (let lesson = 1; lesson <= 5; lesson += 1) {
     await expect(page.getByRole('checkbox', { name: `Lesson ${lesson}`, exact: true })).toBeChecked({
       checked: chosen.includes(lesson),

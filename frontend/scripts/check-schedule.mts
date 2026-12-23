@@ -9,11 +9,12 @@
 import { readFileSync } from 'node:fs';
 
 import { refOf } from '../src/exercises/items.ts';
-import { doneToday, newSet, todaySet, trickySet, type Deal } from '../src/lib/today.ts';
+import { nextHomework } from '../src/lib/homework.ts';
+import { doneToday, newSet, sourcesOf, todaySet, trickySet, type Deal } from '../src/lib/today.ts';
 import { EMPTY_SCHEDULE, withPractice, type Schedule } from '../src/lib/schedule.ts';
 import type { FlashCard } from '../src/offline/cards.ts';
 import { interval, ratingOf, retrievability, review, type Memory, type Rating } from '../src/offline/fsrs.ts';
-import type { DeckDetail } from '../src/types/index.ts';
+import type { Assignment, Classroom, DeckDetail } from '../src/types/index.ts';
 
 let failures = 0;
 function check(ok: boolean, label: string): void {
@@ -69,6 +70,7 @@ const op = (day: number, credits: Record<string, number>, cards = false) => ({
   check(whole.last_cards_at === all[2].completed_at, 'the last cards are those rated, not other exercises');
   const inTwo = withPractice(withPractice(EMPTY_SCHEDULE, all.slice(0, 1)), all.slice(1));
   check(JSON.stringify(inTwo) === JSON.stringify(whole), 'a part of them synced meanwhile makes no difference');
+  check(JSON.stringify(withPractice(whole, all.slice(2))) === JSON.stringify(whole), 'practice already in the copy is not counted twice');
   const old = { op_id: 'x', kind: 'practice.finished', created_at: '', completed_at: all[0].completed_at };
   check(withPractice(EMPTY_SCHEDULE, [old]).states.length === 0, 'practice queued by an earlier version is waited for');
 }
@@ -157,6 +159,31 @@ const big = deckOf('big', [[{ kanji: '山', words: many }]]);
   const at = (iso: string | null) => ({ states: [], last_cards_at: iso });
   check(doneToday(at('2026-06-15T01:00:00Z'), NOW, 0) && !doneToday(at('2026-06-15T01:00:00Z'), NOW, -120), 'done today, by the clock of the learner');
   check(!doneToday(at(null), NOW, 0), 'not done before the first set');
+}
+
+console.log('where cards come from');
+{
+  const one = deckOf('one', [[{ kanji: '一', words: [{ surface: '一' }] }], [{ kanji: '二', words: [{ surface: '二' }] }], [{ kanji: '三', words: [{ surface: '三' }] }]]);
+  const two = deckOf('two', [[{ kanji: '山', words: [{ surface: '山' }] }]]);
+  const study = (deck_id: string, lesson_keys: string[] | null, characters: string[] | null = null) => ({ deck_id, title: '', lesson_keys, characters, available: true });
+  const room = { studies: [study('one', ['L1', 'L2'])], current: [study('one', ['L2'])], deck_ids: ['one', 'two'] } as unknown as Classroom;
+  const from = (sources: Deal['sources']) => list(newSet({ ...deal(one, []), sources }));
+  check(from(sourcesOf(room, [one, two], null)) === 'kanji:二 word:二 kanji:一 word:一', 'in a class: what it has opened, from where it is now');
+  const byKanji = { ...room, current: [], studies: [study('one', ['L1'], ['三'])] } as unknown as Classroom;
+  check(from(sourcesOf(byKanji, [one, two], null)) === 'kanji:一 word:一 kanji:三 word:三', 'its lessons, and the kanji it covers besides');
+  const own = sourcesOf(null, [one, two], { deck_id: 'two' });
+  check(from(own) === 'kanji:山 word:山', 'without a class: new ones out of the deck practised last');
+  const known = { ...deal(one, [{ item: 'word:一', daysAgo: 9 }]), sources: own };
+  check(refs(todaySet(known)).includes('word:一'), 'and what is known out of any');
+  check(sourcesOf(null, [], null).length === 0, 'no decks, no cards');
+}
+{
+  const homework = (title: string, due: string | null, done: number, rooms = ['r']) =>
+    ({ title, due_at: due, classroom_ids: rooms, submissions: null, parts: [{ done, total: 1, is_open: true }] }) as unknown as Assignment;
+  const all = [homework('no date', null, 0), homework('later', '2026-06-20T00:00:00Z', 0), homework('sooner', '2026-06-17T00:00:00Z', 0),
+    homework('done', '2026-06-16T00:00:00Z', 1), homework('closed', '2026-06-01T00:00:00Z', 0), homework('elsewhere', '2026-06-16T00:00:00Z', 0, ['other'])];
+  check(nextHomework(all, 'r', NOW)?.title === 'sooner', 'homework: the next one of the class that can still be done');
+  check(nextHomework(all, null, NOW)?.title === 'elsewhere' && nextHomework([all[3], all[4]], 'r', NOW) === null, 'of any class outside one, or none');
 }
 
 console.log(failures ? `\n${failures} failure(s)` : '\nall schedule checks passed');

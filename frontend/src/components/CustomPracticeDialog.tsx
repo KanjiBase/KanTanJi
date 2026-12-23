@@ -3,24 +3,22 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 
 import { ApiError } from '../api/client';
 import { fetchDeck, listDecks } from '../api/decks';
-import Banner from '../components/Banner';
-import Button from '../components/Button';
-import Card from '../components/Card';
-import ClassBar from '../components/classes/ClassBar';
-import LessonPicker from '../components/LessonPicker';
-import TagPicker from '../components/TagPicker';
-import Checkbox from '../components/Checkbox';
-import OptionRow from '../components/OptionRow';
-import PageHeader from '../components/PageHeader';
-import Screen from '../components/Screen';
-import TextField from '../components/TextField';
+import Banner from './Banner';
+import Button from './Button';
+import Card from './Card';
+import Dialog from './Dialog';
+import LessonPicker from './LessonPicker';
+import TagPicker from './TagPicker';
+import Checkbox from './Checkbox';
+import OptionRow from './OptionRow';
+import TextField from './TextField';
 import { useAuth } from '../context/AuthContext';
 import { useFocus } from '../context/FocusContext';
 import { useGarden } from '../context/GardenContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import type { ExerciseOptions } from '../exercises/base';
-import { canPractise, DEFAULT_MODE, CLASS_EXERCISES, exercisePool, getExercise, optionsFor } from '../exercises/registry';
+import { canPractise, DEFAULT_MODE, exercisePool, EXERCISES, getExercise, optionsFor } from '../exercises/registry';
 import { usePreference } from '../hooks/usePreference';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n, type TranslationKey } from '../i18n';
@@ -36,7 +34,7 @@ import { radius, spacing, useTheme } from '../theme';
 import type { Classroom, DeckDetail, DeckMeta, Lesson } from '../types';
 
 /** Those the learner can start. */
-const OFFERED = CLASS_EXERCISES;
+const OFFERED = EXERCISES.filter((exercise) => exercise.offline);
 
 /** Where a deck comes from, as the deck list filters it. */
 type Source = 'all' | 'yours' | 'shared' | 'kanjibase';
@@ -61,12 +59,12 @@ function sourceOf(deck: DeckMeta): Exclude<Source, 'all'> {
   return deck.is_owner ? 'yours' : 'shared';
 }
 
+type Props = { visible: boolean; onClose: () => void };
+
 /**
- * Every deck the learner can practise, and the one place practice starts from.
- *
- * Pick an exercise, pick a deck, press start. The exercise comes first because
- * there are only a few of them, while the deck list can be long enough to need
- * its search box and filter.
+ * Practice put together by hand: pick an exercise, pick a deck, press start.
+ * The exercise comes first because there are only a few of them, while the deck
+ * list can be long enough to need its search box and filter.
  *
  * It follows the class being studied for: then the decks are that class's, and
  * it opens on the lessons of the unit the class is at. What was picked last — the
@@ -74,24 +72,29 @@ function sourceOf(deck: DeckMeta): Exclude<Source, 'all'> {
  * switches — is remembered for each class and for all study, on every device
  * of the account, and chosen again next time.
  */
-export default function DeckLibraryScreen() {
-  const { palette } = useTheme();
+export default function CustomPracticeDialog({ visible, onClose }: Props) {
   const { t } = useI18n();
+  return (
+    <Dialog
+      wide
+      visible={visible}
+      title={t('practice.custom')}
+      subtitle={t('practice.customHint')}
+      onClose={onClose}
+      headerAction={<Button size="sm" variant="ghost" label={t('common.close')} onPress={onClose} />}
+    >
+      <Choices />
+    </Dialog>
+  );
+}
+
+function Choices() {
+  const { palette } = useTheme();
   const { focused } = useFocus();
   const scope = focused?.id ?? 'all';
   const [saved, save] = usePreference(focused === undefined ? null : (`practice:${scope}` as const));
-
-  return (
-    <Screen>
-      <PageHeader title={t('practice.title')} subtitle={t('practice.subtitle')} />
-      <ClassBar />
-      {focused === undefined || saved === undefined ? (
-        <ActivityIndicator color={palette.primary} />
-      ) : (
-        <Practice key={scope} room={focused} saved={saved ?? {}} onChoice={save} />
-      )}
-    </Screen>
-  );
+  if (focused === undefined || saved === undefined) return <ActivityIndicator color={palette.primary} />;
+  return <Practice key={scope} room={focused} saved={saved ?? {}} onChoice={save} />;
 }
 
 type PracticeProps = {
@@ -336,15 +339,16 @@ function Practice({ room, saved, onChoice }: PracticeProps) {
       navigate('login', { redirectTo: 'decks' });
       return;
     }
-    navigate('quiz', {
+    const chosen = {
       deckId: selected,
       mode,
       lessonKeys: chosenLessons.length > 0 ? chosenLessons : undefined,
       maxLevel: words === 'readable' && isCourse ? 0 : undefined,
       labels: chosenTags.length > 0 ? chosenTags : undefined,
       words: classCharacters.length > 0 ? { characters: classCharacters } : undefined,
-      options: optionsFor(selectedMode, options),
-    });
+    };
+    if (selectedMode.selfGraded) navigate('review', { set: 'custom', ...chosen });
+    else navigate('quiz', { ...chosen, options: optionsFor(selectedMode, options) });
   };
 
   //-- How many decks each source has, for the filter's labels.
@@ -686,7 +690,7 @@ function Practice({ room, saved, onChoice }: PracticeProps) {
               })}
             </Text>
           ) : null}
-          {isAuthenticated && comboHint ? (
+          {isAuthenticated && comboHint && !selectedMode.selfGraded ? (
             <Text style={[styles.deckMeta, { color: palette.textMuted }]}>{comboHint}</Text>
           ) : null}
           <Button
