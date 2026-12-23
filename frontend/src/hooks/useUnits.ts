@@ -9,8 +9,9 @@ import type { ClassUnit, Curriculum } from '../types';
  * unit it is new in, while that unit's class is still chosen, and whether it
  * waits for a date (`isWaiting`).
  */
-export function useUnits(classIds: string[], work: WorkRef): { unit: ClassUnit | null; waiting: boolean } {
+export function useUnits(classIds: string[], work: WorkRef): { unit: ClassUnit | null; waiting: boolean; failed: boolean } {
   const [curricula, setCurricula] = useState<Curriculum[]>([]);
+  const [failed, setFailed] = useState(false);
   const wanted = [...classIds].sort().join('\t');
   useEffect(() => {
     if (!wanted) return;
@@ -19,6 +20,7 @@ export function useUnits(classIds: string[], work: WorkRef): { unit: ClassUnit |
     void Promise.allSettled(wanted.split('\t').map((id) => teaching.fetchCurriculum(id, controller.signal))).then(
       (answers) => {
         if (controller.signal.aborted) return;
+        setFailed(answers.some((answer) => answer.status === 'rejected'));
         setCurricula(answers.flatMap((answer) => (answer.status === 'fulfilled' ? [answer.value] : [])));
       },
     );
@@ -27,5 +29,5 @@ export function useUnits(classIds: string[], work: WorkRef): { unit: ClassUnit |
 
   const chosen = curricula.filter((curriculum) => classIds.includes(curriculum.classroom_id));
   const unit = chosen.flatMap((curriculum) => curriculum.units).find((item) => item.id === work.unitId) ?? null;
-  return { unit, waiting: isWaiting(chosen, classIds, work) };
+  return { unit, waiting: isWaiting(chosen, classIds, work), failed };
 }

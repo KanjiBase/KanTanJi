@@ -1,5 +1,5 @@
 import type { ConditionInput, PlanRequest, StepInput, UnitInput } from '../api/teaching';
-import type { StepDraft, StepKind } from '../steps/base';
+import type { About, StepDraft, StepKind } from '../steps/base';
 import type { TranslationKey } from '../i18n';
 import type { Classroom, ClassUnit, Condition, Curriculum, Step, StepSettings, UnitOpening } from '../types';
 import { deviceTimeZone, inputWhen, parseWhen } from './when';
@@ -89,6 +89,22 @@ export function earlier(units: ClassUnit[], unitId: string | null, stepId?: stri
   return [...before, { ...own, items: own.items.slice(0, place) }];
 }
 
+/** What work of a unit is called before the unit's title, if it has such work named after it. */
+function prefixOf(unit: ClassUnit, kind: string): string | null {
+  const end = `: ${unit.title}`;
+  const named = unit.items.find((step) => step.kind === kind && step.title.endsWith(end) && step.title.length > end.length);
+  return named ? named.title.slice(0, -end.length) : null;
+}
+
+/** What the exercises of a unit start from: the class's course and the unit's kanji. */
+export function aboutUnit(room: Classroom | undefined, unit: ClassUnit | null): About {
+  const characters = unit?.characters ?? [];
+  return {
+    deck_id: room?.ordering?.deck_id ?? unit?.items.find((one) => one.deck_id)?.deck_id ?? null,
+    settings: characters.length > 0 ? { characters, readable_to: characters[characters.length - 1] } : {},
+  };
+}
+
 /**
  * One more unit in the pattern of the last: the next of the kanji not planned
  * yet, as many as it has, at the same distance, with the same exercises. Null
@@ -113,6 +129,7 @@ export function nextUnit(room: Classroom, units: ClassUnit[], unplanned: string[
     time_zone: deviceTimeZone(),
     exercises: last ? steps.map((step) => step.settings.mode ?? null) : ['tango_to_imi', 'tango_to_reading'],
     readable: last ? steps.some((step) => step.settings.readable_to) : true,
+    homework: last ? prefixOf(last, 'homework') : null,
     limit: 1,
   };
 }
@@ -147,11 +164,16 @@ export function isWaiting(curricula: Curriculum[], classIds: string[], work: Wor
 
 export const isDone = (step: Step): boolean => step.total != null && (step.done ?? 0) >= step.total;
 
+/** What waits in the outbox. */
+export type Queued = { kind: string; [field: string]: unknown };
+
+/** 1 or 0 by step, the last word on each. */
+export const marksOf = (waiting: Queued[]): Map<string, number> =>
+  new Map(waiting.flatMap((op) => (op.kind === MARK_OP ? [[op.step_id as string, op.done ? 1 : 0] as const] : [])));
+
 /** Steps the student marked as done or not, which the server has not heard of yet; the last word counts. */
-export function withMarks(curriculum: Curriculum, waiting: { kind: string; [field: string]: unknown }[]): Curriculum {
-  const marks = new Map(
-    waiting.flatMap((op) => (op.kind === MARK_OP ? [[op.step_id as string, op.done ? 1 : 0] as const] : [])),
-  );
+export function withMarks(curriculum: Curriculum, waiting: Queued[]): Curriculum {
+  const marks = marksOf(waiting);
   if (marks.size === 0) return curriculum;
   const marked = (step: Step): Step => (marks.has(step.id) ? { ...step, done: marks.get(step.id) } : step);
   return { ...curriculum, units: curriculum.units.map((unit) => ({ ...unit, items: unit.items.map(marked) })) };

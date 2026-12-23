@@ -4,9 +4,10 @@ import { StyleSheet, Text, View } from 'react-native';
 import type { StepInput } from '../../api/teaching';
 import { useI18n, type TranslationKey } from '../../i18n';
 import { earlier, stepDraft, stepInput, stepProblem } from '../../lib/curriculum';
+import { newPart } from '../../lib/workParts';
 import { badWhen } from '../../lib/when';
 import { useUnsavedChanges } from '../../navigation/NavigationContext';
-import type { StepDraft, StepKind } from '../../steps/base';
+import type { About, StepKind } from '../../steps/base';
 import { EDITORS, type EditorProps } from '../../steps/editors';
 import { radius, spacing, useTheme } from '../../theme';
 import type { ClassUnit, Lesson, Step } from '../../types';
@@ -15,11 +16,12 @@ import Button from '../Button';
 import TextField from '../TextField';
 import WaitsField from './WaitsField';
 
-type Props = Pick<EditorProps, 'decks' | 'unit' | 'work' | 'files' | 'onUpload' | 'onWrite'> & {
+type Props = Pick<EditorProps, 'decks' | 'classes' | 'work' | 'files' | 'onUpload' | 'onWrite'> & {
   kind: StepKind;
-  /** Null for a new one, which starts from `start`. */
+  /** Null for a new one, on what `about` says. */
   step: Step | null;
-  start?: Partial<StepDraft>;
+  about: About;
+  unit: ClassUnit;
   units: ClassUnit[];
   lessons: Record<string, Lesson[]>;
   busy: boolean;
@@ -27,15 +29,13 @@ type Props = Pick<EditorProps, 'decks' | 'unit' | 'work' | 'files' | 'onUpload' 
   onCancel: () => void;
 };
 
-const BLANK: StepDraft = { title: '', settings: {}, deck_id: null, assignment_id: null, test_id: null, file_id: null };
-
 /** Writing or changing one step, in place: what its kind asks for, then when it opens. */
 export default function StepEditor({
-  kind, step, start, unit, units, lessons, decks, work, files, busy, onUpload, onWrite, onSave, onCancel,
+  kind, step, about, unit, units, lessons, decks, classes, work, files, busy, onUpload, onWrite, onSave, onCancel,
 }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
-  const [opened] = useState(() => (step ? stepDraft(step) : { ...BLANK, ...start, opens_at: '', after: [] }));
+  const [opened] = useState(() => (step ? stepDraft(step) : { ...newPart(kind, 'unit', about), opens_at: '', after: [] }));
   const [draft, setDraft] = useState(opened);
   const [problem, setProblem] = useState<TranslationKey | null>(null);
   //-- When it opens is asked for only by those who want it otherwise than with the unit.
@@ -55,7 +55,7 @@ export default function StepEditor({
   return (
     <View style={[styles.box, { borderColor: palette.border, backgroundColor: palette.surface }]}>
       {step ? null : <Text style={[styles.heading, { color: palette.text }]}>{t(kind.labelKey)}</Text>}
-      <Editor draft={draft} onChange={change} decks={decks} unit={unit} work={work} files={files} onUpload={onUpload} onWrite={onWrite} disabled={busy} />
+      <Editor draft={draft} onChange={change} place="unit" about={about} decks={decks} classes={classes} work={work} files={files} onUpload={onUpload} onWrite={onWrite} disabled={busy} />
       {timing ? (
         <>
           <WaitsField

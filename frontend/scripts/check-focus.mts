@@ -12,13 +12,16 @@ import {
   earlier, isDone, isWaiting, lessonsGone, moved, nextUnit, partsDone, stepDraft, stepInput, stepProblem, unitDraft, unitProblem, upgraded, withMarks,
 } from '../src/lib/curriculum.ts';
 import { sizeOf } from '../src/lib/files.ts';
+import { homeworkDone, upgradedHomework, withHomeworkMarks } from '../src/lib/homework.ts';
+import { blankQuestion, isUnfinished, releaseProblem } from '../src/lib/questions.ts';
+import { newPart, partDraft, partInput } from '../src/lib/workParts.ts';
 import { getKind } from '../src/steps/registry.ts';
 import { copyToSave, dateIssues, datesOf, type CopyPlan } from '../src/lib/copyClass.ts';
 import { inputWhen, isDay } from '../src/lib/when.ts';
 import { readStored, store, takePulled } from '../src/offline/preferenceStore.ts';
 import { syncTurns, type SyncRequest } from '../src/offline/syncTurns.ts';
 import { memoryStore } from '../src/offline/store/memory.ts';
-import type { ClassUnit, Classroom, DeckMeta, Step } from '../src/types/index.ts';
+import type { Assignment, ClassUnit, Classroom, DeckMeta, Step, WorkPart } from '../src/types/index.ts';
 
 let failures = 0;
 function check(ok: boolean, label: string): void {
@@ -288,6 +291,48 @@ same(
 );
 finish[3]();
 await Promise.all([ofOld, ofNew]);
+
+console.log('--- parts of homework and tests ---');
+const about = { deck_id: 'd', settings: { characters: ['山'], readable_to: '山' } };
+const kindOf = (key: string) => getKind(key)!;
+same(newPart(kindOf('exercise'), 'homework', about).settings, { mode: 'tango_to_imi', ...about.settings }, 'an exercise in homework starts from the unit');
+const drawn = newPart(kindOf('exercise'), 'test', about);
+same([drawn.kind, drawn.settings.drawn_from], ['questions', { deck_id: 'd', mode: 'tango_to_imi', ...about.settings }], 'in a test it becomes questions to draw');
+same(kindOf('questions').start!('unit', about).kind, 'homework', 'questions in a unit come as homework');
+same(kindOf('questions').problem(drawn), 'steps.needQuestions', 'questions are needed');
+const answered = { ...blankQuestion('text'), prompt: '山', expected_text: 'やま' };
+same(
+  [answered, blankQuestion('text'), { ...answered, expected_text: ' ' }, blankQuestion('choice')].map(isUnfinished),
+  [false, true, true, true], 'a question needs its text and its answer',
+);
+same(kindOf('questions').problem({ ...drawn, questions: [answered] }), null, 'a finished one can be saved');
+same(
+  [releaseProblem('on_close', null, false), releaseProblem('after_last_attempt', null, true), releaseProblem('on_close', null, true)],
+  ['tests.resultsNeedDeadline', 'tests.resultsNeedLimit', null], 'answers that would never come out are told',
+);
+const savedPart = {
+  ...item({ id: 'p', kind: 'questions', title: 'Q' }), settings: { max_attempts: 2 },
+  questions: [{
+    id: 'q', position: 0, answer_type: 'text', prompt: '山', prompt_note: '', points: 1, options: [], expected_text: 'やま',
+    kana_answer: null, accepted_answers: [],
+  }],
+} as unknown as WorkPart;
+same(partInput(partDraft(savedPart)).id, 'p', 'a saved part goes back as itself');
+check(!('id' in partInput(partDraft(savedPart, true))), 'a copy of it as a new one');
+const newer = partInput({ ...partDraft(savedPart), kind: 'newer' });
+same([newer.kind, newer.settings], ['newer', { max_attempts: 2 }], 'one this app does not know goes back as it came');
+
+const kept = { id: 'h', deck_id: 'd', deck_title: 'D', mode: 'tango_to_reading', lesson_keys: ['1'], my_submission: { passed: true } };
+const [older] = [kept as unknown as Assignment].map(upgradedHomework);
+same(
+  [older.parts.length, older.parts[0].kind, older.parts[0].settings.lesson_keys, older.parts[0].id, homeworkDone(older)],
+  [1, 'exercise', ['1'], '', { done: 1, total: 1 }], 'homework an older version kept has one part',
+);
+const marking = { ...older, parts: [{ ...older.parts[0], id: 'a', done: 0 }, { ...older.parts[0], id: 'b', done: 0, is_open: false, total: null }] };
+same(
+  homeworkDone(withHomeworkMarks([marking], [{ kind: 'step.marked', step_id: 'a', done: true }])[0]),
+  { done: 1, total: 2 }, 'what was marked offline counts, and what is locked is still to do',
+);
 
 console.log('--- the Practise page’s choice ---');
 let many: PracticeChoice = {};

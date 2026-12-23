@@ -5,6 +5,7 @@ export const file: StepKind = {
   key: 'file',
   labelKey: 'steps.file',
   hintKey: 'steps.fileHint',
+  places: ['unit', 'homework', 'test'],
   finishable: (step) => Boolean(step.settings.mark),
   usesDeck: false,
   hasPassMark: false,

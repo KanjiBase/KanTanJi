@@ -4,6 +4,7 @@ export const reading: StepKind = {
   key: 'reading',
   labelKey: 'steps.reading',
   hintKey: 'steps.readingHint',
+  places: ['unit', 'homework', 'test'],
   finishable: (step) => Boolean(step.settings.mark),
   usesDeck: false,
   hasPassMark: false,

@@ -141,12 +141,20 @@ Students and teachers sign themselves up; **admin is granted out of band** with
 
 A **teacher** creates a class and hands out its six-character join code (no O/0 or I/1, because it
 gets read off a whiteboard). They can share their own decks — imported or built — with the class (one deck with as many of
-their classes as they like), write **tests** by hand
-— multiple-choice or typed answers, each worth as many points as they like — and set **homework**
-with a deadline and a pass mark.
+their classes as they like), and set **homework** and **tests**.
 
-Homework is either "practise this deck with this exercise" or "sit this test". Every attempt is
-stored and a student's standing is their **best** one, so retaking can only help. Lateness is
+Both are made of **parts**, the same steps a class's unit holds:
+
+| Part | In homework | In a test |
+| --- | --- | --- |
+| Exercise | Played on the device, in a language the teacher allows; passed at the pass mark | Drawn as questions when the teacher adds it, so everybody gets the same paper; each can then be changed or removed |
+| Custom questions | Multiple choice or typed, each worth as many points as the teacher likes, with their own limit of attempts and rule for showing answers | The same, under the test's limit and rule |
+| Reading, handout, note or link | Counts only where the teacher asks students to mark it as done | Shown above the questions that follow it |
+| Test | Passed at the homework's pass mark | – |
+
+Homework has a deadline and a pass mark. It is passed when every part is, or when the average is enough,
+and its parts are done in any order or **one after another**: a locked part shows a student only its title.
+Every attempt is stored and a student's standing is their **best** one, so retaking can only help. Lateness is
 stamped at submission time rather than derived later, so moving a deadline afterwards does not
 retroactively change who was late.
 
@@ -250,14 +258,13 @@ The time of day stays the same in the teacher's time zone, also over a change to
 For a teacher:
 - **Writing** either one is a page of its own, opened from the button in the header ("New homework"
   or "New test").
-- **A personal deck not shared with every chosen class** is caught on saving: students only see a
-  personal deck shared with their class, so the editor names the classes that lack it and offers
-  **Share and save** (shares it with them, then saves) or **Keep editing** (nothing saved).
-  Library courses are open to everyone and never ask.
+- **Parts are edited in place**, one line each, and can be moved, duplicated and removed. Nothing is
+  saved until the whole of it is.
+- **A personal deck is shared by itself** with the classes that get an exercise from it.
 - **Classes are chosen from a dropdown with a search box**, several at once, for homework as for
   tests. On the cards they show as tags. A student is only told about the classes they are in.
-- **Homework can be set for several classes**, and **edited** afterwards: title, classes, the
-  exercise itself, deadline and pass mark. Attempts already handed in keep their marks.
+- **Homework can be set for several classes**, and **edited** afterwards: title, classes,
+  parts, deadline and pass mark. Attempts at a part that stays keep their marks.
 - **Every card has the same buttons**, Edit and a soft-red Delete; a template also has "Use as a
   starting point".
 - **Results are folded away** under "Results · N students". Opening them lists each student's
@@ -576,9 +583,9 @@ student needs and syncs it.
 
 | Works offline | Needs a connection |
 | --- | --- |
-| Every deck in your list — downloaded automatically, no "save" button | Teacher tests (the answer key never leaves the server) |
+| Every deck in your list — downloaded automatically, no "save" button | Tests and custom questions (the answer key never leaves the server) |
 | Practice, every exercise — and **it counts**: bamboo and garden care are paid when it syncs | Deck builder, JSON import |
-| Deck homework — filed with the teacher on sync, **dated when you finished it** | Changing a class, its Students and Progress tabs, a teacher's tests and the editors |
+| Exercises in homework — filed with the teacher on sync, **dated when you finished it** | Changing a class, its Students and Progress tabs, a teacher's tests and the editors |
 | The garden — buy, place, move, change the ground; it wilts and recovers on the device | Signing in for the first time |
 | The Reader, from the downloaded decks | Opening and buying chests, combining cards (the server rolls the draw), claiming cards from practice |
 | The card collection, as of the last sync — browse, search, filter | A class's, a student's and a test's statistics |
@@ -616,16 +623,16 @@ trying all this without a flight-mode switch.
 A teacher writes a test on its own page, chooses **which classes** sit it (any number), and
 optionally **when it opens** and **its deadline**. After the deadline nobody can start it; an
 attempt already under way can still be handed in. A test set for no class at all is a **template**: it is tagged as one,
-no student can see it, and it exists to be copied — starting a new test from a template prefills the
-questions and leaves the template untouched.
+no student can see it, and it exists to be copied — starting a new test from a template prefills its
+parts and leaves the template untouched.
 
 A test is sat as a **whole paper**: you can move back and forth between questions and change your
-answers, nothing says whether an answer is right, and the last question offers **Hand in** behind a
+answers, nothing says whether an answer is right, a reading or a handout stays above the questions it belongs to, and the last question offers **Hand in** behind a
 confirmation. Only then is it marked, and a paper cannot be handed in twice.
 
 That is enforced on the server, not just in the UI — `POST /quiz/sessions/{id}/answers` (which
 replies with the correct option) refuses a test session outright, so the key cannot be read one
-question at a time.
+question at a time. A paper can be read and handed in only by whoever started it.
 
 The Work tab of the teacher's Classes page shows who has sat each test — *4 of 12 have sat this*,
 then (folded away) each student's best score and attempt count, the same information homework

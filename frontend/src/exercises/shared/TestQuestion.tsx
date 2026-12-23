@@ -12,6 +12,6 @@ export default function TestQuestion(props: QuestionProps) {
   return props.question.answer_type === 'text' ? (
     <TypedQuestion {...props} task={t('quiz.typeAnswer')} />
   ) : (
-    <ChoiceQuestion {...props} task={t('quiz.whatMeaning')} rubyOn="prompt" />
+    <ChoiceQuestion {...props} task={t('quiz.chooseAnswer')} rubyOn="prompt" />
   );
 }

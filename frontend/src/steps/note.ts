@@ -5,6 +5,7 @@ export const note: StepKind = {
   key: 'note',
   labelKey: 'steps.note',
   hintKey: 'steps.noteHint',
+  places: ['unit', 'homework', 'test'],
   finishable: (step) => Boolean(step.settings.mark),
   usesDeck: false,
   hasPassMark: false,

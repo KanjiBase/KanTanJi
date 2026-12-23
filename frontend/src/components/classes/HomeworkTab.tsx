@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator } from 'react-native';
 
 import { ApiError } from '../../api/client';
@@ -7,19 +7,19 @@ import * as teaching from '../../api/teaching';
 import { useNetwork } from '../../context/NetworkContext';
 import { useSync } from '../../context/SyncContext';
 import { DEFAULT_MODE } from '../../exercises/registry';
+import { useMaterials } from '../../hooks/useMaterials';
 import { useResponsive } from '../../hooks/useResponsive';
 import { useI18n } from '../../i18n';
-import { isPast } from '../../lib/when';
+import { withHomeworkMarks } from '../../lib/homework';
 import { useNavigation } from '../../navigation/NavigationContext';
 import { cachedAssignments, getOfflineDeck } from '../../offline/cache';
-import { pending } from '../../offline/outbox';
+import { pending, type OutboxOp } from '../../offline/outbox';
 import { useTheme } from '../../theme';
-import { assignmentClasses, isOwnHomework, type Assignment, type DeckDetail } from '../../types';
+import { assignmentClasses, isOwnHomework, type Assignment, type DeckDetail, type WorkPart } from '../../types';
 import AssignmentCard, { isAssignmentDone } from '../AssignmentCard';
 import Banner from '../Banner';
 import ConfirmDialog from '../ConfirmDialog';
 import { TaskGrid, gridItem } from '../TaskCard';
-import { attemptsLeft } from '../TestCards';
 import type { Status } from './StatusFilter';
 
 type Props = {
@@ -27,14 +27,6 @@ type Props = {
   classroomId: string | null;
   status: Status;
 };
-
-/**
- * Homework setting a test whose answers come out on closing: past its
- * deadline nobody may start it, since the answers are out (the server refuses too).
- */
-function testHomeworkClosed(item: Assignment): boolean {
-  return item.release?.rule === 'on_close' && isPast(item.due_at);
-}
 
 /** The homework the user has or has set, and starting it. */
 export function useHomework() {
@@ -44,10 +36,12 @@ export function useHomework() {
   const { version } = useSync();
 
   const [assignments, setAssignments] = useState<Assignment[] | null>(null);
-  //-- Finished attempts per assignment that are still waiting in the outbox.
+  const [waiting, setWaiting] = useState<OutboxOp[]>([]);
+  //-- Finished attempts per part that are still waiting in the outbox.
   const [queued, setQueued] = useState<Record<string, number>>({});
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const materials = useMaterials();
 
   // The device's copy first, so the page is never empty offline…
   useEffect(() => {
@@ -57,10 +51,11 @@ export function useHomework() {
       if (homework) setAssignments((current) => current ?? homework);
       const counts: Record<string, number> = {};
       for (const op of queue) {
-        const id = op.kind === 'practice.finished' ? (op.assignment_id as string | null) : null;
+        const id = op.kind === 'practice.finished' ? (op.step_id as string | null | undefined) : null;
         if (id) counts[id] = (counts[id] ?? 0) + 1;
       }
       setQueued(counts);
+      setWaiting(queue);
     });
     return () => {
       cancelled = true;
@@ -92,8 +87,8 @@ export function useHomework() {
   const [homeworkDecks, setHomeworkDecks] = useState<Record<string, DeckDetail>>({});
   const deckIds = [
     ...new Set(
-      (assignments ?? []).map((item) =>
-        item.kind === 'deck_practice' && !isOwnHomework(item) ? item.deck_id : null,
+      (assignments ?? []).flatMap((item) =>
+        isOwnHomework(item) ? [] : item.parts.map((part) => part.deck_id),
       ),
     ),
   ]
@@ -118,36 +113,46 @@ export function useHomework() {
     return () => controller.abort();
   }, [deckIds, version]);
 
-  const start = async (assignment: Assignment, language?: string) => {
+  /** An exercise, on the device, connection or not. */
+  const practise = ({ id }: Assignment, { id: stepId, deck_id, settings }: WorkPart, language?: string) => {
     setError(null);
-    // Deck homework is played on the device, connection or not.
-    if (assignment.kind === 'deck_practice' && assignment.deck_id) {
-      navigate('quiz', {
-        deckId: assignment.deck_id,
-        mode: assignment.mode ?? DEFAULT_MODE,
-        assignmentId: assignment.id,
-        questionCount: assignment.question_count ?? 10,
-        // The part of the course the teacher set; the server checks it.
-        lessonKeys: assignment.lesson_keys ?? undefined,
-        maxLevel: assignment.max_level ?? undefined,
-        labels: assignment.labels ?? undefined,
-        meaningLanguage: language,
-      });
-      return;
-    }
+    navigate('quiz', {
+      deckId: deck_id!,
+      mode: settings.mode ?? DEFAULT_MODE,
+      assignmentId: id,
+      stepId,
+      questionCount: settings.question_count ?? 10,
+      // The words the teacher set; the server checks them.
+      lessonKeys: settings.lesson_keys ?? undefined,
+      maxLevel: settings.max_level ?? undefined,
+      labels: settings.labels ?? undefined,
+      words: { characters: settings.characters, readableTo: settings.readable_to, wordIds: settings.word_ids },
+      options: settings.options,
+      meaningLanguage: language,
+    });
+  };
+
+  /** A test or the teacher's questions, with the server. */
+  const sit = async ({ id }: Assignment, part: WorkPart) => {
+    setError(null);
     setStarting(true);
     try {
-      const session = await teaching.startAttempt(assignment.id);
+      const session = await teaching.startAttempt(id, part.id);
       // The quiz screen picks the session up by id rather than creating one.
-      navigate('quiz', { sessionId: session.id, assignmentId: assignment.id });
+      navigate('quiz', { sessionId: session.id, assignmentId: id });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('common.unknownError'));
     } finally {
       setStarting(false);
     }
   };
+  const review = ({ id }: Assignment, part: WorkPart) => navigate('results', { assignmentId: id, partId: part.id });
 
-  return { assignments, queued, error, setError, starting, decks: homeworkDecks, load, start, isOnline };
+  const shown = useMemo(() => assignments && withHomeworkMarks(assignments, waiting), [assignments, waiting]);
+  return {
+    assignments: shown, queued, error: error ?? materials.error, setError, starting, decks: homeworkDecks,
+    load, practise, sit, review, materials, isOnline,
+  };
 }
 
 type CardsProps = {
@@ -157,10 +162,8 @@ type CardsProps = {
 };
 
 export function HomeworkCards({ homework, items, onDelete }: CardsProps) {
-  const { t } = useI18n();
   const { navigate } = useNavigation();
   const { isWide } = useResponsive();
-  const { queued, starting, decks, start, isOnline } = homework;
   return (
     <TaskGrid wide={isWide}>
       {items.map((item) => {
@@ -170,35 +173,7 @@ export function HomeworkCards({ homework, items, onDelete }: CardsProps) {
             key={item.id}
             style={isWide ? gridItem : undefined}
             assignment={item}
-            isTeacher={own}
-            queued={queued[item.id] ?? 0}
-            unavailableReason={
-              !own && item.kind === 'test' && testHomeworkClosed(item)
-                ? t('homework.closedForAnswers')
-                : !own && !isOnline && item.kind === 'test'
-                  ? t('homework.testNeedsConnection')
-                  : null
-            }
-            deck={item.deck_id ? decks[item.deck_id] : null}
-            onStart={
-              own ||
-              starting ||
-              (!isOnline && item.kind === 'test') ||
-              (item.kind === 'test' && (testHomeworkClosed(item) || attemptsLeft(item.release) === 0))
-                ? undefined
-                : (chosen) => start(item, chosen)
-            }
-            // A test's papers are kept on the server; deck practice keeps none.
-            // Offered once the test's rule lets them out.
-            onResults={
-              !own &&
-              isOnline &&
-              item.kind === 'test' &&
-              item.my_submission &&
-              item.release?.shown !== false
-                ? () => navigate('results', { assignmentId: item.id })
-                : undefined
-            }
+            desk={own ? undefined : homework}
             onEdit={own ? () => navigate('homeworkEditor', { assignmentId: item.id }) : undefined}
             onDelete={own && onDelete ? () => onDelete(item) : undefined}
           />
@@ -214,9 +189,9 @@ export function HomeworkCards({ homework, items, onDelete }: CardsProps) {
  * joined a colleague's class has both.
  *
  * Offline-first for students: the list comes from the device straight away and
- * is refreshed when a sync brings a new copy. Deck homework is played on the
- * device and handed in by the next sync; a teacher's test needs a connection,
- * because its answer key never leaves the server.
+ * is refreshed when a sync brings a new copy. An exercise is played on the
+ * device and handed in by the next sync; tests and questions need a connection,
+ * because their answer key never leaves the server.
  */
 export default function HomeworkTab({ classroomId, status }: Props) {
   const { palette } = useTheme();

@@ -12,14 +12,13 @@ import DeckImportScreen from '../screens/DeckImportScreen';
 import DeckLibraryScreen from '../screens/DeckLibraryScreen';
 import GardenScreen from '../screens/GardenScreen';
 import HomeScreen from '../screens/HomeScreen';
-import HomeworkEditorScreen from '../screens/HomeworkEditorScreen';
 import LoginScreen from '../screens/LoginScreen';
 import QuizScreen from '../screens/QuizScreen';
 import ReaderScreen from '../screens/ReaderScreen';
 import ResultsScreen from '../screens/ResultsScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import StatsScreen from '../screens/StatsScreen';
-import TestEditorScreen from '../screens/TestEditorScreen';
+import { HomeworkEditorScreen, TestEditorScreen } from '../screens/WorkEditorScreen';
 
 /** The tabs of the Classes page. */
 export type ClassTab = 'plan' | 'work' | 'files' | 'students' | 'progress' | 'settings';
@@ -39,6 +38,8 @@ export type RouteParamList = {
         mode?: string;
         sessionId?: string;
         assignmentId?: string;
+        /** The part of the homework. */
+        stepId?: string;
         questionCount?: number;
         /** Course decks: only these lessons (missing = all). */
         lessonKeys?: string[];
@@ -75,13 +76,13 @@ export type RouteParamList = {
    * that class a new test goes into.
    */
   testEditor: { testId?: string; templateId?: string; classroomId?: string; unitId?: string } | undefined;
-  /** The homework editor: `assignmentId` edits, and `classroomId` preselects a class, `unitId` a unit of it for new homework. */
-  homeworkEditor: { assignmentId?: string; classroomId?: string; unitId?: string } | undefined;
+  /** The homework editor: `assignmentId` edits, and `classroomId` preselects a class, `unitId` a unit of it for new homework; `start` is a kind of step to begin with. */
+  homeworkEditor: { assignmentId?: string; classroomId?: string; unitId?: string; start?: string } | undefined;
   /**
    * Your answers to a test you handed in: `testId` for one sat from the Tests
-   * tab, `assignmentId` for homework that sets one.
+   * tab, `assignmentId` and `partId` for one that is a part of homework.
    */
-  results: { testId?: string; assignmentId?: string } | undefined;
+  results: { testId?: string; assignmentId?: string; partId?: string } | undefined;
   /**
    * Statistics. No params: your own (*My progress*). `studentId`: one student
    * of a class, for its teacher. `testId`: a test's question analysis, for its

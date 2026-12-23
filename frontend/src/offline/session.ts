@@ -32,6 +32,7 @@ type LocalState = {
   /** What each question is about, and the deck and exercise it came from. */
   asked: Map<string, { deckId: string; exercise: Exercise; item: string }>;
   assignmentId: string | null;
+  stepId: string | null;
   language: string | null;
   /** The exercises' switches that are on. */
   options: ExerciseOptions;
@@ -73,6 +74,8 @@ type SharedOptions = {
   language?: string | null;
   /** Set for an attempt at homework: the result is filed when it syncs. */
   assignmentId?: string | null;
+  /** The part of it. */
+  stepId?: string | null;
   /**
    * What each answer pays (`payoutRules` of the server's garden rules). Left
    * out — a guest, who has no wallet — nothing is shown as paid or taken.
@@ -180,6 +183,7 @@ export function buildMixedSession(
       parts,
       asked,
       assignmentId: shared.assignmentId ?? null,
+      stepId: shared.stepId ?? null,
       language,
       options,
       payout: shared.payout ?? null,
@@ -337,6 +341,7 @@ export function finishedOperation(sessionId: string): Record<string, unknown> | 
       ? { decks: state.parts.map(partSent) }
       : { ...partSent(state.parts[0]), mode: state.parts[0].exercises[0].mode }),
     assignment_id: state.assignmentId,
+    step_id: state.stepId,
     meaning_language: state.language,
     // Only when any is on, so the server grades the same forms the device did.
     ...(Object.keys(state.options).length > 0 ? { options: state.options } : {}),

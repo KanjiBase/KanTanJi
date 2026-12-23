@@ -1,15 +1,11 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { ApiError } from '../../api/client';
-import { openFile as openClassFile } from '../../api/files';
-import { useSync } from '../../context/SyncContext';
 import { DEFAULT_MODE, getExercise, optionsFor } from '../../exercises/registry';
+import { useMaterials } from '../../hooks/useMaterials';
 import { usePreference } from '../../hooks/usePreference';
 import { useI18n } from '../../i18n';
-import { MARK_OP } from '../../lib/curriculum';
 import { useNavigation } from '../../navigation/NavigationContext';
-import { enqueue } from '../../offline/outbox';
 import { VIEWS, type Desk } from '../../steps/views';
 import { spacing, useTheme } from '../../theme';
 import { assignmentClasses, isOwnHomework, type Step } from '../../types';
@@ -27,7 +23,7 @@ export default function Following({ room, units, lessons, expansion }: PlanViewP
   const { navigate } = useNavigation();
   const homework = useHomework();
   const tests = useSetTests();
-  const { requestSync } = useSync();
+  const materials = useMaterials();
   const [opened, setOpened] = useState<string | null>(null);
   // The exercise picked last for this class on the Practise page.
   const [practice] = usePreference(`practice:${room.id}`);
@@ -51,20 +47,7 @@ export default function Following({ room, units, lessons, expansion }: PlanViewP
       options: optionsFor(exercise, (settings.mode ? settings.options : practice?.options) ?? {}),
     });
   };
-  const [error, setError] = useState<string | null>(null);
-  const openFile = (step: Step) => {
-    setError(null);
-    if (step.file) {
-      openClassFile(step.file.id).catch((err) =>
-        setError(err instanceof ApiError ? err.message : t('common.unknownError')),
-      );
-    }
-  };
-  const mark = (step: Step, done: boolean) =>
-    void enqueue(MARK_OP, { step_id: step.id, done }).then(requestSync);
-  const read = ({ title, settings }: Step) =>
-    navigate('reader', { title: title || t('steps.reading'), text: settings.text ?? '' });
-  const desk: Desk = { practise, read, openFile, mark, homework, tests };
+  const desk: Desk = { ...materials, practise, homework, tests };
 
   // What was set without a unit is still to be done.
   const placed = new Set(units.flatMap((unit) => unit.items.flatMap((step) => step.assignment_id ?? step.test_id ?? [])));
@@ -85,7 +68,7 @@ export default function Following({ room, units, lessons, expansion }: PlanViewP
     <>
       {homework.error ? <Banner tone="error">{homework.error}</Banner> : null}
       {tests.error ? <Banner tone="error">{tests.error}</Banner> : null}
-      {error ? <Banner tone="error">{error}</Banner> : null}
+      {materials.error ? <Banner tone="error">{materials.error}</Banner> : null}
       {units.length === 0 ? <Banner>{t('curriculum.none')}</Banner> : null}
       <View>
         {units.map((unit) => (

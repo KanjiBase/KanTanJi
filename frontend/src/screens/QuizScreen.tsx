@@ -21,6 +21,7 @@ import type { ExerciseOptions } from '../exercises/base';
 import { viewOf } from '../exercises/components';
 import { DEFAULT_MODE, getExercise } from '../exercises/registry';
 import TestQuestion from '../exercises/shared/TestQuestion';
+import { useMaterials } from '../hooks/useMaterials';
 import { useQuizSession } from '../hooks/useQuizSession';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
@@ -30,6 +31,7 @@ import { formatScore } from '../lib/score';
 import { earnsPracticeChest } from '../offline/garden';
 import type { WordChoice } from '../offline/generators';
 import { multiplierFor, payoutRules } from '../offline/payout';
+import { Sheet } from '../steps/materials';
 import { radius, spacing, useTheme } from '../theme';
 
 /** A combo multiplier as shown: "1.5", "2". */
@@ -44,6 +46,8 @@ type Props = {
   sessionId?: string;
   /** Deck homework: played here, filed with the teacher when it syncs. */
   assignmentId?: string;
+  /** The part of the homework. */
+  stepId?: string;
   questionCount?: number;
   lessonKeys?: string[];
   maxLevel?: number;
@@ -61,6 +65,7 @@ export default function QuizScreen({
   mode = DEFAULT_MODE,
   sessionId,
   assignmentId,
+  stepId,
   questionCount,
   lessonKeys,
   maxLevel,
@@ -94,6 +99,7 @@ export default function QuizScreen({
     mode,
     sessionId,
     assignmentId,
+    stepId,
     questionCount,
     lessonKeys,
     maxLevel,
@@ -103,6 +109,8 @@ export default function QuizScreen({
     meaningLanguage,
   });
   const isHomework = Boolean(assignmentId ?? quiz.session?.assignment_id);
+  const materials = useMaterials();
+  const [sheetsHidden, setSheetsHidden] = useState(false);
   const [confirmingSubmit, setConfirmingSubmit] = useState(false);
   //-- The streak as it was before this practice was queued, so the results
   //-- can say what this one did rather than what the day already had.
@@ -424,6 +432,11 @@ export default function QuizScreen({
     </View>
   ) : null;
 
+  const section = isTest
+    ? [...(quiz.session!.sections ?? [])].reverse().find((one) => one.start < quiz.questionNumber)
+    : undefined;
+  const sheets = section?.materials ?? [];
+
   const page = (
     <>
       <View style={styles.progressBlock}>
@@ -438,6 +451,25 @@ export default function QuizScreen({
         </View>
         <ProgressBar value={quiz.questionNumber - 1} total={quiz.total} />
       </View>
+
+      {section && (section.title || sheets.length > 0) ? (
+        <View style={styles.section}>
+          {section.title ? <Text style={[styles.sectionTitle, { color: palette.text }]}>{section.title}</Text> : null}
+          {sheets.length > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: !sheetsHidden }}
+              onPress={() => setSheetsHidden((hidden) => !hidden)}
+            >
+              <Text style={[styles.toggle, { color: palette.primary }]}>
+                {t(sheetsHidden ? 'quiz.showMaterials' : 'quiz.hideMaterials')}
+              </Text>
+            </Pressable>
+          ) : null}
+          {sheetsHidden ? null : sheets.map((step) => <Sheet key={step.id} step={step} openFile={materials.openFile} />)}
+          {materials.error ? <Banner tone="error">{materials.error}</Banner> : null}
+        </View>
+      ) : null}
 
       <Question
         question={question}
@@ -584,6 +616,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.lg,
   },
+  section: { gap: spacing.md },
+  sectionTitle: { fontSize: 18, fontWeight: '700' },
   progressBlock: {
     gap: spacing.sm,
   },

@@ -238,6 +238,13 @@ export type SessionProgress = {
   finished: boolean;
 };
 
+export type PaperSection = {
+  title: string;
+  /** Position of its first question. */
+  start: number;
+  materials: Step[];
+};
+
 export type QuizSession = {
   id: string;
   deck_id: string;
@@ -246,6 +253,10 @@ export type QuizSession = {
   answer_type: AnswerType;
   /** Set when this session is an attempt at a piece of homework. */
   assignment_id: string | null;
+  /** The part of it. */
+  part_id?: string | null;
+  /** Of a paper: its questions in groups, each with what is read or looked at with them. */
+  sections?: PaperSection[];
   questions: QuizQuestion[];
   progress: SessionProgress;
 };
@@ -481,7 +492,17 @@ export type StepSettings = WordSelection & {
   url?: string | null;
   /** Students say themselves when they are done with it. */
   mark?: boolean;
+  /** An exercise in homework: the languages the teacher allows meanings in (missing: any the deck has). */
+  meaning_languages?: string[] | null;
+  /** Questions in homework: how often they may be handed in, and when their answers show. */
+  max_attempts?: number | null;
+  results_shown?: ResultsShown;
+  /** What questions were drawn from, to draw them again. Only their teacher has it. */
+  drawn_from?: DrawnFrom;
 };
+
+/** An exercise to draw questions with. */
+export type DrawnFrom = Omit<StepSettings, 'drawn_from'> & { deck_id?: string | null };
 
 /** A file of a class, as a step shows it. */
 export type FileOfStep = { id: string; name: string; mime: string; size: number };
@@ -549,6 +570,30 @@ export type Step = Waiting & {
   total?: number | null;
   /** A student's, of an exercise: the words still to get right. */
   left?: string[] | null;
+  /** Of questions or a test in homework. */
+  question_count?: number | null;
+};
+
+/** A step of homework or of a test. */
+export type WorkPart = Step & {
+  /** Its teacher's: its own questions. A student gets them on starting. */
+  questions: TestQuestion[];
+  total_points?: number | null;
+  /** In homework, of questions or a test. */
+  max_attempts?: number | null;
+  results_shown?: ResultsShown | null;
+  /** A student's: whether they may read their papers yet, and how far they are. */
+  release?: ResultsRelease | null;
+  result?: PartResult | null;
+};
+
+export type PartResult = {
+  step_id: string;
+  attempts: number;
+  best_score: number;
+  max_score: number;
+  best_pass_rate: number;
+  passed: boolean;
 };
 
 export type ClassUnit = Waiting & {
@@ -627,6 +672,8 @@ export type Test = {
   question_count: number;
   total_points: number;
   questions: TestQuestion[];
+  /** What it is made of; empty for a student, who gets it on starting. */
+  parts: WorkPart[];
   /** ISO timestamp, or null for "open as soon as it is set". */
   available_from: string | null;
   /** After this nobody can start it; null means it never closes. */
@@ -694,7 +741,8 @@ export function assignmentClasses(item: Assignment): { ids: string[]; names: str
     : { ids: [], names: [] };
 }
 
-export type AssignmentKind = 'deck_practice' | 'test';
+/** `each`: every part has to be passed; `total`: the average of the marks. */
+export type PassRule = 'each' | 'total';
 
 export type SubmissionSummary = {
   student_id: string;
@@ -704,6 +752,10 @@ export type SubmissionSummary = {
   max_score: number;
   best_pass_rate: number;
   passed: boolean;
+  /** Everything was tried at least once. Missing from a copy an older version kept. */
+  handed_in?: boolean;
+  /** Of the parts there is something to say about. */
+  parts?: PartResult[];
   last_submitted_at: string | null;
   late: boolean;
   /** The latest attempt was done offline; its time comes from the device. */
@@ -719,6 +771,8 @@ export type AttemptRecord = {
   passed: boolean | null;
   late: boolean | null;
   offline: boolean;
+  /** Homework only: the part it was at; null once that was removed. */
+  step_id?: string | null;
 };
 
 export type Assignment = {
@@ -731,27 +785,11 @@ export type Assignment = {
   classroom_name?: string;
   title: string;
   instructions: string;
-  kind: AssignmentKind;
-  deck_id: string | null;
-  deck_title: string | null;
-  /** A course's name per language, where it has one. */
-  deck_titles?: Record<string, string>;
-  mode: string | null;
-  question_count: number | null;
-  /** Course decks: the lessons it covers (null = all) and the word level in play. */
-  lesson_keys?: string[] | null;
-  max_level?: number | null;
-  /** Only words with one of these tags (null = any word). */
-  labels?: string[] | null;
-  /** The languages the teacher allows meanings in (null = any the deck has). */
-  meaning_languages?: string[] | null;
-  test_id: string | null;
-  test_title: string | null;
-  /** Homework that sets a test: the test's limit on attempts and when answers show. */
-  max_attempts?: number | null;
-  results_shown?: ResultsShown | null;
-  /** The same for a student: whether they may read their papers yet. */
-  release?: ResultsRelease | null;
+  /** What there is to do (`lib/homework.ts` gives a copy an older version kept its parts). */
+  parts: WorkPart[];
+  pass_rule: PassRule;
+  /** A part opens once the one before it is done. */
+  in_order: boolean;
   due_at: string | null;
   min_pass_rate: number;
   created_at: string;

@@ -24,6 +24,7 @@ Each item is one line:
 - [ ] **Hot feedback** — quick in-app feedback (button/widget, stored on server) with both feedback and direct-edit link options `effort:S` `area:frontend,backend` `status:idea`
 - [ ] **Improve home page** — first page cluttered after login, clearer dashboard with customizable content, CTA `effort:M` `area:frontend,design` `status:idea`
 - [ ] Bring into the app kana trainings with visual hints (but check the author rights first!) `effort:M` `area:frontend,backend` `status:idea`
+- [ ] **Keep tests in progress** — a paper being sat lives in the server's memory, so a restart loses it; store it in the database `effort:M` `area:backend` `status:planned`
 - [ ] Improve the folder structure so it is obvious we host two apps `effort:S` `area:refactoring` `status:idea`
 
 ## P2 — Next (medium importance)
@@ -52,6 +53,7 @@ Each item is one line:
 
 <!-- Move finished items here, optionally with date: - [x] Title (2026-12-01) -->
 
+- [x] **Class plan made of steps** — a class follows an ordering and gets its plan from it; units, homework and tests are made of the same steps, which can wait for one another; handouts and readings (2026-12-23) `effort:L` `area:frontend,backend` `status:done`
 - [x] **Class curriculum** — a class is entered on purpose and stays entered; its curriculum has units that open on their dates, shows what is done, and can be copied to a new term with the dates worked out (2026-12-23) `effort:L` `area:frontend,backend` `status:done`
 - [x] **Class focus** — a class says which decks and lessons it studies; one choice of class drives Practise, My progress and the new Classes page, on every device (2026-12-22) `effort:L` `area:frontend,backend` `status:done`
 - [x] **Exercise plug-ins** — an exercise is one module per side; answers name a neutral item and a skill, and a session can mix decks and exercises (2026-12-22) `effort:L` `area:frontend,backend` `status:done`

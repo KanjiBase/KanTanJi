@@ -4,7 +4,6 @@ import { cached } from '../offline/cached';
 import type {
   AcceptedAnswer,
   Assignment,
-  AssignmentKind,
   AttemptRecord,
   Classroom,
   Condition,
@@ -18,7 +17,9 @@ import type {
   TestForTeacher,
   StepSettings,
   UnitOpening,
+  PassRule,
 } from '../types';
+import { upgradedHomework } from '../lib/homework';
 import { apiRequest } from './client';
 
 // --- classrooms ------------------------------------------------------------
@@ -145,7 +146,12 @@ export type StepInput = {
   file_id?: string | null;
   opens_at?: string | null;
   after?: ConditionInput[];
+  /** Of a part that has questions of its own. */
+  questions?: QuestionDraft[];
 };
+
+/** A step of homework or a test; `id` of one it has already, which keeps what was handed in for it. */
+export type PartInput = StepInput & { id?: string };
 
 export type UnitInput = {
   title: string;
@@ -181,6 +187,11 @@ export type PlanRequest = {
   exercises: (string | null)[];
   /** Ask only words whose kanji are all taught by the end of the unit. */
   readable: boolean;
+  /** What each unit's homework, and each test, is called before the unit's title; null for none. */
+  homework?: string | null;
+  test?: string | null;
+  /** A test after so many units. */
+  test_every?: number;
   limit?: number | null;
 };
 
@@ -310,8 +321,13 @@ export type TestDraft = {
   max_attempts: number | null;
   /** When students may read their papers back. */
   results_shown: ResultsShown;
-  questions: QuestionDraft[];
+  parts: PartInput[];
 };
+
+/** Questions an exercise would ask of a deck, to keep, change or draw again. Nothing is saved. */
+export function drawQuestions(deckId: string, settings: StepSettings): Promise<{ questions: QuestionDraft[] }> {
+  return apiRequest('/tests/draw', { method: 'POST', body: { deck_id: deckId, settings } });
+}
 
 /** `unitId`: the unit of one of its classes it goes into. */
 export function createTest(input: TestDraft, unitId?: string): Promise<Test> {
@@ -356,9 +372,11 @@ export function fetchMyTestResults(testId: string, signal?: AbortSignal): Promis
   return apiRequest<MyResults>(`/tests/${encodeURIComponent(testId)}/my-results`, { signal });
 }
 
-/** Your own attempts at a piece of homework, newest first (papers for homework that sets a test). */
-export function fetchMyAssignmentResults(assignmentId: string, signal?: AbortSignal): Promise<MyResults> {
-  return apiRequest<MyResults>(`/assignments/${encodeURIComponent(assignmentId)}/my-results`, {
+const ofPart = (partId?: string) => (partId ? `?part_id=${encodeURIComponent(partId)}` : '');
+
+/** Your own attempts at a part of homework, newest first, with the papers of questions and tests. */
+export function fetchMyAssignmentResults(assignmentId: string, partId?: string, signal?: AbortSignal): Promise<MyResults> {
+  return apiRequest<MyResults>(`/assignments/${encodeURIComponent(assignmentId)}/my-results${ofPart(partId)}`, {
     signal,
   });
 }
@@ -379,7 +397,7 @@ export async function listAssignments(
   // Only the unfiltered list — "all my homework" — is kept on the device; it
   // is what the Homework page shows, and what deck homework is started from
   // offline.
-  return classroomId ? fetchAll() : cached(HOMEWORK_KEY, fetchAll);
+  return classroomId ? fetchAll() : (await cached(HOMEWORK_KEY, fetchAll)).map(upgradedHomework);
 }
 
 export type AssignmentDraft = {
@@ -387,18 +405,9 @@ export type AssignmentDraft = {
   instructions: string;
   /** At least one class. */
   classroom_ids: string[];
-  kind: AssignmentKind;
-  deck_id?: string | null;
-  mode?: string | null;
-  question_count?: number | null;
-  /** Course decks: lessons to cover (null = all) and the word level (null = all). */
-  lesson_keys?: string[] | null;
-  max_level?: number | null;
-  /** Only words with one of these tags (null = any word). */
-  labels?: string[] | null;
-  /** The languages a student may see meanings in (null = only the deck's own, its first). */
-  meaning_languages?: string[] | null;
-  test_id?: string | null;
+  parts: PartInput[];
+  pass_rule: PassRule;
+  in_order: boolean;
   due_at?: string | null;
   min_pass_rate: number;
 };
@@ -412,10 +421,6 @@ export function fetchAssignment(id: string, signal?: AbortSignal): Promise<Assig
   return apiRequest<Assignment>(`/assignments/${encodeURIComponent(id)}`, { signal });
 }
 
-/**
- * Change homework. Sending `kind` replaces the whole exercise with the fields
- * sent alongside it, so the editor always sends the full draft.
- */
 export function updateAssignment(id: string, input: AssignmentDraft): Promise<Assignment> {
   return apiRequest<Assignment>(`/assignments/${encodeURIComponent(id)}`, {
     method: 'PATCH',
@@ -437,10 +442,10 @@ export function deleteAssignment(id: string): Promise<void> {
   return apiRequest<void>(`/assignments/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
-/** Starts an attempt and returns the quiz session to sit. */
-export function startAttempt(assignmentId: string): Promise<QuizSession> {
+/** Starts an attempt at a part of homework and returns the quiz session to sit. */
+export function startAttempt(assignmentId: string, partId?: string): Promise<QuizSession> {
   return apiRequest<QuizSession>(
-    `/assignments/${encodeURIComponent(assignmentId)}/attempts`,
+    `/assignments/${encodeURIComponent(assignmentId)}/attempts${ofPart(partId)}`,
     { method: 'POST' },
   );
 }

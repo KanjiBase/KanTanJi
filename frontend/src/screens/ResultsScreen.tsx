@@ -19,8 +19,9 @@ import type { MyResults } from '../types';
 type Props = {
   /** A test sat directly, from the Tests tab. */
   testId?: string;
-  /** Homework that sets a test. */
+  /** Homework, and its part that was handed in; it may be left out where there is only one. */
   assignmentId?: string;
+  partId?: string;
 };
 
 /**
@@ -33,7 +34,7 @@ type Props = {
  * rule lets them out (when it closes, after the last attempt) it sends the
  * scores only, and the page says when the answers will follow.
  */
-export default function ResultsScreen({ testId, assignmentId }: Props) {
+export default function ResultsScreen({ testId, assignmentId, partId }: Props) {
   const { palette } = useTheme();
   const { t, language } = useI18n();
   const { navigate } = useNavigation();
@@ -49,7 +50,7 @@ export default function ResultsScreen({ testId, assignmentId }: Props) {
     (async () => {
       try {
         const loaded = assignmentId
-          ? await teaching.fetchMyAssignmentResults(assignmentId, controller.signal)
+          ? await teaching.fetchMyAssignmentResults(assignmentId, partId, controller.signal)
           : testId
             ? await teaching.fetchMyTestResults(testId, controller.signal)
             : null;
@@ -62,7 +63,7 @@ export default function ResultsScreen({ testId, assignmentId }: Props) {
       }
     })();
     return () => controller.abort();
-  }, [testId, assignmentId, t]);
+  }, [testId, assignmentId, partId, t]);
 
   const attempts = results?.attempts ?? [];
   const waiting = releaseNote(results?.release, t, language);

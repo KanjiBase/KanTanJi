@@ -1,4 +1,5 @@
 import type { Assignment, Classroom, Curriculum, DeckDetail, DeckMeta, GardenRules, GardenState, Plant, TestForStudent } from '../types';
+import { upgradedHomework } from '../lib/homework';
 import { upgraded } from '../lib/curriculum';
 import * as storage from './storage';
 
@@ -132,7 +133,7 @@ export async function cachedCurriculum(classroomId: string): Promise<Curriculum 
 }
 
 export async function cachedAssignments(): Promise<Assignment[] | null> {
-  return storage.readData<Assignment[]>(HOMEWORK_KEY);
+  return (await storage.readData<Assignment[]>(HOMEWORK_KEY))?.map(upgradedHomework) ?? null;
 }
 
 export async function cachedTests(): Promise<TestForStudent[] | null> {

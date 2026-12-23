@@ -24,11 +24,15 @@ export type PlanDraft = {
   weekdays: number[];
   exercises: string[];
   readable: boolean;
+  /** What the homework of each unit, and each test, is called; null for none. */
+  homework: string | null;
+  test: string | null;
+  test_every: string;
 };
 
 export const NEW_PLAN: PlanDraft = {
   pace: null, size: '', opening: 'at', first_at: '', weekdays: [],
-  exercises: ['tango_to_imi', 'tango_to_reading'], readable: true,
+  exercises: ['tango_to_imi', 'tango_to_reading'], readable: true, homework: null, test: null, test_every: '',
 };
 
 type Range = ReturnType<typeof useOrdering>;
@@ -52,6 +56,10 @@ export function planOf(draft: PlanDraft, range: Range, only?: string[]): PlanReq
     time_zone: deviceTimeZone(),
     exercises: draft.exercises,
     readable: draft.readable,
+    // Both are made of the unit's exercises.
+    homework: draft.exercises.length > 0 ? draft.homework : null,
+    test: draft.exercises.length > 0 ? draft.test : null,
+    test_every: Number(draft.test_every) || 4,
   };
 }
 
@@ -202,6 +210,38 @@ export default function PlanFields({ draft, onChange, range, plan, onPreview, di
           />
         ) : null}
       </View>
+      {draft.exercises.length > 0 ? (
+        <View style={styles.field}>
+          <Text style={[styles.label, { color: palette.textMuted }]}>{t('planning.work')}</Text>
+          <Chips<'homework' | 'test'>
+            choices={[
+              { value: 'homework', label: t('planning.homework') },
+              { value: 'test', label: t('planning.test') },
+            ]}
+            selected={[...(draft.homework ? ['homework' as const] : []), ...(draft.test ? ['test' as const] : [])]}
+            onChange={(work) =>
+              set({
+                homework: work.includes('homework') ? t('steps.homework') : null,
+                test: work.includes('test') ? t('steps.test') : null,
+              })
+            }
+          />
+          {draft.homework ? <Text style={[styles.hint, { color: palette.textMuted }]}>{t('planning.homeworkHint')}</Text> : null}
+          {draft.test ? (
+            <View style={styles.size}>
+              <TextField
+                label={t('planning.testEvery')}
+                value={draft.test_every}
+                onChangeText={(typed) => set({ test_every: typed.replace(/\D/g, '') })}
+                placeholder="4"
+                keyboardType="number-pad"
+                maxLength={2}
+                editable={!disabled}
+              />
+            </View>
+          ) : null}
+        </View>
+      ) : null}
       {error ? <Banner tone="error">{error}</Banner> : null}
       {units ? (
         <View style={[styles.preview, { borderColor: palette.border }]}>

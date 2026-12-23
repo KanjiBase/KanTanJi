@@ -47,6 +47,8 @@ export type UseQuizSessionOptions = {
   sessionId?: string;
   /** Deck homework, played on the device and filed with the teacher on sync. */
   assignmentId?: string;
+  /** The part of the homework. */
+  stepId?: string;
   /** Course decks: only these lessons (missing = all of them). */
   lessonKeys?: string[];
   /** Only words up to this importance level (missing = every word). */
@@ -106,6 +108,7 @@ export function useQuizSession({
   choiceCount = 4,
   sessionId,
   assignmentId,
+  stepId,
   lessonKeys,
   maxLevel,
   labels,
@@ -192,6 +195,7 @@ export function useQuizSession({
         if (controller.signal.aborted) return;
         const built = buildOfflineSession(deck, mode, questionCount, choiceCount, {
           assignmentId: assignmentId ?? null,
+          stepId: stepId || null,
           // Guests have no wallet: nothing is paid, nothing taken.
           payout: isAuthenticated ? payout.current : null,
           lessonKeys: lessonKey ? lessonKey.split('|') : null,
@@ -223,6 +227,7 @@ export function useQuizSession({
     choiceCount,
     sessionId,
     assignmentId,
+    stepId,
     lessonKey,
     maxLevel,
     labelKey,

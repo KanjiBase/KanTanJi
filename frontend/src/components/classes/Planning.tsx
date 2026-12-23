@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
 import { listDecks } from '../../api/decks';
@@ -7,24 +7,23 @@ import * as filesApi from '../../api/files';
 import * as teaching from '../../api/teaching';
 import { useNetwork } from '../../context/NetworkContext';
 import { useI18n } from '../../i18n';
-import { moved, nextUnit } from '../../lib/curriculum';
+import { aboutUnit, moved, nextUnit } from '../../lib/curriculum';
 import { pickFile } from '../../lib/filePicker';
 import { HANDOUT_TYPES } from '../../lib/files';
 import { teachable } from '../../lib/focus';
 import { deviceTimeZone } from '../../lib/when';
 import { useNavigation } from '../../navigation/NavigationContext';
-import type { StepDraft } from '../../steps/base';
 import type { Work } from '../../steps/editors';
-import { getKind, STEP_KINDS } from '../../steps/registry';
-import { radius, spacing, useTheme } from '../../theme';
+import { getKind } from '../../steps/registry';
+import { spacing, useTheme } from '../../theme';
 import { assignmentClasses, type ClassFile, type ClassUnit, type Curriculum, type DeckMeta, type Step } from '../../types';
 import Banner from '../Banner';
 import Button from '../Button';
 import ConfirmDialog from '../ConfirmDialog';
 import Dialog from '../Dialog';
 import SearchSelect from '../SearchSelect';
-import StepIcon from '../StepIcon';
 import BuildPlan from './BuildPlan';
+import KindPicker from './KindPicker';
 import type { PlanViewProps } from './CurriculumTab';
 import { stepNames, StepRow, UnitSection } from './PlanOutline';
 import SharedDecks from './SharedDecks';
@@ -142,8 +141,8 @@ export default function Planning({ room, units, unplanned, lessons, expansion, o
   const offered = teachable(decks);
   const placed = new Set(units.flatMap((unit) => unit.items.flatMap((step) => step.assignment_id ?? step.test_id ?? [])));
   const loose = work.filter((one) => !placed.has(one.id));
-  const write = (unitId: string) => (kind: string, id: string | null) => {
-    const place = id ? {} : { classroomId: room.id, unitId };
+  const write = (unitId: string) => (kind: string, id: string | null, start?: string) => {
+    const place = id ? {} : { classroomId: room.id, unitId, start };
     if (kind === 'homework') navigate('homeworkEditor', { assignmentId: id ?? undefined, ...place });
     else navigate('testEditor', { testId: id ?? undefined, ...place });
   };
@@ -260,23 +259,17 @@ export default function Planning({ room, units, unplanned, lessons, expansion, o
   const stepEditor = (unit: ClassUnit, step: Step | null, key: string) => {
     const kind = getKind(key);
     if (!kind) return null;
-    // A new exercise is on what the unit is about.
-    const start: Partial<StepDraft> = {
-      deck_id: room.ordering?.deck_id ?? unit.items.find((one) => one.deck_id)?.deck_id ?? null,
-      settings: unit.characters?.length
-        ? { characters: unit.characters, readable_to: unit.characters[unit.characters.length - 1] }
-        : {},
-    };
     return (
       <StepEditor
         key={step?.id ?? `new-${key}`}
         kind={kind}
         step={step}
-        start={kind.usesDeck ? start : undefined}
+        about={aboutUnit(room, unit)}
         unit={unit}
         units={units}
         lessons={lessons}
         decks={offered}
+        classes={[room]}
         work={loose}
         files={files}
         onUpload={upload}
@@ -298,24 +291,16 @@ export default function Planning({ room, units, unplanned, lessons, expansion, o
     }
     if (editing.kind) return stepEditor(unit, null, editing.kind);
     return (
-      <View style={[styles.kinds, { borderColor: palette.border, backgroundColor: palette.surface }]}>
-        {STEP_KINDS.map((kind) => (
-          <Pressable
-            key={kind.key}
-            accessibilityRole="button"
-            accessibilityLabel={t(kind.labelKey)}
-            onPress={() => setEditing({ ...editing, kind: kind.key })}
-            style={({ hovered }: any) => [styles.kind, hovered && { backgroundColor: palette.surfaceAlt }]}
-          >
-            <StepIcon name={kind.key} color={palette.primary} />
-            <View style={styles.kindText}>
-              <Text style={[styles.kindName, { color: palette.text }]}>{t(kind.labelKey)}</Text>
-              <Text style={[styles.hint, { color: palette.textMuted }]}>{t(kind.hintKey)}</Text>
-            </View>
-          </Pressable>
-        ))}
-        <View style={styles.row}>{small(t('common.cancel'), () => setEditing(null))}</View>
-      </View>
+      <KindPicker
+        place="unit"
+        onPick={(kind) => {
+          const as = kind.start?.('unit', aboutUnit(room, unit)).kind;
+          // Made on the page of what holds it.
+          if (as) write(unit.id)(as, null, kind.key);
+          else setEditing({ ...editing, kind: kind.key });
+        }}
+        onCancel={() => setEditing(null)}
+      />
     );
   };
 
@@ -484,8 +469,4 @@ const styles = StyleSheet.create({
   add: { alignItems: 'flex-start' },
   select: { minWidth: 200 },
   hint: { fontSize: 13, lineHeight: 18 },
-  kinds: { width: '100%', maxWidth: 520, borderWidth: 1, borderRadius: radius.md, padding: spacing.sm, gap: 2 },
-  kind: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.sm, borderRadius: radius.sm },
-  kindText: { flex: 1, minWidth: 0 },
-  kindName: { fontSize: 15, fontWeight: '600' },
 });

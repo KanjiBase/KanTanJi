@@ -1,5 +1,5 @@
 import { canPractise, DEFAULT_MODE, exercisePool } from '../exercises/registry';
-import type { Assignment, Classroom, DeckDetail } from '../types';
+import type { Classroom, DeckDetail, StepSettings } from '../types';
 
 export type HomeworkWords = {
   /** The words the homework covers. */
@@ -12,16 +12,16 @@ export type HomeworkWords = {
 
 /** The languages a student may choose from: those the teacher allows, or before there was a choice, the deck's. */
 export function allowedLanguages(
-  assignment: Pick<Assignment, 'meaning_languages'>,
+  chosen: Pick<StepSettings, 'meaning_languages'>,
   deck: Pick<DeckDetail, 'languages'> | null,
 ): string[] {
-  return assignment.meaning_languages ?? deck?.languages ?? [];
+  return chosen.meaning_languages ?? deck?.languages ?? [];
 }
 
 /**
  * The languages new homework allows until the teacher chooses: those of its
  * classes. A class without one, or with one the deck does not have, follows the
- * deck's first. The same rule as `_meaning_languages` on the server.
+ * deck's first. The same rule as `_languages` on the server.
  */
 export function defaultLanguages(classes: Pick<Classroom, 'meaning_language'>[], languages: string[]): string[] {
   const wanted = new Set(
@@ -38,21 +38,26 @@ export function homeworkLanguage(allowed: string[], own: string): string | null 
   return allowed.includes(own) ? own : (allowed[0] ?? null);
 }
 
+/** The words a step asks, as the generators take them. */
+export const poolOf = (chosen: StepSettings) => ({
+  lessonKeys: chosen.lesson_keys,
+  maxLevel: chosen.max_level,
+  labels: chosen.labels,
+  characters: chosen.characters,
+  readableTo: chosen.readable_to,
+  wordIds: chosen.word_ids,
+});
+
 /** What homework loses in a language, against the words it covers: those of any allowed language. */
 export function homeworkWords(
   deck: DeckDetail,
-  assignment: Pick<Assignment, 'mode' | 'lesson_keys' | 'max_level' | 'labels' | 'meaning_languages'>,
+  chosen: StepSettings,
   language: string,
 ): HomeworkWords {
-  const mode = assignment.mode ?? DEFAULT_MODE;
+  const mode = chosen.mode ?? DEFAULT_MODE;
   const wordsIn = (code: string) =>
-    exercisePool(deck, mode, {
-      lessonKeys: assignment.lesson_keys,
-      maxLevel: assignment.max_level,
-      labels: assignment.labels,
-      language: code,
-    }).map((item) => item.id);
-  const covered = new Set(allowedLanguages(assignment, deck).flatMap(wordsIn));
+    exercisePool(deck, mode, { ...poolOf(chosen), language: code }).map((item) => item.id);
+  const covered = new Set(allowedLanguages(chosen, deck).flatMap(wordsIn));
   const asked = new Set(wordsIn(language));
   return {
     total: covered.size,

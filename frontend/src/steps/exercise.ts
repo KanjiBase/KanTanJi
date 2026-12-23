@@ -1,4 +1,4 @@
-import { getExercise } from '../exercises/registry';
+import { DEFAULT_MODE, getExercise } from '../exercises/registry';
 import { lessonNameOf } from '../lib/languages';
 import { spanOf } from '../lib/characters';
 import { chosen, deckName, type StepKind } from './base';
@@ -7,6 +7,11 @@ export const exercise: StepKind = {
   key: 'exercise',
   labelKey: 'steps.exercise',
   hintKey: 'steps.exerciseHint',
+  places: ['unit', 'homework', 'test'],
+  start: (place, { deck_id, settings }) =>
+    place === 'test'
+      ? { kind: 'questions', settings: { drawn_from: { deck_id, mode: DEFAULT_MODE, ...settings } } }
+      : { deck_id, settings: place === 'homework' ? { mode: DEFAULT_MODE, ...settings } : settings },
   finishable: () => true,
   usesDeck: true,
   hasPassMark: false,

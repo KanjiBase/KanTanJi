@@ -1,4 +1,4 @@
-import type { StepInput } from '../api/teaching';
+import type { QuestionDraft, StepInput } from '../api/teaching';
 import type { TranslationKey } from '../i18n';
 import type { Lesson, Step, StepSettings } from '../types';
 import { titleOf } from '../lib/languages';
@@ -21,7 +21,15 @@ export type StepDraft = {
   assignment_id: string | null;
   test_id: string | null;
   file_id: string | null;
+  /** Of a part that has questions of its own. */
+  questions?: QuestionDraft[];
 };
+
+/** What it can be a step of. */
+export type StepPlace = 'unit' | 'homework' | 'test';
+
+/** What new exercises are about, from where they are added. */
+export type About = { deck_id: string | null; settings: StepSettings };
 
 export type Say = {
   t: (key: TranslationKey, params?: Record<string, string | number>) => string;
@@ -34,6 +42,13 @@ export type StepKind = {
   key: string;
   labelKey: TranslationKey;
   hintKey: TranslationKey;
+  /** Where it is offered. */
+  places: readonly StepPlace[];
+  /**
+   * What a new one starts as. It may be another kind: an exercise in a test
+   * becomes the questions it asks, and questions in a unit come as homework.
+   */
+  start?(place: StepPlace, about: About): Partial<StepDraft> & { kind?: string };
   /** Whether a student can be done with it, so that something can wait for it. */
   finishable(step: Step): boolean;
   /** Whether it is about words of a deck. */

@@ -578,7 +578,8 @@ async function main(): Promise<void> {
   const withKana: DeckDetail = {
     ...deck,
     entries: [
-      ...deck.entries,
+      // Part of a long course, so that 600 questions ask every word.
+      ...deck.entries.slice(0, 40),
       {
         kanji: '',
         kunyomi: [],
