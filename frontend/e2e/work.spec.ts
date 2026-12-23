@@ -3,8 +3,7 @@ import { expect, test } from '@playwright/test';
 import { World, enter, openAs, tab } from './world';
 
 test('homework of three parts, done one after another, unlocks a test', async ({ page, request, browser }) => {
-  // Two people and a whole unit of work: long, not slow.
-  test.setTimeout(120_000);
+  test.slow();
   const world = new World(request);
   const [teacher, student] = [await world.account('teacher'), await world.account('student')];
   const deck = await world.deck(teacher);
@@ -90,7 +89,6 @@ test('homework of three parts, done one after another, unlocks a test', async ({
 });
 
 test('a test shows a passage with the questions about it, and changes keep the rest', async ({ page, request, browser }) => {
-  test.setTimeout(90_000);
   const world = new World(request);
   const [teacher, student] = [await world.account('teacher'), await world.account('student')];
   await world.room(teacher, 'The class', [student]);
