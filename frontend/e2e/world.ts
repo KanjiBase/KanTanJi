@@ -98,14 +98,23 @@ export async function signIn(page: Page, account: Account): Promise<void> {
   await page.getByRole('button', { name: 'Sign in', exact: true }).last().click();
 }
 
-/** The class switch: "Studying for" on the learning pages, "Class" on Classes. */
-export const classSwitch = (page: Page, label = 'Studying for') =>
-  page.getByRole('button', { name: label, exact: true });
-
-export async function studyFor(page: Page, name: string, label?: string): Promise<void> {
-  await classSwitch(page, label).click();
-  await page.getByRole('radio', { name, exact: true }).click();
+/** Enter a class from the list of them, and come back to `hash`. */
+export async function enter(page: Page, name: string, hash = '#/classes'): Promise<void> {
+  const button = page.getByRole('button', { name: `Enter ${name}`, exact: true });
+  if (hash !== '#/classes') await page.getByRole('button', { name: /^(Change|Enter a class)$/ }).click();
+  await button.click();
+  await expectIn(page, name);
+  if (hash !== '#/classes') await page.goto(`/${hash}`);
 }
+
+/** The Classes page is on this class. */
+export async function expectIn(page: Page, name: string): Promise<void> {
+  await expect(page.getByRole('button', { name: 'All classes', exact: true })).toBeVisible();
+  await expect(page.getByText(name, { exact: true }).last()).toBeVisible();
+}
+
+/** What a learning page says it follows. */
+export const studying = (page: Page, name: string) => page.getByText(`Studying in ${name}`, { exact: true });
 
 export async function expectLessons(page: Page, chosen: number[]): Promise<void> {
   for (let lesson = 1; lesson <= 5; lesson += 1) {

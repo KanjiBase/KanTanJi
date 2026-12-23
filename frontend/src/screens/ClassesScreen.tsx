@@ -7,6 +7,7 @@ import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
 import ClassLanguage from '../components/ClassLanguage';
+import ClassDashboard from '../components/classes/ClassDashboard';
 import ClassSettings from '../components/classes/ClassSettings';
 import DecksTab from '../components/classes/DecksTab';
 import HomeworkTab from '../components/classes/HomeworkTab';
@@ -14,7 +15,6 @@ import type { Status } from '../components/classes/StatusFilter';
 import StudentsTab from '../components/classes/StudentsTab';
 import TestsTab from '../components/classes/TestsTab';
 import Dialog from '../components/Dialog';
-import FocusPicker from '../components/FocusPicker';
 import OptionRow from '../components/OptionRow';
 import PageHeader from '../components/PageHeader';
 import Screen from '../components/Screen';
@@ -39,24 +39,27 @@ const TAB_LABELS: Record<ClassTab, TranslationKey> = {
   progress: 'classes.tabProgress',
 };
 
-type Props = { tab?: ClassTab };
+type Props = { tab?: ClassTab; all?: boolean };
 
 /**
- * Everything to do with your classes, on one page: the class being studied for
- * at the top, and its homework, tests and decks on tabs, with the students and
- * their progress for its teacher. Choosing a class here chooses it for
- * Practise and My progress too. With no class in particular, homework and
- * tests are those of all of them.
+ * Everything to do with your classes. With none entered, all of them to enter
+ * one, and the homework and tests of every class under them. Once entered, the
+ * page opens on that class every time, on any device, until it is left: its
+ * homework, tests and decks on tabs, with the students and their progress for
+ * its teacher. Practise and My progress follow the class too. `all` shows the
+ * classes to choose from without leaving the one entered.
  *
  * It opens offline on what the last sync kept; what needs the server says so.
  */
-export default function ClassesScreen({ tab }: Props) {
+export default function ClassesScreen({ tab, all = false }: Props) {
   const { palette } = useTheme();
   const { t, meaningLanguage } = useI18n();
-  const { navigate, confirmLeave } = useNavigation();
+  const { navigate, replace, confirmLeave } = useNavigation();
   const { user } = useAuth();
   const { isOnline } = useNetwork();
-  const { classrooms, focused, setFocus, refresh } = useFocus();
+  const { classrooms, focused: entered, setFocus, refresh } = useFocus();
+  //-- The class the page is about; null while choosing among all of them.
+  const focused = all && entered ? null : entered;
   const teaches = canTeach(user);
   const ownsClass = Boolean(focused && teachesClass(user, focused));
   //-- What is shown is the user's to run, set for them, or with every class
@@ -106,6 +109,7 @@ export default function ClassesScreen({ tab }: Props) {
       setNotice(message(room));
       await refresh();
       setFocus(room.id);
+      if (all) replace('classes');
     } catch (err) {
       setDialogError(err instanceof ApiError ? err.message : t('common.unknownError'));
     } finally {
@@ -151,9 +155,15 @@ export default function ClassesScreen({ tab }: Props) {
       {/* Creating or joining a class is occasional, so it is a button beside
           the title rather than a form at the top of every visit. */}
       <PageHeader
-        title={t('classes.title')}
-        subtitle={teaches ? t('classes.teacherSubtitle') : t('classes.studentSubtitle')}
-        action={
+        title={focused ? focused.name : t('classes.title')}
+        subtitle={focused ? undefined : teaches ? t('classes.teacherSubtitle') : t('classes.studentSubtitle')}
+        action={focused ? (
+          <Button
+            variant="secondary"
+            label={t('focus.allClasses')}
+            onPress={() => confirmLeave(() => setFocus(null))}
+          />
+        ) : (
           <>
             {teaches ? (
               <Button
@@ -170,7 +180,7 @@ export default function ClassesScreen({ tab }: Props) {
               onPress={() => confirmLeave(() => openDialog('join'))}
             />
           </>
-        }
+        )}
       />
 
       {notice ? <Banner tone="success">{notice}</Banner> : null}
@@ -183,10 +193,7 @@ export default function ClassesScreen({ tab }: Props) {
           {classrooms?.length === 0 ? (
             <Banner>{teaches ? t('classes.noneTeacher') : t('classes.none')}</Banner>
           ) : null}
-          <FocusPicker label={t('focus.class')} allLabel={t('focus.allClasses')} archived />
-          {teaches && focused === null && classrooms?.some((room) => teachesClass(user, room)) ? (
-            <Banner>{t('classes.chooseToManage')}</Banner>
-          ) : null}
+          {focused === null && classrooms?.length ? <ClassDashboard classrooms={classrooms} /> : null}
           {focused ? <ClassSummary room={focused} teacher={ownsClass} onChanged={refresh} /> : null}
 
           {/* A student without a class has nothing under these yet; a teacher

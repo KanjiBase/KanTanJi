@@ -99,11 +99,11 @@ practised.
 
 ### The class you are studying for
 
-*Studying for*, at the top of Practise, My progress and Classes, chooses a class or **All my
-study**. It is one choice for all three, and is not shown to somebody without classes.
+A class is **entered** on the Classes page, with *Enter* on its card. From then on the Classes page
+opens on it, and Practise and My progress follow it and say so at the top, until you leave it with
+*All classes* or *Exit class*.
 
-- **Never chosen:** your class, if you have exactly one that is not archived; otherwise all your
-  study. Joining or creating a class turns to it. A choice you make always wins.
+- **Never entered:** all your study, even with a single class. Joining or creating a class enters it.
 - **Practise** then lists only that class's decks, what it studies first, and opens on the lessons
   it covers: all of 1–5 if it covers 1–5, only 5 if it covers 5. Your own pick of lessons is kept
   until the teacher changes them.
@@ -150,9 +150,9 @@ stored and a student's standing is their **best** one, so retaking can only help
 stamped at submission time rather than derived later, so moving a deadline afterwards does not
 retroactively change who was late.
 
-**The Classes page** holds everything to do with a class, for students and teachers alike: the class
-switch, what the class studies, and tabs for **Homework**, **Tests** and **Decks**, plus **Students**
-(with the join code) and **Progress** for its teacher. With *All my classes* chosen, Homework and
+**The Classes page** lists your classes until you enter one, and then holds everything to do with it,
+for students and teachers alike: what the class studies, and tabs for **Homework**, **Tests** and **Decks**, plus **Students**
+(with the join code) and **Progress** for its teacher. With no class entered, Homework and
 Tests show those of every class, and a teacher's test templates. Old links to the homework and class
 pages open it.
 
@@ -501,7 +501,7 @@ student needs and syncs it.
 | The Reader, from the downloaded decks | Opening and buying chests, combining cards (the server rolls the draw), claiming cards from practice |
 | The card collection, as of the last sync — browse, search, filter | A class's, a student's and a test's statistics |
 | *My progress*, as of the last sync — every period, for all study and the class studied for; one deck once opened online | |
-| Your classes, what they study, and changing the class you study for | |
+| Your classes, what they study, and entering another class | |
 
 **How it fits together**
 

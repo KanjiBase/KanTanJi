@@ -34,14 +34,12 @@ const deck = (id: string) => ({ id, title: id }) as DeckMeta;
 
 console.log('--- which class ---');
 const [a, b, old] = [room('a'), room('b'), room('old', { archived: true })];
-same(focusedClass([a], null)?.id, 'a', 'never chosen: the only class');
-same(focusedClass([a, old], null)?.id, 'a', 'an archived class does not count');
-same(focusedClass([a, b], null), null, 'never chosen, two classes: all my study');
+same(focusedClass([a], null), null, 'never entered: all my study, even with one class');
 same(focusedClass([], null), null, 'no class: all my study');
-same(focusedClass([a], { classroom_id: null }), null, 'all my study, chosen on purpose, beats the only class');
+same(focusedClass([a], { classroom_id: null }), null, 'all my study, chosen on purpose, is kept');
 same(focusedClass([a, b], { classroom_id: 'b' })?.id, 'b', 'the chosen class');
 same(focusedClass([a, old], { classroom_id: 'old' })?.id, 'old', 'an archived class can still be chosen');
-same(focusedClass([a], { classroom_id: 'left' })?.id, 'a', 'a class since left: as if never chosen');
+same(focusedClass([a], { classroom_id: 'left' }), null, 'a class since left: as if none was entered');
 
 console.log('--- its decks ---');
 const studying = room('c', { studies: [study('two'), study('one', ['5']), study('gone')], deck_ids: ['shared', 'one'] });

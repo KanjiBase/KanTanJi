@@ -7,17 +7,11 @@ import type { DeckChoice, FocusChoice, PracticeChoice } from './preferences';
  */
 
 /**
- * The class being studied for; `null` is all of the learner's study.
- *
- * What they chose, as long as they are still in that class. Before any choice,
- * their class when there is just one to think of.
+ * The class that was entered; `null` is all of the learner's study: none was,
+ * it was left on purpose, or they are no longer in it.
  */
 export function focusedClass(classrooms: Classroom[], choice: FocusChoice | null): Classroom | null {
-  if (choice?.classroom_id === null) return null;
-  const chosen = classrooms.find((room) => room.id === choice?.classroom_id);
-  if (chosen) return chosen;
-  const current = classrooms.filter((room) => !room.archived);
-  return current.length === 1 ? current[0] : null;
+  return classrooms.find((room) => room.id === choice?.classroom_id) ?? null;
 }
 
 /** The class's decks among those the learner has: what it studies, then what else is shared with it. */

@@ -6,10 +6,10 @@ import { fetchDeck, listDecks } from '../api/decks';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
+import ClassBar from '../components/classes/ClassBar';
 import LessonPicker from '../components/LessonPicker';
 import TagPicker from '../components/TagPicker';
 import Checkbox from '../components/Checkbox';
-import FocusPicker from '../components/FocusPicker';
 import OptionRow from '../components/OptionRow';
 import PageHeader from '../components/PageHeader';
 import Screen from '../components/Screen';
@@ -83,7 +83,7 @@ export default function DeckLibraryScreen() {
   return (
     <Screen>
       <PageHeader title={t('practice.title')} subtitle={t('practice.subtitle')} />
-      <FocusPicker />
+      <ClassBar />
       {focused === undefined || saved === undefined ? (
         <ActivityIndicator color={palette.primary} />
       ) : (

@@ -61,9 +61,10 @@ export type RouteParamList = {
   cards: undefined;
   /**
    * Your classes: homework, tests, decks and, for the teacher, the students and
-   * their progress. Which class is the one being studied for (`FocusContext`).
+   * their progress. It opens on the class that was entered (`FocusContext`);
+   * `all` shows every class instead, to enter another.
    */
-  classes: { tab?: ClassTab } | undefined;
+  classes: { tab?: ClassTab; all?: boolean } | undefined;
   /**
    * The test editor. With no `testId` it creates; `templateId` prefills a copy,
    * and `classroomId` preselects the class you came from.

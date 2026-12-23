@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { World, classSwitch, expectLessons, handedIn, openAs, signIn, studyFor } from './world';
+import { World, enter, expectIn, expectLessons, handedIn, openAs, signIn, studying } from './world';
 
 test('practise starts on the lessons the class covers, on every device', async ({ page, request, browser }) => {
   const world = new World(request);
@@ -12,22 +12,22 @@ test('practise starts on the lessons the class covers, on every device', async (
   await world.studies(teacher, all, deck.id, deck.keys);
 
   await openAs(page, student, '#/decks');
-  await expect(classSwitch(page)).toContainText('All my study');
+  await expect(page.getByText('All my study', { exact: true })).toBeVisible();
 
-  await studyFor(page, 'One to five');
+  await enter(page, 'One to five', '#/decks');
   await expectLessons(page, [1, 2, 3, 4, 5]);
   const sent = handedIn(page);
-  await studyFor(page, 'Only five');
+  await enter(page, 'Only five', '#/decks');
   await expectLessons(page, [5]);
   await sent;
 
   await page.reload();
-  await expect(classSwitch(page)).toContainText('Only five');
+  await expect(studying(page, 'Only five')).toBeVisible();
   await expectLessons(page, [5]);
 
   const elsewhere = await (await browser.newContext()).newPage();
   await openAs(elsewhere, student, '#/decks');
-  await expect(classSwitch(elsewhere)).toContainText('Only five');
+  await expect(studying(elsewhere, 'Only five')).toBeVisible();
   await expectLessons(elsewhere, [5]);
   await elsewhere.context().close();
 });
@@ -39,9 +39,9 @@ test('a learner’s own lessons last until the teacher moves the class on', asyn
   const room = await world.room(teacher, 'The class', [student]);
   await world.studies(teacher, room, deck.id, [deck.keys[4]]);
 
-  // Their only class: studied for without being chosen.
   await openAs(page, student, '#/decks');
-  await expect(classSwitch(page)).toContainText('The class');
+  await enter(page, 'The class', '#/decks');
+  await expect(studying(page, 'The class')).toBeVisible();
   await expectLessons(page, [5]);
 
   await page.getByRole('checkbox', { name: 'Lesson 2', exact: true }).click();
@@ -54,6 +54,44 @@ test('a learner’s own lessons last until the teacher moves the class on', asyn
   await expectLessons(page, [4, 5]);
 });
 
+for (const role of ['student', 'teacher'] as const) {
+  test(`a ${role} stays in the class they entered until they leave it`, async ({ context, page, request }) => {
+    const world = new World(request);
+    const [teacher, student] = [await world.account('teacher'), await world.account('student')];
+    await world.room(teacher, 'One', [student]);
+    await world.room(teacher, 'Two', [student]);
+    const who = role === 'student' ? student : teacher;
+
+    await openAs(page, who, '#/classes');
+    await enter(page, 'Two');
+    await page.goto('/#/home');
+    await page.goto('/#/classes');
+    await expectIn(page, 'Two');
+    // Reloaded at once: the choice may not have reached the server yet.
+    await page.reload();
+    await expectIn(page, 'Two');
+    await page.waitForLoadState('networkidle');
+    await expectIn(page, 'Two');
+    await page.close();
+
+    const again = await context.newPage();
+    await openAs(again, who, '#/classes');
+    await expectIn(again, 'Two');
+
+    // Looking at the others is not leaving; leaving is.
+    await again.goto('/#/decks');
+    await again.getByRole('button', { name: 'Change', exact: true }).click();
+    await expect(again.getByRole('button', { name: 'Enter One' })).toBeVisible();
+    await again.goto('/#/decks');
+    await expect(studying(again, 'Two')).toBeVisible();
+    await again.goto('/#/classes');
+    await again.reload();
+    await again.getByRole('button', { name: 'All classes', exact: true }).click();
+    await again.reload();
+    await expect(again.getByRole('button', { name: 'Enter Two' })).toBeVisible();
+  });
+}
+
 test('joining a class turns to it', async ({ page, request }) => {
   const world = new World(request);
   const [teacher, student] = [await world.account('teacher'), await world.account('student')];
@@ -61,14 +99,16 @@ test('joining a class turns to it', async ({ page, request }) => {
   const room = await world.room(teacher, 'Joined last');
 
   await openAs(page, student, '#/classes');
-  await expect(classSwitch(page, 'Class')).toContainText('Earlier one');
+  await expect(page.getByRole('button', { name: 'Enter Earlier one' })).toBeVisible();
   await page.getByRole('button', { name: 'Join a class' }).click();
   await page.getByLabel('Join code').fill(room.join_code);
   await page.getByRole('button', { name: 'Join', exact: true }).click();
-  await expect(classSwitch(page, 'Class')).toContainText('Joined last');
+  await expectIn(page, 'Joined last');
 });
 
 test('an old link to homework opens the Classes page, which works offline', async ({ page, context, request }) => {
+  // The app looks for a connection only every 15 seconds.
+  test.slow();
   const world = new World(request);
   const [teacher, student] = [await world.account('teacher'), await world.account('student')];
   const deck = await world.deck(teacher);
@@ -89,7 +129,7 @@ test('an old link to homework opens the Classes page, which works offline', asyn
   await page.goto('/#/home');
   await context.setOffline(true);
   await page.goto('/#/classes');
-  await studyFor(page, 'The class', 'Class');
+  await enter(page, 'The class');
   await expect(page.getByText('Count to five')).toBeVisible();
   await expect(page.getByText('Something else')).toBeHidden();
 
@@ -106,6 +146,7 @@ test('a teacher chooses what the class studies', async ({ page, request }) => {
   await world.room(teacher, 'The class', [student]);
 
   await openAs(page, teacher, '#/classes');
+  await enter(page, 'The class');
   await page.getByRole('radio', { name: 'Decks', exact: true }).click();
   await page.getByRole('button', { name: 'Add a deck to study' }).click();
   await page.getByRole('radio', { name: /Numbers to study/ }).click();
@@ -137,11 +178,12 @@ test('my progress remembers its filters for each class', async ({ page, request 
 
   const asked = page.waitForRequest((sent) => sent.url().includes(`/stats/me?days=30&classroom_id=${room.id}`));
   await openAs(page, student, '#/stats');
+  await enter(page, 'The class', '#/stats');
   await asked;
   await page.getByRole('radio', { name: '7 days' }).click();
-  await studyFor(page, 'All my study');
+  await page.getByRole('button', { name: 'Exit class', exact: true }).click();
   await expect(page.getByRole('radio', { name: '30 days' })).toBeChecked();
-  await studyFor(page, 'The class');
+  await enter(page, 'The class', '#/stats');
   await expect(page.getByRole('radio', { name: '7 days' })).toBeChecked();
 });
 
@@ -217,7 +259,7 @@ test('a teacher runs their own class and is a student in a colleague’s', async
   await page.getByRole('button', { name: 'Join', exact: true }).click();
 
   // In the colleague's class: something to start, nothing to run.
-  await expect(classSwitch(page, 'Class')).toContainText('Theirs');
+  await expectIn(page, 'Theirs');
   await expect(page.getByText('Set for me')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'New homework' })).toBeHidden();
@@ -225,12 +267,13 @@ test('a teacher runs their own class and is a student in a colleague’s', async
   await page.getByRole('radio', { name: 'Decks', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Add a deck to study' })).toBeHidden();
 
-  await studyFor(page, 'Mine', 'Class');
+  await page.getByRole('button', { name: 'All classes', exact: true }).click();
+  await enter(page, 'Mine');
+  await page.getByRole('radio', { name: 'Decks', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Add a deck to study' })).toBeVisible();
   await expect(page.getByRole('radio', { name: 'Students', exact: true })).toBeVisible();
 
-  await studyFor(page, 'All my classes', 'Class');
-  await expect(page.getByText('Choose one of your classes above to manage')).toBeVisible();
+  await page.getByRole('button', { name: 'All classes', exact: true }).click();
   await expect(page.getByText('Set for me')).toBeVisible();
   await expect(page.getByText('Set by me')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(1);

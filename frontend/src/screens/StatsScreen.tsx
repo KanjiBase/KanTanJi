@@ -6,7 +6,7 @@ import { fetchTestStats, STATS_WINDOWS } from '../api/stats';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
-import FocusPicker from '../components/FocusPicker';
+import ClassBar from '../components/classes/ClassBar';
 import PageHeader from '../components/PageHeader';
 import Screen from '../components/Screen';
 import { longDay } from '../components/stats/format';
@@ -57,7 +57,7 @@ function MyProgress() {
   return (
     <Screen>
       <PageHeader title={t('stats.myTitle')} subtitle={t('stats.mySubtitle')} />
-      <FocusPicker />
+      <ClassBar />
       {focused === undefined || saved === undefined ? (
         <ActivityIndicator color={palette.primary} />
       ) : (
