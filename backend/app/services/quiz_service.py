@@ -176,6 +176,7 @@ class QuizService:
         assignment_id: str | None = None,
         part_id: str | None = None,
         words: WordSelection | None = None,
+        options: dict[str, bool] | None = None,
         language: str | None = None,
         seed: int | None = None,
     ) -> QuizSession:
@@ -196,6 +197,7 @@ class QuizService:
             choice_count=choice_count or self._settings.default_choice_count,
             rng=random.Random(seed),
             words=words or WordSelection(),
+            options=options or {},
             language=language,
         )
         questions = exercise.generate(deck, context)

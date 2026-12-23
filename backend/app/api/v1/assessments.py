@@ -428,6 +428,7 @@ async def start_attempt(
                 question_count=chosen.question_count,
                 # The part of the deck the teacher set, as for an attempt that syncs.
                 words=chosen.words,
+                options=chosen.options,
                 language=chosen.meaning_languages[0] if chosen.meaning_languages else None,
                 **filed,
             )

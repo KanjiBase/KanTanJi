@@ -365,3 +365,35 @@ async def test_a_deleted_test_holds_nobody_back(api, classroom):
     assert seen["my_submission"]["passed"] and seen["parts"][1]["available"] is False
     refused = await _start(api, classroom, homework, sat)
     assert refused.status_code == 400 and "deleted" in refused.json()["detail"]
+
+
+async def test_a_test_no_class_has_any_more_stays_in_homework(api, classroom):
+    test = await _made(api, classroom, asks(TYPED))
+    homework = await _set(api, classroom, asks(TYPED), {"kind": "test", "test_id": test["id"]})
+    kept = await api.patch(f"/tests/{test['id']}", json={"classroom_ids": []}, headers=classroom["teacher"])
+    assert kept.status_code == 200
+    assert [part["kind"] for part in (await _seen(api, classroom, homework))["parts"]] == ["questions", "test"]
+
+
+async def test_a_paper_is_only_for_the_one_who_sits_it(api, classroom, register):
+    """Handed in by nobody, it would tell its answers without using up an attempt."""
+    test = await _made(api, classroom, asks(CHOICE), max_attempts=2, results_shown="after_last_attempt")
+    paper = (await api.post(f"/tests/{test['id']}/attempts", headers=classroom["student"])).json()
+    path, [question] = f"/quiz/sessions/{paper['id']}", paper["questions"]
+    answer = {"question_id": question["id"], "option_id": question["options"][0]["id"]}
+    for auth in ({}, await register("student")):
+        assert (await api.get(path, headers=auth)).status_code == 404
+        assert (await api.post(f"{path}/submit", json={"answers": [answer]}, headers=auth)).status_code == 404
+        assert (await api.post(f"{path}/answers", json=answer, headers=auth)).status_code == 404
+    # Nor question by question.
+    assert (await api.post(f"{path}/answers", json=answer, headers=classroom["student"])).status_code == 400
+    done = await api.post(f"{path}/submit", json={"answers": [answer]}, headers=classroom["student"])
+    assert done.status_code == 200 and done.json()["review"] == []
+
+
+async def test_an_attempt_uses_the_switches_the_homework_has(api, classroom, course):
+    deck = await course(LESSONS)
+    homework = await _set(api, classroom, reading_of(deck))
+    [part] = homework["parts"]
+    refused = await _practise(api, classroom, deck, homework, part["id"], options={"any": True})
+    assert refused["status"] == "rejected" and "settings" in refused["reason"]

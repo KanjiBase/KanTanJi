@@ -215,6 +215,8 @@ class CurriculumRepository:
         await self._session.execute(
             delete(item).where(
                 func.coalesce(item.assignment_id, item.test_id) == work_id,
+                # Not a test's place in homework, which is of no class.
+                item.unit_id.is_not(None),
                 item.classroom_id.not_in(list(classroom_ids)),
             )
         )

@@ -321,6 +321,9 @@ class SyncService:
         # The words the teacher set, not a friendlier choice of the student's.
         if not homework.same_as(part):
             raise Rejected("This attempt practised other words than the homework set.")
+        # Nor an easier form of the exercise.
+        if {key for key, on in op.options.items() if on} != {key for key, on in homework.options.items() if on}:
+            raise Rejected("This attempt was done with other settings than the homework set.")
         # How many words there are to ask depends on the language, so only one the
         # teacher allows counts: a sparsely translated one would be a short paper.
         # Homework from before there was a choice allows any its deck has.
