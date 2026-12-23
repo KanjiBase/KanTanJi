@@ -1,5 +1,5 @@
-# ---- build the static Expo web bundle -------------------------------------
-FROM node:22-alpine AS build
+# ---- sources and dependencies ---------------------------------------------
+FROM node:22-alpine AS source
 
 WORKDIR /app
 
@@ -7,6 +7,16 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
+
+# ---- development server with hot reload (docker-compose.dev.yml) ----------
+FROM source AS dev
+
+EXPOSE 8081
+
+CMD ["npx", "expo", "start", "--web", "--port", "8081"]
+
+# ---- build the static Expo web bundle -------------------------------------
+FROM source AS build
 
 # Empty by default: the browser then talks to the same origin, and nginx proxies
 # /api to the backend container. Override with

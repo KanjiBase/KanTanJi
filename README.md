@@ -821,6 +821,19 @@ docker compose --profile app exec backend python -m app.cli sync-library   # or 
 nginx proxies `/api/` to the backend container, so the browser talks to a single origin and no CORS
 configuration is needed.
 
+**Developing with live reload.** With `docker-compose.dev.yml` on top, saved changes reach the
+running containers without a rebuild:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile app up --build --watch
+```
+
+Open **http://localhost:8081** (not :3000, which this does not serve): a frontend change shows in
+place, a Python change restarts the server, a new migration restarts the container and runs, and a
+changed `requirements.txt` or `package-lock.json` rebuilds the image. Keep the command running; it is
+what watches the files. Installing the web app and opening it offline need the real build on :3000,
+and KanjiBase's own web UI is not reloaded: run `npm run dev` in `kanjibase/web` for that.
+
 The same backend also runs the **KanjiBase data server** (the kanji/vocabulary database that
 replaces the old KanTanJi sheets generator) at **http://localhost:8000/db/** (also proxied at
 http://localhost:3000/db/). For the data server alone use `docker compose --profile data up --build`.

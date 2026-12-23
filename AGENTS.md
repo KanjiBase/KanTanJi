@@ -53,6 +53,8 @@ Rules for the boundary:
 ```bash
 docker compose --profile data up --build   # KanjiBase only      -> http://localhost:8000/db/
 docker compose --profile app  up --build   # KanTanJi + KanjiBase -> app :3000, data :8000/db/
+# the same with live reload -> app :8081
+docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile app up --build --watch
 ```
 
 Without Docker, see "Running without Docker" in [README.md](README.md) (KanTanJi, needs Postgres)
