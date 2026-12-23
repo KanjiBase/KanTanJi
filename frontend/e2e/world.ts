@@ -152,6 +152,9 @@ export async function expectIn(page: Page, name: string): Promise<void> {
   await expect(page.getByText(name, { exact: true }).last()).toBeVisible();
 }
 
+/** A tab of the class entered. */
+export const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
+
 /** What a learning page says it follows. */
 export const studying = (page: Page, name: string) => page.getByText(`Studying in ${name}`, { exact: true });
 

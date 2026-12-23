@@ -15,7 +15,7 @@ import Banner from '../Banner';
 import ConfirmDialog from '../ConfirmDialog';
 import { TaskGrid, gridItem } from '../TaskCard';
 import { StudentTestCard, TeacherTestCard, isTestClosed, isTestDoneByClass } from '../TestCards';
-import StatusFilter, { type Status } from './StatusFilter';
+import type { Status } from './StatusFilter';
 
 type Props = {
   /** Show the tests the user wrote. */
@@ -25,7 +25,6 @@ type Props = {
   /** Only this class's; null is every class, and a teacher's templates. */
   classroomId: string | null;
   status: Status;
-  onStatus: (status: Status) => void;
 };
 
 /**
@@ -36,7 +35,7 @@ type Props = {
  * A student's list is kept on the device; a teacher's is not, since it holds
  * the answers.
  */
-export default function TestsTab({ written, set, classroomId, status, onStatus }: Props) {
+export default function TestsTab({ written, set, classroomId, status }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
   const both = written && set;
@@ -45,12 +44,6 @@ export default function TestsTab({ written, set, classroomId, status, onStatus }
 
   return (
     <>
-      <StatusFilter
-        selected={status}
-        onSelect={onStatus}
-        todoLabel={set ? t('homework.statusTodo') : t('homework.statusTodoTeacher')}
-        doneLabel={set ? t('homework.statusDone') : t('homework.statusSatTeacher')}
-      />
       {written ? (
         <>
           {heading(t('tests.written'))}
@@ -68,7 +61,7 @@ export default function TestsTab({ written, set, classroomId, status, onStatus }
 }
 
 const styles = StyleSheet.create({
-  heading: { fontSize: 20, fontWeight: '700' },
+  heading: { fontSize: 16, fontWeight: '700' },
 });
 
 type ListProps = Pick<Props, 'classroomId' | 'status'>;

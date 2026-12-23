@@ -289,7 +289,7 @@ export default function HomeworkEditorScreen({ assignmentId, classroomId, unitId
   const chosenTest = kind === 'test' ? tests.find((item) => item.id === testId) : undefined;
   const needsDeadline = chosenTest?.results_shown === 'on_close' && !dueAt.trim() && !units.waiting;
 
-  const backTo = unitId ? 'curriculum' : 'homework';
+  const backTo = unitId ? 'plan' : 'work';
 
   const validate = (): boolean => {
     if (!title.trim()) {

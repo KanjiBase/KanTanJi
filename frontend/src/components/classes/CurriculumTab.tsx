@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
@@ -67,8 +67,10 @@ export default function CurriculumTab({ room, teacher, onChanged }: Props) {
     };
   }, [room.id]);
   // Read again with the class itself, which is when a unit has opened too.
+  const reading = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = new AbortController();
+    reading.current = controller;
     teaching
       .fetchCurriculum(room.id, controller.signal)
       .then((fresh) => {
@@ -83,6 +85,12 @@ export default function CurriculumTab({ room, teacher, onChanged }: Props) {
       });
     return () => controller.abort();
   }, [room, version, t]);
+
+  // A read still on its way is from before the change.
+  const changed = (next: Curriculum) => {
+    reading.current?.abort();
+    setCurriculum(next);
+  };
 
   // The unit the class is at is open until closed, others once opened.
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
@@ -103,7 +111,7 @@ export default function CurriculumTab({ room, teacher, onChanged }: Props) {
           <ActivityIndicator color={palette.primary} />
         )
       ) : teacher ? (
-        <Planning room={room} units={units} lessons={lessons} expansion={expansion} onPlan={setCurriculum} onChanged={onChanged} />
+        <Planning room={room} units={units} lessons={lessons} expansion={expansion} onPlan={changed} onChanged={onChanged} />
       ) : (
         <Following room={room} units={units} lessons={lessons} expansion={expansion} />
       )}
@@ -297,8 +305,7 @@ function Planning({
   return (
     <>
       {!isOnline ? <Banner>{t('classes.editNeedsConnection')}</Banner> : null}
-      <Text style={[styles.hint, { color: palette.textMuted }]}>{t('curriculum.hintTeacher')}</Text>
-      {units.length === 0 ? <Banner>{t('curriculum.noneTeacher')}</Banner> : null}
+      {units.length === 0 ? <Banner>{`${t('curriculum.noneTeacher')} ${t('curriculum.hintTeacher')}`}</Banner> : null}
 
       {units.map((unit, index) =>
         editing === unit.id ? (

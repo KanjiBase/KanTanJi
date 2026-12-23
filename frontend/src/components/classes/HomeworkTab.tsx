@@ -20,15 +20,12 @@ import Banner from '../Banner';
 import ConfirmDialog from '../ConfirmDialog';
 import { TaskGrid, gridItem } from '../TaskCard';
 import { attemptsLeft } from '../TestCards';
-import StatusFilter, { type Status } from './StatusFilter';
+import type { Status } from './StatusFilter';
 
 type Props = {
-  /** Whether all of it is the user's own to set, which words the filter. */
-  teacher: boolean;
   /** Only this class's; null is every class. */
   classroomId: string | null;
   status: Status;
-  onStatus: (status: Status) => void;
 };
 
 /**
@@ -221,7 +218,7 @@ export function HomeworkCards({ homework, items, onDelete }: CardsProps) {
  * device and handed in by the next sync; a teacher's test needs a connection,
  * because its answer key never leaves the server.
  */
-export default function HomeworkTab({ teacher, classroomId, status, onStatus }: Props) {
+export default function HomeworkTab({ classroomId, status }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
   const homework = useHomework();
@@ -255,12 +252,6 @@ export default function HomeworkTab({ teacher, classroomId, status, onStatus }: 
 
   return (
     <>
-      <StatusFilter
-        selected={status}
-        onSelect={onStatus}
-        todoLabel={teacher ? t('homework.statusTodoTeacher') : t('homework.statusTodo')}
-        doneLabel={teacher ? t('homework.statusDoneTeacher') : t('homework.statusDone')}
-      />
       {error ? <Banner tone="error">{error}</Banner> : null}
       {notice ? <Banner tone="success">{notice}</Banner> : null}
 

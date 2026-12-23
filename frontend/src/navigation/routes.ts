@@ -21,7 +21,7 @@ import StatsScreen from '../screens/StatsScreen';
 import TestEditorScreen from '../screens/TestEditorScreen';
 
 /** The tabs of the Classes page. */
-export type ClassTab = 'curriculum' | 'homework' | 'tests' | 'students' | 'progress';
+export type ClassTab = 'plan' | 'work' | 'students' | 'progress' | 'settings';
 
 /**
  * Route table. Adding a screen = adding one entry here plus the component;
@@ -60,8 +60,8 @@ export type RouteParamList = {
   /** The card collection: every kanji card, which you have, combining them. */
   cards: undefined;
   /**
-   * Your classes: curriculum, homework, tests and, for the teacher, the students
-   * and their progress. It opens on the class that was entered (`FocusContext`);
+   * Your classes: the plan, homework and tests, settings and, for the teacher,
+   * the students and their progress. It opens on the class that was entered (`FocusContext`);
    * `all` shows every class instead, to enter another.
    */
   classes: { tab?: ClassTab; all?: boolean } | undefined;
@@ -204,7 +204,7 @@ const MENU_GROUPS: MenuGroup[] = [
   {
     titleKey: 'nav.groupClass',
     items: [
-      // Curriculum, homework and tests are its tabs.
+      // The plan, homework and tests are its tabs.
       { route: 'classes', labelKey: 'nav.classes' },
     ],
   },
@@ -244,11 +244,16 @@ export function menuRouteOf(name: RouteName, params?: unknown): RouteName {
 }
 
 /** Pages that are part of another one now, so old links and bookmarks still open. */
-const MOVED: Record<string, RouteName> = { homework: 'classes', classroom: 'classes' };
+const MOVED: Record<string, { name: RouteName; params?: RouteParamList['classes'] }> = {
+  homework: { name: 'classes', params: { tab: 'work' } },
+  tests: { name: 'classes', params: { tab: 'work' } },
+  classroom: { name: 'classes' },
+};
 
 /** The page an address names, or null when it names none. */
-export function routeNamed(value: string): RouteName | null {
-  return isRouteName(value) ? value : Object.prototype.hasOwnProperty.call(MOVED, value) ? MOVED[value] : null;
+export function routeNamed(value: string): { name: RouteName; params?: RouteParamList['classes'] } | null {
+  if (isRouteName(value)) return { name: value };
+  return Object.prototype.hasOwnProperty.call(MOVED, value) ? MOVED[value] : null;
 }
 
 function isRouteName(value: string): value is RouteName {

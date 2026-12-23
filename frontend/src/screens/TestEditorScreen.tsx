@@ -207,7 +207,7 @@ export default function TestEditorScreen({ testId, templateId, classroomId, unit
       }),
     );
 
-  const backTo = unitId ? 'curriculum' : 'tests';
+  const backTo = unitId ? 'plan' : 'work';
   const savingAsTemplate = selectedClasses.length === 0;
 
   /** Why the chosen time to show answers can never come, if it cannot. */

@@ -101,7 +101,7 @@ practised.
 
 A class is **entered** on the Classes page, with *Enter* on its card. From then on the Classes page
 opens on it, and Practise and My progress follow it and say so at the top, until you leave it with
-*All classes* or *Exit class*.
+the back arrow beside its name or *Exit class*.
 
 - **Never entered:** all your study, even with a single class. Joining or creating a class enters it.
 - **Practise** then lists only that class's decks, the ones of its current unit first, and opens on
@@ -150,11 +150,12 @@ stored and a student's standing is their **best** one, so retaking can only help
 stamped at submission time rather than derived later, so moving a deadline afterwards does not
 retroactively change who was late.
 
-**The Classes page** lists your classes until you enter one, and then holds everything to do with it,
-for students and teachers alike: tabs for its **Curriculum**, **Homework** and **Tests**, plus **Students**
-(with the join code) and **Progress** for its teacher. With no class entered, Homework and
-Tests show those of every class, and a teacher's test templates. Old links to the homework and class
-pages open it.
+**The Classes page** lists your classes until you enter one, and then holds everything to do with it on
+tabs: **Plan** (its curriculum), **Work** (homework and tests in one place, with a filter) and
+**Settings**, plus **Students** (with the join code) and **Progress** for its teacher. Settings has the
+name, language and join code, and copying, archiving or deleting the class; for a student, what the
+teacher can see and leaving the class. With no class entered, the work of every class is under the
+list, with a teacher's test templates. Old links to the homework, tests and class pages open it.
 
 **A teacher can join a colleague's class** with its code, and is a student there: they do its homework
 and tests, see only their own results, and cannot change it. Who may do what follows from the class,
@@ -540,7 +541,7 @@ student needs and syncs it.
 | --- | --- |
 | Every deck in your list — downloaded automatically, no "save" button | Teacher tests (the answer key never leaves the server) |
 | Practice, every exercise — and **it counts**: bamboo and garden care are paid when it syncs | Deck builder, JSON import |
-| Deck homework — filed with the teacher on sync, **dated when you finished it** | Changing a class, its Students and Progress tabs, the teacher's Tests tab and the editors |
+| Deck homework — filed with the teacher on sync, **dated when you finished it** | Changing a class, its Students and Progress tabs, a teacher's tests and the editors |
 | The garden — buy, place, move, change the ground; it wilts and recovers on the device | Signing in for the first time |
 | The Reader, from the downloaded decks | Opening and buying chests, combining cards (the server rolls the draw), claiming cards from practice |
 | The card collection, as of the last sync — browse, search, filter | A class's, a student's and a test's statistics |
@@ -589,11 +590,11 @@ That is enforced on the server, not just in the UI — `POST /quiz/sessions/{id}
 replies with the correct option) refuses a test session outright, so the key cannot be read one
 question at a time.
 
-The Tests tab of the teacher's Classes page shows who has sat each one — *4 of 12 have sat this*,
+The Work tab of the teacher's Classes page shows who has sat each test — *4 of 12 have sat this*,
 then (folded away) each student's best score and attempt count, the same information homework
 gives. Re-sitting can only help: the standing is the best attempt.
 
-Students find tests on the **Tests** tab of the Classes page. Before a test opens they can see that
+Students find tests on the **Work** tab of the Classes page and in their unit. Before a test opens they can see that
 it exists and when, but cannot start it, and the same after it closes; both gates are enforced on
 the server, so knowing a test's id is not enough to read the questions early or sit them late.
 Results are recorded against the test, separately from homework submissions.

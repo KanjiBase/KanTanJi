@@ -138,7 +138,7 @@ function TestAnalysis({ testId }: { testId: string }) {
           <Button
             variant="secondary"
             label={t('stats.backToTests')}
-            onPress={() => navigate('classes', { tab: 'tests' })}
+            onPress={() => navigate('classes', { tab: 'work' })}
           />
         }
       />

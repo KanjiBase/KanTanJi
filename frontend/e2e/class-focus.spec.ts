@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { World, enter, expectIn, expectLessons, handedIn, openAs, signIn, studying } from './world';
+import { World, enter, expectIn, expectLessons, handedIn, openAs, signIn, studying, tab } from './world';
 
 test('practise starts on the lessons the class covers, on every device', async ({ page, request, browser }) => {
   const world = new World(request);
@@ -154,21 +154,30 @@ test('a teacher plans what the class studies', async ({ page, request }) => {
   await page.getByRole('checkbox', { name: 'Lesson 5', exact: true }).click();
 
   // Not saved yet, so turning to another tab asks first.
-  await page.getByRole('radio', { name: 'Students', exact: true }).click();
+  await tab(page, 'Students').click();
   await page.getByRole('button', { name: 'Keep editing' }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Now: Week 1', { exact: true })).toBeVisible();
+  await expect(page.getByText('Now', { exact: true })).toBeVisible();
   await expect(page.getByText('Lesson 5', { exact: true })).toBeVisible();
 
-  await page.getByRole('radio', { name: 'Students', exact: true }).click();
+  await tab(page, 'Students').click();
   await expect(page.getByText(`@${student.username}`)).toBeVisible();
-  await page.getByRole('radio', { name: 'Progress', exact: true }).click();
+  await tab(page, 'Progress').click();
   await expect(page.getByText('No answers from this class in this period yet.')).toBeVisible();
 
-  // On a phone the tabs wrap rather than run off the screen.
+  // Renamed in the settings, which ask before losing what is not saved.
+  await tab(page, 'Settings').click();
+  await page.getByLabel('Class name').fill('The renamed');
+  await tab(page, 'Plan').click();
+  await page.getByRole('button', { name: 'Keep editing' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'The renamed' })).toBeVisible();
+
+  // On a phone the tabs scroll rather than widen the page.
   await page.setViewportSize({ width: 390, height: 800 });
-  const tab = await page.getByRole('radio', { name: 'Progress', exact: true }).boundingBox();
-  expect(tab!.x + tab!.width).toBeLessThanOrEqual(390);
+  await tab(page, 'Plan').click();
+  await expect(tab(page, 'Plan')).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
 test('my progress remembers its filters for each class', async ({ page, request }) => {
@@ -265,21 +274,20 @@ test('a teacher runs their own class and is a student in a colleague’s', async
   await expect(page.getByText('Set for me')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'New homework' })).toBeHidden();
-  await expect(page.getByRole('radio', { name: 'Students', exact: true })).toBeHidden();
-  await expect(page.getByRole('radio', { name: 'Curriculum', exact: true })).toBeChecked();
+  await expect(tab(page, 'Students')).toBeHidden();
+  await expect(tab(page, 'Plan')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('button', { name: 'Add a unit' })).toBeHidden();
 
   await page.getByRole('button', { name: 'All classes', exact: true }).click();
   await enter(page, 'Mine');
   await expect(page.getByRole('button', { name: 'Add a unit' })).toBeVisible();
-  await expect(page.getByRole('radio', { name: 'Students', exact: true })).toBeVisible();
+  await expect(tab(page, 'Students')).toBeVisible();
 
   await page.getByRole('button', { name: 'All classes', exact: true }).click();
   await expect(page.getByText('Set for me')).toBeVisible();
   await expect(page.getByText('Set by me')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(1);
-  await page.getByRole('radio', { name: 'Tests', exact: true }).click();
   await expect(page.getByText('Tests you wrote')).toBeVisible();
   await expect(page.getByText('Tests set for you')).toBeVisible();
 

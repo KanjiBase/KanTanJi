@@ -24,7 +24,6 @@ export default function StudentsTab({ room, onChanged }: Props) {
   const [members, setMembers] = useState<ClassroomMember[] | null>(null);
   const [removing, setRemoving] = useState<ClassroomMember | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -45,13 +44,11 @@ export default function StudentsTab({ room, onChanged }: Props) {
     return () => controller.abort();
   }, [load, isOnline]);
 
-  const run = async (action: () => Promise<unknown>, message?: string) => {
+  const run = async (action: () => Promise<unknown>) => {
     setError(null);
-    setNotice(null);
     try {
       await action();
       await Promise.all([load(), onChanged()]);
-      if (message) setNotice(message);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('common.unknownError'));
     }
@@ -60,30 +57,14 @@ export default function StudentsTab({ room, onChanged }: Props) {
   return (
     <>
       {error ? <Banner tone="error">{error}</Banner> : null}
-      {notice ? <Banner tone="success">{notice}</Banner> : null}
 
       {room.join_code ? (
-        <Card>
-          <View style={styles.row}>
-            <View style={styles.text}>
-              <Text style={[styles.meta, { color: palette.textMuted }]}>{t('classes.shareCode')}</Text>
-              <Text style={[styles.code, { color: palette.primary }]} selectable>
-                {room.join_code}
-              </Text>
-            </View>
-            <Button
-              label={t('classes.newCode')}
-              variant="ghost"
-              disabled={!isOnline}
-              onPress={() =>
-                run(
-                  () => teaching.updateClassroom(room.id, { regenerate_code: true }),
-                  t('classes.newCodeWarning'),
-                )
-              }
-            />
-          </View>
-        </Card>
+        <Text style={[styles.meta, { color: palette.textMuted }]}>
+          {t('classes.shareCode')}:{' '}
+          <Text style={[styles.code, { color: palette.primary }]} selectable>
+            {room.join_code}
+          </Text>
+        </Text>
       ) : null}
 
       {members === null ? (
@@ -141,6 +122,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.md },
   text: { flexGrow: 1, flexShrink: 1, flexBasis: 160, gap: 2 },
   name: { fontSize: 16, fontWeight: '600' },
-  meta: { fontSize: 13 },
-  code: { fontSize: 26, fontWeight: '800', letterSpacing: 4 },
+  meta: { fontSize: 14 },
+  code: { fontSize: 18, fontWeight: '800', letterSpacing: 3 },
 });

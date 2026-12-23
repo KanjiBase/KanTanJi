@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { World, enter, expectLessons, openAs } from './world';
+import { World, enter, expectLessons, openAs, tab } from './world';
 
 /** `YYYY-MM-DD HH:MM` on this machine's clock, as the forms take it. */
 function typed(when: Date): string {
@@ -24,7 +24,7 @@ test('a unit opens by itself on a page left open, and Practise moves on with it'
 
   await openAs(page, student, '#/classes');
   await enter(page, 'The class');
-  await expect(page.getByText('Now: Week 1', { exact: true })).toBeVisible();
+  await expect(page.getByText('Now', { exact: true })).toHaveCount(1);
   await expect(page.getByText('Lesson 1, Lesson 2', { exact: true })).toBeVisible();
   // Closed: a title and when, nothing of what is in it.
   await expect(page.getByText('🔒 Week 2')).toBeVisible();
@@ -34,8 +34,7 @@ test('a unit opens by itself on a page left open, and Practise moves on with it'
   await expect(page.getByText('Count in week two')).toBeHidden();
 
   // Nothing is touched while it opens.
-  await expect(page.getByText('Now: Week 2', { exact: true })).toBeVisible({ timeout: 50_000 });
-  await expect(page.getByText('Count in week two')).toBeVisible();
+  await expect(page.getByText('Count in week two')).toBeVisible({ timeout: 50_000 });
   await expect(page.getByText('Bring a brush')).toBeHidden();
   await page.goto('/#/decks');
   await expectLessons(page, [3]);
@@ -104,11 +103,11 @@ test('a teacher builds a curriculum, moves it and deletes a unit', async ({ page
   await page.getByRole('button', { name: 'Delete: Last one' }).click();
   await page.getByRole('button', { name: 'Keep homework and tests' }).click();
   await expect(page.getByText('🔒 Last one')).toBeHidden();
-  await page.getByRole('radio', { name: 'Homework', exact: true }).click();
+  await tab(page, 'Work').click();
   await expect(page.getByText('Count along')).toBeVisible();
 
   // On a phone nothing runs off the screen.
-  await page.getByRole('radio', { name: 'Curriculum', exact: true }).click();
+  await tab(page, 'Plan').click();
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(page.getByRole('button', { name: 'Delete: Lesson 5' })).toBeVisible();
   for (const button of await page.getByRole('button', { name: /Lesson/ }).all()) {
@@ -155,7 +154,7 @@ test('a teacher copies a class to a new term on the same weekdays', async ({ pag
   await page.getByRole('button', { name: 'Create', exact: true }).click();
 
   await expect(page.getByText('Created Autumn.')).toBeVisible();
-  await expect(page.getByText('0 students')).toBeVisible();
+  await expect(page.getByText('Students: 0')).toBeVisible();
   await expect(opensLines(page)).toHaveCount(2);
   await expect(page.getByText('Decks: 1 · Homework: 1')).toBeVisible();
   await page.reload();
