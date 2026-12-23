@@ -17,7 +17,8 @@ def exercise(deck_id: str, **settings) -> dict:
 
 
 @pytest.fixture
-async def api(monkeypatch):
+async def api(monkeypatch, tmp_path):
+    monkeypatch.setenv("KANTANJI_CLASS_FILES_DIR", str(tmp_path / "class-files"))
     monkeypatch.setenv("KANTANJI_LIBRARY_SYNC_ENABLED", "false")
     from app.core.config import get_settings
     from app.main import create_app

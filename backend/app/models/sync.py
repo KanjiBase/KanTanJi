@@ -186,9 +186,19 @@ class PreferenceSet(_Operation):
         return self
 
 
+# -- classes --------------------------------------------------------------------
+class StepMarked(_Operation):
+    """The student is done with a step that is only looked at, or not after all."""
+
+    kind: Literal["step.marked"]
+    step_id: uuid.UUID
+    done: bool
+
+
 SyncOperation = Annotated[
     Union[
-        PracticeFinished, GardenPlace, GardenUpdate, GardenRemove, GardenGround, GardenClear, PreferenceSet
+        PracticeFinished, GardenPlace, GardenUpdate, GardenRemove, GardenGround, GardenClear, PreferenceSet,
+        StepMarked,
     ],
     Field(discriminator="kind"),
 ]

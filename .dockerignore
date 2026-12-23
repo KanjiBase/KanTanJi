@@ -5,5 +5,6 @@
 **/.expo
 kanjibase/web/dist
 kanjibase/storage
+backend/class-files
 frontend/android
 frontend/ios

@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { analyzeText } from '../api/analyze';
 import { ApiError } from '../api/client';
@@ -19,13 +19,16 @@ import type { AnalyzeResult, AnalyzedToken } from '../types';
 
 const SAMPLE = '山田先生は大学で日本文学を教えます。一年生の学生は先月から花見に行きました。';
 
-export default function ReaderScreen() {
+type Props = { title?: string; text?: string };
+
+/** Japanese text with furigana and meanings to tap: pasted by the reader, or given by a class (`text`). */
+export default function ReaderScreen({ title, text: given }: Props) {
   const { palette } = useTheme();
   const { t, meaningLanguage } = useI18n();
   const { isOnline } = useNetwork();
   const { isWide } = useResponsive();
 
-  const [text, setText] = useState('');
+  const [text, setText] = useState(given ?? '');
   const [result, setResult] = useState<AnalyzeResult | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,6 +70,11 @@ export default function ReaderScreen() {
     }
   };
 
+  useEffect(() => {
+    if (given) void analyze(given);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [given]);
+
   const toggleToken = (index: number, token: AnalyzedToken) => {
     setSelected(token);
     setRevealed((current) => {
@@ -93,12 +101,13 @@ export default function ReaderScreen() {
   return (
     <Screen>
       <View style={styles.titleBlock}>
-        <Text style={[styles.pageTitle, { color: palette.text }]}>{t('reader.title')}</Text>
+        <Text style={[styles.pageTitle, { color: palette.text }]}>{given ? title : t('reader.title')}</Text>
         <Text style={[styles.muted, { color: palette.textMuted }]}>
-          {t('reader.subtitle')}
+          {t(given ? 'reader.tapHint' : 'reader.subtitle')}
         </Text>
       </View>
 
+      {given ? null : (
       <Card>
         <View style={styles.form}>
           <View>
@@ -140,6 +149,8 @@ export default function ReaderScreen() {
           </View>
         </View>
       </Card>
+      )}
+      {given && analyzing ? <ActivityIndicator color={palette.primary} /> : null}
 
       {error ? <Banner tone="error">{error}</Banner> : null}
 

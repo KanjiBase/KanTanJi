@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterable
+from datetime import datetime
+
 from sqlalchemy import ARRAY, Select, Text, any_, delete, func, literal, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
@@ -73,6 +76,23 @@ class CurriculumRepository:
             )
         )
 
+    async def marked(self, learners: list[uuid.UUID], step_ids: list[uuid.UUID]) -> dict[uuid.UUID, set[uuid.UUID]]:
+        """By step, who has said they are done with it."""
+        mark = models.StepMark
+        return await self._pairs(
+            select(mark.step_id, mark.user_id).where(mark.step_id.in_(step_ids), mark.user_id.in_(learners))
+        )
+
+    async def mark(self, step_id: uuid.UUID, learner: uuid.UUID, at: datetime | None) -> None:
+        """``None`` takes the mark back."""
+        mark = models.StepMark
+        if at is None:
+            await self._session.execute(delete(mark).where(mark.step_id == step_id, mark.user_id == learner))
+        else:
+            await self._session.execute(
+                insert(mark).values(step_id=step_id, user_id=learner, marked_at=at).on_conflict_do_nothing()
+            )
+
     async def _pairs(self, pairs: Select) -> dict[uuid.UUID, set]:
         grouped: dict[uuid.UUID, set] = {}
         for key, value in await self._session.execute(pairs.distinct()):
@@ -107,6 +127,9 @@ class CurriculumRepository:
         await self._session.execute(delete(models.ClassUnit).where(models.ClassUnit.id == unit.id))
 
     # -- steps -------------------------------------------------------------
+    async def step(self, step_id: uuid.UUID) -> models.Step | None:
+        return await self._session.get(models.Step, step_id)
+
     async def get_step(self, classroom_id: uuid.UUID, step_id: str) -> models.Step | None:
         parsed = as_uuid(step_id)
         step = await self._session.get(models.Step, parsed) if parsed else None

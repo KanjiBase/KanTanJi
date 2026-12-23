@@ -19,6 +19,7 @@ from app.db import models
 from app.models.deck import Deck
 from app.models.user import User
 from app.repositories.assessment_repository import AssessmentRepository
+from app.repositories.class_file_repository import ClassFileRepository
 from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.deck_repository import DeckRepository, public_id
 from app.schemas.curriculum import StepInput
@@ -43,6 +44,7 @@ class Place:
     room: models.Classroom
     decks: DeckRepository
     assessments: AssessmentRepository
+    files: ClassFileRepository
     #: Decks the class has already: one no longer offered may stay.
     kept_decks: frozenset[uuid.UUID] = frozenset()
 
@@ -129,7 +131,7 @@ class StepKind(ABC, Generic[S]):
 
     def copied(self, step: models.Step, copies: Mapping[uuid.UUID, uuid.UUID]) -> dict[str, Any]:
         """The columns of its copy in another class; ``copies`` is old id to
-        new, of homework and tests."""
+        new, of homework, tests and files."""
         return {"title": step.title, "settings": step.settings}
 
     async def duplicated(self, step: models.Step, place: Place) -> dict[str, Any]:

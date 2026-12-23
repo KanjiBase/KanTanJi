@@ -7,7 +7,7 @@ export const exercise: StepKind = {
   key: 'exercise',
   labelKey: 'steps.exercise',
   hintKey: 'steps.exerciseHint',
-  finishable: true,
+  finishable: () => true,
   usesDeck: true,
   hasPassMark: false,
   name: (step, { t }) => {

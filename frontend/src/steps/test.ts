@@ -4,7 +4,7 @@ export const test: StepKind = {
   key: 'test',
   labelKey: 'steps.test',
   hintKey: 'steps.testHint',
-  finishable: true,
+  finishable: () => true,
   usesDeck: false,
   hasPassMark: false,
   name: (step) => step.title,

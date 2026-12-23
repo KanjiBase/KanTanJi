@@ -22,7 +22,7 @@ import StatsScreen from '../screens/StatsScreen';
 import TestEditorScreen from '../screens/TestEditorScreen';
 
 /** The tabs of the Classes page. */
-export type ClassTab = 'plan' | 'work' | 'students' | 'progress' | 'settings';
+export type ClassTab = 'plan' | 'work' | 'files' | 'students' | 'progress' | 'settings';
 
 /**
  * Route table. Adding a screen = adding one entry here plus the component;
@@ -54,7 +54,8 @@ export type RouteParamList = {
         meaningLanguage?: string;
       }
     | undefined;
-  reader: undefined;
+  /** With a text it shows that one, such as a reading of a class. */
+  reader: { title: string; text: string } | undefined;
   builder: { editDeckId?: string } | undefined;
   /** The deck editor: one of your imported decks; without `deckId`, it asks which. */
   deckEditor: { deckId?: string } | undefined;

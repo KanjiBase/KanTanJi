@@ -142,6 +142,7 @@ export type StepInput = {
   deck_id?: string | null;
   assignment_id?: string | null;
   test_id?: string | null;
+  file_id?: string | null;
   opens_at?: string | null;
   after?: ConditionInput[];
 };

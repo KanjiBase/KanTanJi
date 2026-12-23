@@ -4,7 +4,7 @@ export const homework: StepKind = {
   key: 'homework',
   labelKey: 'steps.homework',
   hintKey: 'steps.homeworkHint',
-  finishable: true,
+  finishable: () => true,
   usesDeck: false,
   hasPassMark: true,
   name: (step) => step.title,

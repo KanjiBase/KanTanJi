@@ -50,6 +50,7 @@ from app.models.sync import (
     PracticeAnswer,
     PracticeFinished,
     PreferenceSet,
+    StepMarked,
     SyncOperation,
 )
 from app.models.user import User
@@ -60,6 +61,7 @@ from app.services.garden_service import GardenError, GardenService
 from app.services.preference_service import PreferenceError, PreferenceService
 from app.services.practice_payout import session_payout
 from app.services.stats_recorder import GradedAnswer, StatsRecorder
+from app.services.step_marks import StepMarkError, StepMarks
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +88,7 @@ class SyncService:
         assessments: AssessmentService,
         preferences: PreferenceService,
         settings: Settings,
+        marks: StepMarks,
         stats: StatsRecorder | None = None,
     ) -> None:
         self._session = session
@@ -96,6 +99,7 @@ class SyncService:
         self._assessments = assessments
         self._preferences = preferences
         self._settings = settings
+        self._marks = marks
 
     async def apply(self, user: User, operations: list[dict]) -> list[OperationResult]:
         """Apply each operation in the order the device recorded it."""
@@ -125,7 +129,7 @@ class SyncService:
             # One savepoint per operation: a rejection undoes only itself.
             async with self._session.begin_nested():
                 result = await self._dispatch(user, operation)
-        except (Rejected, GardenError, AssessmentError, PreferenceError) as exc:
+        except (Rejected, GardenError, AssessmentError, PreferenceError, StepMarkError) as exc:
             result = OperationResult(
                 op_id=str(operation.op_id),
                 kind=operation.kind,
@@ -177,6 +181,10 @@ class SyncService:
             await self._preferences.set(
                 user, operation.key, operation.value, changed_at=_as_utc(operation.changed_at)
             )
+        elif isinstance(operation, StepMarked):
+            now = datetime.now(timezone.utc)
+            at = min(_as_utc(operation.created_at or now), now)
+            await self._marks.set(user, operation.step_id, done=operation.done, at=at)
 
         return OperationResult(op_id=str(operation.op_id), kind=operation.kind, status="applied")
 

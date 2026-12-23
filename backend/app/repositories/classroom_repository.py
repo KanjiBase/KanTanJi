@@ -241,6 +241,7 @@ class ClassroomRepository:
                     joinedload(models.Step.deck),
                     joinedload(models.Step.assignment),
                     joinedload(models.Step.test),
+                    joinedload(models.Step.file),
                 )
             )
             .order_by(models.ClassUnit.position)

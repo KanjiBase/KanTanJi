@@ -84,7 +84,9 @@ async function send(
   const { method = 'GET', body, signal } = options;
   const headers: Record<string, string> = { Accept: 'application/json', ...extraHeaders };
 
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  // A form says itself what it is, with the boundary between its parts.
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+  if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
   const token = tokenProvider();
   if (token) headers.Authorization = `Bearer ${token}`;
 
@@ -94,7 +96,7 @@ async function send(
       method,
       headers,
       signal,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     });
   } catch (error) {
     // An abort is us cancelling, not the network failing — it must not be

@@ -27,6 +27,7 @@ frontend/ios/
 
 # kanjibase
 kanjibase/storage/
+backend/class-files/
 kanjibase/web/dist/
 
 # other

@@ -536,11 +536,10 @@ class Step(Base):
     __table_args__ = (
         # What a kind refers to has a column, so that it goes with it.
         CheckConstraint(
-            "CASE kind"
-            " WHEN 'exercise' THEN deck_id IS NOT NULL AND assignment_id IS NULL AND test_id IS NULL"
-            " WHEN 'homework' THEN assignment_id IS NOT NULL AND deck_id IS NULL AND test_id IS NULL"
-            " WHEN 'test' THEN test_id IS NOT NULL AND deck_id IS NULL AND assignment_id IS NULL"
-            " ELSE deck_id IS NULL AND assignment_id IS NULL AND test_id IS NULL END",
+            "num_nonnulls(deck_id, assignment_id, test_id, file_id) ="
+            " CASE WHEN kind IN ('exercise', 'homework', 'test', 'file') THEN 1 ELSE 0 END"
+            " AND CASE kind WHEN 'exercise' THEN deck_id IS NOT NULL WHEN 'homework' THEN assignment_id IS NOT NULL"
+            " WHEN 'test' THEN test_id IS NOT NULL WHEN 'file' THEN file_id IS NOT NULL ELSE true END",
             name="kind",
         ),
         # One unit decides when a class gets a piece of work.
@@ -572,6 +571,9 @@ class Step(Base):
     test_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("tests.id", ondelete="CASCADE"), index=True
     )
+    file_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("class_files.id", ondelete="CASCADE"), index=True
+    )
 
     #: Not before this, however long its unit has been open; null = with it.
     opens_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -583,6 +585,41 @@ class Step(Base):
     deck: Mapped["Deck | None"] = relationship()
     assignment: Mapped["Assignment | None"] = relationship()
     test: Mapped["Test | None"] = relationship()
+    file: Mapped["ClassFile | None"] = relationship()
+
+
+class StepMark(Base):
+    """A student is done with a step that is only looked at (``app/steps/marked.py``)."""
+
+    __tablename__ = "step_marks"
+
+    step_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("steps.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    marked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ClassFile(Base):
+    """A file of a class. Its content is stored once however many classes have
+    it (``digest``), so the content goes only with the last of its rows."""
+
+    __tablename__ = "class_files"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    classroom_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    owner_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    digest: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    mime: Mapped[str] = mapped_column(String(128), nullable=False)
+    size: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: Students have it whatever is open in the plan.
+    always_available: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
 class UnlockCondition(Base):

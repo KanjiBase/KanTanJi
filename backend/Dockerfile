@@ -18,6 +18,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     KANTANJI_DATA_DIR=/app/data \
     KANJIBASE_DATA_DIR=/app/kanjibase-data \
     KANJIBASE_STORAGE_DIR=/app/storage \
+    KANTANJI_CLASS_FILES_DIR=/app/class-files \
     KANJIBASE_WEB_DIST_DIR=/app/web
 
 # Pango & fonts for WeasyPrint (KanjiBase PDFs); Noto CJK renders Japanese on paper.
@@ -45,7 +46,7 @@ COPY --from=web /web/dist ./web
 RUN sed -i 's/\r$//' ./entrypoint.sh \
     && chmod +x ./entrypoint.sh \
     && useradd --create-home --uid 1000 kantanji \
-    && mkdir -p /app/storage \
+    && mkdir -p /app/storage /app/class-files \
     && chown -R kantanji:kantanji /app
 USER kantanji
 

@@ -18,6 +18,7 @@ from app.core.config import Settings, get_settings
 from app.db.session import get_session
 from app.models.user import User, UserRole
 from app.repositories.assessment_repository import AssessmentRepository
+from app.repositories.class_file_repository import ClassFileRepository
 from app.repositories.classroom_repository import ClassroomRepository
 from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.deck_repository import DeckRepository
@@ -27,6 +28,7 @@ from app.repositories.sync_repository import SyncRepository
 from app.repositories.user_repository import UserRepository
 from app.services.assessment_service import AssessmentService
 from app.services.auth_service import AuthService
+from app.services.class_file_service import ClassFileService
 from app.services.classroom_service import ClassroomService
 from app.services.copy_class_service import CopyClassService
 from app.services.curriculum_service import CurriculumService
@@ -39,6 +41,7 @@ from app.services.preference_service import PreferenceService
 from app.services.quiz_service import QuizService
 from app.services.stats_recorder import StatsRecorder
 from app.services.stats_service import StatsService
+from app.services.step_marks import StepMarks
 from app.services.sync_service import SyncService
 from app.services.text_analyzer import TextAnalyzer
 from app.services.unit_access import UnitAccess
@@ -77,12 +80,17 @@ def get_curriculum_repository(session: SessionDep) -> CurriculumRepository:
     return CurriculumRepository(session)
 
 
+def get_class_file_repository(session: SessionDep) -> ClassFileRepository:
+    return ClassFileRepository(session)
+
+
 DeckRepositoryDep = Annotated[DeckRepository, Depends(get_deck_repository)]
 UserRepositoryDep = Annotated[UserRepository, Depends(get_user_repository)]
 GardenRepositoryDep = Annotated[GardenRepository, Depends(get_garden_repository)]
 ClassroomRepositoryDep = Annotated[ClassroomRepository, Depends(get_classroom_repository)]
 AssessmentRepositoryDep = Annotated[AssessmentRepository, Depends(get_assessment_repository)]
 CurriculumRepositoryDep = Annotated[CurriculumRepository, Depends(get_curriculum_repository)]
+ClassFileRepositoryDep = Annotated[ClassFileRepository, Depends(get_class_file_repository)]
 
 
 # -- services ---------------------------------------------------------------
@@ -120,6 +128,19 @@ def get_unit_access(
 UnitAccessDep = Annotated[UnitAccess, Depends(get_unit_access)]
 
 
+def get_class_file_service(
+    session: SessionDep,
+    files: ClassFileRepositoryDep,
+    classrooms: ClassroomRepositoryDep,
+    access: UnitAccessDep,
+    settings: SettingsDep,
+) -> ClassFileService:
+    return ClassFileService(session, files, classrooms, access, settings)
+
+
+ClassFileServiceDep = Annotated[ClassFileService, Depends(get_class_file_service)]
+
+
 def get_classroom_service(
     session: SessionDep, classrooms: ClassroomRepositoryDep, decks: DeckRepositoryDep, access: UnitAccessDep
 ) -> ClassroomService:
@@ -145,8 +166,9 @@ def get_curriculum_service(
     decks: DeckRepositoryDep,
     progress: UnitProgressDep,
     access: UnitAccessDep,
+    files: ClassFileRepositoryDep,
 ) -> CurriculumService:
-    return CurriculumService(session, curricula, classrooms, assessments, decks, progress, access)
+    return CurriculumService(session, curricula, classrooms, assessments, decks, progress, access, files)
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
@@ -183,8 +205,9 @@ def get_copy_class_service(
     curricula: CurriculumRepositoryDep,
     classrooms: ClassroomRepositoryDep,
     assessments: AssessmentRepositoryDep,
+    files: ClassFileRepositoryDep,
 ) -> CopyClassService:
-    return CopyClassService(session, curricula, classrooms, assessments)
+    return CopyClassService(session, curricula, classrooms, assessments, files)
 
 
 CopyClassServiceDep = Annotated[CopyClassService, Depends(get_copy_class_service)]
@@ -232,10 +255,14 @@ def get_sync_service(
     preferences: PreferenceServiceDep,
     settings: SettingsDep,
     stats: StatsRecorderDep,
+    classrooms: ClassroomRepositoryDep,
+    curricula: CurriculumRepositoryDep,
+    access: UnitAccessDep,
 ) -> SyncService:
     # Replays offline work through the same services the live endpoints use.
     return SyncService(
-        session, SyncRepository(session), catalog, garden, assessments, preferences, settings, stats
+        session, SyncRepository(session), catalog, garden, assessments, preferences, settings,
+        StepMarks(classrooms, curricula, access), stats,
     )
 
 

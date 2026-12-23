@@ -102,3 +102,61 @@ test('steps are duplicated, moved to another unit and deleted in place', async (
   await page.getByRole('button', { name: 'Delete', exact: true }).last().click();
   await expect(brush).toHaveCount(1);
 });
+
+/** A file's content; the app's type definitions do not know Node's. */
+const bytes = (text: string) => (globalThis as any).Buffer.from(text);
+
+test('a teacher uploads a handout and a student opens it, reads a text and marks it offline', async ({ page, request, context, browser }) => {
+  test.slow();
+  const world = new World(request);
+  const [teacher, student] = [await world.account('teacher'), await world.account('student')];
+  const room = await world.room(teacher, 'The class', [student]);
+  await world.unit(teacher, room, 'Week 1', [
+    { kind: 'reading', title: 'Tale', settings: { text: '昔々、山に花が咲いた。', mark: true } },
+  ]);
+  const pdf = { name: 'numbers.pdf', mimeType: 'application/pdf', buffer: bytes('%PDF-1.4 numbers') };
+
+  const theirs = await (await browser.newContext()).newPage();
+  await openAs(theirs, teacher, '#/classes');
+  await enter(theirs, 'The class');
+  await theirs.getByRole('button', { name: 'Add step: Week 1' }).click();
+  await theirs.getByRole('button', { name: 'Handout', exact: true }).click();
+  const choosing = theirs.waitForEvent('filechooser');
+  await theirs.getByRole('button', { name: 'Upload a file' }).click();
+  await (await choosing).setFiles(pdf);
+  await expect(theirs.getByRole('button', { name: 'Handout', exact: true })).toContainText('numbers.pdf');
+  await theirs.getByRole('button', { name: 'Add step', exact: true }).click();
+  await expect(theirs.getByRole('button', { name: 'Edit: numbers.pdf' })).toBeVisible();
+  await tab(theirs, 'Handouts').click();
+  await expect(theirs.getByText(/· Week 1$/)).toBeVisible();
+  // What is not a handout is refused, whatever it calls itself.
+  const again = theirs.waitForEvent('filechooser');
+  await theirs.getByRole('button', { name: 'Upload a file' }).click();
+  await (await again).setFiles({ ...pdf, buffer: bytes('<svg onload="alert(1)"/>') });
+  await expect(theirs.getByText('That type of file cannot be used', { exact: false })).toBeVisible();
+  await theirs.context().close();
+
+  await openAs(page, student, '#/classes');
+  await enter(page, 'The class');
+  const opened = context.waitForEvent('page');
+  const served = context.waitForEvent('response', (response) => response.url().includes('/content?token='));
+  await page.getByRole('button', { name: 'Open: numbers.pdf' }).click();
+  expect((await served).status()).toBe(200);
+  expect((await served).headers()['content-type']).toBe('application/pdf');
+  await (await opened).close();
+
+  await page.getByRole('button', { name: 'Read: Tale' }).click();
+  await expect(page.getByText('Tale', { exact: true })).toBeVisible();
+  await expect(page.getByText('Kanji in this text')).toBeVisible();
+  await page.goBack();
+
+  await page.waitForLoadState('networkidle');
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Mark as done: Tale' }).click();
+  await expect(page.getByRole('button', { name: 'Not done yet: Tale' })).toBeVisible();
+  const sent = page.waitForResponse((response) => (response.request().postData() ?? '').includes('step.marked'));
+  await context.setOffline(false);
+  expect((await sent).ok()).toBe(true);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Not done yet: Tale' })).toBeVisible();
+});

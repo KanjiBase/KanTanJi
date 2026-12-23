@@ -15,7 +15,7 @@ export type PickedFile = {
   text: string;
 };
 
-/** True where `pickTextFile` can actually open a dialog. */
+/** True where `pickFile` can actually open a dialog. */
 export const canPickFiles: boolean = Platform.OS === 'web';
 
 /**
@@ -40,40 +40,29 @@ export function decodeText(bytes: Uint8Array): string {
   return new TextDecoder('windows-1250').decode(bytes);
 }
 
-export function pickTextFile(accept = '.json,application/json'): Promise<PickedFile | null> {
+/** The browser's dialog for one file; null when it is dismissed, and where there is none. */
+export function pickFile(accept: string): Promise<File | null> {
   if (!canPickFiles || typeof document === 'undefined') return Promise.resolve(null);
 
-  return new Promise<PickedFile | null>((resolve, reject) => {
+  return new Promise<File | null>((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = accept;
     input.style.display = 'none';
-
-    const finish = (result: PickedFile | null) => {
+    const finish = (file: File | null) => {
       input.remove();
-      resolve(result);
+      resolve(file);
     };
-
-    input.addEventListener('change', () => {
-      const file = input.files?.[0];
-      if (!file) {
-        finish(null);
-        return;
-      }
-      file
-        .arrayBuffer()
-        .then((buffer) => finish({ name: file.name, text: decodeText(new Uint8Array(buffer)) }))
-        .catch((error) => {
-          input.remove();
-          reject(error);
-        });
-    });
-
+    input.addEventListener('change', () => finish(input.files?.[0] ?? null));
     // Dismissing the dialog fires `cancel`, not `change`. Without this the
     // promise would never settle and the screen would sit on "reading…".
     input.addEventListener('cancel', () => finish(null));
-
     document.body.appendChild(input);
     input.click();
   });
+}
+
+export async function pickTextFile(accept = '.json,application/json'): Promise<PickedFile | null> {
+  const file = await pickFile(accept);
+  return file && { name: file.name, text: decodeText(new Uint8Array(await file.arrayBuffer())) };
 }

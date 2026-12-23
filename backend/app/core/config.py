@@ -142,6 +142,13 @@ class Settings(BaseSettings):
     # --- text analyser ---------------------------------------------------
     max_analyze_length: int = 5000
 
+    # --- files of classes --------------------------------------------------
+    #: Private: served only through signed links, never as static files.
+    class_files_dir: Path = BACKEND_ROOT / "class-files"
+    class_file_max_bytes: int = 20 * 1024 * 1024
+    #: All files of one teacher together.
+    class_files_quota: int = 500 * 1024 * 1024
+
     # --- http ------------------------------------------------------------
     cors_origins: list[str] = ["*"]
 

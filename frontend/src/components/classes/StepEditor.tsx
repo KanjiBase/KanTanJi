@@ -15,7 +15,7 @@ import Button from '../Button';
 import TextField from '../TextField';
 import WaitsField from './WaitsField';
 
-type Props = Pick<EditorProps, 'decks' | 'unit' | 'work' | 'onWrite'> & {
+type Props = Pick<EditorProps, 'decks' | 'unit' | 'work' | 'files' | 'onUpload' | 'onWrite'> & {
   kind: StepKind;
   /** Null for a new one, which starts from `start`. */
   step: Step | null;
@@ -27,11 +27,11 @@ type Props = Pick<EditorProps, 'decks' | 'unit' | 'work' | 'onWrite'> & {
   onCancel: () => void;
 };
 
-const BLANK: StepDraft = { title: '', settings: {}, deck_id: null, assignment_id: null, test_id: null };
+const BLANK: StepDraft = { title: '', settings: {}, deck_id: null, assignment_id: null, test_id: null, file_id: null };
 
 /** Writing or changing one step, in place: what its kind asks for, then when it opens. */
 export default function StepEditor({
-  kind, step, start, unit, units, lessons, decks, work, busy, onWrite, onSave, onCancel,
+  kind, step, start, unit, units, lessons, decks, work, files, busy, onUpload, onWrite, onSave, onCancel,
 }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
@@ -55,7 +55,7 @@ export default function StepEditor({
   return (
     <View style={[styles.box, { borderColor: palette.border, backgroundColor: palette.surface }]}>
       {step ? null : <Text style={[styles.heading, { color: palette.text }]}>{t(kind.labelKey)}</Text>}
-      <Editor draft={draft} onChange={change} decks={decks} unit={unit} work={work} onWrite={onWrite} disabled={busy} />
+      <Editor draft={draft} onChange={change} decks={decks} unit={unit} work={work} files={files} onUpload={onUpload} onWrite={onWrite} disabled={busy} />
       {timing ? (
         <>
           <WaitsField

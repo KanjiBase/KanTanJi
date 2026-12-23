@@ -1,15 +1,18 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import SearchSelect from '../components/SearchSelect';
 import Button from '../components/Button';
+import Checkbox from '../components/Checkbox';
 import OptionRow from '../components/OptionRow';
 import TextField from '../components/TextField';
 import WordChoiceField from '../components/classes/WordChoiceField';
 import { EXERCISES, getExercise } from '../exercises/registry';
 import { useI18n } from '../i18n';
-import { spacing } from '../theme';
-import type { ClassUnit, DeckMeta } from '../types';
+import { canPickFiles } from '../lib/filePicker';
+import { sizeOf } from '../lib/files';
+import { spacing, useTheme } from '../theme';
+import type { ClassFile, ClassUnit, DeckMeta } from '../types';
 import type { StepDraft } from './base';
 
 /** Homework or a test of the class that is in no unit yet. */
@@ -23,6 +26,10 @@ export type EditorProps = {
   /** The unit it is in. */
   unit: ClassUnit;
   work: Work[];
+  /** The class's files. */
+  files: ClassFile[];
+  /** Lets the teacher choose a file and adds it to the class; null when they did not, or it was refused. */
+  onUpload: () => Promise<ClassFile | null>;
   /** Opens the page homework or a test is written on. */
   onWrite: (kind: string, id: string | null) => void;
   disabled: boolean;
@@ -84,6 +91,97 @@ function ExerciseEditor({ draft, onChange, decks, unit, disabled }: EditorProps)
   );
 }
 
+/** Whether students say themselves when they are done with it. */
+function MarkField({ draft, onChange, disabled }: Pick<EditorProps, 'draft' | 'onChange' | 'disabled'>) {
+  const { palette } = useTheme();
+  const { t } = useI18n();
+  const mark = Boolean(draft.settings.mark);
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      aria-checked={mark}
+      accessibilityLabel={t('steps.markAsked')}
+      disabled={disabled}
+      onPress={() => onChange({ settings: { ...draft.settings, mark: !mark } })}
+      style={styles.check}
+    >
+      <Checkbox state={mark ? 'checked' : 'unchecked'} />
+      <Text style={[styles.checkText, { color: palette.text }]}>{t('steps.markAsked')}</Text>
+    </Pressable>
+  );
+}
+
+function ReadingEditor({ draft, onChange, disabled }: EditorProps) {
+  const { t } = useI18n();
+  return (
+    <>
+      <TextField
+        label={t('steps.titleOptional', { optional: t('common.optional') })}
+        value={draft.title}
+        onChangeText={(title) => onChange({ title })}
+        maxLength={128}
+        editable={!disabled}
+      />
+      <TextField
+        label={t('steps.readingText')}
+        value={draft.settings.text ?? ''}
+        onChangeText={(text) => onChange({ settings: { ...draft.settings, text } })}
+        placeholder={t('reader.placeholder')}
+        multiline
+        numberOfLines={8}
+        maxLength={5000}
+        editable={!disabled}
+      />
+      <MarkField draft={draft} onChange={onChange} disabled={disabled} />
+    </>
+  );
+}
+
+function FileEditor({ draft, onChange, files, onUpload, disabled }: EditorProps) {
+  const { t } = useI18n();
+  const upload = async () => {
+    const added = await onUpload();
+    if (added) onChange({ file_id: added.id });
+  };
+  return (
+    <>
+      <View style={styles.row}>
+        <View style={styles.narrow}>
+          <SearchSelect
+            label={t('steps.file')}
+            multiple={false}
+            options={files.map((file) => ({ value: file.id, label: file.name, hint: sizeOf(file.size) }))}
+            selected={draft.file_id ? [draft.file_id] : []}
+            onChange={([file_id]) => onChange({ file_id: file_id ?? null })}
+            placeholder={t(files.length > 0 ? 'files.choose' : 'files.noneTeacher')}
+            searchPlaceholder={t('files.search')}
+            noMatches={t('select.noMatches')}
+            disabled={disabled || files.length === 0}
+          />
+        </View>
+        {canPickFiles ? (
+          <Button size="sm" variant="secondary" label={t('files.upload')} disabled={disabled} onPress={() => void upload()} />
+        ) : null}
+      </View>
+      <TextField
+        label={t('steps.titleOptional', { optional: t('common.optional') })}
+        value={draft.title}
+        onChangeText={(title) => onChange({ title })}
+        maxLength={128}
+        editable={!disabled}
+      />
+      <TextField
+        label={t('steps.fileText', { optional: t('common.optional') })}
+        value={draft.settings.text ?? ''}
+        onChangeText={(text) => onChange({ settings: { ...draft.settings, text } })}
+        maxLength={2000}
+        editable={!disabled}
+      />
+      <MarkField draft={draft} onChange={onChange} disabled={disabled} />
+    </>
+  );
+}
+
 function NoteEditor({ draft, onChange, disabled }: EditorProps) {
   const { t } = useI18n();
   const set = (fields: StepDraft['settings']) => onChange({ settings: { ...draft.settings, ...fields } });
@@ -116,6 +214,7 @@ function NoteEditor({ draft, onChange, disabled }: EditorProps) {
         maxLength={2048}
         editable={!disabled}
       />
+      <MarkField draft={draft} onChange={onChange} disabled={disabled} />
     </>
   );
 }
@@ -172,13 +271,17 @@ function workEditor(kind: 'homework' | 'test', column: 'assignment_id' | 'test_i
 /** How each kind of step is written; the keys are `registry.ts`'s. */
 export const EDITORS: Record<string, React.ComponentType<EditorProps>> = {
   exercise: ExerciseEditor,
+  reading: ReadingEditor,
+  file: FileEditor,
   note: NoteEditor,
   homework: workEditor('homework', 'assignment_id'),
   test: workEditor('test', 'test_id'),
 };
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: spacing.sm },
   narrow: { width: '100%', maxWidth: 420 },
   short: { width: 200 },
+  check: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  checkText: { fontSize: 15, flexShrink: 1 },
 });

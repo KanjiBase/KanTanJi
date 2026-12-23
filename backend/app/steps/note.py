@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import Field, field_validator
 
-from app.steps.base import StepError, StepKind
+from app.steps.base import StepError
+from app.steps.marked import MarkedSettings, MarkedStep
 
 
-class NoteSettings(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class NoteSettings(MarkedSettings):
     text: str = Field(default="", max_length=10_000)
     url: str | None = Field(default=None, max_length=2048)
 
@@ -28,15 +27,12 @@ class NoteSettings(BaseModel):
         return value
 
 
-class NoteStep(StepKind[NoteSettings]):
+class NoteStep(MarkedStep[NoteSettings]):
     key = "note"
     Settings = NoteSettings
 
-    def can_be_done(self, step) -> bool:
-        return False
-
     async def columns(self, given, place) -> dict:
         title, settings = given.title.strip(), self.checked_settings(given.settings)
-        if not (title or settings):
+        if not (title or settings.get("text") or settings.get("url")):
             raise StepError("A note needs a title, some text or a link.")
         return {"title": title, "settings": settings}

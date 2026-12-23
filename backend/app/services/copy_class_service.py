@@ -13,6 +13,7 @@ from app.models.classroom import Classroom, ResultsShown
 from app.models.curriculum import Opening
 from app.models.user import User
 from app.repositories.assessment_repository import AssessmentRepository
+from app.repositories.class_file_repository import ClassFileRepository
 from app.repositories.classroom_repository import ClassroomRepository
 from app.repositories.curriculum_repository import CurriculumRepository
 from app.schemas.copy_class import (
@@ -52,11 +53,13 @@ class CopyClassService:
         curricula: CurriculumRepository,
         classrooms: ClassroomRepository,
         assessments: AssessmentRepository,
+        files: ClassFileRepository,
     ) -> None:
         self._session = session
         self._curricula = curricula
         self._classrooms = classrooms
         self._assessments = assessments
+        self._files = files
 
     async def _load(self, classroom_id: str, teacher: User) -> _Class:
         room = await self._classrooms.get(classroom_id)
@@ -197,8 +200,8 @@ class CopyClassService:
         room.teacher = await self._session.get(models.User, old.room.teacher_id)
         await self._classrooms.copy_shared_decks(old.room.id, room.id)
 
-        #: Old id to new, of homework and tests both.
-        copies: dict[uuid.UUID, uuid.UUID] = {}
+        #: Old id to new, of files, homework and tests alike.
+        copies: dict[uuid.UUID, uuid.UUID] = await self._files.copy(old.room.id, room.id)
         for test in old.tests:
             dates = work[str(test.id)]
             copied = await self._assessments.copy_test(

@@ -479,6 +479,27 @@ export type StepSettings = WordSelection & {
   question_count?: number | null;
   text?: string;
   url?: string | null;
+  /** Students say themselves when they are done with it. */
+  mark?: boolean;
+};
+
+/** A file of a class, as a step shows it. */
+export type FileOfStep = { id: string; name: string; mime: string; size: number };
+
+export type ClassFile = FileOfStep & {
+  created_at: string;
+  /** Students have it whatever is open in the plan. */
+  always_available: boolean;
+  /** Titles of the units it is in; a student's: of those open to them. */
+  units: string[];
+};
+
+export type ClassFiles = {
+  files: ClassFile[];
+  /** A teacher's, in bytes: what all their files take, and may take. */
+  used: number | null;
+  quota: number | null;
+  max_size: number | null;
 };
 
 /** What has to be done before a unit or a step opens to a student. */
@@ -517,6 +538,8 @@ export type Step = Waiting & {
   deck_titles?: Record<string, string>;
   /** False for a course that has left the catalogue. */
   available: boolean;
+  /** Missing from a copy an older version kept. */
+  file?: FileOfStep | null;
   assignment_id: string | null;
   test_id: string | null;
   due_at: string | null;

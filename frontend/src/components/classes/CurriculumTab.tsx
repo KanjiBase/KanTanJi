@@ -7,7 +7,9 @@ import { useNetwork } from '../../context/NetworkContext';
 import { useSync } from '../../context/SyncContext';
 import { useDeckLessons } from '../../hooks/useDeckLessons';
 import { useI18n } from '../../i18n';
+import { withMarks } from '../../lib/curriculum';
 import { cachedCurriculum } from '../../offline/cache';
+import { pending, type OutboxOp } from '../../offline/outbox';
 import { useTheme } from '../../theme';
 import type { ClassUnit, Classroom, Curriculum } from '../../types';
 import Banner from '../Banner';
@@ -76,7 +78,16 @@ export default function CurriculumTab({ room, teacher, onChanged }: Props) {
     expanded: toggled[unit.id] ?? unit.is_current,
     onToggle: () => setToggled((all) => ({ ...all, [unit.id]: !(all[unit.id] ?? unit.is_current) })),
   });
-  const units = curriculum?.units ?? [];
+  // Shown as marked before the server knows.
+  const [waiting, setWaiting] = useState<OutboxOp[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    void pending().then((ops) => (cancelled ? undefined : setWaiting(ops)));
+    return () => {
+      cancelled = true;
+    };
+  }, [version]);
+  const units = curriculum ? withMarks(curriculum, waiting).units : [];
   // The class's own ordering first, by which the units' kanji are told.
   const { lessons } = useDeckLessons([
     ...(room.ordering ? [room.ordering.deck_id] : []),

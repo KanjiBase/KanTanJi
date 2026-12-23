@@ -27,7 +27,7 @@ export default function WaitsField({ before, ownUnit, lessons, value, onChange, 
   const { t, meaningLanguage: language } = useI18n();
   const steps = before.flatMap((unit) =>
     unit.items
-      .filter((step) => getKind(step.kind)?.finishable)
+      .filter((step) => getKind(step.kind)?.finishable(step))
       .map((step) => ({ step, unit, kind: getKind(step.kind)! })),
   );
   const options = [

@@ -151,7 +151,7 @@ stamped at submission time rather than derived later, so moving a deadline after
 retroactively change who was late.
 
 **The Classes page** lists your classes until you enter one, and then holds everything to do with it on
-tabs: **Plan** (its curriculum), **Work** (homework and tests in one place, with a filter) and
+tabs: **Plan** (its curriculum), **Work** (homework and tests in one place, with a filter), **Handouts** and
 **Settings**, plus **Students** (with the join code) and **Progress** for its teacher. Settings has the
 name, ordering, language and join code, and copying, archiving or deleting the class; for a student, what the
 teacher can see and leaving the class. With no class entered, the work of every class is under the
@@ -179,7 +179,9 @@ holds **steps**:
 | Exercise | Words of a course or deck, by kanji, by lesson or picked by hand, with one exercise or any | Every word was answered right once (in that exercise, if one is set) |
 | Homework | See above | Passed |
 | Test | See above | Handed in |
-| Note or link | A message, a web page | Does not count |
+| Reading | A Japanese passage, opened in the reader with furigana and meanings to tap | The student marks it as done, if the teacher asks for that; otherwise it does not count |
+| Handout | A file of the class | same |
+| Note or link | A message, a web page | same |
 
 An exercise asks *all words* of its kanji, *only readable ones* (every kanji in the word is taught by
 then; what a new unit starts with), or those picked. The rule is in `Deck.vocab_in` and `deckVocab`,
@@ -216,11 +218,21 @@ with the dates of their homework and tests (except those set for other classes t
 that holds homework or tests asks whether to keep them. The rules are in `app/models/curriculum.py`
 and `app/services/curriculum_service.py`.
 
+**Handouts** are on a tab of their own: PDF, pictures, recordings, Word, Excel and PowerPoint, told by
+their content and not their name; SVG, HTML and files with macros are refused. Students see the files of steps
+open to them and those marked *Always available*. Files are private: opening one asks the server for a
+signed link that works for five minutes. They are uploaded in a web browser and need a connection. The
+limits are `KANTANJI_CLASS_FILE_MAX_BYTES` (20 MB; `frontend/nginx.conf` has a limit too) and
+`KANTANJI_CLASS_FILES_QUOTA` (500 MB for all of a teacher's files), the folder
+`KANTANJI_CLASS_FILES_DIR` (in Docker the volume `kantanji-class-files`; back it up with the database).
+Copying a class shares the content, which is deleted with the last class that has it.
+(`app/services/class_file_service.py`)
+
 **What is done** is worked out from what is recorded anyway (`app/services/unit_progress.py`), so
 answers from before the unit existed count too. A student sees how far each unit is,
 the teacher how many students have finished it.
 
-**Copying a class** makes a new one with the same units, homework, tests and shared decks, for the
+**Copying a class** makes a new one with the same units, homework, tests, handouts and shared decks, for the
 next term. Students, results and the join code never come along, and every homework and test is a new
 one, so changing either class leaves the other alone. The teacher chooses how the dates move, then sees
 every date before anything is made, and can change it:
@@ -577,7 +589,7 @@ student needs and syncs it.
 
 - **Two kinds of local data.** *Snapshots* are copies of server data (decks, garden, classes, homework list);
   a sync overwrites them. The *outbox* is what you did on the device — a finished practice, a
-  lantern placed, a class chosen — in order, each with an id generated on the device. What you
+  lantern placed, a step of a class marked as done, a class chosen — in order, each with an id generated on the device. What you
   chose is not counted in *N to sync*.
 - **Sync = push, then pull.** The outbox goes to `POST /api/v1/sync` in batches; the server keeps a
   receipt per id, so resending is harmless, and it **re-grades** practice from the raw answers rather

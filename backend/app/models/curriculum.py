@@ -15,6 +15,7 @@ from typing import Any, Protocol, TypeVar
 
 from pydantic import BaseModel
 
+from app.models.class_file import FileOfStep
 from app.models.selection import WordSelection
 
 
@@ -64,6 +65,8 @@ class Step(BaseModel):
     deck_titles: dict[str, str] = {}
     #: False for a course that has left the catalogue.
     available: bool = True
+    #: file
+    file: FileOfStep | None = None
     #: homework, test
     assignment_id: str | None = None
     test_id: str | None = None

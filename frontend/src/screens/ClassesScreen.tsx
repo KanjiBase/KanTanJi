@@ -10,6 +10,7 @@ import CreateClass from '../components/classes/CreateClass';
 import CopyClassDialog from '../components/classes/CopyClassDialog';
 import ClassSettings from '../components/classes/ClassSettings';
 import CurriculumTab from '../components/classes/CurriculumTab';
+import FilesTab from '../components/classes/FilesTab';
 import StudentsTab from '../components/classes/StudentsTab';
 import WorkTab from '../components/classes/WorkTab';
 import Dialog from '../components/Dialog';
@@ -31,6 +32,7 @@ import { canTeach, teachesClass, type Classroom } from '../types';
 const TAB_LABELS: Record<ClassTab, TranslationKey> = {
   plan: 'classes.tabPlan',
   work: 'classes.tabWork',
+  files: 'files.title',
   students: 'classes.tabStudents',
   progress: 'classes.tabProgress',
   settings: 'classes.tabSettings',
@@ -73,6 +75,7 @@ export default function ClassesScreen({ tab, all = false }: Props) {
   const tabs: ClassTab[] = [
     'plan',
     'work',
+    'files',
     ...(ownsClass ? (['students', 'progress'] as const) : []),
     'settings',
   ];
@@ -208,6 +211,8 @@ export default function ClassesScreen({ tab, all = false }: Props) {
                 <CurriculumTab key={focused.id} room={focused} teacher={ownsClass} onChanged={refresh} />
               ) : active === 'work' ? (
                 <WorkTab key={focused.id} classroomId={focused.id} runs={runs} attends={attends} />
+              ) : active === 'files' ? (
+                <FilesTab key={focused.id} room={focused} teacher={ownsClass} onChanged={refresh} />
               ) : active === 'students' ? (
                 <StudentsTab key={focused.id} room={focused} onChanged={refresh} />
               ) : active === 'progress' ? (

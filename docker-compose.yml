@@ -18,6 +18,7 @@ x-server: &server
       condition: service_healthy
   volumes:
     - kanjibase-storage:/app/storage
+    - kantanji-class-files:/app/class-files
   ports:
     - "8000:8000"
   restart: unless-stopped
@@ -94,3 +95,4 @@ services:
 volumes:
   kantanji-pgdata:
   kanjibase-storage:
+  kantanji-class-files:

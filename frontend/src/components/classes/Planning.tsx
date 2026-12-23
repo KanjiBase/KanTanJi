@@ -3,10 +3,13 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
 import { listDecks } from '../../api/decks';
+import * as filesApi from '../../api/files';
 import * as teaching from '../../api/teaching';
 import { useNetwork } from '../../context/NetworkContext';
 import { useI18n } from '../../i18n';
 import { moved, nextUnit } from '../../lib/curriculum';
+import { pickFile } from '../../lib/filePicker';
+import { HANDOUT_TYPES } from '../../lib/files';
 import { teachable } from '../../lib/focus';
 import { deviceTimeZone } from '../../lib/when';
 import { useNavigation } from '../../navigation/NavigationContext';
@@ -14,7 +17,7 @@ import type { StepDraft } from '../../steps/base';
 import type { Work } from '../../steps/editors';
 import { getKind, STEP_KINDS } from '../../steps/registry';
 import { radius, spacing, useTheme } from '../../theme';
-import { assignmentClasses, type ClassUnit, type Curriculum, type DeckMeta, type Step } from '../../types';
+import { assignmentClasses, type ClassFile, type ClassUnit, type Curriculum, type DeckMeta, type Step } from '../../types';
 import Banner from '../Banner';
 import Button from '../Button';
 import ConfirmDialog from '../ConfirmDialog';
@@ -48,6 +51,7 @@ export default function Planning({ room, units, unplanned, lessons, expansion, o
   const { navigate, confirmLeave } = useNavigation();
   const [decks, setDecks] = useState<DeckMeta[]>([]);
   const [work, setWork] = useState<Work[]>([]);
+  const [files, setFiles] = useState<ClassFile[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -59,13 +63,15 @@ export default function Planning({ room, units, unplanned, lessons, expansion, o
   const load = useCallback(
     async (signal?: AbortSignal) => {
       try {
-        const [deckList, homework, tests] = await Promise.all([
+        const [deckList, homework, tests, handouts] = await Promise.all([
           listDecks(signal),
           teaching.listAssignments(undefined, signal),
           teaching.listTests(signal),
+          filesApi.listFiles(room.id, signal),
         ]);
         if (signal?.aborted) return;
         setDecks(deckList);
+        setFiles(handouts.files);
         setWork([
           ...homework
             .filter((item) => assignmentClasses(item).ids.includes(room.id))
@@ -112,6 +118,23 @@ export default function Planning({ room, units, unplanned, lessons, expansion, o
       setMenu(null);
       setEditing(next);
     });
+
+  const upload = async (): Promise<ClassFile | null> => {
+    const file = await pickFile(HANDOUT_TYPES);
+    if (!file) return null;
+    setError(null);
+    setBusy(true);
+    try {
+      const added = await filesApi.uploadFile(room.id, file);
+      setFiles((current) => [...current, added]);
+      return added;
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('common.unknownError'));
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const locked = !isOnline || busy;
   const saved = t('curriculum.saved');
@@ -255,6 +278,8 @@ export default function Planning({ room, units, unplanned, lessons, expansion, o
         lessons={lessons}
         decks={offered}
         work={loose}
+        files={files}
+        onUpload={upload}
         busy={busy}
         onWrite={write(unit.id)}
         onCancel={() => setEditing(null)}

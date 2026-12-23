@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Response, status
 
 from app.api.deps import (
+    ClassFileServiceDep,
     ClassroomServiceDep,
     CopyClassServiceDep,
     CurrentUserDep,
@@ -159,13 +160,16 @@ async def update_classroom(
 async def delete_classroom(
     classroom_id: str,
     classrooms: ClassroomServiceDep,
+    files: ClassFileServiceDep,
     session: SessionDep,
     teacher: TeacherDep,
 ) -> Response:
+    digests = await files.digests_of(classroom_id)
     try:
         await classrooms.delete(classroom_id, teacher)
     except ClassroomError as exc:
         raise _failed(exc) from exc
+    await files.forget(digests)
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

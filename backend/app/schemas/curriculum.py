@@ -40,6 +40,7 @@ class StepInput(BaseModel):
     deck_id: str | None = Field(default=None, max_length=128)
     assignment_id: str | None = Field(default=None, max_length=64)
     test_id: str | None = Field(default=None, max_length=64)
+    file_id: str | None = Field(default=None, max_length=64)
 
 
 class UnitInput(BaseModel):

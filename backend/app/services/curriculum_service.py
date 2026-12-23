@@ -22,6 +22,7 @@ from app.models.curriculum import (
 from app.models.deck import Deck
 from app.models.user import User
 from app.repositories.assessment_repository import AssessmentRepository
+from app.repositories.class_file_repository import ClassFileRepository
 from app.repositories.classroom_repository import ClassroomRepository, as_uuid
 from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.deck_repository import DeckRepository
@@ -62,6 +63,7 @@ class CurriculumService:
         decks: DeckRepository,
         progress: UnitProgress,
         access: UnitAccess,
+        files: ClassFileRepository,
     ) -> None:
         self._session = session
         self._curricula = curricula
@@ -70,6 +72,7 @@ class CurriculumService:
         self._decks = decks
         self._progress = progress
         self._access = access
+        self._files = files
 
     # -- reading ---------------------------------------------------------
     async def read(self, classroom_id: str, user: User) -> Curriculum:
@@ -423,7 +426,7 @@ class CurriculumService:
         return await self._read(room.id, teacher, for_teacher=True)
 
     def _place(self, room: models.Classroom, keeps: uuid.UUID | None = None) -> Place:
-        return Place(room, self._decks, self._assessments, frozenset({keeps} - {None}))
+        return Place(room, self._decks, self._assessments, self._files, frozenset({keeps} - {None}))
 
     async def _checked(self, room: models.Classroom, given: StepInput, *, keeps: uuid.UUID | None = None) -> dict:
         """The columns of a step, or ``CurriculumError``. A deck no longer

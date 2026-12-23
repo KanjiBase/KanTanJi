@@ -9,8 +9,9 @@ import { classDecks, focusedClass, pickedCharacters, pickedLessons, startingDeck
 import { legacyPracticeChoice, withDeckChoice, type PracticeChoice } from '../src/lib/preferences.ts';
 import { between, characterAt, parseCharacters, spanOf } from '../src/lib/characters.ts';
 import {
-  earlier, isWaiting, lessonsGone, moved, nextUnit, partsDone, stepDraft, stepInput, stepProblem, unitDraft, unitProblem, upgraded,
+  earlier, isDone, isWaiting, lessonsGone, moved, nextUnit, partsDone, stepDraft, stepInput, stepProblem, unitDraft, unitProblem, upgraded, withMarks,
 } from '../src/lib/curriculum.ts';
+import { sizeOf } from '../src/lib/files.ts';
 import { getKind } from '../src/steps/registry.ts';
 import { copyToSave, dateIssues, datesOf, type CopyPlan } from '../src/lib/copyClass.ts';
 import { inputWhen, isDay } from '../src/lib/when.ts';
@@ -152,6 +153,18 @@ const ids = (units: ClassUnit[]) => units.map((one) => [one.id, ...one.items.map
 same(ids(earlier(three, 'b')), ['a a1'], 'a unit waits for those before it');
 same(ids(earlier(three, 'b', 'b2')), ['a a1', 'b b1'], 'a step also for those before it in its unit');
 same([ids(earlier(three, null)).length, ids(earlier(three, 'b', null))[1]], [3, 'b b1 b2'], 'and a new one for all there is');
+
+same(
+  [wrong(item({ kind: 'reading' })), wrong(item({ kind: 'file' })), sent(item({ kind: 'reading', settings: { text: ' 山 ', mark: false } })).settings],
+  ['steps.needText', 'steps.needFile', { text: '山' }],
+  'a reading needs its text, a handout its file',
+);
+const asked = item({ kind: 'note', settings: { mark: true } });
+same([getKind('note')!.finishable(asked), getKind('note')!.finishable(item({}))], [true, false], 'a note is waited for only when it is marked');
+const marks = [{ kind: 'step.marked', step_id: 'i', done: false }, { kind: 'garden.clear' }, { kind: 'step.marked', step_id: 'i', done: true }];
+const plan = { classroom_id: 'a', next_opening_at: null, units: [unit('u', { items: [{ ...asked, done: 0, total: 1 }, item({ id: 'j' })] })] };
+same(withMarks(plan, marks).units[0].items.map(isDone), [true, false], 'marked on the device, it shows before the server knows');
+same([sizeOf(300), sizeOf(340_000), sizeOf(1_500_000), sizeOf(500 * 1024 * 1024)], ['1 kB', '332 kB', '1.4 MB', '500 MB'], 'how large a file is');
 
 console.log('--- the next unit ---');
 const following = room('f', { ordering: { deck_id: 'd', title: 'D' } });

@@ -46,6 +46,7 @@ export const stepDraft = (step: Step): StepDraft & Waits => ({
   deck_id: step.deck_id,
   assignment_id: step.assignment_id,
   test_id: step.test_id,
+  file_id: step.file?.id ?? null,
   opens_at: inputWhen(step.opens_at),
   after: waitsFor(step.after),
 });
@@ -116,6 +117,9 @@ export function nextUnit(room: Classroom, units: ClassUnit[], unplanned: string[
   };
 }
 
+/** Queued when a student marks a step (`backend/app/models/sync.py`). */
+export const MARK_OP = 'step.marked';
+
 export type WorkRef = { assignmentId?: string; testId?: string; unitId?: string };
 
 /**
@@ -142,6 +146,16 @@ export function isWaiting(curricula: Curriculum[], classIds: string[], work: Wor
 }
 
 export const isDone = (step: Step): boolean => step.total != null && (step.done ?? 0) >= step.total;
+
+/** Steps the student marked as done or not, which the server has not heard of yet; the last word counts. */
+export function withMarks(curriculum: Curriculum, waiting: { kind: string; [field: string]: unknown }[]): Curriculum {
+  const marks = new Map(
+    waiting.flatMap((op) => (op.kind === MARK_OP ? [[op.step_id as string, op.done ? 1 : 0] as const] : [])),
+  );
+  if (marks.size === 0) return curriculum;
+  const marked = (step: Step): Step => (marks.has(step.id) ? { ...step, done: marks.get(step.id) } : step);
+  return { ...curriculum, units: curriculum.units.map((unit) => ({ ...unit, items: unit.items.map(marked) })) };
+}
 
 /** How many of a unit's parts a student has finished; null when none can be. */
 export function partsDone(unit: ClassUnit): { done: number; total: number } | null {

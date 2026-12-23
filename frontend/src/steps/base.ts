@@ -20,6 +20,7 @@ export type StepDraft = {
   deck_id: string | null;
   assignment_id: string | null;
   test_id: string | null;
+  file_id: string | null;
 };
 
 export type Say = {
@@ -34,7 +35,7 @@ export type StepKind = {
   labelKey: TranslationKey;
   hintKey: TranslationKey;
   /** Whether a student can be done with it, so that something can wait for it. */
-  finishable: boolean;
+  finishable(step: Step): boolean;
   /** Whether it is about words of a deck. */
   usesDeck: boolean;
   /** Whether handing it in is not enough to be done with it. */

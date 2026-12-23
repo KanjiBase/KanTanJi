@@ -5,7 +5,7 @@ export const note: StepKind = {
   key: 'note',
   labelKey: 'steps.note',
   hintKey: 'steps.noteHint',
-  finishable: false,
+  finishable: (step) => Boolean(step.settings.mark),
   usesDeck: false,
   hasPassMark: false,
   name: (step, { t }) => step.title || step.settings.text?.split('\n')[0] || step.settings.url || t('steps.note'),
@@ -17,6 +17,6 @@ export const note: StepKind = {
   },
   input: ({ title, settings }) => ({
     title: title.trim(),
-    settings: chosen({ text: settings.text?.trim(), url: linkOf(settings.url ?? '') }),
+    settings: chosen({ text: settings.text?.trim(), url: linkOf(settings.url ?? ''), mark: settings.mark || undefined }),
   }),
 };
