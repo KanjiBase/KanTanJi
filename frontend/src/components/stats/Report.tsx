@@ -3,58 +3,28 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 
 import { ApiError } from '../../api/client';
 import { listDecks } from '../../api/decks';
-import {
-  fetchClassroomStats,
-  fetchMyStats,
-  fetchStudentStats,
-  savedMyStats,
-  type StatsWindow,
-} from '../../api/stats';
-import Banner from '../Banner';
-import Card from '../Card';
-import OptionRow from '../OptionRow';
-import SearchSelect from '../SearchSelect';
-import { longDay, percent } from './format';
-import KanjiDetail from './KanjiDetail';
-import KanjiGrid from './KanjiGrid';
-import LessonBars from './LessonBars';
-import Meter, { toneFor } from './Meter';
-import MistakeList from './MistakeList';
-import SeriesCharts from './SeriesCharts';
-import StatTiles, { type Tile } from './StatTiles';
-import StudentTable from './StudentTable';
-import WordList from './WordList';
+import { fetchClassroomStats, fetchMyStats, fetchStudentStats, savedMyStats } from '../../api/stats';
 import { useNetwork } from '../../context/NetworkContext';
 import { useSync } from '../../context/SyncContext';
-import { getExercise } from '../../exercises/registry';
-import { useI18n, type TranslationKey } from '../../i18n';
-import { titleOf } from '../../lib/languages';
+import { useI18n } from '../../i18n';
 import { classDecks } from '../../lib/focus';
+import { titleOf } from '../../lib/languages';
+import { isNarrowed, type ReportFilter } from '../../lib/statsFilter';
 import { useNavigation } from '../../navigation/NavigationContext';
 import { pending } from '../../offline/outbox';
-import { radius, spacing, useTheme } from '../../theme';
-import type { Classroom, DeckMeta, KanjiStatus, StatsReport } from '../../types';
+import { spacing, useTheme } from '../../theme';
+import type { Classroom, DeckMeta, StatsReport } from '../../types';
+import Banner from '../Banner';
+import Card from '../Card';
+import Tabs from '../Tabs';
+import ActivityTab from './ActivityTab';
+import LessonBars from './LessonBars';
+import ProblemsTab from './ProblemsTab';
+import ReportFilters from './ReportFilters';
+import ScheduleTab from './ScheduleTab';
+import StudentTable from './StudentTable';
 
-type Tab = 'overview' | 'kanji' | 'mistakes' | 'students' | 'lessons';
-
-const WINDOWS: { value: StatsWindow; key: TranslationKey }[] = [
-  { value: 7, key: 'stats.window7' },
-  { value: 30, key: 'stats.window30' },
-  { value: 90, key: 'stats.window90' },
-  { value: 365, key: 'stats.window365' },
-  { value: 0, key: 'stats.windowAll' },
-];
-
-/** What was answered: an exercise (its key, for one newer than this app) or a test. */
-function modeName(mode: string, t: (key: TranslationKey) => string): string {
-  if (mode === 'test') return t('stats.modeTest');
-  const exercise = getExercise(mode);
-  return exercise ? t(exercise.labelKey) : mode;
-}
-
-export type ReportFilter = { days: StatsWindow; deckId: string | null };
-
-export const DEFAULT_FILTER: ReportFilter = { days: 30, deckId: null };
+type Tab = 'problems' | 'schedule' | 'activity' | 'students' | 'lessons';
 
 type Props = {
   /** A class, for its teacher. With `studentId`: one student of it. Neither: your own. */
@@ -71,10 +41,10 @@ type Props = {
 /**
  * One report, for three readers: a learner's own, a teacher's view of a class,
  * and of one student in it. The questions are the same and only whose answers
- * differ; a class adds the student table and the kanji to revisit in a lesson.
+ * differ. The learner alone sees their schedule and can practise what is
+ * listed; a class adds the student table and the kanji to revisit in a lesson.
  */
 export default function Report({ classroomId, studentId, focused = null, filter, onFilter, header }: Props) {
-  const { days } = filter;
   const { palette } = useTheme();
   const { t, language, meaningLanguage } = useI18n();
   const { navigate } = useNavigation();
@@ -86,11 +56,7 @@ export default function Report({ classroomId, studentId, focused = null, filter,
   const [report, setReport] = useState<StatsReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<Tab>('overview');
-  const [selected, setSelected] = useState<string | null>(null);
-  /** The Kanji tab's groups folded away; kept here, so they stay folded across tabs and filters. */
-  const [folded, setFolded] = useState<ReadonlySet<KanjiStatus>>(() => new Set());
-  const [allWords, setAllWords] = useState(false);
+  const [tab, setTab] = useState<Tab>('problems');
   const [waiting, setWaiting] = useState(0);
   /** Offline: when the copy shown was saved, or 0 when this view was never saved. */
   const [savedAt, setSavedAt] = useState<number | null>(null);
@@ -133,12 +99,18 @@ export default function Report({ classroomId, studentId, focused = null, filter,
     };
   }, [isMine, version]);
 
+  const { days, mode, skill, source } = filter;
+  // Lessons are the deck's, and tags its or the class's: without one they filter nothing.
+  const lesson = deckId ? filter.lesson : null;
+  const tagKey = JSON.stringify(deckId || focusedId ? filter.tags : []);
+  const narrowed = isNarrowed({ lesson, mode, skill, source, tags: JSON.parse(tagKey) as string[] });
+
   useEffect(() => {
     if (deckId === undefined) return;
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    const query = { days, deckId };
+    const query = { days, deckId, lesson, mode, skill, source, tags: JSON.parse(tagKey) as string[] };
     const mine = { ...query, classroomId: focusedId };
 
     // Offline, your own progress is the copy on the device. Read directly
@@ -173,74 +145,31 @@ export default function Report({ classroomId, studentId, focused = null, filter,
         setLoading(false);
       });
     return () => controller.abort();
-  }, [classroomId, studentId, focusedId, days, deckId, version, offlineCopy, t]);
+  }, [classroomId, studentId, focusedId, days, deckId, lesson, mode, skill, source, tagKey, version, offlineCopy, t]);
 
   // A tab that no longer applies (lessons without a course) falls back.
-  const tabs = useMemo(() => {
-    const list: { value: Tab; label: string }[] = [
-      { value: 'overview', label: t('stats.tabOverview') },
-      { value: 'kanji', label: t('stats.tabKanji') },
-      { value: 'mistakes', label: t('stats.tabMistakes') },
-    ];
-    if (isClass) list.push({ value: 'students', label: t('stats.tabStudents') });
-    if (report?.lessons.length) list.push({ value: 'lessons', label: t('stats.tabLessons') });
-    return list;
-  }, [isClass, report, t]);
-  const shownTab = tabs.some((item) => item.value === tab) ? tab : 'overview';
-
-  const toggleGroup = (status: KanjiStatus) =>
-    setFolded((current) => {
-      const next = new Set(current);
-      if (!next.delete(status)) next.add(status);
-      return next;
-    });
-
-  const openKanji = (kanji: string) => {
-    setSelected(kanji);
-    setTab('kanji');
-    // Its tile is highlighted in the grid: a folded group would hide it.
-    const status = report?.kanji.find((item) => item.kanji === kanji)?.status;
-    if (status && folded.has(status)) toggleGroup(status);
-  };
-
-  const everything = focused ? t('stats.allClassStudies') : t('stats.allDecks');
-  const deckOptions = [
-    { value: '', label: everything },
-    ...offered.map((deck) => ({
-      value: deck.id,
-      label: titleOf(deck, meaningLanguage),
-      hint: deck.lesson_count ? t('stats.deckLessons', { count: deck.lesson_count }) : undefined,
-    })),
+  const tabs: { value: Tab; label: string }[] = [
+    { value: 'problems', label: t('stats.tabProblems') },
+    ...(isMine ? [{ value: 'schedule' as const, label: t('stats.tabSchedule') }] : []),
+    { value: 'activity', label: t('stats.tabActivity') },
+    ...(isClass ? [{ value: 'students' as const, label: t('stats.tabStudents') }] : []),
+    ...(report?.lessons.length ? [{ value: 'lessons' as const, label: t('stats.tabLessons') }] : []),
   ];
+  const shownTab = tabs.some((item) => item.value === tab) ? tab : 'problems';
+  const openStudent = (id: string) => classroomId && navigate('stats', { classroomId, studentId: id });
 
   return (
     <>
       {header?.(report)}
 
-      <View style={styles.filters}>
-        <View style={styles.filter}>
-          <Text style={[styles.filterLabel, { color: palette.textMuted }]}>{t('stats.window')}</Text>
-          <OptionRow<string>
-            size="sm"
-            selected={String(days)}
-            onSelect={(value) => onFilter({ ...filter, days: Number(value) as StatsWindow })}
-            choices={WINDOWS.map((item) => ({ value: String(item.value), label: t(item.key) }))}
-          />
-        </View>
-        <View style={[styles.filter, styles.deckFilter]}>
-          <SearchSelect
-            label={t('stats.deck')}
-            multiple={false}
-            options={deckOptions}
-            selected={[deckId ?? '']}
-            onChange={(values) => onFilter({ ...filter, deckId: values[0] || null })}
-            placeholder={everything}
-            searchPlaceholder={t('stats.deckSearch')}
-            noMatches={t('stats.deckNoMatches')}
-          />
-          <Text style={[styles.hint, { color: palette.textMuted }]}>{t('stats.deckHint')}</Text>
-        </View>
-      </View>
+      <ReportFilters
+        filter={filter}
+        onFilter={onFilter}
+        deckId={deckId ?? null}
+        offered={offered}
+        everything={focused ? t('stats.allClassStudies') : t('stats.allDecks')}
+        tagged={focused ? offered.map((deck) => deck.id) : []}
+      />
 
       {offlineCopy && savedAt !== null ? (
         <Banner>
@@ -251,9 +180,11 @@ export default function Report({ classroomId, studentId, focused = null, filter,
                   timeStyle: 'short',
                 }),
               })
-            : deckId
-              ? t('stats.notSavedDeck')
-              : t('stats.notSaved')}
+            : narrowed
+              ? t('stats.filtersOnline')
+              : deckId
+                ? t('stats.notSavedDeck')
+                : t('stats.notSaved')}
         </Banner>
       ) : null}
       {isMine && waiting > 0 ? <Banner>{t('stats.waitingSync', { count: waiting })}</Banner> : null}
@@ -263,323 +194,106 @@ export default function Report({ classroomId, studentId, focused = null, filter,
       {isClass ? <Banner>{t('stats.classPrivacy')}</Banner> : null}
       {error ? <Banner tone="error">{error}</Banner> : null}
 
-      {!report && loading ? (
-        <ActivityIndicator color={palette.primary} />
-      ) : report ? (
-        <>
-          <OptionRow<Tab> selected={shownTab} onSelect={setTab} choices={tabs} />
-          <View style={[styles.body, loading && styles.stale]}>
-            {report.totals.answers === 0 ? (
-              <Banner>{isClass ? t('stats.emptyClass') : isMine ? t('stats.emptyMine') : t('stats.emptyStudent')}</Banner>
-            ) : null}
+      {report || isMine ? <Tabs<Tab> selected={shownTab} onSelect={setTab} tabs={tabs} /> : null}
+      {shownTab === 'schedule' ? (
+        <ScheduleTab deckId={deckId ?? null} />
+      ) : !report ? (
+        loading ? <ActivityIndicator color={palette.primary} /> : null
+      ) : (
+        <View style={[styles.body, loading && styles.stale]}>
+          {report.totals.answers === 0 ? (
+            <Banner>
+              {t(narrowed ? 'stats.emptyFiltered' : isClass ? 'stats.emptyClass' : isMine ? 'stats.emptyMine' : 'stats.emptyStudent')}
+            </Banner>
+          ) : null}
 
-            {shownTab === 'overview' ? (
-              <Overview report={report} isClass={isClass} onKanji={openKanji} onStudent={(id) =>
-                classroomId && navigate('stats', { classroomId, studentId: id })
-              } />
-            ) : null}
+          {shownTab === 'problems' ? (
+            <ProblemsTab report={report} kind={filter.kind} isClass={isClass} isMine={isMine} />
+          ) : null}
+          {shownTab === 'activity' ? <ActivityTab report={report} isClass={isClass} /> : null}
 
-            {shownTab === 'kanji' ? (
-              <>
-                <Card>
-                  <View style={styles.block}>
-                    <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('stats.kanjiTitle')}</Text>
-                    <Text style={[styles.hint, { color: palette.textMuted }]}>
-                      {t('stats.kanjiHint', {
-                        min: report.thresholds.min_answers,
-                        weak: percent(report.thresholds.weak, language),
-                        strong: percent(report.thresholds.strong, language),
-                      })}
-                    </Text>
-                    {selected && report.kanji.some((item) => item.kanji === selected) ? (
-                      <KanjiDetail report={report} kanji={selected} onClose={() => setSelected(null)} />
-                    ) : null}
-                    {report.kanji.length ? (
-                      <KanjiGrid
-                        kanji={report.kanji}
-                        selected={selected}
-                        onSelect={setSelected}
-                        forClass={isClass}
-                        collapsed={folded}
-                        onToggle={toggleGroup}
-                      />
-                    ) : (
-                      <Text style={[styles.hint, { color: palette.textMuted }]}>{t('stats.nothingYet')}</Text>
-                    )}
-                  </View>
-                </Card>
-                {report.words.length ? (
-                  <Card>
-                    <View style={styles.block}>
-                      <View style={styles.titleRow}>
-                        <Text style={[styles.sectionTitle, { color: palette.text }]}>
-                          {allWords ? t('stats.wordsAll') : t('stats.wordsWeakest')}
-                        </Text>
-                        <Pressable accessibilityRole="button" onPress={() => setAllWords(!allWords)}>
-                          <Text style={[styles.link, { color: palette.primary }]}>
-                            {allWords ? t('stats.wordsShowWeakest') : t('stats.wordsShowAll')}
-                          </Text>
-                        </Pressable>
-                      </View>
-                      <WordList
-                        thresholds={report.thresholds}
-                        words={
-                          allWords
-                            ? report.words
-                            : report.words
-                                .filter(
-                                  (word) =>
-                                    word.answers >= report.thresholds.min_answers &&
-                                    word.accuracy < report.thresholds.strong,
-                                )
-                                .slice(0, 15)
-                        }
-                      />
-                    </View>
-                  </Card>
-                ) : null}
-              </>
-            ) : null}
-
-            {shownTab === 'mistakes' ? (
-              <Card>
-                <View style={styles.block}>
-                  <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('stats.mistakesTitle')}</Text>
-                  <Text style={[styles.hint, { color: palette.textMuted }]}>{t('stats.mistakesHint', { min: report.thresholds.min_repeats })}</Text>
-                  <MistakeList
-                    mistakes={report.mistakes}
-                    confusions={report.confusions}
-                    forClass={isClass}
-                    minRepeats={report.thresholds.min_repeats}
-                  />
-                </View>
-              </Card>
-            ) : null}
-
-            {shownTab === 'students' && report.students ? (
+          {shownTab === 'students' && report.students ? (
+            <>
+              <Attention report={report} onStudent={openStudent} />
               <Card>
                 <StudentTable
                   students={report.students}
                   thresholds={report.thresholds}
-                  onOpen={(student) =>
-                    classroomId && navigate('stats', { classroomId, studentId: student.student_id })
-                  }
+                  onOpen={(student) => openStudent(student.student_id)}
                 />
               </Card>
-            ) : null}
+            </>
+          ) : null}
 
-            {shownTab === 'lessons' ? (
-              <Card>
-                <View style={styles.block}>
-                  <Text style={[styles.sectionTitle, { color: palette.text }]}>
-                    {t('stats.lessonsTitle', {
-                      deck: titleOf(
-                        report.scope.studies?.[0] ?? {
-                          title: report.scope.deck_title ?? '',
-                          titles: report.scope.deck_titles,
-                        },
-                        meaningLanguage,
-                      ),
-                    })}
-                  </Text>
-                  <LessonBars lessons={report.lessons} thresholds={report.thresholds} />
-                </View>
-              </Card>
-            ) : null}
-          </View>
-        </>
-      ) : null}
+          {shownTab === 'lessons' ? (
+            <Card>
+              <View style={styles.block}>
+                <Text style={[styles.sectionTitle, { color: palette.text }]}>
+                  {t('stats.lessonsTitle', {
+                    deck: titleOf(
+                      report.scope.studies?.[0] ?? {
+                        title: report.scope.deck_title ?? '',
+                        titles: report.scope.deck_titles,
+                      },
+                      meaningLanguage,
+                    ),
+                  })}
+                </Text>
+                <LessonBars lessons={report.lessons} thresholds={report.thresholds} />
+              </View>
+            </Card>
+          ) : null}
+        </View>
+      )}
     </>
   );
 }
 
-/** The first tab: the headline numbers, activity over time, and what stands out. */
-function Overview({
-  report,
-  isClass,
-  onKanji,
-  onStudent,
-}: {
-  report: StatsReport;
-  isClass: boolean;
-  onKanji: (kanji: string) => void;
-  onStudent: (studentId: string) => void;
-}) {
+/** The students of a class who might need help, and why. */
+function Attention({ report, onStudent }: { report: StatsReport; onStudent: (studentId: string) => void }) {
   const { palette } = useTheme();
-  const { t, language } = useI18n();
-  const { totals, thresholds } = report;
-
-  const tiles: Tile[] = [
-    { label: t('stats.answers'), value: String(totals.answers), hint: t('stats.sessionsCount', { count: totals.sessions }) },
-    { label: t('stats.accuracy'), value: percent(totals.accuracy, language), hint: t('stats.accuracyHint') },
-    isClass
-      ? {
-          label: t('stats.activeStudents'),
-          value: `${(report.students ?? []).filter((s) => s.answers > 0).length} / ${report.subject.member_count ?? 0}`,
-        }
-      : {
-          label: t('stats.streak'),
-          value: String(totals.streak ?? 0),
-          hint: t('stats.activeDaysCount', { count: totals.active_days }),
-        },
-    { label: t('stats.kanjiPractised'), value: String(totals.kanji), hint: t('stats.wordsCount', { count: totals.words }) },
-  ];
-
-  const weak = report.kanji.filter((item) => item.status === 'weak').slice(0, 16);
-  const strong = report.kanji
-    .filter((item) => item.status === 'strong')
-    .sort((a, b) => b.answers - a.answers)
-    .slice(0, 16);
+  const { t } = useI18n();
   const attention = (report.students ?? []).filter((student) => student.flags.length > 0);
-
-  const chips = (items: string[], tone: 'danger' | 'success') => (
-    <View style={styles.chips}>
-      {items.map((kanji) => (
-        <Pressable
-          key={kanji}
-          accessibilityRole="button"
-          onPress={() => onKanji(kanji)}
-          style={({ hovered }: any) => [
-            styles.kanjiChip,
-            {
-              backgroundColor: tone === 'danger' ? palette.dangerSoft : palette.successSoft,
-              borderColor: hovered ? palette.textMuted : 'transparent',
-            },
-          ]}
-        >
-          <Text style={[styles.kanjiChipText, { color: palette.text }]}>{kanji}</Text>
-        </Pressable>
-      ))}
-    </View>
-  );
-
+  if (attention.length === 0) return null;
   return (
-    <>
-      <StatTiles tiles={tiles} />
-
-      {isClass && report.revisit?.length ? (
-        <Card>
-          <View style={styles.block}>
-            <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('stats.revisitTitle')}</Text>
+    <Card>
+      <View style={styles.block}>
+        <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('stats.attentionTitle')}</Text>
+        {attention.map((student) => (
+          <Pressable
+            key={student.student_id}
+            accessibilityRole="link"
+            onPress={() => onStudent(student.student_id)}
+            style={styles.attentionRow}
+          >
+            <Text style={[styles.attentionName, { color: palette.primary }]}>{student.display_name}</Text>
             <Text style={[styles.hint, { color: palette.textMuted }]}>
-              {t('stats.revisitHint', {
-                share: percent(thresholds.revisit_share, language),
-                min: thresholds.min_student_answers,
-                weak: percent(thresholds.weak, language),
-              })}
+              {student.flags
+                .map((flag) =>
+                  t(
+                    flag === 'inactive'
+                      ? 'stats.flagInactive'
+                      : flag === 'low'
+                        ? 'stats.flagLow'
+                        : 'stats.flagDropping',
+                    { days: report.thresholds.inactive_days },
+                  ),
+                )
+                .join(' · ')}
             </Text>
-            {chips(report.revisit.slice(0, 24), 'danger')}
-          </View>
-        </Card>
-      ) : null}
-
-      {isClass && attention.length ? (
-        <Card>
-          <View style={styles.block}>
-            <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('stats.attentionTitle')}</Text>
-            {attention.map((student) => (
-              <Pressable
-                key={student.student_id}
-                accessibilityRole="link"
-                onPress={() => onStudent(student.student_id)}
-                style={styles.attentionRow}
-              >
-                <Text style={[styles.attentionName, { color: palette.primary }]}>{student.display_name}</Text>
-                <Text style={[styles.hint, { color: palette.textMuted }]}>
-                  {student.flags
-                    .map((flag) =>
-                      t(
-                        flag === 'inactive'
-                          ? 'stats.flagInactive'
-                          : flag === 'low'
-                            ? 'stats.flagLow'
-                            : 'stats.flagDropping',
-                        { days: thresholds.inactive_days },
-                      ),
-                    )
-                    .join(' · ')}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        </Card>
-      ) : null}
-
-      <Card>
-        <SeriesCharts series={report.series} bucket={report.bucket} />
-      </Card>
-
-      {!isClass && (weak.length || strong.length) ? (
-        <Card>
-          <View style={styles.block}>
-            {weak.length ? (
-              <>
-                <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('stats.needsWork')}</Text>
-                {chips(weak.map((item) => item.kanji), 'danger')}
-              </>
-            ) : null}
-            {strong.length ? (
-              <>
-                <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('stats.goingWell')}</Text>
-                {chips(strong.map((item) => item.kanji), 'success')}
-              </>
-            ) : null}
-          </View>
-        </Card>
-      ) : null}
-
-      {report.modes.length ? (
-        <Card>
-          <View style={styles.block}>
-            <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('stats.byExercise')}</Text>
-            {report.modes.map((mode) => (
-              <View key={mode.mode} style={styles.modeRow}>
-                <View style={styles.modeHead}>
-                  <Text style={[styles.modeName, { color: palette.text }]}>
-                    {modeName(mode.mode, t)}
-                  </Text>
-                  <Text style={[styles.modeValue, { color: palette.text }]}>
-                    {percent(mode.accuracy, language)}{' '}
-                    <Text style={{ color: palette.textMuted }}>· {t('stats.answersCount', { count: mode.answers })}</Text>
-                  </Text>
-                </View>
-                <Meter value={mode.accuracy} tone={toneFor(mode.accuracy, thresholds)} />
-              </View>
-            ))}
-          </View>
-        </Card>
-      ) : null}
-    </>
+          </Pressable>
+        ))}
+      </View>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
-  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg, alignItems: 'flex-start' },
-  // Shrinks to the screen, so the period chips wrap instead of running off it.
-  filter: { gap: spacing.xs, flexShrink: 1, maxWidth: '100%' },
-  deckFilter: { flexGrow: 1, flexBasis: 260, maxWidth: 420 },
-  filterLabel: { fontSize: 12, fontWeight: '700' },
   hint: { fontSize: 13, lineHeight: 19 },
   body: { gap: spacing.xl },
   stale: { opacity: 0.6 },
   block: { gap: spacing.md },
   sectionTitle: { fontSize: 17, fontWeight: '700' },
-  titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: spacing.md },
-  link: { fontSize: 13, fontWeight: '700' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  kanjiChip: {
-    minWidth: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.md,
-    borderWidth: 2,
-  },
-  kanjiChipText: { fontSize: 24, fontWeight: '600' },
   attentionRow: { gap: 2 },
   attentionName: { fontSize: 15, fontWeight: '700' },
-  modeRow: { gap: 4 },
-  modeHead: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md, flexWrap: 'wrap' },
-  modeName: { fontSize: 15, fontWeight: '600' },
-  modeValue: { fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });

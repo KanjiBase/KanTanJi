@@ -47,6 +47,13 @@ class PracticeChoice(BaseModel):
 class ProgressChoice(BaseModel):
     days: int = Field(ge=0, le=365)
     deck_id: DeckId | None = None
+    lesson: str | None = Field(default=None, max_length=64)
+    mode: str | None = Field(default=None, max_length=32)
+    skill: str | None = Field(default=None, max_length=16)
+    source: str | None = Field(default=None, max_length=16)
+    tags: list[Annotated[str, Field(max_length=128)]] = Field(default_factory=list, max_length=20)
+    #: A kind of mistake (``app.services.mistakes``).
+    kind: str | None = Field(default=None, max_length=32)
 
 
 class TodayChoice(BaseModel):

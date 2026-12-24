@@ -1035,6 +1035,8 @@ export type KanjiStat = {
 
 export type WordStat = {
   key: string;
+  /** What was asked (`exercises/items.ts`); missing from a copy saved by an older version. */
+  item?: string | null;
   word: string;
   reading: string;
   meaning: string;
@@ -1044,6 +1046,7 @@ export type WordStat = {
   status: KanjiStatus;
   typical_wrong: string | null;
   typical_wrong_count: number;
+  mistakes?: Partial<Record<MistakeKind, number>>;
 };
 
 export type MistakeExample = { word: string; expected: string; given: string; count: number };
@@ -1104,6 +1107,8 @@ export type StatsReport = {
   };
   thresholds: StatsThresholds;
   totals: StatsTotals;
+  /** Flash cards, in no accuracy; how they were marked is in your own report only. */
+  cards?: { seen: number; again: number | null; hard: number | null; good: number | null };
   bucket: 'day' | 'week';
   series: SeriesPoint[];
   modes: ModeStat[];

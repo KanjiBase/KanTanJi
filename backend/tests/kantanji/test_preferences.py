@@ -46,7 +46,7 @@ async def test_the_newest_change_wins_whatever_order_it_arrives_in(api, register
         [result] = await _sync(api, auth, operation)
         # Overtaken is not an error: there is nothing to tell the learner.
         assert result["status"] == "applied", result
-    assert (await _stored(api, auth))["progress:all"]["value"] == {"days": 90, "deck_id": None}
+    assert (await _stored(api, auth))["progress:all"]["value"]["days"] == 90
 
 
 async def test_how_big_a_set_of_cards_is_can_be_chosen(api, register):
@@ -55,6 +55,18 @@ async def test_how_big_a_set_of_cards_is_can_be_chosen(api, register):
     [refused] = await _sync(api, auth, _set("today", {"size": 500}))
     assert (kept["status"], refused["status"]) == ("applied", "rejected")
     assert (await _stored(api, auth))["today"]["value"] == {"size": 5}
+
+
+async def test_my_progress_remembers_every_filter(api, register):
+    auth = await register("student")
+    chosen = {
+        "days": 7, "deck_id": "kb-x", "lesson": "L1", "mode": "tango_to_reading", "skill": "reading",
+        "source": "homework", "tags": ["jlpt:N5"], "kind": "dakuten",
+    }
+    # A device of an older version knows only the period and the deck.
+    results = await _sync(api, auth, _set("progress:all", chosen), _set(f"progress:{uuid.uuid4()}", {"days": 30, "deck_id": None}))
+    assert [one["status"] for one in results] == ["applied", "applied"]
+    assert (await _stored(api, auth))["progress:all"]["value"] == chosen
 
 
 async def test_each_set_remembers_its_exercise(api, register):

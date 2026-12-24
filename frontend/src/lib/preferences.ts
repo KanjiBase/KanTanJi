@@ -29,7 +29,17 @@ export type PracticeChoice = {
 };
 
 /** What My progress last had chosen; `days` 0 is all time. */
-export type ProgressChoice = { days: number; deck_id?: string | null };
+export type ProgressChoice = {
+  days: number;
+  deck_id?: string | null;
+  lesson?: string | null;
+  mode?: string | null;
+  skill?: string | null;
+  source?: string | null;
+  tags?: string[];
+  /** A kind of mistake. */
+  kind?: string | null;
+};
 
 /** How many flash cards a set of today has. */
 export type TodayChoice = { size: 5 | 10 | 20 };

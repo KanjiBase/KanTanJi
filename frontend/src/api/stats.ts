@@ -1,6 +1,7 @@
 import { myStatsKey } from '../offline/cache';
 import { cached } from '../offline/cached';
 import * as storage from '../offline/storage';
+import { isNarrowed, type ReportFilter } from '../lib/statsFilter';
 import type { StatsReport, TestStats } from '../types';
 import { ApiError, apiRequest } from './client';
 
@@ -10,14 +11,19 @@ export type StatsWindow = 7 | 30 | 90 | 365 | 0;
 /** Every period the server offers, shortest first. */
 export const STATS_WINDOWS: StatsWindow[] = [7, 30, 90, 365, 0];
 
-export type StatsQuery = { days: StatsWindow; deckId?: string | null };
+export type StatsQuery = { days: number } & Partial<Omit<ReportFilter, 'days' | 'kind'>>;
 /** Your own progress can also be limited to what a class of yours studies, unless a deck is chosen. */
 export type MyStatsQuery = StatsQuery & { classroomId?: string | null };
 
-function query({ days, deckId, classroomId }: MyStatsQuery): string {
+function query({ days, deckId, classroomId, lesson, mode, skill, source, tags }: MyStatsQuery): string {
   const params = new URLSearchParams({ days: String(days) });
   if (deckId) params.set('deck_id', deckId);
   else if (classroomId) params.set('classroom_id', classroomId);
+  if (lesson) params.set('lesson', lesson);
+  if (mode) params.set('mode', mode);
+  if (skill) params.set('skill', skill);
+  if (source) params.set('source', source);
+  for (const tag of tags ?? []) params.append('tag', tag);
   return params.toString();
 }
 
@@ -26,16 +32,17 @@ function query({ days, deckId, classroomId }: MyStatsQuery): string {
  *
  * Each view (a period, with or without one deck) is saved on the device as it
  * arrives, so it can be shown offline; when the server cannot be reached at
- * all, the saved copy is returned instead.
+ * all, the saved copy is returned instead. One narrowed further is not saved:
+ * there are too many, and an unfiltered copy must not pass for it.
  */
 export function fetchMyStats(q: MyStatsQuery, signal?: AbortSignal): Promise<StatsReport> {
-  return cached(myStatsKey(q.days, q), () =>
-    apiRequest<StatsReport>(`/stats/me?${query(q)}`, { signal }),
-  );
+  const fetched = () => apiRequest<StatsReport>(`/stats/me?${query(q)}`, { signal });
+  return isNarrowed(q) ? fetched() : cached(myStatsKey(q.days, q), fetched);
 }
 
 /** A view of *My progress* as the device saved it, with when; null if it never was. */
 export async function savedMyStats(q: MyStatsQuery): Promise<{ report: StatsReport; savedAt: number } | null> {
+  if (isNarrowed(q)) return null;
   const local = await storage.read<StatsReport>(myStatsKey(q.days, q));
   return local ? { report: local.data, savedAt: local.savedAt } : null;
 }

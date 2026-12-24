@@ -20,6 +20,8 @@ const NAMES: Record<string, [TranslationKey, TranslationKey]> = {
   other_choice: ['stats.mistake.other_choice', 'stats.mistake.other_choiceHint'],
 };
 
+export const MISTAKE_KINDS = Object.keys(NAMES);
+
 /** A mistake kind's short name ("Small っ"). */
 export function mistakeName(kind: string, t: I18nValue['t']): string {
   const keys = NAMES[kind];

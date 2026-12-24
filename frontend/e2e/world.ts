@@ -105,6 +105,19 @@ export class World {
     });
   }
 
+  /** The student misread the first words of the deck, so many times each. */
+  async misread(student: Account, deckId: string, words: number, times: number): Promise<void> {
+    const deck = await this.call<{ entries: { vocab: { id: string }[] }[] }>('GET', `/decks/${deckId}`, student);
+    const now = new Date().toISOString();
+    await this.call('POST', '/sync', student, {
+      operations: Array.from({ length: times }, () => ({
+        op_id: crypto.randomUUID(), kind: 'practice.finished', deck_id: deckId, mode: 'tango_to_reading',
+        meaning_language: 'cs', started_at: now, completed_at: now,
+        answers: deck.entries.flatMap((entry) => entry.vocab).slice(0, words).map((word) => ({ vocab_id: word.id, text: 'ぬぬぬ' })),
+      })),
+    });
+  }
+
   /** The student rated this many cards of the deck, so many days ago. */
   async cards(student: Account, deckId: string, count: number, daysAgo: number): Promise<void> {
     const deck = await this.call<{ entries: { vocab: { id: string }[] }[] }>('GET', `/decks/${deckId}`, student);

@@ -5,14 +5,15 @@ import { useI18n } from '../../i18n';
 import { lessonNameOf } from '../../lib/languages';
 import { radius, spacing, useTheme } from '../../theme';
 import type { StatsReport } from '../../types';
+import StarButton from '../StarButton';
 import { daysAgo, percent } from './format';
 import { mistakeName } from './MistakeList';
 import Meter, { toneFor } from './Meter';
 
-type Props = { report: StatsReport; kanji: string; onClose: () => void };
+type Props = { report: StatsReport; kanji: string; /** Your own: it can be made a favourite. */ starred?: boolean; onClose: () => void };
 
 /** One kanji opened from the grid: how it goes, which mistakes, which words. */
-export default function KanjiDetail({ report, kanji, onClose }: Props) {
+export default function KanjiDetail({ report, kanji, starred = false, onClose }: Props) {
   const { palette } = useTheme();
   const { t, language, meaningLanguage } = useI18n();
   const stat = report.kanji.find((item) => item.kanji === kanji);
@@ -48,6 +49,7 @@ export default function KanjiDetail({ report, kanji, onClose }: Props) {
               .join(' · ')}
           </Text>
         </View>
+        {starred ? <StarButton item={`kanji:${kanji}`} name={kanji} /> : null}
         <Pressable accessibilityRole="button" accessibilityLabel={t('common.close')} onPress={onClose}>
           <Text style={[styles.close, { color: palette.textMuted }]}>×</Text>
         </Pressable>

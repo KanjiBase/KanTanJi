@@ -19,6 +19,7 @@ import { getKind } from '../src/steps/registry.ts';
 import { copyToSave, dateIssues, datesOf, type CopyPlan } from '../src/lib/copyClass.ts';
 import { inputWhen, isDay } from '../src/lib/when.ts';
 import { readFavourites, starredItems, storeFavourite, takeFavourites } from '../src/offline/favouriteStore.ts';
+import { choiceOf, DEFAULT_FILTER, filterOf, isNarrowed, problemItems } from '../src/lib/statsFilter.ts';
 import { readStored, store, takePulled } from '../src/offline/preferenceStore.ts';
 import { syncTurns, type SyncRequest } from '../src/offline/syncTurns.ts';
 import { memoryStore } from '../src/offline/store/memory.ts';
@@ -61,6 +62,26 @@ console.log('--- favourites ---');
   const guest = memoryStore('guest');
   await storeFavourite(guest, star('kanji:学', 1), null);
   same([starredItems(await readFavourites(guest)), await guest.listOutbox()], [['kanji:学'], []], 'a guest\'s stay on the device');
+}
+
+console.log('--- what My progress is narrowed to ---');
+{
+  const chosen = { ...DEFAULT_FILTER, days: 7, deckId: 'd', lesson: 'L1', tags: ['jlpt:N5'], kind: 'dakuten' };
+  same(filterOf(choiceOf(chosen), [7, 30]), chosen, 'filters are remembered as they were');
+  same(filterOf({ days: 7, deck_id: 'd' }, [7, 30]), { ...DEFAULT_FILTER, days: 7, deckId: 'd' }, 'a choice of an older version is still read');
+  same(filterOf({ days: 8 }, [7, 30]).days, 30, 'a period no longer offered is the usual one');
+  check(!isNarrowed({ deckId: 'd', kind: 'dakuten' }) && isNarrowed({ mode: 'x' }) && isNarrowed({ tags: ['x'] }), 'a deck and a kind of mistake need no server');
+  const word = (name: string, answers: number, accuracy: number, mistakes = {}) =>
+    ({ key: name, item: `word:${name}`, word: name, answers, accuracy, mistakes });
+  const kanji = (name: string, status: string, mistakes = {}) => ({ kanji: name, status, mistakes });
+  const report = {
+    thresholds: { min_answers: 5, strong: 0.9 },
+    words: [word('a', 9, 0.2, { dakuten: 1 }), word('b', 2, 0, { dakuten: 2 }), word('c', 9, 1)],
+    kanji: [kanji('学', 'weak'), kanji('生', 'strong', { dakuten: 1 })],
+  } as unknown as Parameters<typeof problemItems>[0];
+  same(problemItems(report, null), ['word:a', 'kanji:学'], 'practise these: words judged and not strong, then weak kanji');
+  same(problemItems(report, 'dakuten'), ['word:b', 'word:a', 'kanji:生'], 'or whatever one kind of mistake was made on, the most often first');
+  same(problemItems({ ...report, words: report.words.map((one) => ({ ...one, item: undefined })) }, null), ['kanji:学'], 'a copy saved by an older version names no words');
 }
 
 console.log('--- which class ---');

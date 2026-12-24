@@ -5,10 +5,18 @@ import { useI18n } from '../../i18n';
 import { spacing, useTheme } from '../../theme';
 import type { StatsThresholds, WordStat } from '../../types';
 import { percent } from './format';
+import StarButton from '../StarButton';
 import Meter, { toneFor } from './Meter';
 
+type Props = {
+  words: WordStat[];
+  thresholds: StatsThresholds;
+  /** Your own words: each can be made a favourite. */
+  starred?: boolean;
+};
+
 /** Words, each with its accuracy and the wrong answer given most often. */
-export default function WordList({ words, thresholds }: { words: WordStat[]; thresholds: StatsThresholds }) {
+export default function WordList({ words, thresholds, starred = false }: Props) {
   const { palette } = useTheme();
   const { t, language } = useI18n();
 
@@ -39,6 +47,7 @@ export default function WordList({ words, thresholds }: { words: WordStat[]; thr
               {t('stats.answersCount', { count: word.answers })}
             </Text>
           </View>
+          {starred && word.item ? <StarButton item={word.item} name={word.word} /> : null}
         </View>
       ))}
     </View>

@@ -11,10 +11,11 @@ import PageHeader from '../components/PageHeader';
 import Screen from '../components/Screen';
 import { longDay } from '../components/stats/format';
 import QuestionTable from '../components/stats/QuestionTable';
-import Report, { DEFAULT_FILTER } from '../components/stats/Report';
+import Report from '../components/stats/Report';
 import { useFocus } from '../context/FocusContext';
 import { usePreference } from '../hooks/usePreference';
 import { useI18n } from '../i18n';
+import { choiceOf, DEFAULT_FILTER, filterOf } from '../lib/statsFilter';
 import { useNavigation } from '../navigation/NavigationContext';
 import { useTheme } from '../theme';
 import type { TestStats } from '../types';
@@ -37,7 +38,7 @@ type Props = {
  * *My progress* still opens offline: every sync saves it for each period (for
  * all study, and for the class being studied for), and a view filtered to one
  * deck is saved whenever it is opened online, so offline the page shows the
- * saved copy with its date. The teacher's views need a connection (see the
+ * saved copy with its date. Other filters need a connection. The teacher's views need a connection (see the
  * route table).
  */
 export default function StatsScreen({ classroomId, studentId, testId }: Props) {
@@ -52,7 +53,6 @@ function MyProgress() {
   const { t } = useI18n();
   const { focused } = useFocus();
   const [saved, save] = usePreference(focused === undefined ? null : (`progress:${focused?.id ?? 'all'}` as const));
-  const days = STATS_WINDOWS.find((value) => value === saved?.days);
 
   return (
     <Screen>
@@ -64,8 +64,8 @@ function MyProgress() {
         <Report
           key={focused?.id ?? 'all'}
           focused={focused}
-          filter={{ days: days ?? DEFAULT_FILTER.days, deckId: saved?.deck_id ?? null }}
-          onFilter={(next) => save({ days: next.days, deck_id: next.deckId })}
+          filter={filterOf(saved, STATS_WINDOWS)}
+          onFilter={(next) => save(choiceOf(next))}
         />
       )}
     </Screen>
