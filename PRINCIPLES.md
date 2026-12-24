@@ -162,12 +162,14 @@ learner needs an easy way back, not a bill.
 - A set is small and ends. It is as big after two months away as after a day.
 - No count of waiting cards anywhere: page, badge, notification, teacher's view or API. No "due" or
   "overdue" in the texts.
+- The chart of what is known counts what is known, never what waits, and time off takes nothing off
+  it. A teacher does not see it.
 - What is best remembered comes first, so the first set back goes well. New cards wait until there is
   room.
 - *Not yet* brings a card back another day, not again in the same set.
 - Stopping at any card keeps what was done. More is offered, never asked for.
 
-**Today:** `holds` (Today, the other small sets, drawing).
+**Today:** `holds` (Today, the other small sets, drawing, the chart of what is known).
 
 ---
 

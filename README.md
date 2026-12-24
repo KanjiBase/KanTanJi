@@ -21,8 +21,11 @@ desktop window, a drawer with a backdrop on a phone, where a swipe from left to 
 one back closes it — grouped into Learn / Create / Classroom / More so a teacher's nine entries stay
 readable. Under *Go to* at the bottom are links out: the original KanTanJi materials and KanjiBase.
 
-The **Practise** page opens on *Today*, a small set of flash cards (see *Flash cards and Today*).
-Every other exercise is under **Custom practice…**, which asks for two things before starting: *which
+The **Practise** page opens on *Today*: what you know and how firmly, and one button for a small set
+(see *Flash cards and Today*). Under it are other sets that start in one tap: **Favourites**, *Tricky
+ones*, *Learn new* and *Draw kanji*. The chip beside *Start* changes the exercise Today, Favourites or
+Tricky ones are practised in; each remembers its own, on every device.
+Every other choice is under **Custom practice…**, which asks for two things before starting: *which
 exercise* (one per line, each with an example) and *which deck*. The deck list can be searched by
 title and filtered to *Yours*, *Shared with you* or *KanjiBase* courses. That way you always know
 what you are about to practise, and the deck list is also where you edit a deck. Every deck in it is downloaded to the device by the next sync; one that is not there yet is
@@ -131,6 +134,26 @@ and *Show me* writes the whole kanji. The faint outline is there until writing t
 week. The comparison only helps along: the learner rates the card. The strokes are KanjiBase's
 reference data (hanzi-writer-data-ja, Arphic Public License; the licence is under *Settings*), and a
 sync downloads those of the next 60 kanji to draw.
+
+**Any exercise.** Today, Tricky ones, Favourites and *Practise these* can be asked as flash cards or in
+any exercise the app grades. The set is picked by the same rules, for the skill that exercise trains;
+a kanji the exercise cannot ask is asked through one of its words. Today is done after a set of cards,
+or in a graded exercise after five answers.
+
+**What you know** is a chart of five steps, by how many days a memory lasts: under 2, 7, 21, 90, and
+more. It counts each word and kanji of what you study once, where you know it best. It does not shrink
+while you are away, and it says nothing about what waits (`frontend/src/lib/memory.ts`).
+
+### Favourites
+
+A star puts a word or kanji among your **Favourites**: on a flash card once it is turned over, beside
+an answer, and in My progress. They are practised from the Practise page, ten at a time, the least
+known first; *See the list* finds one or takes its star off. A kanji or a
+KanjiBase word is starred in every deck that has it, and the star is kept when no deck does; a word
+from a file is starred in its own deck.
+
+Each star is an operation of its own in the sync, the newest change of an item winning, so stars given
+on two offline devices are both kept (`favourite_items`). A guest's stay on the device.
 
 ### The class you are studying for
 
@@ -326,10 +349,14 @@ compared with, never a pattern.
 Every answer the server grades is recorded: practice synced from a device, homework, and each
 question of a test. From those answers the app works out how someone is doing.
 
-- **My progress** (in the menu) is your own: answers and accuracy over time, per exercise, a streak
-  of practised days, and your kanji grouped as **weak**, **still learning**, **strong**, or **too few
-  answers to judge**. Pick a kanji for its words, the mistakes made on it, and what it was mixed up
-  with.
+- **My progress** (in the menu) is your own, in three parts:
+  - **Problems**: the words going wrong, your kanji grouped as **weak**, **still learning**,
+    **strong**, or **too few answers to judge**, and your common mistakes. Pick a kanji for its words,
+    the mistakes made on it, and what it was mixed up with. **Practise these** starts a set of up to 20
+    of what is listed, in an exercise you choose.
+  - **What you know**: the chart of the Practise page, per skill, with the words of each step.
+  - **Activity**: answers and accuracy over time, per exercise, a streak of practised days, and the
+    flash cards you looked at. Cards are in no accuracy; how you marked them is shown to you alone.
 - **Common mistakes** are sorted into kinds, each shown with real examples:
   - another reading of the kanji (なまと for 生徒);
   - a missing or extra ゛/゜;
@@ -341,7 +368,8 @@ question of a test. From those answers the app works out how someone is doing.
     same way (橋 ↔ 箸).
 - **A mistake counts only against the kanji it fell on**: 一年生 read いちねんしょう is a miss for 生,
   not for 一 or 年, because the furigana say which part of the reading belongs to which kanji.
-- **A teacher sees each class**, on the Progress tab of the Classes page:
+- **A teacher sees each class**, on the Progress tab of the Classes page, with the same Problems and
+  Activity, but never what a student knows by the schedule or how they marked a card:
   - **kanji to revisit**: those at least a third of the students who practised them are weak on;
   - the class's common mistakes and mix-ups;
   - accuracy per **lesson** once a course is chosen;
@@ -349,12 +377,13 @@ question of a test. From those answers the app works out how someone is doing.
     getting worse. Each student opens to their full statistics.
 - **A test's question analysis** (Classes → Tests) shows how each question went and the wrong
   answers given most often.
-- **Filters:** 7, 30 or 90 days, a year, or all time, and optionally one deck's kanji. My progress can
-  also be limited to what one class studies.
+- **Filters:** 7, 30 or 90 days, a year, or all time; one deck's kanji and one of its lessons; and one
+  exercise. Under *More filters*: the skill, where the answers were given, a kind of mistake, and tags
+  of the deck's words. My progress can also be limited to what one class studies.
 - **Offline, My progress shows what the last sync saved**, with its date. Every sync saves each
   period across all decks and for the class being studied for; a view of one deck is saved when it is
-  opened online. A class's, a
-  student's and a test's statistics need a connection.
+  opened online. The kind of mistake works on a saved copy; the other filters need a connection, as do
+  a class's, a student's and a test's statistics.
 
 **Who sees what.** A teacher sees a student's results **from the day they joined the class**, and
 only while they are in it. Students are told so when they join and on the class page. Deleting an
@@ -624,7 +653,7 @@ student needs and syncs it.
 | The garden — buy, place, move, change the ground; it wilts and recovers on the device | Signing in for the first time |
 | The Reader, from the downloaded decks | Opening and buying chests, combining cards (the server rolls the draw), claiming cards from practice |
 | The card collection, as of the last sync — browse, search, filter | A class's, a student's and a test's statistics |
-| Today's cards and drawing kanji; the strokes of the next 60 kanji come with a sync | |
+| Every set on the Practise page, starring, and drawing kanji; the strokes of the next 60 kanji come with a sync | |
 | *My progress*, as of the last sync — every period, for all study and the class studied for; one deck once opened online | |
 | Your classes and their curricula, and entering another class | A unit that opened since the last sync |
 
@@ -1148,6 +1177,7 @@ users ──1 gardens ──< garden_items >── plants
              └──< garden_inventory >── plants      (items on the shelf)
 users ──< practice_days                            (streak, per local day)
 users ──< user_preferences                         (what the account chose, per key: class, filters)
+users ──< favourite_items                          (starred words and kanji, named as answers name them)
 users ──< answer_events                            (every graded answer, for the statistics and the schedule)
 users ──< item_schedules                           (what they know, per item and skill)
 users ──< chest_drops >── plants                   (what each chest gave)
@@ -1350,12 +1380,13 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | PATCH/DELETE | `/assignments/{id}` | teacher | Edit anything about it, or withdraw it |
 | GET | `/assignments/{id}/attempts?student_id=` | teacher | Every attempt one student made, newest first |
 | POST | `/assignments/{id}/attempts` | ✔ | Start an attempt at test homework (deck homework is played on the device) |
-| POST | `/sync` | ✔ | Hand in what a device queued offline: finished practice and homework, garden changes, preferences. One result per operation; safe to resend |
+| POST | `/sync` | ✔ | Hand in what a device queued offline: finished practice and homework, garden changes, preferences, stars. One result per operation; safe to resend |
 | GET | `/preferences` | ✔ | What you chose in the app (class, filters), to take over on another device |
+| GET | `/favourites` | ✔ | What you starred, and what you took the star off |
 | GET | `/schedule` | ✔ | What you know, per item and skill. Has an `ETag`; says nothing about how much waits |
 | GET | `/strokes?characters=` | | How up to 100 kanji are written |
 | GET | `/strokes/licence` | | The licence of the stroke data |
-| GET | `/stats/me?days=&deck_id=&classroom_id=` | ✔ | Your own statistics (`days`: 7, 30, 90, 365, or 0 for all time), for one deck or for what a class of yours studies |
+| GET | `/stats/me?days=&deck_id=&classroom_id=` | ✔ | Your own statistics (`days`: 7, 30, 90, 365, or 0 for all time), for one deck or for what a class of yours studies. All three reports also take `lesson` (needs `deck_id`), `mode`, `skill`, `source` (`practice`, `homework`, `test`) and `tag`, repeatable (needs a deck; your own, or a class) |
 | GET | `/stats/classrooms/{id}?days=&deck_id=` | teacher | A class you teach: every current member since they joined |
 | GET | `/stats/classrooms/{id}/students/{uid}?days=&deck_id=` | teacher | One student of that class |
 | GET | `/stats/tests/{id}` | teacher | A test of yours, question by question, with the common wrong answers |
@@ -1642,10 +1673,9 @@ Deliberate for this stage of the project:
 - **A neglected garden is driven entirely by the clock, not by a job.** Nothing changes while the app
   is closed; the state is derived from two columns on read. The upside is that it cannot drift out of
   sync, the downside is that there is nowhere to hang a "your garden misses you" notification.
-- **Practice runs on one deck at a time.** The deck page selects a single deck because a session
-  is built on the device from one deck (`offline/session.ts`) and synced with one `deck_id`; mixing
-  several would need the question generators to draw from a merged pool. Building a custom deck out
-  of several sources is the current answer.
+- **Custom practice runs on one deck at a time.** The sets the app picks (Today, Favourites, …) mix up
+  to 20 decks, but the form asks for one, because lessons and tags are chosen per deck. Building a
+  custom deck out of several sources is the current answer.
 
 ---
 
