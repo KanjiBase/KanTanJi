@@ -35,6 +35,12 @@ export function getGraded(mode: string): GradedExercise | undefined {
   return exercise?.selfGraded ? undefined : exercise;
 }
 
+/** The exercises a set is asked in: the one chosen, or the cards, by turns. */
+export function exercisesFor(mode: string | null | undefined): readonly Exercise[] {
+  const exercise = mode ? getExercise(mode) : undefined;
+  return exercise ? [exercise] : CARDS;
+}
+
 /** What an exercise asks for, whichever it is. */
 export function exercisePool(deck: DeckDetail, mode: string, pool: PoolOptions = {}): readonly { id: string }[] {
   return getExercise(mode)?.pool(deck, pool) ?? [];

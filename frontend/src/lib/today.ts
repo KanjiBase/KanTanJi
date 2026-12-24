@@ -1,4 +1,4 @@
-import type { CardExercise } from '../exercises/base';
+import type { CardExercise, Exercise } from '../exercises/base';
 import { drawKanji } from '../exercises/cards';
 import { refOf, type Item } from '../exercises/items';
 import { CARDS } from '../exercises/registry';
@@ -6,7 +6,7 @@ import type { FlashCard } from '../offline/cards';
 import { RETENTION, retrievability } from '../offline/fsrs';
 import { sample, type PoolOptions } from '../offline/generators';
 import { localDay } from '../offline/garden';
-import type { Classroom, DeckDetail } from '../types';
+import type { Classroom, DeckDetail, VocabItem } from '../types';
 import { classDecks, startingDeck } from './focus';
 import { wordLesson } from './lessons';
 import type { PracticeChoice } from './preferences';
@@ -54,11 +54,26 @@ export type Deal = {
   utcOffsetMinutes?: number;
 };
 
-type Known = { card: FlashCard; state: ItemState; recall: number };
-type Hand = { waiting: Known[]; ahead: Known[]; fresh: FlashCard[]; known: Known[] };
+/** Something to ask: about what, in which exercise, out of which deck. */
+export type Picked<E extends Exercise = Exercise> = { deckId: string; exercise: E; item: Item };
 
-/** Everything that could be shown, sorted into what is what. */
-function sortOut({ sources, schedule, language, now, utcOffsetMinutes }: Deal): Hand {
+type Known<E extends Exercise> = { card: Picked<E>; state: ItemState; recall: number };
+type Hand<E extends Exercise> = { waiting: Known<E>[]; ahead: Known<E>[]; fresh: Picked<E>[]; known: Known<E>[] };
+
+const wordItem = (word: VocabItem): Item => ({ type: 'word', id: word.id, word });
+
+/** What an exercise can ask out of a deck; nothing when that is too little to make one. */
+function itemsOf(exercise: Exercise, deck: DeckDetail, pool: PoolOptions): Item[] {
+  const items = exercise.selfGraded ? exercise.pool(deck, pool) : exercise.pool(deck, pool).map(wordItem);
+  return items.length >= exercise.minWords ? items : [];
+}
+
+/**
+ * Everything that could be asked, sorted into what is what. Several exercises
+ * (the cards of today) ask about the same items, by turns; one alone goes on
+ * from what the learner has met in any other before it brings something new.
+ */
+function sortOut<E extends Exercise>({ sources, schedule, language, now, utcOffsetMinutes }: Deal, exercises: readonly E[]): Hand<E> {
   const offset = utcOffsetMinutes ?? -new Date(now).getTimezoneOffset();
   const states = new Map(schedule.states.map((state) => [stateKey(state.item, state.skill), state]));
   const seenToday = new Set(
@@ -67,31 +82,38 @@ function sortOut({ sources, schedule, language, now, utcOffsetMinutes }: Deal): 
       .map((state) => state.item),
   );
 
-  const known: Known[] = [];
-  const fresh: { card: FlashCard; place: number[] }[] = [];
-  const further: FlashCard[] = [];
+  const studied = new Set(schedule.states.map((state) => state.item));
+  const alone = exercises.length === 1;
+
+  const known: Known<E>[] = [];
+  const fresh: { card: Picked<E>; place: number[] }[] = [];
+  const further: Picked<E>[] = [];
+  const met: Picked<E>[] = [];
   const taken = new Set<string>();
   for (const { deck, pool, introduces, startWith } of sources) {
     const lessons = new Map((deck.lessons ?? []).map((lesson, place) => [lesson.key, place]));
     const teachesAt = new Map(deck.entries.flatMap((entry, place) => entry.vocab.map((word) => [word.id, { entry, place }] as const)));
     const entryAt = new Map(deck.entries.map((entry, place) => [entry, place]));
-    for (const item of CARDS[0].pool(deck, { ...pool, language })) {
+    for (const item of itemsOf(exercises[0], deck, { ...pool, language })) {
       const ref = refOf(item);
       if (taken.has(ref)) continue;
       taken.add(ref);
       if (seenToday.has(ref)) continue;
 
-      const cardOf = (exercise: CardExercise): FlashCard => ({ deckId: deck.id, exercise, item });
-      let meaning: ItemState | undefined;
+      const cardOf = (exercise: E): Picked<E> => ({ deckId: deck.id, exercise, item });
+      const meaning = states.get(stateKey(ref, 'meaning'));
       let isNew = introduces;
-      for (const exercise of CARDS) {
+      for (const exercise of exercises) {
         const state = states.get(stateKey(ref, exercise.skill));
-        if (exercise.skill === 'meaning') meaning = state;
         if (state) {
           isNew = false;
           known.push({ card: cardOf(exercise), state, recall: retrievability(state, daysSince(state, now)) });
         } else if (exercise.skill !== 'meaning' && meaning && meaning.stability >= RECALL_AFTER) {
           further.push(cardOf(exercise));
+          if (alone) isNew = false;
+        } else if (alone && studied.has(ref)) {
+          met.push(cardOf(exercise));
+          isNew = false;
         }
       }
       if (!isNew) continue;
@@ -102,7 +124,7 @@ function sortOut({ sources, schedule, language, now, utcOffsetMinutes }: Deal): 
       // Its kanji are not taught yet.
       if (level > 1) continue;
       fresh.push({
-        card: cardOf(CARDS[0]),
+        card: cardOf(exercises[0]),
         place: [
           startWith?.length && !(lesson && startWith.includes(lesson)) ? 1 : 0,
           (lesson != null ? lessons.get(lesson) : undefined) ?? lessons.size,
@@ -120,7 +142,7 @@ function sortOut({ sources, schedule, language, now, utcOffsetMinutes }: Deal): 
     known,
     waiting: known.filter((one) => one.recall < RETENTION),
     ahead: known.filter((one) => one.recall >= RETENTION).reverse(),
-    fresh: alternate(fresh.map(({ card }) => card), further),
+    fresh: alone ? [...further, ...met, ...fresh.map(({ card }) => card)] : alternate(fresh.map(({ card }) => card), further),
   };
 }
 
@@ -132,11 +154,11 @@ function alternate<T>(a: T[], b: T[]): T[] {
 }
 
 /** Cards into a set, one per word or kanji, until it is full. */
-class Hands {
-  readonly cards: FlashCard[] = [];
+class Hands<E extends Exercise = CardExercise> {
+  readonly cards: Picked<E>[] = [];
   private readonly items = new Set<string>();
 
-  add(cards: FlashCard[], upTo: number): void {
+  add(cards: Picked<E>[], upTo: number): void {
     for (const card of cards) {
       if (this.cards.length >= upTo) return;
       const ref = refOf(card.item);
@@ -147,11 +169,13 @@ class Hands {
   }
 }
 
-/** Today's set. Empty when there is nothing to show at all. */
-export function todaySet(deal: Deal): FlashCard[] {
-  const { waiting, ahead, fresh } = sortOut(deal);
+/** Today's set, of cards unless told another exercise. Empty when there is nothing to show at all. */
+export function todaySet(deal: Deal): FlashCard[];
+export function todaySet<E extends Exercise>(deal: Deal, exercises: readonly E[]): Picked<E>[];
+export function todaySet(deal: Deal, exercises: readonly Exercise[] = CARDS): Picked[] {
+  const { waiting, ahead, fresh } = sortOut(deal, exercises);
   const { size } = deal;
-  const hand = new Hands();
+  const hand = new Hands<Exercise>();
   const cards = waiting.map((one) => one.card);
   // One place is for the most faded card, or it would wait for ever behind the rest.
   hand.add(cards, size - 1);
@@ -166,14 +190,16 @@ export function todaySet(deal: Deal): FlashCard[] {
 /** A few cards never seen before. */
 export function newSet(deal: Deal): FlashCard[] {
   const hand = new Hands();
-  hand.add(sortOut(deal).fresh.filter((card) => card.exercise.skill === 'meaning'), SMALLEST);
+  hand.add(sortOut(deal, CARDS).fresh.filter((card) => card.exercise.skill === 'meaning'), SMALLEST);
   return hand.cards;
 }
 
 /** A few that keep slipping, the hardest first. */
-export function trickySet(deal: Deal): FlashCard[] {
-  const hand = new Hands();
-  const tricky = sortOut(deal).known.filter(({ state }) => state.lapses > 0 || state.difficulty >= TRICKY);
+export function trickySet(deal: Deal): FlashCard[];
+export function trickySet<E extends Exercise>(deal: Deal, exercises: readonly E[]): Picked<E>[];
+export function trickySet(deal: Deal, exercises: readonly Exercise[] = CARDS): Picked[] {
+  const hand = new Hands<Exercise>();
+  const tricky = sortOut(deal, exercises).known.filter(({ state }) => state.lapses > 0 || state.difficulty >= TRICKY);
   tricky.sort((a, b) => b.state.difficulty - a.state.difficulty);
   hand.add(tricky.map((one) => one.card), SMALLEST);
   return hand.cards;
@@ -187,7 +213,7 @@ export function drawSet({ sources, schedule, language, size, now, utcOffsetMinut
   const offset = utcOffsetMinutes ?? -new Date(now).getTimezoneOffset();
   const written = new Map(schedule.states.filter((state) => state.skill === drawKanji.skill).map((state) => [state.item, state]));
   const studied = new Set(schedule.states.map((state) => state.item));
-  const known: Known[] = [];
+  const known: Known<CardExercise>[] = [];
   const fresh: FlashCard[] = [];
   for (const { deck, pool, introduces } of sources) {
     for (const item of drawKanji.pool(deck, { ...pool, language })) {
@@ -224,12 +250,102 @@ export function chosenSet(exercise: CardExercise, { deck, pool }: Pick<Source, '
   return hand.cards;
 }
 
+/** Every deck there is to look things up in, whatever is being studied for. */
+export type Library = Omit<Deal, 'sources'> & { decks: DeckDetail[] };
+
+/**
+ * Some of these items, named as `refOf` does: least remembered first, those
+ * answered today after the rest. One the exercise cannot ask is asked through
+ * its relative: a kanji through a word listed under it, a word through its kanji.
+ */
+export function itemsSet<E extends Exercise>(
+  wanted: readonly string[],
+  exercises: readonly E[],
+  { decks, schedule, language, size, now, utcOffsetMinutes }: Library,
+): Picked<E>[] {
+  const offset = utcOffsetMinutes ?? -new Date(now).getTimezoneOffset();
+  const states = new Map(schedule.states.map((state) => [stateKey(state.item, state.skill), state]));
+  const seenToday = new Set(
+    schedule.states
+      .filter((state) => localDay(Date.parse(state.last_reviewed_at), offset) === localDay(now, offset))
+      .map((state) => state.item),
+  );
+
+  type Option = { card: Picked<E>; today: boolean; recall: number };
+  /** The least known of an item's questions; the word itself only once its meaning holds (PRINCIPLES.md, 6). */
+  const optionFor = (deckId: string, item: Item): Option => {
+    const ref = refOf(item);
+    const meaning = states.get(stateKey(ref, 'meaning'));
+    const asked = exercises.filter(
+      (one, place) => place === 0 || states.has(stateKey(ref, one.skill)) || (meaning && meaning.stability >= RECALL_AFTER),
+    );
+    const [best] = asked
+      .map((exercise) => {
+        const state = states.get(stateKey(ref, exercise.skill));
+        return { exercise, recall: state ? retrievability(state, daysSince(state, now)) : 0 };
+      })
+      .sort((a, b) => a.recall - b.recall);
+    return { card: { deckId, exercise: best.exercise, item }, today: seenToday.has(ref), recall: best.recall };
+  };
+  const byNeed = (a: Option, b: Option) => Number(a.today) - Number(b.today) || a.recall - b.recall;
+
+  const askable = new Map<string, { deckId: string; item: Item }>();
+  const wordsUnder = new Map<string, Set<string>>();
+  const surfaces = new Map<string, string>();
+  for (const deck of decks) {
+    for (const item of itemsOf(exercises[0], deck, { language })) {
+      // By its row too: it may have been named before it had a KanjiBase id.
+      for (const ref of [refOf(item), `${item.type}:${item.id}`]) if (!askable.has(ref)) askable.set(ref, { deckId: deck.id, item });
+    }
+    for (const entry of deck.entries) {
+      const under = wordsUnder.get(entry.kanji) ?? new Set<string>();
+      wordsUnder.set(entry.kanji, under);
+      for (const word of entry.vocab) {
+        under.add(refOf(wordItem(word)));
+        for (const ref of [refOf(wordItem(word)), `word:${word.id}`]) surfaces.set(ref, word.surface);
+      }
+    }
+  }
+  const relatives = (ref: string): string[] =>
+    ref.startsWith('kanji:')
+      ? [...(wordsUnder.get(ref.slice('kanji:'.length)) ?? [])]
+      : [...(surfaces.get(ref) ?? '')].map((char) => `kanji:${char}`);
+  const optionsOf = (refs: string[]): Option[] =>
+    refs.flatMap((ref) => {
+      const found = askable.get(ref);
+      return found ? [optionFor(found.deckId, found.item)] : [];
+    });
+
+  const options = wanted.flatMap((ref) => {
+    const itself = optionsOf([ref]);
+    return itself.length ? itself : optionsOf(relatives(ref)).sort(byNeed).slice(0, 1);
+  });
+  const hand = new Hands<E>();
+  hand.add(options.sort(byNeed).map((option) => option.card), size);
+  return hand.cards;
+}
+
 /** Whether a set of cards was looked at today. */
 export function doneToday(schedule: Schedule, now: number, utcOffsetMinutes = -new Date(now).getTimezoneOffset()): boolean {
   return (
     schedule.last_cards_at !== null &&
     localDay(Date.parse(schedule.last_cards_at), utcOffsetMinutes) === localDay(now, utcOffsetMinutes)
   );
+}
+
+/** Whether today's set, in the exercises chosen for it, is done: of a graded one, as much as makes a day count. */
+export function reviewDone(
+  exercises: readonly Exercise[],
+  schedule: Schedule,
+  now: number,
+  utcOffsetMinutes = -new Date(now).getTimezoneOffset(),
+): boolean {
+  if (exercises[0].selfGraded) return doneToday(schedule, now, utcOffsetMinutes);
+  const today = localDay(now, utcOffsetMinutes);
+  const answered = schedule.states.filter(
+    (state) => state.skill === exercises[0].skill && localDay(Date.parse(state.last_reviewed_at), utcOffsetMinutes) === today,
+  );
+  return answered.length >= SMALLEST;
 }
 
 /**

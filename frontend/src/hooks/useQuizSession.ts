@@ -8,20 +8,24 @@ import { useGarden } from '../context/GardenContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import type { ExerciseOptions } from '../exercises/base';
-import { DEFAULT_MODE } from '../exercises/registry';
+import { DEFAULT_MODE, getGraded } from '../exercises/registry';
 import { useI18n } from '../i18n';
+import { partsOf, pickSet, type PracticeSet } from '../lib/practiceSet';
+import { DEFAULT_SIZE } from '../lib/today';
 import { cachedDeckList, getOfflineDeck } from '../offline/cache';
 import type { WordChoice } from '../offline/generators';
 import { enqueue, operation } from '../offline/outbox';
 import { payoutRules, settle } from '../offline/payout';
 import { keepPractice } from '../offline/schedule';
 import {
+  buildMixedSession,
   buildOfflineSession,
   finishedOperation,
   gradeOffline,
   isOfflineSession,
   OfflineQuizError,
 } from '../offline/session';
+import { useDeal } from './useDeal';
 import type {
   AnswerResult,
   DeckDetail,
@@ -39,6 +43,10 @@ const isTestMode = (session: QuizSession | null) => session?.mode === 'test';
 export type UseQuizSessionOptions = {
   deckId?: string;
   mode?: string;
+  /** A set the app picks instead of a deck, and for `items` which. */
+  set?: PracticeSet;
+  size?: number;
+  items?: string[];
   questionCount?: number;
   choiceCount?: number;
   /**
@@ -105,6 +113,9 @@ async function resolveDeck(deckId: string | undefined, signal: AbortSignal, onli
 export function useQuizSession({
   deckId,
   mode = DEFAULT_MODE,
+  set,
+  size = DEFAULT_SIZE,
+  items,
   questionCount = 10,
   choiceCount = 4,
   sessionId,
@@ -127,6 +138,12 @@ export function useQuizSession({
   const lessonKey = lessonKeys && lessonKeys.length > 0 ? [...lessonKeys].sort().join('|') : '';
   //-- The same for the tags. A tab cannot appear in a tag (they are trimmed).
   const labelKey = labels && labels.length > 0 ? [...labels].sort().join('\t') : '';
+  const itemKey = JSON.stringify(items ?? []);
+  //-- Read when the session is built: a sync must not pick the set again.
+  const readDeal = useDeal();
+  const read = useRef(readDeal);
+  read.current = readDeal;
+  const dealReady = !set || readDeal !== null;
   const wordKey = JSON.stringify(words ?? {});
   //-- And for the exercise's switches: those that are on.
   const optionKey = Object.keys(options ?? {}).filter((key) => options?.[key]).sort().join('|');
@@ -164,6 +181,7 @@ export function useQuizSession({
   const [resultsShown, setResultsShown] = useState(false);
 
   useEffect(() => {
+    if (!dealReady) return;
     const controller = new AbortController();
 
     setStatus('loading');
@@ -192,19 +210,32 @@ export function useQuizSession({
           return;
         }
 
+        const switches = Object.fromEntries(optionKey.split('|').filter(Boolean).map((key) => [key, true]));
+        // Guests have no wallet: nothing is paid, nothing taken.
+        const pays = isAuthenticated ? payout.current : null;
+        if (set) {
+          const exercise = getGraded(mode);
+          if (!exercise) throw new OfflineQuizError('offline.unknownExercise');
+          const deal = await read.current!(size);
+          if (controller.signal.aborted) return;
+          const picked = pickSet(set, [exercise], deal, JSON.parse(itemKey) as string[]);
+          setSession(buildMixedSession(partsOf(picked, deal.decks), choiceCount, { payout: pays, language: meaningLanguage, options: switches }));
+          setStatus('ready');
+          return;
+        }
+
         const deck = await resolveDeck(deckId, controller.signal, online.current);
         if (controller.signal.aborted) return;
         const built = buildOfflineSession(deck, mode, questionCount, choiceCount, {
           assignmentId: assignmentId ?? null,
           stepId: stepId || null,
-          // Guests have no wallet: nothing is paid, nothing taken.
-          payout: isAuthenticated ? payout.current : null,
+          payout: pays,
           lessonKeys: lessonKey ? lessonKey.split('|') : null,
           maxLevel: maxLevel ?? null,
           labels: labelKey ? labelKey.split('\t') : null,
           ...(JSON.parse(wordKey) as WordChoice),
           language: meaningLanguage,
-          options: Object.fromEntries(optionKey.split('|').filter(Boolean).map((key) => [key, true])),
+          options: switches,
         });
         setSession(built);
         setStatus('ready');
@@ -224,6 +255,10 @@ export function useQuizSession({
   }, [
     deckId,
     mode,
+    set,
+    size,
+    itemKey,
+    dealReady,
     questionCount,
     choiceCount,
     sessionId,

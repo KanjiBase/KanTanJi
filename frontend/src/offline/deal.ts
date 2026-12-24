@@ -1,4 +1,4 @@
-import { sourcesOf, type Deal } from '../lib/today';
+import { sourcesOf, type Deal, type Library } from '../lib/today';
 import type { Classroom, DeckDetail } from '../types';
 import { cachedDeckList, getOfflineDeck } from './cache';
 import { readPreference } from './preferences';
@@ -8,13 +8,13 @@ import { readSchedule } from './schedule';
 export async function readDeal(
   room: Classroom | null,
   { userId, language, size }: { userId: string | null; language: string | null; size: number },
-): Promise<Deal> {
+): Promise<Deal & Library> {
   const [list, schedule, choice] = await Promise.all([
     cachedDeckList(),
     readSchedule(),
     readPreference(`practice:${room?.id ?? 'all'}` as const, userId),
   ]);
-  const decks = await Promise.all((list ?? []).map((deck) => getOfflineDeck(deck.id)));
-  const sources = sourcesOf(room, decks.filter((deck): deck is DeckDetail => deck !== null), choice);
-  return { sources, schedule, language, size, now: Date.now() };
+  const saved = await Promise.all((list ?? []).map((deck) => getOfflineDeck(deck.id)));
+  const decks = saved.filter((deck): deck is DeckDetail => deck !== null);
+  return { sources: sourcesOf(room, decks, choice), decks, schedule, language, size, now: Date.now() };
 }

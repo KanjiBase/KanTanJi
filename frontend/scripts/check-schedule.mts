@@ -9,8 +9,12 @@
 import { readFileSync } from 'node:fs';
 
 import { refOf } from '../src/exercises/items.ts';
+import { CARDS, exercisesFor } from '../src/exercises/registry.ts';
 import { nextHomework } from '../src/lib/homework.ts';
-import { doneToday, drawSet, newSet, sourcesOf, todaySet, trickySet, withOutlines, type Deal } from '../src/lib/today.ts';
+import { doneToday, drawSet, itemsSet, newSet, reviewDone, sourcesOf, todaySet, trickySet, withOutlines, type Deal, type Picked } from '../src/lib/today.ts';
+import { partsOf } from '../src/lib/practiceSet.ts';
+import { buildMixedSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
+import type { GradedExercise } from '../src/exercises/base.ts';
 import { EMPTY_SCHEDULE, withPractice, type Schedule } from '../src/lib/schedule.ts';
 import type { FlashCard } from '../src/offline/cards.ts';
 import { interval, ratingOf, retrievability, review, type Memory, type Rating } from '../src/offline/fsrs.ts';
@@ -78,7 +82,7 @@ const op = (day: number, credits: Record<string, number>, cards = false) => ({
 console.log('the set of today');
 const NOW = Date.parse('2026-06-15T12:00:00Z');
 const DAY = 86_400_000;
-type Word = { surface: string; level?: number };
+type Word = { surface: string; level?: number; reading?: string };
 /** A deck whose every lesson teaches kanji with words; a kanji means itself. */
 function deckOf(id: string, lessons: { kanji: string; words: Word[] }[][]): DeckDetail {
   return {
@@ -88,15 +92,15 @@ function deckOf(id: string, lessons: { kanji: string; words: Word[] }[][]): Deck
     entries: lessons.flatMap((entries, index) =>
       entries.map(({ kanji, words }) => ({
         kanji, kunyomi: [], onyomi: [], meanings: { en: kanji }, lesson: `L${index + 1}`,
-        vocab: words.map(({ surface, level = 0 }) => ({
-          id: surface, deck_id: id, kanji, tango_raw: surface, surface, reading: surface, segments: [],
+        vocab: words.map(({ surface, level = 0, reading = surface }) => ({
+          id: surface, deck_id: id, kanji, tango_raw: surface, surface, reading, segments: [],
           imi: surface, meanings: { en: surface }, library: true, level,
         })),
       })),
     ),
   } as unknown as DeckDetail;
 }
-type Known = { item: string; skill?: 'meaning' | 'recall' | 'writing'; daysAgo: number; stability?: number; difficulty?: number; lapses?: number };
+type Known = { item: string; skill?: 'meaning' | 'reading' | 'recall' | 'writing'; daysAgo: number; stability?: number; difficulty?: number; lapses?: number };
 const scheduleOf = (known: Known[]): Schedule => ({
   last_cards_at: null,
   states: known.map(({ item, skill = 'meaning', daysAgo, stability = 1, difficulty = 5, lapses = 0 }) => ({
@@ -106,8 +110,8 @@ const scheduleOf = (known: Known[]): Schedule => ({
 const deal = (deck: DeckDetail, known: Known[], more: Partial<Deal> = {}): Deal => ({
   sources: [{ deck, introduces: true }], schedule: scheduleOf(known), language: 'en', size: 10, now: NOW, utcOffsetMinutes: 0, ...more,
 });
-const refs = (cards: FlashCard[]) => cards.map((card) => refOf(card.item));
-const list = (cards: FlashCard[]) => refs(cards).join(' ');
+const refs = (cards: Picked[]) => cards.map((card) => refOf(card.item));
+const list = (cards: Picked[]) => refs(cards).join(' ');
 
 const many = Array.from({ length: 600 }, (_, index) => ({ surface: `w${index}` }));
 const big = deckOf('big', [[{ kanji: '山', words: many }]]);
@@ -159,6 +163,56 @@ const big = deckOf('big', [[{ kanji: '山', words: many }]]);
   const at = (iso: string | null) => ({ states: [], last_cards_at: iso });
   check(doneToday(at('2026-06-15T01:00:00Z'), NOW, 0) && !doneToday(at('2026-06-15T01:00:00Z'), NOW, -120), 'done today, by the clock of the learner');
   check(!doneToday(at(null), NOW, 0), 'not done before the first set');
+}
+
+console.log('sets in any exercise');
+{
+  const typed = exercisesFor('tango_to_reading');
+  const course = deckOf('course', [
+    [{ kanji: '一', words: [{ surface: '一' }] }, { kanji: '二', words: [{ surface: '二' }] }],
+    [{ kanji: '人', words: [{ surface: '人' }, { surface: '一人' }] }],
+  ].map((lesson) => lesson.map((entry) => ({ ...entry, words: entry.words.map((word) => ({ ...word, reading: 'ひと' })) }))));
+  check(exercisesFor(null) === CARDS && exercisesFor('newer_than_this_app') === CARDS, 'without a known exercise, cards');
+  const pile = many.slice(0, 500).map(({ surface }, index) => ({ item: `word:${surface}`, daysAgo: 60, stability: 1 + index / 10 }));
+  check(todaySet(deal(big, pile), exercisesFor('tango_to_imi')).length === 10, 'a graded set is as small as one of cards');
+  const known = deal(course, [
+    { item: 'word:二', skill: 'reading', daysAgo: 9 }, { item: 'word:人', daysAgo: 1, stability: 2 }, { item: 'word:一人', daysAgo: 1, stability: 9 },
+  ]);
+  const set = todaySet(known, typed);
+  check(list(set) === 'word:二 word:一人 word:人 word:一', `typed: what waits, what holds, what was met, what is new (${list(set)})`);
+  check(set.every((one) => one.exercise.key === 'tango_to_reading'), 'all in the exercise chosen');
+  known.sources[0].introduces = false;
+  check(!refs(todaySet(known, typed)).includes('word:一'), 'nothing new out of a deck that brings nothing new');
+  const slipping = deal(course, [{ item: 'word:二', skill: 'reading', daysAgo: 2, lapses: 1 }, { item: 'word:一', daysAgo: 2, lapses: 1 }]);
+  check(list(trickySet(slipping, typed)) === 'word:二', 'tricky in this exercise, not in another');
+
+  const answered = (count: number, skill: 'reading' | 'meaning') =>
+    scheduleOf(many.slice(0, count).map(({ surface }) => ({ item: `word:${surface}`, skill, daysAgo: 0.01 })));
+  check(!reviewDone(typed, answered(4, 'reading'), NOW, 0) && reviewDone(typed, answered(5, 'reading'), NOW, 0), 'done after as many as make a day');
+  check(!reviewDone(typed, answered(5, 'meaning'), NOW, 0) && !reviewDone(CARDS, answered(5, 'meaning'), NOW, 0), 'another skill is not it, nor are cards done without cards');
+
+  const library = (states: Known[], size = 10) => ({ decks: [course, { ...course, id: 'copy' }], schedule: scheduleOf(states), language: 'en', size, now: NOW, utcOffsetMinutes: 0 });
+  const some = ['kanji:人', 'word:一', 'word:gone'];
+  check(list(itemsSet(some, CARDS, library([]))) === 'kanji:人 word:一', 'chosen items as cards; one of a deck not here is left out');
+  check(list(itemsSet(['kanji:人'], typed, library([{ item: 'word:人', skill: 'reading', daysAgo: 1 }]))) === 'word:一人', 'a kanji typed is its word least known');
+  check(list(itemsSet(['word:一人'], exercisesFor('draw_kanji'), library([]))) === 'kanji:一', 'a word drawn is one of its kanji');
+  const order = itemsSet(['word:一', 'word:二', 'word:人'], typed, library([
+    { item: 'word:一', skill: 'reading', daysAgo: 0.01 }, { item: 'word:二', skill: 'reading', daysAgo: 5 },
+  ]));
+  check(list(order) === 'word:人 word:二 word:一', 'the least known first, today\'s last');
+  check(itemsSet(['word:一', 'word:二', 'word:人'], typed, library([], 2)).length === 2, 'no more than asked for');
+
+  const other = deckOf('other', [[{ kanji: '山', words: [{ surface: '山' }, { surface: '川' }, { surface: '火' }, { surface: '水' }] }]]);
+  const decks = [big, other];
+  const picked = itemsSet(['word:w3', 'word:山', 'word:w5'], exercisesFor('tango_to_imi'), { ...library([]), decks }) as Picked<GradedExercise>[];
+  const parts = partsOf(picked, decks);
+  const session = buildMixedSession(parts, 4, { language: 'en' });
+  check(parts.length === 2 && new Set(parts.map((part) => part.deck.id)).size === 2, 'a part per deck');
+  check(session.questions.map((one) => one.prompt.surface).sort().join() === 'w3,w5,山', 'exactly what was picked is asked');
+  check(session.questions.every((one) => one.options.length === 4), 'wrong options come from the whole deck');
+  for (const one of session.questions) gradeOffline(session.id, one.id, { optionId: one.options[0].id });
+  const sent = finishedOperation(session.id) as { decks: { word_ids: unknown }[]; answers: { deck_id: string; mode: string }[] };
+  check(sent.decks.length === 2 && sent.decks.every((one) => one.word_ids === null) && sent.answers.every((one) => one.deck_id && one.mode === 'tango_to_imi'), 'sent as whole decks, each answer naming its own');
 }
 
 console.log('kanji to draw');

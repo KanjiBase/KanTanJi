@@ -3,10 +3,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useGarden } from '../context/GardenContext';
 import { useSync } from '../context/SyncContext';
-import { getExercise } from '../exercises/registry';
+import { exercisesFor, getExercise } from '../exercises/registry';
 import { useI18n } from '../i18n';
 import { keepStrokes } from '../api/strokes';
-import { chosenSet, DEFAULT_SIZE, drawSet, newSet, SMALLEST, todaySet, trickySet, withOutlines } from '../lib/today';
+import type { CardExercise } from '../exercises/base';
+import { pickSet } from '../lib/practiceSet';
+import { chosenSet, DEFAULT_SIZE, drawSet, newSet, SMALLEST, todaySet, withOutlines } from '../lib/today';
 import { cardsOperation, type FlashCard, type RatedCard } from '../offline/cards';
 import type { Rating } from '../offline/fsrs';
 import { cardsCompleteDay } from '../offline/garden';
@@ -16,16 +18,25 @@ import { cardsPayout } from '../offline/payout';
 import { keepPractice, readSchedule } from '../offline/schedule';
 import { deckToShow, useDeal } from './useDeal';
 
-/** Which cards to look at: `today` unless said otherwise; `custom` names a deck and an exercise. */
+/**
+ * Which cards to look at: `today` unless said otherwise; `custom` names a deck
+ * and an exercise, `items` what to ask. Without a `mode`, the cards by turns.
+ */
 export type CardSet = {
-  set?: 'today' | 'new' | 'tricky' | 'draw' | 'custom';
+  set?: 'today' | 'new' | 'tricky' | 'draw' | 'custom' | 'items';
   size?: number;
   deckId?: string;
   mode?: string;
+  items?: string[];
   lessonKeys?: string[];
   maxLevel?: number;
   labels?: string[];
   words?: WordChoice;
+};
+
+const cardsFor = (mode: string | undefined): CardExercise[] => {
+  const cards = exercisesFor(mode).filter((one): one is CardExercise => one.selfGraded);
+  return cards.length ? cards : cardsFor(undefined);
 };
 
 /** What a set brought, for the page that ends it. Nothing about how well it went. */
@@ -42,6 +53,7 @@ export function useCardSession({ set = 'today', size = DEFAULT_SIZE, ...custom }
   const { requestSync } = useSync();
   const { rules, streak } = useGarden();
   const chosen = JSON.stringify(custom);
+  const { mode } = custom;
 
   const [cards, setCards] = useState<FlashCard[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -94,7 +106,7 @@ export function useCardSession({ set = 'today', size = DEFAULT_SIZE, ...custom }
     (async () => {
       try {
         const kind = round > 0 ? 'today' : set;
-        const { deckId, mode, lessonKeys, maxLevel, labels, words } = JSON.parse(chosen) as CardSet;
+        const { deckId, mode, items, lessonKeys, maxLevel, labels, words } = JSON.parse(chosen) as CardSet;
         let dealt: FlashCard[];
         const exercise = mode ? getExercise(mode) : undefined;
         if (kind === 'custom' && deckId && exercise?.selfGraded) {
@@ -105,9 +117,8 @@ export function useCardSession({ set = 'today', size = DEFAULT_SIZE, ...custom }
           const deal = await live.current.read!(size);
           dealt =
             kind === 'new' ? newSet(deal)
-            : kind === 'tricky' ? trickySet(deal)
             : kind === 'draw' ? drawSet({ ...deal, size: SMALLEST })
-            : todaySet(deal);
+            : pickSet(kind === 'custom' ? 'today' : kind, cardsFor(round > 0 && set !== 'today' ? undefined : mode), deal, items);
         }
         dealt = withOutlines(dealt, await readSchedule());
         const drawn = dealt.filter((card) => card.exercise.drawn).map((card) => card.item.id);
@@ -135,8 +146,8 @@ export function useCardSession({ set = 'today', size = DEFAULT_SIZE, ...custom }
     closed.current = true;
     const outcome = await file();
     setDone(outcome);
-    if (live.current.read) setHasMore(todaySet(await live.current.read(size)).length > 0);
-  }, [file, size]);
+    if (live.current.read) setHasMore(todaySet(await live.current.read(size), cardsFor(set === 'today' ? mode : undefined)).length > 0);
+  }, [file, size, set, mode]);
 
   const card = done ? null : (cards?.[index] ?? null);
   const rate = useCallback(

@@ -27,6 +27,7 @@ import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
 import { kanjibaseWordUrl } from '../lib/kanjibase';
+import type { PracticeSet } from '../lib/practiceSet';
 import { formatScore } from '../lib/score';
 import { earnsPracticeChest } from '../offline/garden';
 import type { WordChoice } from '../offline/generators';
@@ -42,6 +43,10 @@ function formatMultiplier(multiplier: number): string {
 type Props = {
   deckId?: string;
   mode?: string;
+  /** A set the app picks instead of a deck, and for `items` which. */
+  set?: PracticeSet;
+  size?: number;
+  items?: string[];
   /** Set when the server created the session — a teacher's test. */
   sessionId?: string;
   /** Deck homework: played here, filed with the teacher when it syncs. */
@@ -63,6 +68,9 @@ type Props = {
 export default function QuizScreen({
   deckId,
   mode = DEFAULT_MODE,
+  set,
+  size,
+  items,
   sessionId,
   assignmentId,
   stepId,
@@ -97,6 +105,9 @@ export default function QuizScreen({
   const quiz = useQuizSession({
     deckId,
     mode,
+    set,
+    size,
+    items,
     sessionId,
     assignmentId,
     stepId,

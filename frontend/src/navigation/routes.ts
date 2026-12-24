@@ -4,6 +4,7 @@ import type { ComponentType } from 'react';
 import type { ExerciseOptions } from '../exercises/base';
 import type { TranslationKey } from '../i18n';
 import type { CardSet } from '../hooks/useCardSession';
+import type { PracticeSet } from '../lib/practiceSet';
 import type { UserRole } from '../types';
 import CardCollectionScreen from '../screens/CardCollectionScreen';
 import ClassesScreen from '../screens/ClassesScreen';
@@ -38,6 +39,10 @@ export type RouteParamList = {
     | {
         deckId?: string;
         mode?: string;
+        /** A set the app picks out of any deck, instead of `deckId`; `items` names what is asked. */
+        set?: PracticeSet;
+        size?: number;
+        items?: string[];
         sessionId?: string;
         assignmentId?: string;
         /** The part of the homework. */
