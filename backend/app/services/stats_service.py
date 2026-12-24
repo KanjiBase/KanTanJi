@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, text
@@ -39,6 +39,7 @@ from app.models.deck import Deck
 from app.models.user import User
 from app.repositories.classroom_repository import ClassroomRepository, as_uuid
 from app.schemas.stats import (
+    CardsStat,
     Confusion,
     KanjiStat,
     LessonStat,
@@ -58,6 +59,7 @@ from app.schemas.stats import (
     WrongAnswer,
 )
 from app.services.deck_catalog import DeckCatalog
+from app.services.tag_groups import matches_tags
 from app.services.mistakes import MISTAKE_KINDS, kanji_of
 from app.services.unit_access import UnitAccess
 
@@ -123,6 +125,20 @@ class _Part:
         return self.is_whole or lesson in (self.lesson_keys or ()) or kanji in (self.characters or ())
 
 
+@dataclass(frozen=True)
+class StatsFilters:
+    """Which of the answers in scope to look at; ``None`` is all of them."""
+
+    #: A lesson of the one deck chosen.
+    lesson: str | None = None
+    mode: str | None = None
+    skill: str | None = None
+    #: ``practice``, ``homework`` or ``test``.
+    source: str | None = None
+    #: Tags of the words of the decks in scope (``app.services.tag_groups``).
+    tags: tuple[str, ...] = ()
+
+
 @dataclass
 class _Scope:
     """Whose answers, from when, and about which kanji."""
@@ -132,15 +148,29 @@ class _Scope:
     window_start: datetime | None
     #: Only what these teach; none = everything.
     parts: list[_Part]
+    filters: StatsFilters = field(default_factory=StatsFilters)
+
+    @property
+    def unfiltered(self) -> _Scope:
+        """The same, for what is said about the person: that they practised."""
+        return replace(self, filters=StatsFilters())
 
     @property
     def only(self) -> _Part | None:
         """The one deck in question, whose lessons can be told apart."""
-        return self.parts[0] if len(self.parts) == 1 else None
+        parts = self.taught
+        return parts[0] if len(parts) == 1 else None
+
+    @property
+    def taught(self) -> list[_Part]:
+        if self.filters.lesson is None:
+            return self.parts
+        return [replace(part, lesson_keys=[self.filters.lesson]) for part in self.parts]
 
     def params(self, *, windowed: bool = True) -> dict:
         start = self.window_start if windowed else None
-        entries = [(part, entry) for part in self.parts for entry in part.deck.entries]
+        parts, filters = self.taught, self.filters
+        entries = [(part, entry) for part in parts for entry in part.deck.entries]
         return {
             "uids": [user for user, _ in self.users],
             "sinces": [max(since, start) if start else since for _, since in self.users],
@@ -148,7 +178,7 @@ class _Scope:
             "deck_kanji": sorted(
                 {entry.kanji for part, entry in entries if entry.kanji and part.covers(entry.lesson, entry.kanji)}
             ),
-            "whole_decks": [part.deck.db_id for part in self.parts if part.is_whole],
+            "whole_decks": [part.deck.db_id for part in parts if part.is_whole],
             # Words without kanji: of some lessons, only the word tells them apart.
             "deck_items": sorted(
                 {
@@ -157,6 +187,18 @@ class _Scope:
                     if entry.kana and not part.is_whole
                     for word in entry.vocab
                     if part.covers(entry.lesson_of(word))
+                }
+            ),
+            "mode": filters.mode,
+            "skill": filters.skill,
+            "source": filters.source,
+            "tag_filter": bool(filters.tags),
+            "tag_items": sorted(
+                {
+                    str(ref_of(word))
+                    for _, entry in entries
+                    for word in entry.vocab
+                    if filters.tags and matches_tags(word.labels, filters.tags)
                 }
             ),
         }
@@ -172,10 +214,14 @@ WITH scope AS (
 every AS (
     SELECT e.* FROM answer_events e
     JOIN scope ON e.user_id = scope.uid AND e.answered_at >= scope.since
-    WHERE NOT CAST(:deck_filter AS boolean)
-       OR e.kanji && CAST(:deck_kanji AS text[])
-       OR e.deck_id = ANY(CAST(:whole_decks AS uuid[]))
-       OR e.item = ANY(CAST(:deck_items AS text[]))
+    WHERE (NOT CAST(:deck_filter AS boolean)
+           OR e.kanji && CAST(:deck_kanji AS text[])
+           OR e.deck_id = ANY(CAST(:whole_decks AS uuid[]))
+           OR e.item = ANY(CAST(:deck_items AS text[])))
+      AND (CAST(:mode AS text) IS NULL OR e.mode = :mode)
+      AND (CAST(:skill AS text) IS NULL OR e.skill = :skill)
+      AND (CAST(:source AS text) IS NULL OR e.source = :source)
+      AND (NOT CAST(:tag_filter AS boolean) OR e.item = ANY(CAST(:tag_items AS text[])))
 ),
 ev AS (SELECT * FROM every WHERE NOT self_graded)
 """
@@ -200,20 +246,26 @@ class StatsService:
 
     # -- entry points ----------------------------------------------------------
     async def for_me(
-        self, user: User, *, days: int | None, deck_id: str | None, classroom_id: str | None = None
+        self,
+        user: User,
+        *,
+        days: int | None,
+        deck_id: str | None,
+        classroom_id: str | None = None,
+        filters: StatsFilters = StatsFilters(),
     ) -> StatsReport:
         """Everything, or only one deck's, or only what one of your classes studies."""
         subject = Subject(kind="me", id=user.id, name=user.display_name)
         me = [(uuid.UUID(user.id), _EPOCH)]
         if classroom_id is None:
-            scope = _Scope(me, _window(days), await self._parts(deck_id, user))
+            scope = _Scope(me, _window(days), await self._parts(deck_id, user), filters)
             return await self._report(subject, scope, days, single=True)
         classroom = await self._joined(classroom_id, user)
         parts = [
             _Part(await self._deck(study.deck_id, user), study.lesson_keys, study.characters)
             for study in classroom.studies
         ]
-        report = await self._report(subject, _Scope(me, _window(days), parts), days, single=True)
+        report = await self._report(subject, _Scope(me, _window(days), parts, filters), days, single=True)
         report.scope = report.scope.model_copy(
             update={
                 "classroom_id": classroom.id, "studies": classroom.studies,
@@ -223,14 +275,21 @@ class StatsService:
         return report
 
     async def for_student(
-        self, teacher: User, classroom_id: str, student_id: str, *, days: int | None, deck_id: str | None
+        self,
+        teacher: User,
+        classroom_id: str,
+        student_id: str,
+        *,
+        days: int | None,
+        deck_id: str | None,
+        filters: StatsFilters = StatsFilters(),
     ) -> StatsReport:
         classroom = await self._owned(classroom_id, teacher)
         member = next((m for m in classroom.members if str(m.student_id) == student_id), None)
         if member is None:
             raise StatsError("That student is not in this class.")
         parts = await self._parts(deck_id, teacher)
-        scope = _Scope([(member.student_id, _aware(member.joined_at))], _window(days), parts)
+        scope = _Scope([(member.student_id, _aware(member.joined_at))], _window(days), parts, filters)
         subject = Subject(
             kind="student",
             id=str(member.student_id),
@@ -240,13 +299,19 @@ class StatsService:
         return await self._report(subject, scope, days, single=True)
 
     async def for_classroom(
-        self, teacher: User, classroom_id: str, *, days: int | None, deck_id: str | None
+        self,
+        teacher: User,
+        classroom_id: str,
+        *,
+        days: int | None,
+        deck_id: str | None,
+        filters: StatsFilters = StatsFilters(),
     ) -> StatsReport:
         classroom = await self._owned(classroom_id, teacher)
         parts = await self._parts(deck_id, teacher)
         members = sorted(classroom.members, key=lambda m: m.student.display_name.lower())
         scope = _Scope(
-            [(m.student_id, _aware(m.joined_at)) for m in members], _window(days), parts
+            [(m.student_id, _aware(m.joined_at)) for m in members], _window(days), parts, filters
         )
         subject = Subject(
             kind="classroom",
@@ -400,6 +465,7 @@ class StatsService:
             ),
             thresholds=THRESHOLDS,
             totals=totals,
+            cards=await self._cards(params, split=subject.kind == "me"),
             bucket=bucket,
             series=await self._series(params, bucket, scope.window_start),
             modes=await self._modes(params),
@@ -445,11 +511,26 @@ class StatsService:
             kanji=kanji.n,
         )
 
+    async def _cards(self, params: dict, *, split: bool) -> CardsStat:
+        """The flash cards looked at. How they were marked is told to the learner
+        alone: with a teacher watching, "not yet" would not be free to say."""
+        [row] = await self._rows(
+            """
+            SELECT count(*) AS n, count(*) FILTER (WHERE credit <= 0) AS again,
+                   count(*) FILTER (WHERE credit > 0 AND credit < 1) AS hard,
+                   count(*) FILTER (WHERE credit >= 1) AS good
+            FROM every WHERE self_graded
+            """,
+            params,
+        )
+        ratings = {"again": row.again, "hard": row.hard, "good": row.good} if split else {}
+        return CardsStat(seen=row.n, **ratings)
+
     async def _streak(self, scope: _Scope) -> int:
         """Days in a row with at least one answer, up to today or yesterday."""
         rows = await self._rows(
             "SELECT DISTINCT (answered_at AT TIME ZONE 'UTC')::date AS day FROM every ORDER BY day DESC LIMIT 400",
-            scope.params(windowed=False),
+            scope.unfiltered.params(windowed=False),
         )
         days = [row.day for row in rows]
         today = datetime.now(timezone.utc).date()
@@ -567,7 +648,7 @@ class StatsService:
         rows = await self._rows(
             f"""
             SELECT coalesce(kb_entity_id, word) AS key, max(word) AS word, max(reading) AS reading,
-                   max(meaning) AS meaning, count(*) AS n, avg(credit) AS accuracy
+                   max(meaning) AS meaning, max(item) AS item, count(*) AS n, avg(credit) AS accuracy
             FROM ev WHERE {_WORDS_ONLY}
             GROUP BY 1 ORDER BY n DESC, accuracy LIMIT {MAX_WORDS}
             """,
@@ -581,6 +662,15 @@ class StatsService:
             """,
             params,
         )
+        kinds: dict[str, dict[str, int]] = defaultdict(dict)
+        for row in await self._rows(
+            f"""
+            SELECT coalesce(kb_entity_id, word) AS key, m, count(*) AS n
+            FROM ev, unnest(ev.mistakes) AS m WHERE {_WORDS_ONLY} GROUP BY 1, 2
+            """,
+            params,
+        ):
+            kinds[row.key][row.m] = row.n
         typical: dict[str, tuple[str, int]] = {}
         for row in wrong_rows:
             typical.setdefault(row.key, (row.given, row.n))
@@ -591,6 +681,7 @@ class StatsService:
             words.append(
                 WordStat(
                     key=row.key,
+                    item=row.item,
                     word=row.word,
                     reading=row.reading,
                     meaning=row.meaning,
@@ -600,6 +691,7 @@ class StatsService:
                     status=_status(row.n, accuracy),
                     typical_wrong=given,
                     typical_wrong_count=count,
+                    mistakes=_ordered(kinds.get(row.key, {})),
                 )
             )
         words.sort(key=lambda w: (w.accuracy, -w.answers))
@@ -653,10 +745,10 @@ class StatsService:
     async def _confusions(self, params: dict) -> list[Confusion]:
         rows = await self._rows(
             f"""
-            SELECT word, confused_with, mistakes[1] AS kind, count(*) AS n,
+            SELECT word, confused_with, mistakes[1] AS kind, max(item) AS item, count(*) AS n,
                    count(DISTINCT user_id) AS people
             FROM ev WHERE confused_with IS NOT NULL
-            GROUP BY 1, 2, 3 HAVING count(*) >= {MIN_REPEATS}
+            GROUP BY word, confused_with, mistakes[1] HAVING count(*) >= {MIN_REPEATS}
             ORDER BY n DESC, people DESC, word LIMIT {MAX_CONFUSIONS}
             """,
             params,
@@ -664,6 +756,7 @@ class StatsService:
         return [
             Confusion(
                 word=row.word,
+                item=row.item,
                 confused_with=row.confused_with,
                 kind=row.kind or "other_choice",
                 count=row.n,
@@ -685,7 +778,6 @@ class StatsService:
                    avg(credit) FILTER (WHERE NOT self_graded AND answered_at >= :window) AS accuracy,
                    count(DISTINCT date_trunc('day', answered_at AT TIME ZONE 'UTC'))
                        FILTER (WHERE answered_at >= :window) AS days,
-                   max(answered_at) AS last_at,
                    avg(credit) FILTER (WHERE NOT self_graded AND answered_at >= :recent) AS recent,
                    count(*) FILTER (WHERE NOT self_graded AND answered_at >= :recent) AS recent_n,
                    avg(credit) FILTER (WHERE NOT self_graded AND answered_at >= :previous AND answered_at < :recent) AS before,
@@ -712,13 +804,21 @@ class StatsService:
             """,
             scope.params(),
         )
+        # Not having done one kind of exercise is not having stopped.
+        last_by_user = {
+            row.user_id: row.last_at
+            for row in await self._rows(
+                "SELECT user_id, max(answered_at) AS last_at FROM every GROUP BY user_id",
+                scope.unfiltered.params(windowed=False),
+            )
+        }
         by_user = {row.user_id: row for row in rows}
         weak_by_user = {row.user_id: row.n for row in weak}
         students = []
         for member in members:
             row = by_user.get(member.student_id)
             flags: list[str] = []
-            last_at = row.last_at if row else None
+            last_at = last_by_user.get(member.student_id)
             if last_at is None or now - last_at >= timedelta(days=INACTIVE_DAYS):
                 flags.append("inactive")
             accuracy = _float(row.accuracy) if row else None

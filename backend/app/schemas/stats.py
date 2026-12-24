@@ -83,6 +83,16 @@ class Totals(BaseModel):
     streak: int | None = None
 
 
+class CardsStat(BaseModel):
+    """Flash cards, which count in no accuracy: the learner marks them."""
+
+    seen: int = 0
+    #: How they were marked; only in a learner's own report.
+    again: int | None = None
+    hard: int | None = None
+    good: int | None = None
+
+
 class SeriesPoint(BaseModel):
     start: date
     answers: int = 0
@@ -117,6 +127,8 @@ class KanjiStat(BaseModel):
 class WordStat(BaseModel):
     #: The KanjiBase id, or the word itself for a word from a file.
     key: str
+    #: What was asked, as an answer names it (``app.exercises.items``).
+    item: str | None = None
     word: str
     reading: str
     meaning: str
@@ -127,6 +139,8 @@ class WordStat(BaseModel):
     #: The most common wrong answer, and how often it was given.
     typical_wrong: str | None = None
     typical_wrong_count: int = 0
+    #: Mistake kinds made on it, with counts.
+    mistakes: dict[str, int] = {}
 
 
 class MistakeExample(BaseModel):
@@ -146,6 +160,8 @@ class MistakeStat(BaseModel):
 
 class Confusion(BaseModel):
     word: str
+    #: The word's item; none for a test's question.
+    item: str | None = None
     confused_with: str
     count: int
     #: Why the two are confusable: ``shared_kanji``, ``same_reading`` or
@@ -190,6 +206,7 @@ class StatsReport(BaseModel):
     scope: StatsScope
     thresholds: Thresholds
     totals: Totals
+    cards: CardsStat = CardsStat()
     #: ``day`` or ``week``.
     bucket: Literal["day", "week"]
     series: list[SeriesPoint]
