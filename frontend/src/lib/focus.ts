@@ -1,5 +1,5 @@
 import type { Classroom, ClassStudy, DeckMeta, Lesson } from '../types';
-import type { DeckChoice, FocusChoice, PracticeChoice } from './preferences';
+import type { ClassDecksChoice, DeckChoice, FocusChoice, PracticeChoice } from './preferences';
 
 /**
  * What studying for a class means: which class, its decks, and the lessons
@@ -19,10 +19,19 @@ export function classStudies(room: Classroom): ClassStudy[] {
   return [...(room.current ?? []), ...room.studies];
 }
 
-/** The class's decks among those the learner has: where it is now, what else it studies, then what else is shared with it. */
-export function classDecks<D extends DeckMeta>(decks: D[], room: Classroom): D[] {
+/**
+ * The class's decks among those the learner has: where it is now, what else it
+ * studies, what else is shared with it, then the learner's own listed under it.
+ */
+export function classDecks<D extends DeckMeta>(decks: D[], room: Classroom, own: ClassDecksChoice | null = null): D[] {
   const ids = [...new Set([...classStudies(room).map((study) => study.deck_id), ...room.deck_ids])];
-  return ids.flatMap((id) => decks.find((deck) => deck.id === id) ?? []);
+  return [...ids.flatMap((id) => decks.find((deck) => deck.id === id) ?? []), ...ownDecksUnder(decks, room, own)];
+}
+
+/** The learner's own decks they list under a class, without those the class has anyway. */
+export function ownDecksUnder<D extends DeckMeta>(decks: D[], room: Classroom, own: ClassDecksChoice | null): D[] {
+  const theirs = new Set([...classStudies(room).map((study) => study.deck_id), ...room.deck_ids]);
+  return decks.filter((deck) => deck.is_owner && own?.deck_ids.includes(deck.id) && !theirs.has(deck.id));
 }
 
 /** What to start from in a deck: the lessons the class is at, or else all it has opened of it. */

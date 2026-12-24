@@ -7,6 +7,7 @@ import { fetchClassroomStats, fetchMyStats, fetchStudentStats, savedMyStats } fr
 import { useNetwork } from '../../context/NetworkContext';
 import { useSync } from '../../context/SyncContext';
 import { useI18n } from '../../i18n';
+import { usePreference } from '../../hooks/usePreference';
 import { classDecks } from '../../lib/focus';
 import { titleOf } from '../../lib/languages';
 import { isNarrowed, type ReportFilter } from '../../lib/statsFilter';
@@ -74,7 +75,8 @@ export default function Report({ classroomId, studentId, focused = null, filter,
       });
     return () => controller.abort();
   }, []);
-  const offered = useMemo(() => (focused ? classDecks(decks ?? [], focused) : (decks ?? [])), [decks, focused]);
+  const [own] = usePreference(focused ? (`classDecks:${focused.id}` as const) : null);
+  const offered = useMemo(() => (focused ? classDecks(decks ?? [], focused, own) : (decks ?? [])), [decks, focused, own]);
   // A remembered deck may be gone since: then it filters nothing. Undefined
   // while there is one and the list has yet to say.
   const deckId =

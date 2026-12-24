@@ -1618,4 +1618,10 @@ export const cs: Dictionary = {
   'linkWord.yours': 'Vaše: {word}',
   'linkWord.link': 'Propojit',
   'linkWord.saveFirst': 'Nejdřív uložte změny, pak slovo propojte.',
+
+  'ownDecks.title': 'Moje balíčky tady',
+  'ownDecks.hint': 'Vaše vlastní balíčky, zařazené k této třídě jen pro vás: učitel ani spolužáci je nevidí a do osnovy nepatří. Nabízejí se ve vlastním procvičování i v Mém pokroku a co z nich umíte, vrací se v dnešních kartičkách.',
+  'ownDecks.add': 'Přidat svůj balíček',
+  'ownDecks.choose': 'Vyberte balíček',
+  'ownDecks.remove': 'Odebrat {title} od této třídy',
 };

@@ -1621,6 +1621,12 @@ export const en = {
   'linkWord.yours': 'Yours: {word}',
   'linkWord.link': 'Link',
   'linkWord.saveFirst': 'Save your changes first, then link the word.',
+
+  'ownDecks.title': 'My decks here',
+  'ownDecks.hint': 'Your own decks, listed with this class for you alone: the teacher and classmates do not see them, and they are no part of the curriculum. They are offered in custom practice and My progress, and what you know in them comes back in today\'s cards.',
+  'ownDecks.add': 'Add a deck of yours',
+  'ownDecks.choose': 'Choose a deck',
+  'ownDecks.remove': 'Take {title} off this class',
 } as const;
 
 export type TranslationKey = keyof typeof en;

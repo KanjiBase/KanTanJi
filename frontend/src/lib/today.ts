@@ -7,9 +7,9 @@ import { RETENTION, retrievability } from '../offline/fsrs';
 import { sample, type PoolOptions } from '../offline/generators';
 import { localDay } from '../offline/garden';
 import type { Classroom, DeckDetail, VocabItem } from '../types';
-import { classDecks, startingDeck } from './focus';
+import { classDecks, ownDecksUnder, startingDeck } from './focus';
 import { wordLesson } from './lessons';
-import type { PracticeChoice } from './preferences';
+import type { ClassDecksChoice, PracticeChoice } from './preferences';
 import { daysSince, stateKey, type ItemState, type Schedule } from './schedule';
 
 /**
@@ -355,13 +355,20 @@ export function reviewDone(
 
 /**
  * Where cards come from. In a class, what it has opened so far, beginning with
- * where it is now. Otherwise what is known out of any deck, and new cards out
+ * where it is now; the learner's own decks under it bring back what is known in
+ * them, but no new cards, as they are not what it studies. Otherwise what is known out of any deck, and new cards out
  * of the one practised last, beginning with the lessons picked in it.
  *
  * `decks` in the order they are listed.
  */
-export function sourcesOf(room: Classroom | null, decks: DeckDetail[], choice: PracticeChoice | null): Source[] {
+export function sourcesOf(
+  room: Classroom | null,
+  decks: DeckDetail[],
+  choice: PracticeChoice | null,
+  own: ClassDecksChoice | null = null,
+): Source[] {
   if (room) {
+    const mine = ownDecksUnder(decks, room, own).map((deck): Source => ({ deck, introduces: false }));
     const now = (room.current ?? []).filter((study) => study.available);
     const open = [...now, ...room.studies.filter((study) => study.available)].flatMap((study): Source[] => {
       const deck = decks.find((one) => one.id === study.deck_id);
@@ -373,8 +380,8 @@ export function sourcesOf(room: Classroom | null, decks: DeckDetail[], choice: P
       ];
       return (parts.length ? parts : [undefined]).map((pool) => ({ deck, pool, introduces: true, startWith }));
     });
-    if (open.length) return open;
-    return classDecks(decks, room).map((deck) => ({ deck, introduces: true }));
+    if (open.length) return [...open, ...mine];
+    return [...classDecks(decks, room).map((deck) => ({ deck, introduces: true })), ...mine];
   }
   const last = startingDeck(decks, choice);
   return decks.map((deck) => ({

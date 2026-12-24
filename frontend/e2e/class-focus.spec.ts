@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { World, enter, expectIn, expectLessons, handedIn, openAs, signIn, studying, tab } from './world';
+import { World, enter, expectIn, expectLessons, handedIn, openAs, openCustom, signIn, studying, tab } from './world';
 
 test('practise starts on the lessons the class covers, on every device', async ({ page, request, browser }) => {
   const world = new World(request);
@@ -300,4 +300,28 @@ test('a teacher runs their own class and is a student in a colleague’s', async
   await page.getByRole('button', { name: 'Set for these classes' }).click();
   await expect(page.getByRole('checkbox', { name: /^Mine/ })).toBeVisible();
   await expect(page.getByRole('checkbox', { name: /^Theirs/ })).toBeHidden();
+});
+
+test('a student lists an own deck under a class, for themselves alone', async ({ page, request }) => {
+  const world = new World(request);
+  const [teacher, student] = [await world.account('teacher'), await world.account('student')];
+  const deck = await world.deck(teacher);
+  const room = await world.room(teacher, 'The class', [student]);
+  await world.studies(teacher, room, deck.id, deck.keys);
+  await world.deck(student, 'My own words');
+  await openAs(page, student, '#/classes');
+  await enter(page, 'The class');
+
+  await page.getByText('Choose a deck', { exact: true }).click();
+  const kept = handedIn(page);
+  await page.getByRole('radio', { name: 'My own words', exact: true }).click();
+  await kept;
+  await expect(page.getByRole('button', { name: 'Take My own words off this class' })).toBeVisible();
+
+  // Offered where the class's decks are.
+  await page.goto('/#/decks');
+  await openCustom(page);
+  await expect(page.getByText('My own words', { exact: true }).first()).toBeVisible();
+  // The class itself has only what its teacher gave it.
+  expect((await world.classroom(teacher, room)).deck_ids).not.toContain((await world.decks(student)).find((one) => one.is_owner)?.id);
 });

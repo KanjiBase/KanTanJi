@@ -2,9 +2,12 @@
 
 One entry per key, each with the moment it was changed on a device: the newest
 change wins. ``focus`` is the class being studied for; ``today`` how big a set of
-flash cards is; ``words`` the deck words are added to; ``bundles`` the exercise each set on the Practise page is asked in;
-``practice:<scope>`` and ``progress:<scope>`` are what the Practise and My progress pages last had
-chosen, for one class (its id) or for ``all`` of the learner's study.
+flash cards is; ``words`` the deck words are added to; ``bundles`` the exercise
+each set on the Practise page is asked in; ``practice:<scope>`` and
+``progress:<scope>`` are what the Practise and My progress pages last had
+chosen, for one class (its id) or for ``all`` of the learner's study;
+``classDecks:<class>`` the learner's own decks they list under a class. Nobody
+else is told of those: they are no part of what the class studies.
 """
 
 from __future__ import annotations
@@ -84,10 +87,16 @@ class WordsChoice(BaseModel):
     kb_choice: KanjiBaseChoice | None = None
 
 
+class ClassDecksChoice(BaseModel):
+    deck_ids: list[DeckId] = Field(max_length=50)
+
+
 _GLOBAL: dict[str, type[BaseModel]] = {
     "focus": FocusChoice, "today": TodayChoice, "bundles": BundlesChoice, "words": WordsChoice,
 }
-_PER_SCOPE: dict[str, type[BaseModel]] = {"practice": PracticeChoice, "progress": ProgressChoice}
+_PER_SCOPE: dict[str, type[BaseModel]] = {
+    "practice": PracticeChoice, "progress": ProgressChoice, "classDecks": ClassDecksChoice,
+}
 
 
 def check_preference(key: str, value: dict[str, Any]) -> dict[str, Any]:

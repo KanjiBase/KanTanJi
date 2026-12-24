@@ -97,6 +97,13 @@ console.log('--- its decks ---');
 const studying = room('c', { studies: [study('two'), study('one', ['5']), study('gone')], deck_ids: ['shared', 'one'] });
 const decks = ['one', 'two', 'three', 'shared'].map(deck);
 same(classDecks(decks, studying).map((d) => d.id), ['two', 'one', 'shared'], 'studied in order, then shared, each once');
+{
+  const mine = [...decks, { ...deck('mine'), is_owner: true }, { ...deck('other'), is_owner: true }, { ...deck('theirs'), is_owner: false }];
+  const under = (...deck_ids: string[]) => classDecks(mine, studying, { deck_ids }).map((d) => d.id);
+  same(under('mine'), ['two', 'one', 'shared', 'mine'], 'then an own one listed under it');
+  same(under('theirs', 'gone'), ['two', 'one', 'shared'], 'but none of somebody else, or gone');
+  same(under('one'), ['two', 'one', 'shared'], 'nor one the class has anyway');
+}
 const offered = classDecks(decks, studying);
 same(startingDeck(offered, null)?.id, 'two', 'opens on the first one studied');
 same(startingDeck(offered, { deck_id: 'shared' })?.id, 'shared', 'or on the one picked last');

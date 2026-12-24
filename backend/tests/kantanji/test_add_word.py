@@ -197,3 +197,18 @@ async def test_the_deck_used_last_is_remembered(api, register):
     await _add(api, auth, choice)
     stored = (await api.get("/preferences", headers=auth)).json()["preferences"]
     assert [(one["key"], one["value"]) for one in stored] == [("words", value)]
+
+
+async def test_own_decks_listed_under_a_class_are_the_students_alone(api, classroom, own_deck):
+    student, teacher = classroom["student"], classroom["teacher"]
+    deck = await own_deck(student)
+    key, value = f"classDecks:{classroom['id']}", {"deck_ids": [deck]}
+    await _add(api, student, {
+        "op_id": str(uuid.uuid4()), "kind": "preference.set", "key": key, "value": value,
+        "changed_at": "2026-12-01T10:00:00Z",
+    })
+    stored = (await api.get("/preferences", headers=student)).json()["preferences"]
+    assert [(one["key"], one["value"]) for one in stored] == [(key, value)]
+    seen = await api.get(f"/classrooms/{classroom['id']}", headers=teacher)
+    assert seen.status_code == 200 and deck not in seen.text
+    assert (await api.get(f"/decks/{deck}", headers=teacher)).status_code == 404

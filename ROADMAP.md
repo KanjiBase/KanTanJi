@@ -30,7 +30,8 @@ Each item is one line:
 
 - [ ] **New exercises** — add more exercise types that make sense `effort:M` `area:frontend,content` `status:idea`
   - We could replicate for exaple Anki features with selected things that users like - scheduling, cusotmizeability.
-- [ ] **Android/iOS integration** — add words via system text selection (select → share / "Add to Kantanji") `effort:L` `area:mobile,backend` `status:idea`
+- [x] **Android/iOS integration** — add words via system text selection (select → share / "Add to Kantanji") `effort:L` `area:mobile,backend` `status:review`
+  - iOS (share sheet) is written but not built or tried yet: it needs a Mac or EAS and an Apple developer account.
   - Also see Anki features above.
 - [ ] **Non-AI design?** — consider hand-made redesign, drop the "AI look" `effort:M` `area:design` `status:idea`
 

@@ -14,6 +14,7 @@ import { useTheme } from '../../theme';
 import type { ClassUnit, Classroom, Curriculum } from '../../types';
 import Banner from '../Banner';
 import Following from './Following';
+import OwnDecks from './OwnDecks';
 import Planning from './Planning';
 
 type Props = {
@@ -116,6 +117,7 @@ export default function CurriculumTab({ room, teacher, onChanged }: Props) {
       ) : (
         <Following room={room} units={units} lessons={lessons} expansion={expansion} />
       )}
+      {teacher ? null : <OwnDecks room={room} />}
     </>
   );
 }

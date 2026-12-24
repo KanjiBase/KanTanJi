@@ -166,6 +166,10 @@ the back arrow beside its name or *Exit class*.
   that unit's lessons or kanji (see *A class's curriculum*). Your own pick of lessons is kept until the class
   moves on.
 - **My progress** counts every unit opened so far: all its decks, and only those lessons and kanji.
+- **Your own decks can be listed under a class** (*My decks here* on its page), for you alone: neither
+  the teacher nor classmates are told, and they are no part of the curriculum. They then come last in
+  custom practice and My progress, and what you know in them comes back in today's cards. New cards
+  still come only from what the class studies.
 - **Choices are kept for each class and for all your study**, and follow the account to its other
   devices with the next sync; the newest change wins. A guest's stay on the device. The rules are in
   `src/lib/focus.ts`, the storage in `src/offline/preferences.ts`.

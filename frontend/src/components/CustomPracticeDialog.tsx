@@ -211,7 +211,8 @@ function Practice({ room, saved, onChoice }: PracticeProps) {
     return () => controller.abort();
   }, [t, version, isRestoring, userId]);
 
-  const offered = useMemo(() => (decks && room ? classDecks(decks, room) : decks), [decks, room]);
+  const [own] = usePreference(room ? (`classDecks:${room.id}` as const) : null);
+  const offered = useMemo(() => (decks && room ? classDecks(decks, room, own) : decks), [decks, room, own]);
 
   // Offline, only decks saved to the device can be practised, so the pre-selected
   // deck may not be a usable one.

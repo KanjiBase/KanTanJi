@@ -144,6 +144,10 @@ export class World {
     return (await this.call<{ decks: { id: string; title: string; is_owner: boolean; vocab_count: number }[] }>('GET', '/decks', account)).decks;
   }
 
+  async classroom(account: Account, room: Room): Promise<{ deck_ids: string[] }> {
+    return this.call('GET', `/classrooms/${room.id}`, account);
+  }
+
   async favourites(student: Account): Promise<{ item: string; starred: boolean }[]> {
     return (await this.call<{ favourites: { item: string; starred: boolean }[] }>('GET', '/favourites', student)).favourites;
   }
