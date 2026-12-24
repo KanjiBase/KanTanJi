@@ -10,6 +10,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import KanjiBaseLink from '../components/KanjiBaseLink';
 import ProgressBar from '../components/ProgressBar';
 import { releaseNote } from '../components/TestCards';
+import StarButton from '../components/StarButton';
 import TestReview from '../components/TestReview';
 import Screen from '../components/Screen';
 import { chestName } from '../api/garden';
@@ -368,6 +369,11 @@ export default function QuizScreen({
 
   const { question, result, isTest } = quiz;
   const answered = result !== null;
+  const askedName =
+    question.prompt.surface ||
+    result?.answer_word?.surface ||
+    question.options.find((option) => option.id === result?.correct_option_id)?.text ||
+    '';
   const exercise = isTest ? undefined : getGraded(question.mode ?? quiz.session!.mode);
   const view = exercise ? viewOf(exercise.key) : undefined;
   const Question = view?.Question ?? TestQuestion;
@@ -537,7 +543,7 @@ export default function QuizScreen({
           {/* Only a session played on the device has it: never a teacher's test. */}
           {result.about ? <AboutWordCard about={result.about} /> : null}
 
-          {result.bamboo_awarded !== 0 || result.kb_entity_id ? (
+          {result.bamboo_awarded !== 0 || result.item ? (
             <View style={styles.afterAnswer}>
               {result.bamboo_awarded !== 0 ? (
                 <View style={styles.rewardInline}>
@@ -550,18 +556,15 @@ export default function QuizScreen({
                 </View>
               ) : null}
               {/* A word from KanjiBase: its record there, to look at or correct. */}
-              {result.kb_entity_id ? (
+              {result.item || result.kb_entity_id ? (
                 <View style={styles.afterAnswerSide}>
-                  <KanjiBaseLink
-                    url={kanjibaseWordUrl(result.kb_entity_id)}
-                    label={t('kanjibase.open', {
-                      name:
-                        question.prompt.surface ||
-                        result.answer_word?.surface ||
-                        question.options.find((option) => option.id === result.correct_option_id)?.text ||
-                        '',
-                    })}
-                  />
+                  {result.item ? <StarButton item={result.item} name={askedName} /> : null}
+                  {result.kb_entity_id ? (
+                    <KanjiBaseLink
+                      url={kanjibaseWordUrl(result.kb_entity_id)}
+                      label={t('kanjibase.open', { name: askedName })}
+                    />
+                  ) : null}
                 </View>
               ) : null}
             </View>
@@ -672,7 +675,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
-  //-- The bamboo in the middle, the KanjiBase pencil at the right edge.
+  //-- The bamboo in the middle, the star and the KanjiBase pencil at the right edge.
   afterAnswer: {
     minHeight: 30,
     justifyContent: 'center',
@@ -682,6 +685,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 0,
     top: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
   },
   multiplier: { fontSize: 15, fontWeight: '800' },
   comboPill: {

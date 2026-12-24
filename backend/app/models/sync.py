@@ -14,8 +14,9 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.exercises import items
 from app.models.classroom import SubmissionSummary
 from app.models.garden import Ground, StreakOutcome
 from app.models.preference import check_preference
@@ -192,6 +193,23 @@ class PreferenceSet(_Operation):
         return self
 
 
+# -- favourites ---------------------------------------------------------------
+class FavouriteSet(_Operation):
+    """The learner starred a word or kanji, or took the star off."""
+
+    kind: Literal["favourite.set"]
+    #: As an answer names it (``app.exercises.items``).
+    item: str = Field(max_length=100)
+    starred: bool
+    #: When, by the device's clock: the newest change of each item wins.
+    changed_at: datetime
+
+    @field_validator("item")
+    @classmethod
+    def names_an_item(cls, value: str) -> str:
+        return str(items.ItemRef.parse(value))
+
+
 # -- classes --------------------------------------------------------------------
 class StepMarked(_Operation):
     """The student is done with a step that is only looked at, or not after all."""
@@ -204,7 +222,7 @@ class StepMarked(_Operation):
 SyncOperation = Annotated[
     Union[
         PracticeFinished, GardenPlace, GardenUpdate, GardenRemove, GardenGround, GardenClear, PreferenceSet,
-        StepMarked,
+        FavouriteSet, StepMarked,
     ],
     Field(discriminator="kind"),
 ]

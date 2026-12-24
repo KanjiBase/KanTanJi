@@ -12,7 +12,8 @@ import { localStore } from './db';
 import { focusedClass } from '../lib/focus';
 import { drawSet } from '../lib/today';
 import { readDeal } from './deal';
-import { acknowledge, isWork, pending, type OutboxOp } from './outbox';
+import { pullFavourites } from './favourites';
+import { acknowledge, changesData, pending, type OutboxOp } from './outbox';
 import { pullPreferences, readPreference } from './preferences';
 import { keepPractice } from './schedule';
 import * as storage from './storage';
@@ -33,7 +34,7 @@ import { syncTurns, type SyncRequest } from './syncTurns';
  * the kinds of chest and the card collection (also with `If-None-Match`), the
  * classes and their curricula, what the learner knows by now (the schedule) and
  * how the kanji to draw next are written, the homework and test lists, what the
- * account chose on its other devices, and *My progress* for every period, for all study and for the class
+ * account chose and starred on its other devices, and *My progress* for every period, for all study and for the class
  * being studied for. Decks that left the list are deleted, with the progress
  * views saved for them.
  *
@@ -51,7 +52,7 @@ export type SyncNotice = { opId: string; kind: string; reason: string };
 
 export type SyncReport = {
   pushed: number;
-  /** Whether anything but preferences was among them. */
+  /** Whether anything but preferences and favourites was among them. */
   pushedWork: boolean;
   rejected: SyncNotice[];
   pulled: boolean;
@@ -128,7 +129,7 @@ async function push(report: SyncReport): Promise<void> {
     const applied = new Set(response.results.filter((result) => result.status === 'applied').map((result) => result.op_id));
     await keepPractice(settled.filter((op) => applied.has(op.op_id)), store);
     await acknowledge(settled);
-    report.pushedWork ||= settled.some(isWork);
+    report.pushedWork ||= settled.some(changesData);
     report.pushed += answered.size;
 
     // Nothing acknowledged would loop forever on the same batch.
@@ -151,7 +152,7 @@ async function pull(userId: string | null): Promise<void> {
 
   if (!userId) return;
   // Which class's progress to save depends on both.
-  const [classrooms] = await Promise.all([listClassrooms(), pullPreferences(userId)]);
+  const [classrooms] = await Promise.all([listClassrooms(), pullPreferences(userId), pullFavourites(userId)]);
   const focused = focusedClass(classrooms, await readPreference('focus', userId));
   await Promise.all([
     fetchGarden(),

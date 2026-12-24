@@ -18,6 +18,7 @@ import { newPart, partDraft, partInput } from '../src/lib/workParts.ts';
 import { getKind } from '../src/steps/registry.ts';
 import { copyToSave, dateIssues, datesOf, type CopyPlan } from '../src/lib/copyClass.ts';
 import { inputWhen, isDay } from '../src/lib/when.ts';
+import { readFavourites, starredItems, storeFavourite, takeFavourites } from '../src/offline/favouriteStore.ts';
 import { readStored, store, takePulled } from '../src/offline/preferenceStore.ts';
 import { syncTurns, type SyncRequest } from '../src/offline/syncTurns.ts';
 import { memoryStore } from '../src/offline/store/memory.ts';
@@ -41,6 +42,26 @@ const study = (deck_id: string, lesson_keys: string[] | null = null) => ({
   deck_id, title: deck_id, lesson_keys, available: true,
 });
 const deck = (id: string) => ({ id, title: id }) as DeckMeta;
+
+console.log('--- favourites ---');
+{
+  const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 8, minute)).toISOString();
+  const star = (item: string, minute: number, starred = true) => ({ item, starred, changed_at: at(minute) });
+  const local = memoryStore('u');
+  await storeFavourite(local, star('kanji:学', 1), 'one');
+  await storeFavourite(local, star('word:x', 2), 'two');
+  same(starredItems(await readFavourites(local)), ['word:x', 'kanji:学'], 'the latest first');
+  await storeFavourite(local, star('kanji:学', 3, false), 'three');
+  same((await local.listOutbox()).map((op) => op.op_id), ['two', 'three'], 'only the last change of an item is handed in');
+  await takeFavourites(local, [star('kanji:学', 0), star('word:y', 0), star('word:z', 0, false)]);
+  same(starredItems(await readFavourites(local)), ['word:x', 'word:y'], 'what waits here beats the server, which is right about the rest');
+  await local.removeOutbox(['two', 'three']);
+  await takeFavourites(local, [star('word:y', 0)]);
+  same(starredItems(await readFavourites(local)), ['word:y'], 'one the server refused goes');
+  const guest = memoryStore('guest');
+  await storeFavourite(guest, star('kanji:学', 1), null);
+  same([starredItems(await readFavourites(guest)), await guest.listOutbox()], [['kanji:学'], []], 'a guest\'s stay on the device');
+}
 
 console.log('--- which class ---');
 const [a, b, old] = [room('a'), room('b'), room('old', { archived: true })];

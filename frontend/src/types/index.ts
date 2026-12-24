@@ -392,6 +392,8 @@ export type AnswerResult = {
   readings?: { reading: string; meaning: string }[] | null;
   /** Device practice only: the word's notes and examples. Never part of a question. */
   about?: AboutWord | null;
+  /** Device practice only: what was asked (`exercises/items.ts`), to star it. */
+  item?: string;
   /**
    * The KanjiBase word asked about, revealed once answered, for a link to it
    * there. Set by practice on the device; missing for a word not from

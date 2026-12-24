@@ -1182,6 +1182,24 @@ class UserPreference(Base):
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class FavouriteItem(Base):
+    """A word or kanji a learner starred (``app.exercises.items``).
+
+    No foreign key: it names the item in any deck, and outlives them. One whose
+    star was taken off stays, so an older change arriving late cannot bring it back.
+    """
+
+    __tablename__ = "favourite_items"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    item: Mapped[str] = mapped_column(String(100), primary_key=True)
+    starred: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    #: When a device changed it; the newest change wins.
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 # --------------------------------------------------------------------------
 # Statistics
 # --------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { refOf } from '../exercises/items';
 import { kanjiMeaning } from '../exercises/cards';
 import { useI18n } from '../i18n';
 import { kanjibaseKanjiUrl, kanjibaseWordUrl } from '../lib/kanjibase';
@@ -13,6 +14,7 @@ import Card from './Card';
 import DrawingPad from './DrawingPad';
 import KanjiBaseLink from './KanjiBaseLink';
 import Ruby from './Ruby';
+import StarButton from './StarButton';
 
 type Props = { card: FlashCard; revealed: boolean; /** What is drawn is whole. */ onDrawn(): void };
 
@@ -40,9 +42,11 @@ export default function FlashCardView({ card: { item, exercise, outline }, revea
     <>
       <Card>
         <View style={styles.face}>
-          {revealed && url ? (
+          {/* Only once turned over: its name would give the answer away. */}
+          {revealed ? (
             <View style={styles.link}>
-              <KanjiBaseLink url={url} label={t('kanjibase.open', { word: surface })} />
+              <StarButton item={refOf(item)} name={surface} />
+              {url ? <KanjiBaseLink url={url} label={t('kanjibase.open', { word: surface })} /> : null}
             </View>
           ) : null}
           <Text style={[styles.ask, muted]}>{t(ask)}</Text>
@@ -93,7 +97,7 @@ export default function FlashCardView({ card: { item, exercise, outline }, revea
 
 const styles = StyleSheet.create({
   face: { alignItems: 'center', gap: spacing.lg, minHeight: 280, paddingTop: spacing.lg },
-  link: { position: 'absolute', top: 0, right: 0, zIndex: 2 },
+  link: { position: 'absolute', top: 0, right: 0, zIndex: 2, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   ask: { fontSize: 14, textAlign: 'center' },
   blank: { fontSize: 52, lineHeight: 84 },
   hint: { fontSize: 13 },

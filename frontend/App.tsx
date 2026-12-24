@@ -6,6 +6,7 @@ import AppHeader from './src/components/AppHeader';
 import AppSidebar from './src/components/AppSidebar';
 import OfflineBanner from './src/components/OfflineBanner';
 import { AuthProvider } from './src/context/AuthContext';
+import { FavouritesProvider } from './src/context/FavouritesContext';
 import { FocusProvider } from './src/context/FocusContext';
 import { GardenProvider } from './src/context/GardenContext';
 import { NetworkProvider, useNetwork } from './src/context/NetworkContext';
@@ -71,9 +72,11 @@ export default function App() {
             <SyncProvider>
               <GardenProvider>
                 <FocusProvider>
-                  <NavigationProvider>
-                    <AppShell />
-                  </NavigationProvider>
+                  <FavouritesProvider>
+                    <NavigationProvider>
+                      <AppShell />
+                    </NavigationProvider>
+                  </FavouritesProvider>
                 </FocusProvider>
               </GardenProvider>
             </SyncProvider>

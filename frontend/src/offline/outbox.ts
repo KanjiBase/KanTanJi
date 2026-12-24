@@ -1,4 +1,5 @@
 import { localStore, onStoreChange } from './db';
+import { FAVOURITE_OP } from './favouriteStore';
 import { PREFERENCE_OP } from './preferenceStore';
 import type { OutboxOp } from './store/types';
 
@@ -20,7 +21,7 @@ export type { OutboxOp };
  * offline.
  */
 
-/** `quiet`: only preferences changed, which no copy of server data depends on. */
+/** `quiet`: only preferences or favourites changed, which no copy of server data depends on. */
 export type QueueChange = { quiet: boolean };
 
 const listeners = new Set<(change: QueueChange) => void>();
@@ -35,6 +36,11 @@ export function queueChanged(change: QueueChange): void {
  */
 export function isWork(op: OutboxOp): boolean {
   return op.kind !== PREFERENCE_OP;
+}
+
+/** Whether copies of server data have to be read again once it is handed in: a star changes none. */
+export function changesData(op: OutboxOp): boolean {
+  return isWork(op) && op.kind !== FAVOURITE_OP;
 }
 
 // A different account's queue is a different queue.
@@ -71,7 +77,7 @@ export function operation(kind: string, fields: Record<string, unknown>): Outbox
 export async function enqueue(kind: string, fields: Record<string, unknown>): Promise<OutboxOp> {
   const op = operation(kind, fields);
   await (await localStore()).addOutbox(op);
-  queueChanged({ quiet: !isWork(op) });
+  queueChanged({ quiet: !changesData(op) });
   return op;
 }
 
@@ -86,5 +92,5 @@ export async function pending(): Promise<OutboxOp[]> {
 export async function acknowledge(ops: OutboxOp[]): Promise<void> {
   if (ops.length === 0) return;
   await (await localStore()).removeOutbox(ops.map((op) => op.op_id));
-  queueChanged({ quiet: !ops.some(isWork) });
+  queueChanged({ quiet: !ops.some(changesData) });
 }

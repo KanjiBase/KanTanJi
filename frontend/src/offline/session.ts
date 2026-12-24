@@ -296,6 +296,7 @@ export function gradeOffline(
     diff,
     answer_word: key.word ?? null,
     readings,
+    item,
     kb_entity_id: state.kanjibase.get(questionId) ?? null,
     about: state.about.get(questionId) ?? null,
     progress: progressOf(state),

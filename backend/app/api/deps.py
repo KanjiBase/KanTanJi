@@ -23,6 +23,7 @@ from app.repositories.classroom_repository import ClassroomRepository
 from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.deck_repository import DeckRepository
 from app.repositories.garden_repository import GardenRepository
+from app.repositories.favourite_repository import FavouriteRepository
 from app.repositories.preference_repository import PreferenceRepository
 from app.repositories.quiz_session_repository import QuizSessionRepository
 from app.repositories.schedule_repository import ScheduleRepository
@@ -40,6 +41,7 @@ from app.services.practice_cards import PracticeCards
 from app.services.chest_service import ChestService
 from app.services.garden_service import GardenService
 from app.services.homework_results import HomeworkResults
+from app.services.favourite_service import FavouriteService
 from app.services.preference_service import PreferenceService
 from app.services.quiz_service import QuizService
 from app.services.schedule_service import ScheduleService
@@ -285,12 +287,20 @@ def get_preference_service(session: SessionDep) -> PreferenceService:
 PreferenceServiceDep = Annotated[PreferenceService, Depends(get_preference_service)]
 
 
+def get_favourite_service(session: SessionDep) -> FavouriteService:
+    return FavouriteService(FavouriteRepository(session))
+
+
+FavouriteServiceDep = Annotated[FavouriteService, Depends(get_favourite_service)]
+
+
 def get_sync_service(
     session: SessionDep,
     catalog: DeckCatalogDep,
     garden: GardenServiceDep,
     assessments: AssessmentServiceDep,
     preferences: PreferenceServiceDep,
+    favourites: FavouriteServiceDep,
     settings: SettingsDep,
     stats: StatsRecorderDep,
     classrooms: ClassroomRepositoryDep,
@@ -301,7 +311,7 @@ def get_sync_service(
 ) -> SyncService:
     # Replays offline work through the same services the live endpoints use.
     return SyncService(
-        session, SyncRepository(session), catalog, garden, assessments, preferences, settings,
+        session, SyncRepository(session), catalog, garden, assessments, preferences, favourites, settings,
         StepMarks(classrooms, curricula, work, results, access), stats,
     )
 

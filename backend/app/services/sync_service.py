@@ -40,6 +40,7 @@ from app.exercises.items import Item, ItemRef, names, ref_of
 from app.exercises.registry import get_exercise
 from app.models.deck import Deck
 from app.models.sync import (
+    FavouriteSet,
     GardenClear,
     GardenGround,
     GardenPlace,
@@ -57,6 +58,7 @@ from app.repositories.sync_repository import SyncRepository
 from app.steps.exercise import ExerciseSettings
 from app.services.assessment_service import AssessmentError, AssessmentService
 from app.services.deck_catalog import DeckCatalog
+from app.services.favourite_service import FavouriteError, FavouriteService
 from app.services.garden_service import GardenError, GardenService
 from app.services.preference_service import PreferenceError, PreferenceService
 from app.services.practice_payout import session_payout
@@ -87,6 +89,7 @@ class SyncService:
         garden: GardenService,
         assessments: AssessmentService,
         preferences: PreferenceService,
+        favourites: FavouriteService,
         settings: Settings,
         marks: StepMarks,
         stats: StatsRecorder | None = None,
@@ -98,6 +101,7 @@ class SyncService:
         self._garden = garden
         self._assessments = assessments
         self._preferences = preferences
+        self._favourites = favourites
         self._settings = settings
         self._marks = marks
 
@@ -129,7 +133,7 @@ class SyncService:
             # One savepoint per operation: a rejection undoes only itself.
             async with self._session.begin_nested():
                 result = await self._dispatch(user, operation)
-        except (Rejected, GardenError, AssessmentError, PreferenceError, StepMarkError) as exc:
+        except (Rejected, GardenError, AssessmentError, PreferenceError, FavouriteError, StepMarkError) as exc:
             result = OperationResult(
                 op_id=str(operation.op_id),
                 kind=operation.kind,
@@ -180,6 +184,10 @@ class SyncService:
         elif isinstance(operation, PreferenceSet):
             await self._preferences.set(
                 user, operation.key, operation.value, changed_at=_as_utc(operation.changed_at)
+            )
+        elif isinstance(operation, FavouriteSet):
+            await self._favourites.set(
+                user, operation.item, operation.starred, changed_at=_as_utc(operation.changed_at)
             )
         elif isinstance(operation, StepMarked):
             now = datetime.now(timezone.utc)
