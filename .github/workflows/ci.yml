@@ -106,6 +106,7 @@ jobs:
       - run: npm run check:grading
       - run: npm run check:exercises
       - run: npm run check:focus
+      - run: npm run check:words
       - run: npm run check:schedule
       - run: npm run check:strokes
 

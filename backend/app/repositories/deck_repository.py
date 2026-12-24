@@ -21,8 +21,9 @@ from app.db import models
 from app.db.models import DeckKind
 from app.models.deck import Deck, DeckMeta, Example, KanjiEntry, Lesson, RubySegment, VocabItem
 from app.repositories.kanji_rows import ensure_kanji_rows
-from app.services.deck_io import ParsedDeck, ParsedLesson
+from app.services.deck_io import ParsedDeck, ParsedLesson, ParsedVocab
 from app.services.furigana import parse_tango
+from app.services.kana import is_kanji
 
 logger = logging.getLogger(__name__)
 
@@ -685,8 +686,78 @@ class DeckRepository:
             )
         )
 
+    async def create_personal(self, deck_id: uuid.UUID, title: str, owner_id: uuid.UUID) -> models.Deck:
+        deck = models.Deck(id=deck_id, slug=None, title=title, kind=DeckKind.personal, owner_id=owner_id)
+        self._session.add(deck)
+        await self._session.flush()
+        return deck
+
+    async def has_word(self, deck: models.Deck, surface: str, reading: str) -> bool:
+        stmt = (
+            select(models.VocabItem.id)
+            .join(models.DeckKanji, models.VocabItem.deck_kanji_id == models.DeckKanji.id)
+            .where(
+                models.DeckKanji.deck_id == deck.id,
+                models.VocabItem.surface == surface,
+                models.VocabItem.reading == reading,
+            )
+            .limit(1)
+        )
+        return await self._session.scalar(stmt) is not None
+
+    async def append_word(self, deck: models.Deck, word: ParsedVocab, *, word_id: uuid.UUID) -> None:
+        """Add a word at the end of the section of one of its kanji.
+
+        The first of them the deck already has a section for, else its first
+        kanji in a new section; without any, the kana section.
+        """
+        characters = list(dict.fromkeys(char for char in word.surface if is_kanji(char)))
+        sections = {
+            character: section
+            for section, character in await self._session.execute(
+                select(models.DeckKanji, models.Kanji.character)
+                .outerjoin(models.Kanji, models.Kanji.id == models.DeckKanji.kanji_id)
+                .where(models.DeckKanji.deck_id == deck.id)
+            )
+        }
+        home = next((char for char in characters if char in sections), next(iter(characters), None))
+        section = sections.get(home)
+        if section is None:
+            section = models.DeckKanji(
+                deck_id=deck.id,
+                kanji_id=None if home is None else (await self.ensure_kanji([home]))[home],
+                position=max((one.position for one in sections.values()), default=-1) + 1,
+                vocab=[],
+            )
+            self._session.add(section)
+            await self._session.flush()
+        last = await self._session.scalar(
+            select(func.max(models.VocabItem.position)).where(models.VocabItem.deck_kanji_id == section.id)
+        )
+        self._session.add(
+            models.VocabItem(
+                id=word_id,
+                deck_kanji_id=section.id,
+                position=0 if last is None else last + 1,
+                tango_raw=word.tango_raw,
+                surface=word.surface,
+                reading=word.reading,
+                imi=word.imi,
+                segments=word.segments,
+                kb_entity_id=word.kb_entity_id,
+                meanings=dict(word.meanings),
+                labels=list(word.labels),
+            )
+        )
+        await self._session.flush()
+
     async def update_deck_content(
-        self, deck: models.Deck, parsed: ParsedDeck, *, primary_language: str = "cs"
+        self,
+        deck: models.Deck,
+        parsed: ParsedDeck,
+        *,
+        primary_language: str = "cs",
+        removable: set[str] | None = None,
     ) -> dict[str, int]:
         """Bring a personal deck in line with an edited document, in place.
 
@@ -698,7 +769,8 @@ class DeckRepository:
         (and drop out of custom decks by cascade).
 
         The rules for the deck's own readings and meaning are those of
-        ``write_deck_content``. Lessons are matched by key like words by id
+        ``write_deck_content``. With ``removable``, only those words (by id) are
+        deleted for being left out. Lessons are matched by key like words by id
         (``_write_lessons``). A word's meanings per language are the document's.
         """
         sections = {
@@ -807,6 +879,11 @@ class DeckRepository:
                 )
                 counts["updated"] += int(before != after)
 
+        if removable is not None:
+            for row in words.values():
+                if row.id not in kept_words and str(row.id) not in removable:
+                    kept_words.add(row.id)
+                    kept_sections.add(row.deck_kanji_id)
         gone_words = [word_id for word_id in words if word_id not in kept_words]
         if gone_words:
             await self._session.execute(delete(models.VocabItem).where(models.VocabItem.id.in_(gone_words)))

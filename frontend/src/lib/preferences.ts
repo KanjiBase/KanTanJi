@@ -50,10 +50,13 @@ export type BundleName = 'review' | 'tricky' | 'favourites' | 'problems';
 /** The exercise last chosen for each set. */
 export type BundlesChoice = Partial<Record<BundleName, BundleChoice | null>>;
 
+/** Adding words: the deck used last, and whose text was taken where KanjiBase had the word. */
+export type WordsChoice = { deck_id?: string | null; kb_choice?: 'replace' | 'keep' | null };
+
 /** For one class, or for all of the learner's study. */
 export type Scope = 'all' | (string & {});
 
-export type PreferenceKey = 'focus' | 'today' | 'bundles' | `practice:${Scope}` | `progress:${Scope}`;
+export type PreferenceKey = 'focus' | 'today' | 'bundles' | 'words' | `practice:${Scope}` | `progress:${Scope}`;
 
 export type PreferenceValue<K extends PreferenceKey> = K extends 'focus'
   ? FocusChoice
@@ -61,6 +64,8 @@ export type PreferenceValue<K extends PreferenceKey> = K extends 'focus'
     ? TodayChoice
     : K extends 'bundles'
       ? BundlesChoice
+      : K extends 'words'
+        ? WordsChoice
       : K extends `practice:${string}`
         ? PracticeChoice
         : ProgressChoice;

@@ -6,6 +6,7 @@ import type { TranslationKey } from '../i18n';
 import type { CardSet } from '../hooks/useCardSession';
 import type { PracticeSet } from '../lib/practiceSet';
 import type { UserRole } from '../types';
+import AddWordScreen from '../screens/AddWordScreen';
 import CardCollectionScreen from '../screens/CardCollectionScreen';
 import ClassesScreen from '../screens/ClassesScreen';
 import DeckBuilderScreen from '../screens/DeckBuilderScreen';
@@ -70,6 +71,8 @@ export type RouteParamList = {
   /** The deck editor: one of your imported decks; without `deckId`, it asks which. */
   deckEditor: { deckId?: string } | undefined;
   import: undefined;
+  /** Add a word met somewhere else to a deck of your own. */
+  addWord: undefined;
   garden: undefined;
   /** The card collection: every kanji card, which you have, combining them. */
   cards: undefined;
@@ -135,6 +138,8 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
   builder: { component: DeckBuilderScreen, requiresAuth: true, requiresOnline: true },
   deckEditor: { component: DeckEditorScreen, requiresAuth: true, requiresOnline: true },
   import: { component: DeckImportScreen, requiresAuth: true, requiresOnline: true },
+  // Queued like practice; without a connection it knows only the downloaded decks.
+  addWord: { component: AddWordScreen, requiresAuth: true },
   classes: { component: ClassesScreen, requiresAuth: true },
   garden: { component: GardenScreen, requiresAuth: true },
   // Rolled and combined on the server.
@@ -210,6 +215,7 @@ const MENU_GROUPS: MenuGroup[] = [
   {
     titleKey: 'nav.groupCreate',
     items: [
+      { route: 'addWord', labelKey: 'nav.addWord' },
       // One entry for your decks: the list of them, editing, and New deck,
       // which opens the page that puts a deck together from others.
       { route: 'deckEditor', labelKey: 'nav.deckEditor' },

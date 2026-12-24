@@ -140,6 +140,10 @@ export class World {
     return this.call('GET', '/schedule', student);
   }
 
+  async decks(account: Account): Promise<{ id: string; title: string; is_owner: boolean; vocab_count: number }[]> {
+    return (await this.call<{ decks: { id: string; title: string; is_owner: boolean; vocab_count: number }[] }>('GET', '/decks', account)).decks;
+  }
+
   async favourites(student: Account): Promise<{ item: string; starred: boolean }[]> {
     return (await this.call<{ favourites: { item: string; starred: boolean }[] }>('GET', '/favourites', student)).favourites;
   }

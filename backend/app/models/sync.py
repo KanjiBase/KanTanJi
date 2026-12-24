@@ -21,6 +21,7 @@ from app.models.classroom import SubmissionSummary
 from app.models.garden import Ground, StreakOutcome
 from app.models.preference import check_preference
 from app.models.selection import WordSelection
+from app.models.word import KanjiBaseChoice
 from app.services.fsrs import Rating
 
 #: How many operations one request may carry. The device sends in batches.
@@ -210,6 +211,26 @@ class FavouriteSet(_Operation):
         return str(items.ItemRef.parse(value))
 
 
+# -- words ------------------------------------------------------------------------
+class WordAdd(_Operation):
+    """The learner added a word to a deck of their own."""
+
+    kind: Literal["word.add"]
+    #: The new word's id, made by the device.
+    word_id: uuid.UUID
+    deck_id: uuid.UUID
+    #: The deck is made with this title if there is none with that id yet. Every word
+    #: queued for a new deck says so, as any of them may be the first to arrive.
+    new_deck_title: str | None = Field(default=None, max_length=128)
+    #: With furigana markup: ``食<た>べる``.
+    tango: str = Field(max_length=300)
+    meaning: str = Field(max_length=500)
+    language: str = Field(pattern=r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$")
+    #: The KanjiBase word it is, and whose text the deck gets.
+    kb_entity_id: str | None = Field(default=None, max_length=36)
+    kb_choice: KanjiBaseChoice = "replace"
+
+
 # -- classes --------------------------------------------------------------------
 class StepMarked(_Operation):
     """The student is done with a step that is only looked at, or not after all."""
@@ -222,7 +243,7 @@ class StepMarked(_Operation):
 SyncOperation = Annotated[
     Union[
         PracticeFinished, GardenPlace, GardenUpdate, GardenRemove, GardenGround, GardenClear, PreferenceSet,
-        FavouriteSet, StepMarked,
+        FavouriteSet, WordAdd, StepMarked,
     ],
     Field(discriminator="kind"),
 ]

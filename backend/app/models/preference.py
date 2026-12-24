@@ -2,7 +2,7 @@
 
 One entry per key, each with the moment it was changed on a device: the newest
 change wins. ``focus`` is the class being studied for; ``today`` how big a set of
-flash cards is; ``bundles`` the exercise each set on the Practise page is asked in;
+flash cards is; ``words`` the deck words are added to; ``bundles`` the exercise each set on the Practise page is asked in;
 ``practice:<scope>`` and ``progress:<scope>`` are what the Practise and My progress pages last had
 chosen, for one class (its id) or for ``all`` of the learner's study.
 """
@@ -14,6 +14,8 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
+
+from app.models.word import KanjiBaseChoice
 
 DeckId = Annotated[str, Field(max_length=128)]
 _LessonKeys = Annotated[list[Annotated[str, Field(max_length=64)]], Field(max_length=200)]
@@ -75,7 +77,16 @@ class BundlesChoice(BaseModel):
     problems: BundleChoice | None = None
 
 
-_GLOBAL: dict[str, type[BaseModel]] = {"focus": FocusChoice, "today": TodayChoice, "bundles": BundlesChoice}
+class WordsChoice(BaseModel):
+    """Adding words: the deck used last, and whose text was taken where KanjiBase had the word."""
+
+    deck_id: DeckId | None = None
+    kb_choice: KanjiBaseChoice | None = None
+
+
+_GLOBAL: dict[str, type[BaseModel]] = {
+    "focus": FocusChoice, "today": TodayChoice, "bundles": BundlesChoice, "words": WordsChoice,
+}
 _PER_SCOPE: dict[str, type[BaseModel]] = {"practice": PracticeChoice, "progress": ProgressChoice}
 
 

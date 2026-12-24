@@ -52,18 +52,20 @@ from app.models.sync import (
     PreferenceSet,
     StepMarked,
     SyncOperation,
+    WordAdd,
 )
 from app.models.user import User
 from app.repositories.sync_repository import SyncRepository
 from app.steps.exercise import ExerciseSettings
 from app.services.assessment_service import AssessmentError, AssessmentService
-from app.services.deck_catalog import DeckCatalog
+from app.services.deck_catalog import DeckCatalog, DeckCatalogError
 from app.services.favourite_service import FavouriteError, FavouriteService
 from app.services.garden_service import GardenError, GardenService
 from app.services.preference_service import PreferenceError, PreferenceService
 from app.services.practice_payout import session_payout
 from app.services.stats_recorder import GradedAnswer, StatsRecorder
 from app.services.step_marks import StepMarkError, StepMarks
+from app.services.word_service import WordError, WordService
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +92,7 @@ class SyncService:
         assessments: AssessmentService,
         preferences: PreferenceService,
         favourites: FavouriteService,
+        words: WordService,
         settings: Settings,
         marks: StepMarks,
         stats: StatsRecorder | None = None,
@@ -102,6 +105,7 @@ class SyncService:
         self._assessments = assessments
         self._preferences = preferences
         self._favourites = favourites
+        self._words = words
         self._settings = settings
         self._marks = marks
 
@@ -133,7 +137,10 @@ class SyncService:
             # One savepoint per operation: a rejection undoes only itself.
             async with self._session.begin_nested():
                 result = await self._dispatch(user, operation)
-        except (Rejected, GardenError, AssessmentError, PreferenceError, FavouriteError, StepMarkError) as exc:
+        except (
+            Rejected, GardenError, AssessmentError, PreferenceError, FavouriteError, StepMarkError,
+            DeckCatalogError, WordError,
+        ) as exc:
             result = OperationResult(
                 op_id=str(operation.op_id),
                 kind=operation.kind,
@@ -189,6 +196,8 @@ class SyncService:
             await self._favourites.set(
                 user, operation.item, operation.starred, changed_at=_as_utc(operation.changed_at)
             )
+        elif isinstance(operation, WordAdd):
+            await self._words.add(user, operation)
         elif isinstance(operation, StepMarked):
             now = datetime.now(timezone.utc)
             at = min(_as_utc(operation.created_at or now), now)

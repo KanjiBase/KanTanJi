@@ -54,14 +54,15 @@ class KanjiBaseClient:
     #: Whether it serves the latest merge rather than the latest release.
     follows_latest = False
 
-    def __init__(self, base_url: str, client: httpx.AsyncClient | None = None) -> None:
+    def __init__(self, base_url: str, client: httpx.AsyncClient | None = None, *, timeout: float = 30.0) -> None:
         self._base = base_url.rstrip("/")
         self._client = client
         self._owns_client = client is None
+        self._timeout = timeout
 
     async def __aenter__(self) -> KanjiBaseClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0))
+            self._client = httpx.AsyncClient(timeout=httpx.Timeout(self._timeout, connect=5.0))
         return self
 
     async def __aexit__(self, *_exc: object) -> None:
@@ -89,6 +90,19 @@ class KanjiBaseClient:
         headers = {"If-None-Match": f'W/"kb-{revision_id}"'} if revision_id is not None else {}
         response = await self._get(f"/catalog/collections/{collection_id}/app.json", headers)
         return None if response.status_code == 304 else response.json()
+
+    async def search_words(self, query: str, *, limit: int) -> list[dict[str, Any]]:
+        params = {"type": "vocab", "q": query, "limit": limit}
+        return (await self._get("/entities", params=params)).json()["items"]
+
+    async def word(self, entity_id: str) -> dict[str, Any] | None:
+        """The word with this id, or ``None`` when KanjiBase has no such word."""
+        items = (await self._get("/entities", params={"ids": entity_id})).json()["items"]
+        return next((item for item in items if item["type"] == "vocab"), None)
+
+    async def readings(self, surface: str) -> list[dict[str, Any]]:
+        """How KanjiBase's dictionary reads a written form, with its furigana."""
+        return (await self._get("/reference/word", params={"surface": surface})).json()["readings"]
 
 
 @dataclass

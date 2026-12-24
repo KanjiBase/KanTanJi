@@ -342,6 +342,9 @@ class SaveDeckContentRequest(BaseModel):
     #: The deck's lessons in order. Entries refer to them by key; a lesson
     #: left out is deleted, and its kanji and words are then in none.
     lessons: list[LessonInput] = Field(default=[], max_length=200)
+    #: The ids of the words the editor opened with. Only those can be deleted by
+    #: being left out; one added meanwhile, from a phone say, stays.
+    opened_words: list[str] | None = None
 
 
 class SaveDeckContentResponse(BaseModel):

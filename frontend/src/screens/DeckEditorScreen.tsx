@@ -306,6 +306,7 @@ function Editor({ deckId }: { deckId: string }) {
         entries: draftsToDocument(value.drafts, opened.language),
         kanjibase: draftsToChoices(value.drafts, [...opened.matches, ...value.found]),
         lessons: lessonsToInput(value.lessons),
+        openedWords: opened.document.flatMap((entry) => entry.vocab.flatMap((word) => word.id ?? [])),
       });
       setNotice(
         t('deckEditor.saved', {

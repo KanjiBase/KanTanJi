@@ -593,8 +593,25 @@ The editor of an imported deck has:
   as they do a course's.
 
 **Saving updates the deck in place.** Every word keeps its id, so custom decks built on the deck,
-homework set on it and practice still waiting to sync keep working. Courses are edited in
-KanjiBase; decks you built from others, on the picking page.
+homework set on it and practice still waiting to sync keep working. Only words the editor was
+opened with can be deleted by it, so one added meanwhile, from a phone say, stays. Courses are
+edited in KanjiBase; decks you built from others, on the picking page.
+
+### Adding a word
+
+**Add a word** (in the menu, `#/addWord`) puts a word met somewhere else into a deck of your own.
+Type it, or **Paste** what you copied; of a longer text, the page lists the words to choose from.
+- **The deck** is the one used last, on any of your devices. The first time you choose one, or name
+  a new one. Only decks that hold words themselves are offered: imported ones and those made here.
+  Courses, decks of a class and decks built from others are not.
+- **KanjiBase** is searched as you type, all of it and not only what a course teaches. Where it has
+  the word, you take its text or keep your own reading and meaning; either way the two are linked,
+  and your last answer is the next default (at first, KanjiBase's text). If it has no such word, you
+  can search it by hand for one to link, or add yours as it is.
+- The word goes under the first of its kanji the deck has, else under a new one; a word without
+  kanji joins those. A word the deck has already is not added twice.
+- **Offline** it is queued like practice. Only the downloaded courses are searched then, and the word
+  can be practised after the next sync.
 
 ### Importing a deck file
 
@@ -648,6 +665,7 @@ student needs and syncs it.
 | Works offline | Needs a connection |
 | --- | --- |
 | Every deck in your list — downloaded automatically, no "save" button | Tests and custom questions (the answer key never leaves the server) |
+| Adding a word to a deck of your own; it is in the deck after the sync | Searching all of KanjiBase for it |
 | Practice, every exercise — and **it counts**: bamboo and garden care are paid when it syncs | Deck builder, JSON import |
 | Exercises in homework — filed with the teacher on sync, **dated when you finished it** | Changing a class, its Students and Progress tabs, a teacher's tests and the editors |
 | The garden — buy, place, move, change the ground; it wilts and recovers on the device | Signing in for the first time |
@@ -1380,7 +1398,8 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | PATCH/DELETE | `/assignments/{id}` | teacher | Edit anything about it, or withdraw it |
 | GET | `/assignments/{id}/attempts?student_id=` | teacher | Every attempt one student made, newest first |
 | POST | `/assignments/{id}/attempts` | ✔ | Start an attempt at test homework (deck homework is played on the device) |
-| POST | `/sync` | ✔ | Hand in what a device queued offline: finished practice and homework, garden changes, preferences, stars. One result per operation; safe to resend |
+| POST | `/sync` | ✔ | Hand in what a device queued offline: finished practice and homework, garden changes, added words, preferences, stars. One result per operation; safe to resend |
+| GET | `/words/lookup?q=` | ✔ | KanjiBase's words written, read or meaning this (exact ones first), and how a dictionary reads it. 503 when KanjiBase cannot be asked |
 | GET | `/preferences` | ✔ | What you chose in the app (class, filters), to take over on another device |
 | GET | `/favourites` | ✔ | What you starred, and what you took the star off |
 | GET | `/schedule` | ✔ | What you know, per item and skill. Has an `ETag`; says nothing about how much waits |
@@ -1473,7 +1492,7 @@ KanTanJi/
 │       ├── offline/                  # local store (SQLite / IndexedDB), outbox, sync engine,
 │       │                             # and the on-device quiz, garden and reader engines
 │       ├── screens/                  # Home, Login, Practise, Review, Quiz, Reader, DeckBuilder,
-│       │                             # DeckEditor, DeckImport, Garden, CardCollection, Stats,
+│       │                             # DeckEditor, DeckImport, AddWord, Garden, CardCollection, Stats,
 │       │                             # Classes, HomeworkEditor, TestEditor, Settings
 │       └── theme/                    # four themes × light/dark, provider
 └── docker-compose.yml
@@ -1723,7 +1742,7 @@ python -m pytest
 ```
 
 ```bash
-# The device side. check:grading, check:exercises, check:garden, check:garden-images, check:builder, check:tags, check:selection, check:focus, check:payout, check:schedule, check:strokes and check:errors need nothing; the rest need the stack up.
+# The device side. check:grading, check:exercises, check:garden, check:garden-images, check:builder, check:tags, check:selection, check:focus, check:words, check:payout, check:schedule, check:strokes and check:errors need nothing; the rest need the stack up.
 cd frontend
 npm run check:offline      # all below but check:pwa
 npm run check:grading      # TS grading, and meanings per language, vs the shared fixtures
@@ -1736,6 +1755,7 @@ npm run check:sync         # sessions played by the TS engine, re-graded by the 
 npm run check:builder      # the deck builder's lessons, what ticking them picks, a built deck's own lessons, languages and coverage
 npm run check:tags         # tag groups and the filter vs data/tag-filter-fixtures.json, names, counts; homework languages, notes
 npm run check:selection    # which words an exercise asks, vs data/selection-fixtures.json
+npm run check:words        # a selected text on its way into a deck: its words, furigana, KanjiBase match, the decks offered
 npm run check:focus        # the class studied for, its decks, lessons and kanji, editing its plan, keeping and handing in choices, syncs taking turns
 npm run check:payout       # the combo and the penalties vs data/practice-payout-fixtures.json
 npm run check:schedule     # FSRS vs data/schedule-fixtures.json, and which cards a set is made of

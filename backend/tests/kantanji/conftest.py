@@ -163,3 +163,65 @@ def study(plan):
         return await plan(room, {"items": [exercise(**study) for study in studies]})
 
     return make
+
+
+@pytest.fixture
+async def kanjibase(api, monkeypatch, tmp_path):
+    """An empty KanjiBase the app asks for words, on a SQLite file of its own.
+
+    ``add(**word)`` merges a word into it and returns its entity id."""
+    from types import SimpleNamespace
+
+    from app.services import kanjibase_words
+    from app.services.library_sync import KanjiBaseClient
+    from kanjibase.core.config import get_settings
+    from kanjibase.db import session as kb_session
+    from kanjibase.db.base import Base
+    from kanjibase.db.models import UserRole
+    from kanjibase.main import create_app
+    from kanjibase.repositories import UserRepository
+    from kanjibase.services.auth import AuthService
+
+    monkeypatch.setenv("KANJIBASE_DATABASE_URL", f"sqlite+aiosqlite:///{(tmp_path / 'kb.sqlite').as_posix()}")
+    monkeypatch.setenv("KANJIBASE_STORAGE_DIR", str(tmp_path / "storage"))
+    monkeypatch.setenv("KANJIBASE_WEB_DIST_DIR", str(tmp_path / "no-web"))
+    monkeypatch.setenv("KANJIBASE_ADMIN_PASSWORD", "")
+    monkeypatch.setenv("KANJIBASE_PUBLISH_ENABLED", "false")
+    get_settings.cache_clear()
+    async with kb_session.get_engine().begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    async with kb_session.session_scope() as session:
+        auth = AuthService(UserRepository(session), get_settings())
+        reviewer = await auth.create_user(username="reviewer", password="password123", role=UserRole.reviewer)
+        headers = {"Authorization": f"Bearer {auth.token_for(reviewer)}"}
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(get_settings())), base_url="http://kb/api/v1"
+    ) as client:
+        monkeypatch.setattr(
+            kanjibase_words, "client_for", lambda settings: KanjiBaseClient("http://kb/api/v1", client=client)
+        )
+
+        async def add(**word) -> str:
+            entity_id = str(uuid.uuid4())
+            change = {"op": "create", "entity_type": "vocab", "entity_id": entity_id, "data": word}
+            made = await client.post("/proposals", json={"changes": [change]}, headers=headers)
+            assert made.status_code == 201, made.text
+            merged = await client.post(f"/proposals/{made.json()['id']}/merge", json={}, headers=headers)
+            assert merged.status_code == 200, merged.text
+            return entity_id
+
+        yield SimpleNamespace(client=client, reviewer=headers, add=add)
+    get_settings.cache_clear()
+
+
+@pytest.fixture
+def unreachable_kanjibase(api, monkeypatch):
+    from app.services import kanjibase_words
+    from app.services.library_sync import KanjiBaseClient
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    down = httpx.AsyncClient(transport=httpx.MockTransport(refuse))
+    monkeypatch.setattr(kanjibase_words, "client_for", lambda settings: KanjiBaseClient("http://kb", client=down))

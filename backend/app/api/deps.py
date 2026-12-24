@@ -49,6 +49,7 @@ from app.services.stats_recorder import StatsRecorder
 from app.services.stats_service import StatsService
 from app.services.step_marks import StepMarks
 from app.services.sync_service import SyncService
+from app.services.word_service import WordService
 from app.services.text_analyzer import TextAnalyzer
 from app.services.unit_access import UnitAccess
 from app.services.unit_progress import UnitProgress
@@ -294,6 +295,13 @@ def get_favourite_service(session: SessionDep) -> FavouriteService:
 FavouriteServiceDep = Annotated[FavouriteService, Depends(get_favourite_service)]
 
 
+def get_word_service(catalog: DeckCatalogDep, settings: SettingsDep) -> WordService:
+    return WordService(catalog, settings)
+
+
+WordServiceDep = Annotated[WordService, Depends(get_word_service)]
+
+
 def get_sync_service(
     session: SessionDep,
     catalog: DeckCatalogDep,
@@ -301,6 +309,7 @@ def get_sync_service(
     assessments: AssessmentServiceDep,
     preferences: PreferenceServiceDep,
     favourites: FavouriteServiceDep,
+    words: WordServiceDep,
     settings: SettingsDep,
     stats: StatsRecorderDep,
     classrooms: ClassroomRepositoryDep,
@@ -311,7 +320,7 @@ def get_sync_service(
 ) -> SyncService:
     # Replays offline work through the same services the live endpoints use.
     return SyncService(
-        session, SyncRepository(session), catalog, garden, assessments, preferences, favourites, settings,
+        session, SyncRepository(session), catalog, garden, assessments, preferences, favourites, words, settings,
         StepMarks(classrooms, curricula, work, results, access), stats,
     )
 

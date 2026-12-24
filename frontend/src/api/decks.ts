@@ -233,7 +233,14 @@ export type SavedDeckContent = {
  */
 export function saveDeckContent(
   deckId: string,
-  input: { title?: string; entries: DocumentEntry[]; kanjibase: KanjiChoice[]; lessons: LessonInput[] },
+  input: {
+    title?: string;
+    entries: DocumentEntry[];
+    kanjibase: KanjiChoice[];
+    lessons: LessonInput[];
+    /** The words the editor opened with: only those are deleted by being left out. */
+    openedWords: string[];
+  },
 ): Promise<SavedDeckContent> {
   return apiRequest<SavedDeckContent>(`/decks/${encodeURIComponent(deckId)}/content`, {
     method: 'PUT',
@@ -242,6 +249,7 @@ export function saveDeckContent(
       entries: input.entries,
       kanjibase: input.kanjibase,
       lessons: input.lessons,
+      opened_words: input.openedWords,
     },
   });
 }

@@ -296,6 +296,7 @@ async def save_deck_content(
                 for choice in payload.kanjibase
             ],
             lessons=[lesson.model_dump() for lesson in payload.lessons],
+            opened_words=payload.opened_words,
         )
     except DeckCatalogError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

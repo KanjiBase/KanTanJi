@@ -403,6 +403,7 @@ class DeckCatalog:
         title: str | None = None,
         choices: list[KanjiChoiceInput] | None = None,
         lessons: list[dict] | None = None,
+        opened_words: list[str] | None = None,
     ) -> tuple[Deck, dict[str, int]]:
         """Save the deck editor's document over one of the user's own decks.
 
@@ -411,7 +412,8 @@ class DeckCatalog:
         is matched again here, and taking readings or a meaning makes the deck
         follow KanjiBase's. ``lessons`` are the deck's lessons as the editor
         left them (``{key, name}``, a new one with a key of the page's own);
-        without them the deck keeps none.
+        without them the deck keeps none. ``opened_words`` are the ids the
+        editor opened with: a word added since is one it never saw, not one it removed.
         """
         row = await self._editable_row(deck_id, user_id)
         try:
@@ -426,12 +428,28 @@ class DeckCatalog:
         if title is not None:
             row.title = _clean_title(title)
         counts = await self._decks.update_deck_content(
-            row, parsed, primary_language=get_settings().library_primary_language
+            row, parsed, primary_language=get_settings().library_primary_language,
+            removable=None if opened_words is None else set(opened_words),
         )
         await self._session.flush()
         deck = await self._decks.load(row)
         deck.is_owner = True
         return deck, counts
+
+    async def add_word(
+        self, deck_id: str, user_id: str, word: ParsedVocab, *, word_id: uuid.UUID, new_deck_title: str | None = None
+    ) -> None:
+        """Put one word into one of the user's own decks, leaving the rest as it is.
+
+        A word the deck already has, written and read the same, is not added
+        twice. With ``new_deck_title``, a deck that is not there yet is made.
+        """
+        if new_deck_title is not None and await self._decks.resolve(deck_id) is None:
+            owner = await self._check_quota(user_id)
+            await self._decks.create_personal(uuid.UUID(deck_id), _clean_title(new_deck_title), owner)
+        row = await self._editable_row(deck_id, user_id)
+        if not await self._decks.has_word(row, word.surface, word.reading):
+            await self._decks.append_word(row, word, word_id=word_id)
 
     async def _editable_row(self, deck_id: str, user_id: str) -> models.Deck:
         row = await self._owned_row(deck_id, user_id)
