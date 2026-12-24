@@ -438,22 +438,21 @@ class DeckCatalog:
         return deck, counts
 
     async def add_word(
-        self, deck_id: str, user_id: str, word: ParsedVocab, *, word_id: uuid.UUID, new_deck_title: str | None = None
-    ) -> bool:
+        self, deck_id: str, user_id: str, word: ParsedVocab, *, new_deck_title: str | None = None
+    ) -> uuid.UUID | None:
         """Put one word into one of the user's own decks, leaving the rest as it is.
 
         A word the deck already has, written and read the same, is not added
         twice. With ``new_deck_title``, a deck that is not there yet is made.
-        Returns whether it was added.
+        Returns the new word's id, or ``None`` when it was there already.
         """
         if new_deck_title is not None and await self._decks.resolve(deck_id) is None:
             owner = await self._check_quota(user_id)
             await self._decks.create_personal(uuid.UUID(deck_id), _clean_title(new_deck_title), owner)
         row = await self._editable_row(deck_id, user_id)
         if await self._decks.has_word(row, word.surface, word.reading):
-            return False
-        await self._decks.append_word(row, word, word_id=word_id)
-        return True
+            return None
+        return await self._decks.append_word(row, word)
 
     async def _editable_row(self, deck_id: str, user_id: str) -> models.Deck:
         row = await self._owned_row(deck_id, user_id)

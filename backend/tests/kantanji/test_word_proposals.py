@@ -35,12 +35,14 @@ async def suggesting(api, kanjibase, monkeypatch):
 
 
 async def _add(api, auth, deck: str, tango="火山<かざん>", meaning="sopka", **fields) -> str:
-    word_id = str(uuid.uuid4())
+    """Returns the word's id."""
+    before = {word["id"] for word in await _words(api, auth, deck)}
     operation = {
-        "op_id": str(uuid.uuid4()), "kind": "word.add", "word_id": word_id, "deck_id": deck,
+        "op_id": str(uuid.uuid4()), "kind": "word.add", "deck_id": deck,
         "tango": tango, "meaning": meaning, "language": "cs", "propose": True, **fields,
     }
     await _sync(api, auth, operation)
+    [word_id] = {word["id"] for word in await _words(api, auth, deck)} - before
     return word_id
 
 
@@ -65,8 +67,12 @@ async def _pair(api, auth, word_id: str, entity_id: str | None, choice="replace"
 
 
 async def _word(api, auth, deck: str, word_id: str) -> dict:
+    return next(word for word in await _words(api, auth, deck) if word["id"] == word_id)
+
+
+async def _words(api, auth, deck: str) -> list[dict]:
     entries = (await api.get(f"/decks/{deck}", headers=auth)).json()["entries"]
-    return next(word for entry in entries for word in entry["vocab"] if word["id"] == word_id)
+    return [word for entry in entries for word in entry["vocab"]]
 
 
 async def _proposals(kanjibase, **params) -> list[dict]:
@@ -273,3 +279,25 @@ async def test_only_ones_own_unlinked_word_can_be_linked(api, register, own_deck
     assert await _pair(api, auth, word_id, str(uuid.uuid4())) == 400
     assert await _pair(api, auth, word_id, entity) == 204
     assert await _pair(api, auth, word_id, entity) == 400
+
+
+async def test_a_device_cannot_name_its_word_as_another_one_to_take_over_what_others_learned(
+    api, register, own_deck, kanjibase
+):
+    volcano = await kanjibase.add(kanji="火", tango="火<か>山<ざん>", meaning={"cs": "sopka"})
+    dog = await kanjibase.add(kanji="犬", tango="犬<いぬ>", meaning={"cs": "pes"})
+    victim, attacker = await register("student"), await register("student")
+    star = {
+        "op_id": str(uuid.uuid4()), "kind": "favourite.set", "item": f"word:{volcano}",
+        "starred": True, "changed_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await _sync(api, victim, star)
+
+    # The name of a word is ``word:<KanjiBase id>``, or its own id until it is linked.
+    word_id = await _add(api, attacker, await own_deck(attacker), "猫<ねこ>", "kočka", word_id=volcano)
+    assert word_id != volcano
+    await _pair(api, attacker, volcano, dog)
+    assert await _pair(api, attacker, word_id, dog) == 204
+
+    stars = (await api.get("/favourites", headers=victim)).json()["favourites"]
+    assert [(one["item"], one["starred"]) for one in stars] == [(f"word:{volcano}", True)]

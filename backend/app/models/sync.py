@@ -216,8 +216,6 @@ class WordAdd(_Operation):
     """The learner added a word to a deck of their own."""
 
     kind: Literal["word.add"]
-    #: The new word's id, made by the device.
-    word_id: uuid.UUID
     deck_id: uuid.UUID
     #: The deck is made with this title if there is none with that id yet. Every word
     #: queued for a new deck says so, as any of them may be the first to arrive.

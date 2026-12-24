@@ -18,7 +18,7 @@ pytestmark = pytest.mark.skipif(
 
 def _word(deck_id: str, tango: str = "学校<がっこう>", meaning: str = "škola", **fields) -> dict:
     return {
-        "op_id": str(uuid.uuid4()), "kind": "word.add", "word_id": str(uuid.uuid4()),
+        "op_id": str(uuid.uuid4()), "kind": "word.add",
         "deck_id": deck_id, "tango": tango, "meaning": meaning, "language": "cs", **fields,
     }
 
@@ -48,14 +48,11 @@ async def test_a_word_joins_a_deck_and_leaves_the_others_as_they_were(api, regis
     auth = await register("student")
     deck = await own_deck(auth)
     before = await _words(api, auth, deck)
-    added = _word(deck)
-    await _add(api, auth, added)
+    await _add(api, auth, _word(deck))
     after = await _words(api, auth, deck)
     word = after.pop("学校")
     assert after == before
-    assert (word["id"], word["reading"], word["imi"], word["meanings"]) == (
-        added["word_id"], "がっこう", "škola", {"cs": "škola"},
-    )
+    assert (word["reading"], word["imi"], word["meanings"]) == ("がっこう", "škola", {"cs": "škola"})
 
 
 async def test_words_queued_for_a_new_deck_make_it_once(api, register):

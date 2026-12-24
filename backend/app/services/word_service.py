@@ -49,20 +49,20 @@ class WordService:
         own = _own_word(op)
         theirs = await self._kanjibase_word(op.kb_entity_id)
         word = _with_kanjibase(own, theirs, op.kb_choice, self._settings.library_primary_language)
-        added = await self._catalog.add_word(
-            str(op.deck_id), user.id, word, word_id=op.word_id, new_deck_title=op.new_deck_title
+        word_id = await self._catalog.add_word(
+            str(op.deck_id), user.id, word, new_deck_title=op.new_deck_title
         )
-        if not added or theirs is not None:
+        if word_id is None or theirs is not None:
             return
         if op.kb_entity_id is not None:
             # Chosen, but KanjiBase could not be read: the learner is asked again.
             await self._proposals.add(
-                vocab_id=op.word_id, user_id=uuid.UUID(user.id), entity_id=op.kb_entity_id,
+                vocab_id=word_id, user_id=uuid.UUID(user.id), entity_id=op.kb_entity_id,
                 state=WordProposalState.accepted,
             )
         elif op.propose and word_proposals.can_propose(self._settings):
             await self._proposals.add(
-                vocab_id=op.word_id, user_id=uuid.UUID(user.id), entity_id=str(uuid.uuid4()),
+                vocab_id=word_id, user_id=uuid.UUID(user.id), entity_id=str(uuid.uuid4()),
                 state=WordProposalState.queued,
             )
 

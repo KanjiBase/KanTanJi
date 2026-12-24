@@ -705,12 +705,15 @@ class DeckRepository:
         )
         return await self._session.scalar(stmt) is not None
 
-    async def append_word(self, deck: models.Deck, word: ParsedVocab, *, word_id: uuid.UUID) -> None:
+    async def append_word(self, deck: models.Deck, word: ParsedVocab) -> uuid.UUID:
         """Add a word at the end of the section of one of its kanji.
 
         The first of them the deck already has a section for, else its first
-        kanji in a new section; without any, the kana section.
+        kanji in a new section; without any, the kana section. The id is made
+        here and never by a device: it names the word in everybody's answers,
+        so one chosen to equal another word's name could take those over.
         """
+        word_id = uuid.uuid4()
         characters = list(dict.fromkeys(char for char in word.surface if is_kanji(char)))
         sections = {
             character: section
@@ -750,6 +753,7 @@ class DeckRepository:
             )
         )
         await self._session.flush()
+        return word_id
 
     async def update_deck_content(
         self,

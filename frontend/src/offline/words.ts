@@ -16,7 +16,6 @@ export type NewWord = {
 /** Queue a word for a deck. It is in the deck once it has been handed in. */
 export function addWord({ deck, tango, meaning, language, kanjibase, propose }: NewWord): Promise<OutboxOp> {
   return enqueue(WORD_OP, {
-    word_id: newId(),
     deck_id: deck.id,
     ...(deck.isNew ? { new_deck_title: deck.title } : {}),
     tango,
