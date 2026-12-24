@@ -6,6 +6,7 @@
 
 import { analyzeOffline } from '../src/offline/analyzer.ts';
 import { cleanText, findInDecks, isPassage, meaningToSend, ownDecks, tangoOf, targetDecks, wordProblem, wordsOf } from '../src/lib/words.ts';
+import { offerText, takeTexts, textOfLink } from '../src/lib/incomingText.ts';
 import type { DeckDetail, DeckMeta } from '../src/types/index.ts';
 
 let failures = 0;
@@ -23,6 +24,26 @@ same(isPassage('クリスマスツリー'), false, 'a long one in one script too
 same(isPassage('学校に行く。'), true, 'a sentence is not');
 same(isPassage('本を読む'), true, 'nor is one with an object');
 same(isPassage('友だちと学校に行った'), true, 'nor a long one without a full stop');
+
+console.log('--- a text from another app ---');
+same(textOfLink('kantanji://addWord?text=%E5%AD%A6%E6%A0%A1%20%2B%26'), '学校 +&', 'is read from the link');
+same(textOfLink('kantanji://addword?from=x&text=a'), 'a', 'however the system writes the link');
+same(textOfLink(`kantanji://addWord?text=${'a'.repeat(9000)}`)?.length, 500, 'is cut');
+same(
+  ['kantanji://addWord?text=%E5%', 'kantanji://addWord?text=', 'kantanji://garden?text=a', 'https://x/addWord?text=a', null].map(textOfLink),
+  [null, null, null, null, null], 'and nothing else is a text',
+);
+{
+  const taken: string[] = [];
+  offerText('one');
+  const stop = takeTexts((text) => taken.push(text));
+  offerText('two');
+  stop();
+  same(taken, ['one', 'two'], 'is held until the page takes it, then goes straight there');
+  const next: string[] = [];
+  takeTexts((text) => next.push(text))();
+  same(next, [], 'and is taken once');
+}
 
 console.log('--- its furigana ---');
 same(tangoOf('食べる', 'たべる'), '食<た>べる', 'the kana of the word is taken off the reading');

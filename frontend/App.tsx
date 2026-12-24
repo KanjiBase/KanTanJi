@@ -11,6 +11,7 @@ import { FocusProvider } from './src/context/FocusContext';
 import { GardenProvider } from './src/context/GardenContext';
 import { NetworkProvider, useNetwork } from './src/context/NetworkContext';
 import { SyncProvider } from './src/context/SyncContext';
+import { useIncomingText } from './src/hooks/useIncomingText';
 import { useResponsive } from './src/hooks/useResponsive';
 import { useSidebarSwipe } from './src/hooks/useSidebarSwipe';
 import { I18nProvider } from './src/i18n';
@@ -21,6 +22,7 @@ import { AppThemeProvider, useTheme } from './src/theme';
 function AppShell() {
   const { palette, isDark } = useTheme();
   const { isCompact } = useResponsive();
+  useIncomingText();
 
   // The sidebar is docked open on a desktop-sized window and closed on a phone,
   // where it covers the page. Tied to the breakpoint rather than set once, so

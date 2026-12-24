@@ -1,5 +1,5 @@
 import * as Clipboard from 'expo-clipboard';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { analyzeText } from '../api/analyze';
@@ -19,6 +19,7 @@ import { useSync } from '../context/SyncContext';
 import { usePreference } from '../hooks/usePreference';
 import { useWordLookup } from '../hooks/useWordLookup';
 import { useI18n } from '../i18n';
+import { takeTexts } from '../lib/incomingText';
 import { languageName } from '../lib/languages';
 import { romajiToKana } from '../lib/romaji';
 import { cleanText, isPassage, meaningToSend, tangoOf, targetDecks, wordProblem, wordsOf, type FoundWord } from '../lib/words';
@@ -136,6 +137,11 @@ export default function AddWordScreen() {
     const result = await (isOnline ? analyzeText(clean, undefined, meaningLanguage).catch(offline) : offline());
     setPassage({ text: clean, words: wordsOf(result) });
   };
+
+  // What another app sent, now or while this page is open.
+  const latestTake = useRef(take);
+  latestTake.current = take;
+  useEffect(() => takeTexts((text) => void latestTake.current(text)), []);
 
   const paste = async () => {
     try {
