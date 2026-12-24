@@ -21,7 +21,8 @@ desktop window, a drawer with a backdrop on a phone, where a swipe from left to 
 one back closes it — grouped into Learn / Create / Classroom / More so a teacher's nine entries stay
 readable. Under *Go to* at the bottom are links out: the original KanTanJi materials and KanjiBase.
 
-Practice starts from the **Practise** page, which asks for two things before starting: *which
+The **Practise** page opens on *Today*, a small set of flash cards (see *Flash cards and Today*).
+Every other exercise is under **Custom practice…**, which asks for two things before starting: *which
 exercise* (one per line, each with an example) and *which deck*. The deck list can be searched by
 title and filtered to *Yours*, *Shared with you* or *KanjiBase* courses. That way you always know
 what you are about to practise, and the deck list is also where you edit a deck. Every deck in it is downloaded to the device by the next sync; one that is not there yet is
@@ -91,11 +92,45 @@ Typed answers are aligned against the correct reading, so the exact characters y
 highlighted — and so are the ones you left out. You can type romaji (`ichinensei`) and it is
 transliterated to kana as you go, so no Japanese IME is needed.
 
-**The Practise page remembers your last choice** (see *The class you are studying for*): the
+**Custom practice remembers your last choice** (see *The class you are studying for*): the
 exercise, the deck and where it came from, the kanji switch, and for each deck the lessons and tags
 you picked last (for the 40 decks used most recently). A remembered lesson or tag the deck no longer
 has is dropped, and a remembered deck that is gone falls back to the first deck that can be
 practised.
+
+### Flash cards and Today
+
+A flash card is turned over and then rated by the learner: **Not yet**, **Almost** or **Got it**.
+*Flash cards: meaning* shows a word or a kanji and asks what it means and how it is read; *Flash
+cards: recall* shows the meaning. On a computer, Space turns the card and 1, 2 and 3 rate it.
+
+**The schedule** says when an item is worth seeing again. It is
+[FSRS-6](https://github.com/open-spaced-repetition/py-fsrs) with its default parameters, per item and
+skill, and every answer feeds it: right is *Good*, half a point *Hard*, wrong *Again*, in any
+exercise or homework. Tests do not count, as they name no item. It is worked out from `answer_events`
+alone, so practice that syncs late lands in its place, and learners start with the history they have.
+
+**There is never a pile** (principle 9 in [PRINCIPLES.md](PRINCIPLES.md)). Today is 5, 10 or 20 cards,
+picked on the device (`frontend/src/lib/today.ts`):
+- What is waiting comes first, the best remembered before the rest, with one place kept for the most
+  faded. After two months away the set is as big as ever, and no page says how many cards were left out.
+- New cards take the free places, at most 3 in 10, in lesson order: in a class out of what it has
+  opened, otherwise out of the deck practised last. A word waits for its kanji, and *recall* for the
+  meaning to hold for a week.
+- Nothing comes twice in a day, *Not yet* included. **Stop here**, and leaving the page, keep what was
+  rated.
+- *Learn new*, *Tricky ones* and *Draw kanji* are other small sets, up to five cards each.
+
+**Ratings count for nothing else.** Accuracy, weak kanji, collectible cards and the steps of a class
+ignore them, because nobody checked them. For the same reason cards cannot be set as homework or as a
+step. Practising with cards does count as activity.
+
+**Draw kanji** asks for a kanji by its meaning and compares each stroke with where it belongs, by
+place, direction and shape, leniently. A stroke that is not it goes away; after two tries it is shown,
+and *Show me* writes the whole kanji. The faint outline is there until writing that kanji holds for a
+week. The comparison only helps along: the learner rates the card. The strokes are KanjiBase's
+reference data (hanzi-writer-data-ja, Arphic Public License; the licence is under *Settings*), and a
+sync downloads those of the next 60 kanji to draw.
 
 ### The class you are studying for
 
@@ -357,7 +392,7 @@ becomes one library deck, with its **lessons as sections**:
   kanji come up on hover or a long press). Practice takes every word of them. The choice
   **"Only words I can read"** (only words whose every kanji the course has already taught by that
   point, KanjiBase's importance level 0) is hidden on the practice page for now:
-  `SHOW_READABLE_CHOICE` in `screens/DeckLibraryScreen.tsx` brings it back.
+  `SHOW_READABLE_CHOICE` in `components/CustomPracticeDialog.tsx` brings it back.
 - Homework can be set for chosen lessons and that same level; the server checks a student's attempt
   practised exactly those.
 - **Links back to KanjiBase:** a pencil opens a record in KanjiBase in a new tab, with no sign-in
@@ -589,12 +624,13 @@ student needs and syncs it.
 | The garden — buy, place, move, change the ground; it wilts and recovers on the device | Signing in for the first time |
 | The Reader, from the downloaded decks | Opening and buying chests, combining cards (the server rolls the draw), claiming cards from practice |
 | The card collection, as of the last sync — browse, search, filter | A class's, a student's and a test's statistics |
+| Today's cards and drawing kanji; the strokes of the next 60 kanji come with a sync | |
 | *My progress*, as of the last sync — every period, for all study and the class studied for; one deck once opened online | |
 | Your classes and their curricula, and entering another class | A unit that opened since the last sync |
 
 **How it fits together**
 
-- **Two kinds of local data.** *Snapshots* are copies of server data (decks, garden, classes, homework list);
+- **Two kinds of local data.** *Snapshots* are copies of server data (decks, garden, classes, homework list, the schedule);
   a sync overwrites them. The *outbox* is what you did on the device — a finished practice, a
   lantern placed, a step of a class marked as done, a class chosen — in order, each with an id generated on the device. What you
   chose is not counted in *N to sync*.
@@ -703,6 +739,8 @@ with 500, enough for any one common item. Removing something refunds half its pr
   right answer pays back an earlier mistake (−5, −10, +10, +10, +15 pays 20), and a bad session
   pays 0 instead of taking bamboo you already had. The results show what mistakes actually took.
 - A combo lasts one session.
+- **Flash cards pay flat**: 5 bamboo a card whatever the rating, for the first 20 cards of a day, with
+  no combo and no penalty.
 - Homework attempts pay the same way. A teacher's test pays flat, from the paper's total, as it
   gives no feedback answer by answer.
 - The device shows each answer's bamboo as it is given ("+15 ×1.5", "−10"), with a combo badge above
@@ -768,6 +806,7 @@ so reading the garden never writes to it and nothing decays while the app is clo
 The second reward is for **coming back every day**:
 - **A day counts** when you finish one practice **without a mistake**, or **three at 50% or
   better**. Practices shorter than 5 questions don't count.
+- **The day's fifth flash card completes the day too**, however the cards were rated.
 - **Seven days in a row earn a chest**, and so does every further seven.
 - **The day is your own.** Each practice carries the device's offset from UTC, so 23:30 in
   Prague counts for Prague's date, offline too.
@@ -815,6 +854,7 @@ finished practice that counts:
   Homework attempts are practice and count; teacher tests do not.
 - **Why a minimum score:** without one, tapping through five questions at random would give a chest
   worth 100 bamboo in seconds, which would make bamboo pointless for buying cards.
+- **Flash cards** give one a day, with the fifth card.
 - **Given when the practice syncs**, by the server, which grades it again. Each one is a row in
   `owned_chests` (per user and kind of chest) and waits there until it is opened. A replayed sync
   answers from its receipt, so a practice is never paid twice.
@@ -1108,7 +1148,8 @@ users ──1 gardens ──< garden_items >── plants
              └──< garden_inventory >── plants      (items on the shelf)
 users ──< practice_days                            (streak, per local day)
 users ──< user_preferences                         (what the account chose, per key: class, filters)
-users ──< answer_events                            (every graded answer, for the statistics)
+users ──< answer_events                            (every graded answer, for the statistics and the schedule)
+users ──< item_schedules                           (what they know, per item and skill)
 users ──< chest_drops >── plants                   (what each chest gave)
 
 users ──< classrooms ──< classroom_members >── users
@@ -1174,6 +1215,7 @@ python -m app.cli export <deck> -o out.json
 python -m app.cli decks [--json]          # list what is in the database
 python -m app.cli users                   # list accounts and roles
 python -m app.cli set-role <user> admin   # the only way to make an administrator
+python -m app.cli rebuild-schedule        # work out everybody's schedule from their answers again
 python -m app.cli seed-stats              # a demo class with six weeks of practice (development)
 python -m app.cli seed-word-labels        # the sample course's word labels into KanjiBase (development)
 python -m app.cli seed-word-tags          # tags for KanjiBase, borrowed from kantanji.eu (development)
@@ -1310,6 +1352,9 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | POST | `/assignments/{id}/attempts` | ✔ | Start an attempt at test homework (deck homework is played on the device) |
 | POST | `/sync` | ✔ | Hand in what a device queued offline: finished practice and homework, garden changes, preferences. One result per operation; safe to resend |
 | GET | `/preferences` | ✔ | What you chose in the app (class, filters), to take over on another device |
+| GET | `/schedule` | ✔ | What you know, per item and skill. Has an `ETag`; says nothing about how much waits |
+| GET | `/strokes?characters=` | | How up to 100 kanji are written |
+| GET | `/strokes/licence` | | The licence of the stroke data |
 | GET | `/stats/me?days=&deck_id=&classroom_id=` | ✔ | Your own statistics (`days`: 7, 30, 90, 365, or 0 for all time), for one deck or for what a class of yours studies |
 | GET | `/stats/classrooms/{id}?days=&deck_id=` | teacher | A class you teach: every current member since they joined |
 | GET | `/stats/classrooms/{id}/students/{uid}?days=&deck_id=` | teacher | One student of that class |
@@ -1368,6 +1413,7 @@ KanTanJi/
 │   │   │   ├── quiz_service.py       # session lifecycle, scoring, rewards
 │   │   │   ├── sync_service.py       # hands in what a device queued, re-grading it
 │   │   │   ├── stats_service.py      # the statistics (stats_recorder.py stores each answer)
+│   │   │   ├── schedule_service.py, fsrs.py   # when an item is worth seeing again
 │   │   │   ├── garden_service.py     # shop, the free-form scene and the bamboo wallet
 │   │   │   ├── chest_service.py, card_service.py   # chests and the card collection
 │   │   │   └── text_analyzer.py      # the reader's furigana engine
@@ -1395,7 +1441,7 @@ KanTanJi/
 │       ├── i18n/                     # en.ts (source of truth), cs.ts, provider
 │       ├── offline/                  # local store (SQLite / IndexedDB), outbox, sync engine,
 │       │                             # and the on-device quiz, garden and reader engines
-│       ├── screens/                  # Home, Login, DeckLibrary, Quiz, Reader, DeckBuilder,
+│       ├── screens/                  # Home, Login, Practise, Review, Quiz, Reader, DeckBuilder,
 │       │                             # DeckEditor, DeckImport, Garden, CardCollection, Stats,
 │       │                             # Classes, HomeworkEditor, TestEditor, Settings
 │       └── theme/                    # four themes × light/dark, provider
@@ -1428,6 +1474,8 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
 | `KANTANJI_MISS_PENALTY` | `5` | Bamboo a wrong answer in practice costs; `0` for none |
 | `KANTANJI_MISS_PENALTY_STEP` | `5` | How much more each further wrong answer in a row costs |
 | `KANTANJI_MISS_PENALTY_MAX` | `15` | The most one wrong answer costs; equal to the penalty makes it flat |
+| `KANTANJI_CARD_BAMBOO` | `5` | Bamboo for one flash card, whatever the rating |
+| `KANTANJI_CARDS_PAID_PER_DAY` | `20` | Flash cards of a day that are paid |
 | `KANTANJI_GARDEN_MAX_ITEMS` | `120` | Items one garden scene may hold (there is no grid) |
 | `KANTANJI_GARDEN_IDLE_HOURS` | `48` | Hours without a finished practice before the garden starts to suffer |
 | `KANTANJI_GARDEN_RECOVERY_SESSIONS` | `3` | Finished practices that bring a neglected garden back |
@@ -1469,6 +1517,8 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
     `index.ts` must not import a component: the check scripts load it in Node, which cannot read JSX.
   - Both: add it to `exercises` in `data/exercise-fixtures.json`, with pools and answers. The tests on
     either side fail when the two registries differ.
+  - A flash card (`self_graded`) has no questions or grading of its own: both sides only say which
+    items it asks and what is shown first (`cards.py`, `cards.ts`).
 - **New kind of step in a class** — the same on both sides; nothing else asks for a step's kind.
   - Server: a `StepKind` in `backend/app/steps/<key>.py` (`base.py`): what settings it takes, what a
     student is shown, when it is done and how it is copied. Register it in `registry.py`.
@@ -1520,6 +1570,9 @@ Deliberate for this stage of the project:
   deck table if the library grows by orders of magnitude.
   Everything else — accounts, decks, gardens, bamboo — is in Postgres. (Practice no longer uses
   these sessions: it runs on the device.)
+- **An app killed in the middle of a set of flash cards loses its ratings.** Stopping or leaving the
+  page keeps them.
+- Picking the right one of four can be luck, and the schedule still takes it for knowing.
 - Passwords use PBKDF2-HMAC-SHA256 at 200k rounds rather than argon2. It is isolated in
   `backend/common/security.py` behind `hash_password`/`verify_password`.
 - The deck builder loads a whole deck. It renders one lesson at a time on a desktop and folded
@@ -1640,7 +1693,7 @@ python -m pytest
 ```
 
 ```bash
-# The device side. check:grading, check:exercises, check:garden, check:garden-images, check:builder, check:tags, check:selection, check:focus, check:payout and check:errors need nothing; the rest need the stack up.
+# The device side. check:grading, check:exercises, check:garden, check:garden-images, check:builder, check:tags, check:selection, check:focus, check:payout, check:schedule, check:strokes and check:errors need nothing; the rest need the stack up.
 cd frontend
 npm run check:offline      # all below but check:pwa
 npm run check:grading      # TS grading, and meanings per language, vs the shared fixtures
@@ -1655,6 +1708,8 @@ npm run check:tags         # tag groups and the filter vs data/tag-filter-fixtur
 npm run check:selection    # which words an exercise asks, vs data/selection-fixtures.json
 npm run check:focus        # the class studied for, its decks, lessons and kanji, editing its plan, keeping and handing in choices, syncs taking turns
 npm run check:payout       # the combo and the penalties vs data/practice-payout-fixtures.json
+npm run check:schedule     # FSRS vs data/schedule-fixtures.json, and which cards a set is made of
+npm run check:strokes      # which drawn lines are taken for a stroke, vs data/stroke-fixtures.json
 npm run check:errors       # how a server's 422 is worded per field, in English and Czech
 npm run check:pwa          # headless Chrome: install, stop the server, practise, read the saved copies, recover
 ```

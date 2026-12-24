@@ -117,11 +117,12 @@ What's too much for one learner or one course is right for another.
 **Why:** Easier steps first build confidence and memory; recall without hints is the real test.
 
 **In practice:** stroke order is traced with an outline first, then drawn without one (Anki
-writing cards). Word → meaning (multiple choice) comes before word → reading (typed). Every
+writing cards, *Draw kanji*). Word → meaning (multiple choice) comes before word → reading (typed). Every
 exercise declares the skill it trains (`meaning`, `reading`, `recall`, `writing`), and every answer
 is stored with it.
 
-**Today:** `partial` — exists per exercise, not yet as a deliberate progression.
+**Today:** `partial` — flash cards ask for a word only once its meaning holds for a week, and *Draw kanji*
+puts the outline away once writing does. The other exercises are still picked freely.
 
 ## 7. Complete information in the learner's language `candidate`
 
@@ -144,9 +145,29 @@ says how complete it is.
 **Why:** Consistency matters more than any single result; punishing mistakes discourages practice.
 
 **In practice:** the garden reacts to finished sessions regardless of score; recovery is gradual.
-Retakes can only improve standing (best attempt counts).
+Retakes can only improve standing (best attempt counts). Flash cards pay the same for every rating, so
+an honest *Not yet* costs nothing.
 
-**Today:** `holds` (garden, homework, tests).
+**Today:** `holds` (garden, homework, tests, flash cards).
+
+## 9. The schedule is never a debt `core`
+
+**Rule:** Spaced repetition decides what is most useful now. It never tells the learner, or their
+teacher, that they are behind.
+
+**Why:** A pile of overdue cards is what makes people give up spaced repetition. After a break the
+learner needs an easy way back, not a bill.
+
+**In practice:**
+- A set is small and ends. It is as big after two months away as after a day.
+- No count of waiting cards anywhere: page, badge, notification, teacher's view or API. No "due" or
+  "overdue" in the texts.
+- What is best remembered comes first, so the first set back goes well. New cards wait until there is
+  room.
+- *Not yet* brings a card back another day, not again in the same set.
+- Stopping at any card keeps what was done. More is offered, never asked for.
+
+**Today:** `holds` (Today, the other small sets, drawing).
 
 ---
 
