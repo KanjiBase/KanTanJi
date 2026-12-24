@@ -10,13 +10,14 @@ import type { FlashCard } from '../offline/cards';
 import { spacing, useTheme } from '../theme';
 import AboutWordCard from './AboutWordCard';
 import Card from './Card';
+import DrawingPad from './DrawingPad';
 import KanjiBaseLink from './KanjiBaseLink';
 import Ruby from './Ruby';
 
-type Props = { card: FlashCard; revealed: boolean };
+type Props = { card: FlashCard; revealed: boolean; /** What is drawn is whole. */ onDrawn(): void };
 
 /** Both sides of a flash card: a word or a kanji, whichever side comes first. */
-export default function FlashCardView({ card: { item, exercise }, revealed }: Props) {
+export default function FlashCardView({ card: { item, exercise, outline }, revealed, onDrawn }: Props) {
   const { palette } = useTheme();
   const { t, meaningLanguage } = useI18n();
   const [showReading, setShowReading] = useState(false);
@@ -32,7 +33,7 @@ export default function FlashCardView({ card: { item, exercise }, revealed }: Pr
   const showsItem = exercise.front === 'item' || revealed;
   const showsMeaning = exercise.front === 'meaning' || revealed;
   const hasRuby = segments.some((segment) => segment.ruby);
-  const ask = exercise.front === 'item' ? 'review.recallItem' : isWord ? 'review.recallWord' : 'review.recallKanji';
+  const ask = exercise.drawn ? 'review.draw' : exercise.front === 'item' ? 'review.recallItem' : isWord ? 'review.recallWord' : 'review.recallKanji';
   const muted = { color: palette.textMuted };
 
   return (
@@ -46,7 +47,7 @@ export default function FlashCardView({ card: { item, exercise }, revealed }: Pr
           ) : null}
           <Text style={[styles.ask, muted]}>{t(ask)}</Text>
           {/* Its place is kept, so turning the card over moves nothing above the answer. */}
-          <View
+          {exercise.drawn ? null : <View
             style={{ opacity: showsItem ? 1 : 0 }}
             aria-hidden={!showsItem}
             importantForAccessibility={showsItem ? 'auto' : 'no-hide-descendants'}
@@ -63,10 +64,13 @@ export default function FlashCardView({ card: { item, exercise }, revealed }: Pr
             ) : (
               <Text style={styles.blank}>{' '}</Text>
             )}
-          </View>
+          </View>}
           {showsItem && hasRuby && !revealed ? <Text style={[styles.hint, muted]}>{t('review.tapForReading')}</Text> : null}
           {showsMeaning ? (
             <Text testID="card-meaning" style={[styles.meaning, { color: palette.text }]}>{meaning}</Text>
+          ) : null}
+          {exercise.drawn ? (
+            <DrawingPad character={surface} outline={outline ?? true} revealed={revealed} onDrawn={onDrawn} />
           ) : null}
           {revealed && !isWord ? (
             <View style={styles.readings}>

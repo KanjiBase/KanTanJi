@@ -103,6 +103,8 @@ export type CardExercise = Declared & {
   pool(deck: DeckDetail, pool: PoolOptions): Item[];
   /** What is shown first: the word or kanji itself, or its meaning. */
   front: 'item' | 'meaning';
+  /** Whether the answer is drawn before it is shown. */
+  drawn: boolean;
 };
 
 export type Exercise = GradedExercise | CardExercise;

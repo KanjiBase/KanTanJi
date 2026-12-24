@@ -132,3 +132,44 @@ test('custom practice still starts an exercise, or cards of one kind', async ({ 
   await expect(page.getByText('1 of 10', { exact: true })).toBeVisible();
   await expect(page.getByTestId('card-meaning')).toBeVisible();
 });
+
+/** Draw a line of the stroke data with the mouse; its square is the pad. */
+async function draw(page: Page, line: [number, number][]): Promise<void> {
+  const pad = page.getByTestId('drawing-pad');
+  await pad.scrollIntoViewIfNeeded();
+  const box = (await pad.boundingBox())!;
+  const at = ([x, y]: [number, number]) => [box.x + (x / 1024) * box.width, box.y + ((900 - y) / 1024) * box.height] as const;
+  await page.mouse.move(...at(line[0]));
+  await page.mouse.down();
+  for (const point of line.slice(1)) await page.mouse.move(...at(point), { steps: 6 });
+  await page.mouse.up();
+}
+
+test('a kanji is drawn stroke by stroke, also offline, and rated by the learner', async ({ page, request, context }) => {
+  const world = new World(request);
+  const { student } = await learner(page, world);
+  await openAs(page, student, '#/decks');
+  await enter(page, 'The class', '#/decks');
+  await button(page, 'Draw kanji').click();
+  await expect(page.getByText('Write this kanji.')).toBeVisible();
+  // The first in the deck; its strokes came with the sync.
+  await expect(page.getByTestId('drawing-pad').locator('svg')).toBeVisible();
+  await context.setOffline(true);
+  const strokes = ((await (await request.get('/api/v1/strokes', { params: { characters: '一' } })).json()) as
+    { characters: Record<string, { medians: [number, number][][] }> }).characters['一'].medians;
+
+  // The wrong way round is not it: nothing is said, and nothing stops the learner.
+  await draw(page, [...strokes[0]].reverse());
+  await expect(button(page, 'Show the answer')).toBeVisible();
+  await expect(button(page, 'Undo')).toBeDisabled();
+  for (const stroke of strokes) await draw(page, stroke);
+  // Whole: the card turns over by itself.
+  await button(page, 'Almost').click();
+
+  // The next is there offline too, and need not be drawn.
+  await expect(page.getByTestId('drawing-pad').locator('svg path').first()).toBeAttached();
+  await button(page, 'Stop here').click();
+  await expect(page.getByText('Cards you looked at: 1.', { exact: false })).toBeVisible();
+  await context.setOffline(false);
+  await expect.poll(async () => (await world.schedule(student)).states).toMatchObject([{ item: 'kanji:一', skill: 'writing' }]);
+});

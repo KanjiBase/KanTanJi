@@ -9,6 +9,7 @@ import OptionRow from '../components/OptionRow';
 import Screen from '../components/Screen';
 import TextField from '../components/TextField';
 import { ApiError } from '../api/client';
+import { strokesLicence } from '../api/strokes';
 import { useAuth } from '../context/AuthContext';
 import { useNavigation } from '../navigation/NavigationContext';
 import { useNetwork } from '../context/NetworkContext';
@@ -99,6 +100,7 @@ export default function SettingsScreen() {
 
   //-- Which account dialog is open, and the fields it is editing.
   const [editing, setEditing] = useState<'name' | 'password' | 'delete' | null>(null);
+  const [licence, setLicence] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -481,6 +483,29 @@ export default function SettingsScreen() {
           editable={!busy}
           onSubmitEditing={saveName}
         />
+      </Dialog>
+
+      <Card>
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('settings.licences')}</Text>
+          <Text style={[styles.muted, { color: palette.textMuted }]}>{t('settings.licencesBody')}</Text>
+          <View style={styles.accountActions}>
+            <Button
+              label={t('settings.licencesOpen')}
+              variant="secondary"
+              onPress={() => void strokesLicence().catch(() => t('settings.licenceFailed')).then(setLicence)}
+            />
+          </View>
+        </View>
+      </Card>
+      <Dialog
+        wide
+        visible={licence !== null}
+        title={t('settings.licences')}
+        onClose={() => setLicence(null)}
+        footer={<Button label={t('common.close')} variant="secondary" onPress={() => setLicence(null)} />}
+      >
+        <Text selectable style={[styles.muted, { color: palette.text }]}>{licence}</Text>
       </Dialog>
 
       <Dialog

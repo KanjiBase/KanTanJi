@@ -4,10 +4,9 @@ import { fetchDeck } from '../api/decks';
 import { useAuth } from '../context/AuthContext';
 import { useFocus } from '../context/FocusContext';
 import { useI18n } from '../i18n';
-import { sourcesOf, type Deal } from '../lib/today';
-import { cachedDeckList, getOfflineDeck } from '../offline/cache';
-import { readPreference } from '../offline/preferences';
-import { readSchedule } from '../offline/schedule';
+import type { Deal } from '../lib/today';
+import { getOfflineDeck } from '../offline/cache';
+import { readDeal } from '../offline/deal';
 import type { DeckDetail } from '../types';
 
 /**
@@ -21,16 +20,7 @@ export function useDeal(): ((size: number) => Promise<Deal>) | null {
   const userId = user?.id ?? null;
 
   const read = useCallback(
-    async (size: number): Promise<Deal> => {
-      const [list, schedule, choice] = await Promise.all([
-        cachedDeckList(),
-        readSchedule(),
-        readPreference(`practice:${focused?.id ?? 'all'}` as const, userId),
-      ]);
-      const decks = await Promise.all((list ?? []).map((deck) => getOfflineDeck(deck.id)));
-      const sources = sourcesOf(focused ?? null, decks.filter((deck): deck is DeckDetail => deck !== null), choice);
-      return { sources, schedule, language: meaningLanguage, size, now: Date.now() };
-    },
+    (size: number): Promise<Deal> => readDeal(focused ?? null, { userId, language: meaningLanguage, size }),
     [focused, meaningLanguage, userId],
   );
   return isRestoring || focused === undefined ? null : read;

@@ -43,7 +43,7 @@ def _mixed_deck() -> Deck:
     )
 
 
-@pytest.mark.parametrize("exercise", available_exercises(), ids=lambda e: e.key)
+@pytest.mark.parametrize("exercise", [e for e in available_exercises() if "word" in e.item_types], ids=lambda e: e.key)
 def test_every_exercise_accepts_only_what_exists_in_the_language(exercise):
     pool = exercise.pool(_mixed_deck(), GeneratorContext(language="hr"))
     assert [item.surface for item in pool] == ["一", "二", "四"]

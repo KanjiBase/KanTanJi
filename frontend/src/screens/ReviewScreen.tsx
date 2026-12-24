@@ -126,7 +126,7 @@ export default function ReviewScreen(set: CardSet) {
         />
       </View>
       <ProgressBar value={position} total={total} />
-      <FlashCardView key={position} card={card} revealed={revealed} />
+      <FlashCardView key={position} card={card} revealed={revealed} onDrawn={() => setTurned(position)} />
       {revealed ? (
         <View style={styles.answer}>
           <View style={styles.ratings}>

@@ -1,7 +1,7 @@
 import type { PoolOptions } from '../offline/generators';
 import type { DeckDetail } from '../types';
 import type { CardExercise, Exercise, ExerciseOptions, GradedExercise } from './base';
-import { cardMeaning, cardRecall } from './cards';
+import { cardMeaning, cardRecall, drawKanji } from './cards';
 import { imiToReading } from './imi_to_reading';
 import { imiToTango } from './imi_to_tango';
 import { tangoToImi } from './tango_to_imi';
@@ -12,11 +12,12 @@ import { tangoToReading } from './tango_to_reading';
  * depends on the exercise asks here; how each looks is in `components.ts`.
  */
 const GRADED = [tangoToImi, tangoToReading, imiToTango, imiToReading] as const;
+/** Those today's set is made of. Drawing is a set of its own: a mouse is a poor pen. */
 export const CARDS: readonly CardExercise[] = [cardMeaning, cardRecall];
 
 /** Those with a question to show; the cards all look the same (`FlashCard`). */
 export type GradedKey = (typeof GRADED)[number]['key'];
-export const EXERCISES: readonly Exercise[] = [...GRADED, ...CARDS];
+export const EXERCISES: readonly Exercise[] = [...GRADED, ...CARDS, drawKanji];
 /** Those a class can set as a step. */
 export const CLASS_EXERCISES = EXERCISES.filter((exercise) => exercise.offline && !exercise.selfGraded);
 

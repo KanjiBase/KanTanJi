@@ -54,6 +54,21 @@ class CardExercise(Exercise):
         return answer.rating, Classified()
 
 
+class DrawKanji(CardExercise):
+    """Write a kanji from its meaning. The device compares the strokes to help
+    along the way; how well it went, the learner says."""
+
+    key = "draw_kanji"
+    label = "Draw kanji"
+    description = "See the meaning, write the kanji stroke by stroke."
+    skill = "writing"
+    item_types = ("kanji",)
+    expected_field = "word"
+
+    def pool(self, deck: Deck, context: GeneratorContext) -> list[Item]:
+        return usable_kanji(deck, context)
+
+
 class CardMeaning(CardExercise):
     key = "card_meaning"
     label = "Flash cards: meaning"

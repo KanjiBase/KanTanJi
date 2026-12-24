@@ -5,19 +5,20 @@ import { useGarden } from '../context/GardenContext';
 import { useSync } from '../context/SyncContext';
 import { getExercise } from '../exercises/registry';
 import { useI18n } from '../i18n';
-import { chosenSet, DEFAULT_SIZE, newSet, todaySet, trickySet } from '../lib/today';
+import { keepStrokes } from '../api/strokes';
+import { chosenSet, DEFAULT_SIZE, drawSet, newSet, SMALLEST, todaySet, trickySet, withOutlines } from '../lib/today';
 import { cardsOperation, type FlashCard, type RatedCard } from '../offline/cards';
 import type { Rating } from '../offline/fsrs';
 import { cardsCompleteDay } from '../offline/garden';
 import type { WordChoice } from '../offline/generators';
 import { enqueue, operation } from '../offline/outbox';
 import { cardsPayout } from '../offline/payout';
-import { keepPractice } from '../offline/schedule';
+import { keepPractice, readSchedule } from '../offline/schedule';
 import { deckToShow, useDeal } from './useDeal';
 
 /** Which cards to look at: `today` unless said otherwise; `custom` names a deck and an exercise. */
 export type CardSet = {
-  set?: 'today' | 'new' | 'tricky' | 'custom';
+  set?: 'today' | 'new' | 'tricky' | 'draw' | 'custom';
   size?: number;
   deckId?: string;
   mode?: string;
@@ -102,8 +103,16 @@ export function useCardSession({ set = 'today', size = DEFAULT_SIZE, ...custom }
           dealt = chosenSet(exercise, { deck, pool }, live.current.meaningLanguage, size);
         } else {
           const deal = await live.current.read!(size);
-          dealt = kind === 'new' ? newSet(deal) : kind === 'tricky' ? trickySet(deal) : todaySet(deal);
+          dealt =
+            kind === 'new' ? newSet(deal)
+            : kind === 'tricky' ? trickySet(deal)
+            : kind === 'draw' ? drawSet({ ...deal, size: SMALLEST })
+            : todaySet(deal);
         }
+        dealt = withOutlines(dealt, await readSchedule());
+        const drawn = dealt.filter((card) => card.exercise.drawn).map((card) => card.item.id);
+        // Ahead of time only; the pad asks for its own and says when it has none.
+        if (drawn.length) void keepStrokes(drawn).catch(() => undefined);
         if (cancelled) return;
         startedAt.current = new Date().toISOString();
         closed.current = false;

@@ -4,7 +4,13 @@ import type { Reviewed } from '../lib/schedule';
 import { CREDIT, type Rating } from './fsrs';
 
 /** One flash card as it is dealt: which exercise, about what, out of which deck. */
-export type FlashCard = { deckId: string; exercise: CardExercise; item: Item };
+export type FlashCard = {
+  deckId: string;
+  exercise: CardExercise;
+  item: Item;
+  /** Drawn over its outline, not yet from memory. */
+  outline?: boolean;
+};
 export type RatedCard = { card: FlashCard; rating: Rating };
 
 /**

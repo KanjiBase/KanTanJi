@@ -14,22 +14,24 @@ export function kanjiMeaning(entry: Pick<KanjiEntry, 'meanings'>, language?: str
   return (language ? meanings[language] : Object.values(meanings)[0]) ?? '';
 }
 
-function cardPool(deck: DeckDetail, pool: PoolOptions): Item[] {
+function kanjiPool(deck: DeckDetail, pool: PoolOptions): Item[] {
   // A choice of words, by hand or by tag, is of no kanji.
-  const byWord = Boolean(pool.wordIds?.length || pool.labels?.length);
-  const kanji = deck.entries.filter(
-    (entry) =>
-      !byWord &&
-      entry.kanji &&
-      (!pool.lessonKeys?.length || (entry.lesson != null && pool.lessonKeys.includes(entry.lesson))) &&
-      (!pool.characters?.length || pool.characters.includes(entry.kanji)) &&
-      kanjiMeaning(entry, pool.language),
-  );
-  return [
-    ...kanji.map((entry) => ({ type: 'kanji' as const, id: entry.kanji, entry })),
-    ...deckVocab(deck, pool).map((word) => ({ type: 'word' as const, id: word.id, word })),
-  ];
+  if (pool.wordIds?.length || pool.labels?.length) return [];
+  return deck.entries
+    .filter(
+      (entry) =>
+        entry.kanji &&
+        (!pool.lessonKeys?.length || (entry.lesson != null && pool.lessonKeys.includes(entry.lesson))) &&
+        (!pool.characters?.length || pool.characters.includes(entry.kanji)) &&
+        kanjiMeaning(entry, pool.language),
+    )
+    .map((entry) => ({ type: 'kanji', id: entry.kanji, entry }));
 }
+
+const cardPool = (deck: DeckDetail, pool: PoolOptions): Item[] => [
+  ...kanjiPool(deck, pool),
+  ...deckVocab(deck, pool).map((word) => ({ type: 'word' as const, id: word.id, word })),
+];
 
 const card = {
   answerType: 'card',
@@ -39,6 +41,7 @@ const card = {
   homework: false,
   selfGraded: true,
   minWords: 1,
+  drawn: false,
   pool: cardPool,
 } as const;
 
@@ -60,4 +63,18 @@ export const cardRecall = {
   labelKey: 'practice.modeCardRecall',
   hintKey: 'practice.modeCardRecallHint',
   homeworkLabelKey: 'practice.modeCardRecall',
+} satisfies CardExercise;
+
+/** Written stroke by stroke. The pad helps along; how it went, the learner says. */
+export const drawKanji = {
+  ...card,
+  key: 'draw_kanji' as const,
+  skill: 'writing',
+  itemTypes: ['kanji'],
+  front: 'meaning',
+  drawn: true,
+  pool: kanjiPool,
+  labelKey: 'practice.modeDrawKanji',
+  hintKey: 'practice.modeDrawKanjiHint',
+  homeworkLabelKey: 'practice.modeDrawKanji',
 } satisfies CardExercise;

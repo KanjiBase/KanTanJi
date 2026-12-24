@@ -3,12 +3,15 @@ import { ApiError, apiRequest } from '../api/client';
 import { fetchDeck, listDecks } from '../api/decks';
 import { fetchGarden, fetchShop, listChests } from '../api/garden';
 import { fetchSchedule } from '../api/schedule';
+import { keepStrokes } from '../api/strokes';
 import { refreshMyStats } from '../api/stats';
 import { fetchCurriculum, listAssignments, listAvailableTests, listClassrooms } from '../api/teaching';
 import type { GardenState } from '../types';
 import { GARDEN_KEY, pruneCurricula, pruneDecks, pruneMyStats } from './cache';
 import { localStore } from './db';
 import { focusedClass } from '../lib/focus';
+import { drawSet } from '../lib/today';
+import { readDeal } from './deal';
 import { acknowledge, isWork, pending, type OutboxOp } from './outbox';
 import { pullPreferences, readPreference } from './preferences';
 import { keepPractice } from './schedule';
@@ -28,8 +31,9 @@ import { syncTurns, type SyncRequest } from './syncTurns';
  * **Pull** refreshes the snapshots: the deck list, every deck in it (each with
  * `If-None-Match`, so unchanged decks cost an empty 304), the garden and shop,
  * the kinds of chest and the card collection (also with `If-None-Match`), the
- * classes and their curricula, what the learner knows by now (the schedule), the homework and test lists, what the account chose on its other
- * devices, and *My progress* for every period, for all study and for the class
+ * classes and their curricula, what the learner knows by now (the schedule) and
+ * how the kanji to draw next are written, the homework and test lists, what the
+ * account chose on its other devices, and *My progress* for every period, for all study and for the class
  * being studied for. Decks that left the list are deleted, with the progress
  * views saved for them.
  *
@@ -38,6 +42,8 @@ import { syncTurns, type SyncRequest } from './syncTurns';
  */
 
 const BATCH = 100;
+/** How many kanji ahead can be drawn offline. */
+const DRAW_AHEAD = 60;
 const LAST_SYNC_KEY = 'sync/lastSyncedAt';
 
 /** A queued change the server refused, with the reason it gave. */
@@ -160,6 +166,8 @@ async function pull(userId: string | null): Promise<void> {
     // After the push above, so it already counts the practice just handed in.
     refreshMyStats(focused?.id ?? null),
   ]);
+  const ahead = drawSet(await readDeal(focused, { userId, language: null, size: DRAW_AHEAD }));
+  await keepStrokes(ahead.map((card) => card.item.id));
   for (const room of classrooms) {
     try {
       await fetchCurriculum(room.id);

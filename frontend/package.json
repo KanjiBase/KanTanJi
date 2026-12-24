@@ -59,11 +59,12 @@
     "check:focus": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-focus.mts",
     "check:payout": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-payout.mts",
     "check:schedule": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-schedule.mts",
+    "check:strokes": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-strokes.mts",
     "check:errors": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-errors.mts",
     "check:pwa": "node scripts/check-pwa.cjs",
     "garden:images": "node scripts/garden-images.mjs",
     "check:garden-images": "node scripts/garden-images.mjs --check",
-    "check:offline": "npm run check:grading && npm run check:exercises && npm run check:quiz && npm run check:analyzer && npm run check:garden && npm run check:garden-images && npm run check:sync && npm run check:builder && npm run check:tags && npm run check:selection && npm run check:focus && npm run check:payout && npm run check:schedule && npm run check:errors",
+    "check:offline": "npm run check:grading && npm run check:exercises && npm run check:quiz && npm run check:analyzer && npm run check:garden && npm run check:garden-images && npm run check:sync && npm run check:builder && npm run check:tags && npm run check:selection && npm run check:focus && npm run check:payout && npm run check:schedule && npm run check:strokes && npm run check:errors",
     "art:preview": "node scripts/render-art.cjs",
     "icons": "node scripts/make-icons.cjs"
   },

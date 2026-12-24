@@ -1,4 +1,5 @@
 import type { CardExercise } from '../exercises/base';
+import { drawKanji } from '../exercises/cards';
 import { refOf, type Item } from '../exercises/items';
 import { CARDS } from '../exercises/registry';
 import type { FlashCard } from '../offline/cards';
@@ -24,11 +25,13 @@ export type SetSize = (typeof SET_SIZES)[number];
 export const DEFAULT_SIZE: SetSize = 10;
 
 /** As few cards as make a day count, which a set always tries to have. */
-const SMALLEST: SetSize = 5;
+export const SMALLEST: SetSize = 5;
 /** New cards take at most this share of a set, and only places nothing waits for. */
 const NEW_SHARE = 0.3;
 /** Days a meaning must hold before the word itself is asked for (PRINCIPLES.md, 6). */
 const RECALL_AFTER = 7;
+/** Days the writing of a kanji must hold before it is drawn from memory. */
+const FROM_MEMORY_AFTER = 7;
 /** From this difficulty, 1 to 10, or once forgotten, a card is a tricky one. */
 const TRICKY = 7;
 
@@ -174,6 +177,43 @@ export function trickySet(deal: Deal): FlashCard[] {
   tricky.sort((a, b) => b.state.difficulty - a.state.difficulty);
   hand.add(tricky.map((one) => one.card), SMALLEST);
   return hand.cards;
+}
+
+/**
+ * Kanji to draw: those that wait, best remembered first, then others in the
+ * order they are taught, then those drawn lately. None twice in a day.
+ */
+export function drawSet({ sources, schedule, language, size, now, utcOffsetMinutes }: Deal): FlashCard[] {
+  const offset = utcOffsetMinutes ?? -new Date(now).getTimezoneOffset();
+  const written = new Map(schedule.states.filter((state) => state.skill === drawKanji.skill).map((state) => [state.item, state]));
+  const studied = new Set(schedule.states.map((state) => state.item));
+  const known: Known[] = [];
+  const fresh: FlashCard[] = [];
+  for (const { deck, pool, introduces } of sources) {
+    for (const item of drawKanji.pool(deck, { ...pool, language })) {
+      const card = { deckId: deck.id, exercise: drawKanji, item };
+      const state = written.get(refOf(item));
+      if (!state) {
+        if (introduces || studied.has(refOf(item))) fresh.push(card);
+      } else if (localDay(Date.parse(state.last_reviewed_at), offset) !== localDay(now, offset)) {
+        known.push({ card, state, recall: retrievability(state, daysSince(state, now)) });
+      }
+    }
+  }
+  known.sort((a, b) => b.recall - a.recall);
+  const hand = new Hands();
+  hand.add(known.filter((one) => one.recall < RETENTION).map((one) => one.card), size);
+  hand.add(fresh, size);
+  hand.add(known.filter((one) => one.recall >= RETENTION).reverse().map((one) => one.card), size);
+  return hand.cards;
+}
+
+/** The cards that are drawn, each with its outline until writing it holds. */
+export function withOutlines(cards: FlashCard[], { states }: Schedule): FlashCard[] {
+  const firm = new Set(
+    states.filter((state) => state.skill === drawKanji.skill && state.stability >= FROM_MEMORY_AFTER).map((state) => state.item),
+  );
+  return cards.map((card) => (card.exercise.drawn ? { ...card, outline: !firm.has(refOf(card.item)) } : card));
 }
 
 /** Any cards of one exercise out of one deck, as Custom practice asks for them. */

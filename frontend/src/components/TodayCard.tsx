@@ -26,11 +26,15 @@ export default function TodayCard({ sets = false }: { /** Offer the other small 
   const { isAuthenticated, isGuest } = useAuth();
   const { status } = useSync();
   const { today, size, setSize } = useToday();
-  const start = (params: { set: 'today' | 'new' | 'tricky'; size?: number }) =>
+  const start = (params: { set: 'today' | 'new' | 'tricky' | 'draw'; size?: number }) =>
     isAuthenticated || isGuest ? navigate('review', params) : navigate('login', { redirectTo: 'decks' });
   const text = [styles.text, { color: palette.textMuted }];
   const others = today && sets
-    ? ([['new', today.hasNew, 'today.learnNew', 'today.learnNewHint'], ['tricky', today.hasTricky, 'today.tricky', 'today.trickyHint']] as const).filter(([, has]) => has)
+    ? ([
+        ['new', today.hasNew, 'today.learnNew', 'today.learnNewHint'],
+        ['tricky', today.hasTricky, 'today.tricky', 'today.trickyHint'],
+        ['draw', today.hasDraw, 'today.draw', 'today.drawHint'],
+      ] as const).filter(([, has]) => has)
     : [];
 
   return (

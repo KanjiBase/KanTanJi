@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 
 import { refOf } from '../src/exercises/items.ts';
 import { nextHomework } from '../src/lib/homework.ts';
-import { doneToday, newSet, sourcesOf, todaySet, trickySet, type Deal } from '../src/lib/today.ts';
+import { doneToday, drawSet, newSet, sourcesOf, todaySet, trickySet, withOutlines, type Deal } from '../src/lib/today.ts';
 import { EMPTY_SCHEDULE, withPractice, type Schedule } from '../src/lib/schedule.ts';
 import type { FlashCard } from '../src/offline/cards.ts';
 import { interval, ratingOf, retrievability, review, type Memory, type Rating } from '../src/offline/fsrs.ts';
@@ -96,7 +96,7 @@ function deckOf(id: string, lessons: { kanji: string; words: Word[] }[][]): Deck
     ),
   } as unknown as DeckDetail;
 }
-type Known = { item: string; skill?: 'meaning' | 'recall'; daysAgo: number; stability?: number; difficulty?: number; lapses?: number };
+type Known = { item: string; skill?: 'meaning' | 'recall' | 'writing'; daysAgo: number; stability?: number; difficulty?: number; lapses?: number };
 const scheduleOf = (known: Known[]): Schedule => ({
   last_cards_at: null,
   states: known.map(({ item, skill = 'meaning', daysAgo, stability = 1, difficulty = 5, lapses = 0 }) => ({
@@ -159,6 +159,22 @@ const big = deckOf('big', [[{ kanji: '山', words: many }]]);
   const at = (iso: string | null) => ({ states: [], last_cards_at: iso });
   check(doneToday(at('2026-06-15T01:00:00Z'), NOW, 0) && !doneToday(at('2026-06-15T01:00:00Z'), NOW, -120), 'done today, by the clock of the learner');
   check(!doneToday(at(null), NOW, 0), 'not done before the first set');
+}
+
+console.log('kanji to draw');
+{
+  const course = deckOf('course', [['一', '二', '三', '四', '五', '六'].map((kanji) => ({ kanji, words: [{ surface: kanji }] }))]);
+  const drawn = (kanji: string, daysAgo: number, stability = 1): Known => ({ item: `kanji:${kanji}`, skill: 'writing', daysAgo, stability });
+  const five = { size: 5 };
+  check(list(drawSet(deal(course, [], five))) === 'kanji:一 kanji:二 kanji:三 kanji:四 kanji:五', 'kanji only, in the order they are taught');
+  const later = drawSet(deal(course, [drawn('三', 9), drawn('一', 0.01), drawn('二', 1, 50), drawn('五', 30)], five));
+  check(list(later) === 'kanji:三 kanji:五 kanji:四 kanji:六 kanji:二', `those that wait first, none twice in a day (${list(later)})`);
+  const known = deal(course, [{ item: 'kanji:二', daysAgo: 3 }], five);
+  known.sources[0].introduces = false;
+  check(list(drawSet(known)) === 'kanji:二', 'out of a deck that brings nothing new, what is known');
+  const outlines = withOutlines(drawSet(deal(course, [drawn('一', 9, 7), drawn('二', 9, 6)], five)), scheduleOf([drawn('一', 9, 7), drawn('二', 9, 6)]));
+  check(outlines.every((card) => card.outline === (card.item.id !== '一')), 'over its outline, until writing it holds for a week');
+  check([...todaySet(deal(course, [drawn('一', 9)])), ...trickySet(deal(course, [{ ...drawn('一', 9), lapses: 3 }]))].every((card) => !card.exercise.drawn), 'today never asks to draw');
 }
 
 console.log('where cards come from');

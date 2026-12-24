@@ -6,7 +6,8 @@
     { "key": "imi_to_tango", "skill": "recall", "answer_type": "choice", "item_types": ["word"], "options": [], "offline": true, "homework": true, "self_graded": false },
     { "key": "imi_to_reading", "skill": "recall", "answer_type": "text", "item_types": ["word"], "options": ["require_kanji"], "offline": true, "homework": true, "self_graded": false },
     { "key": "card_meaning", "skill": "meaning", "answer_type": "card", "item_types": ["word", "kanji"], "options": [], "offline": true, "homework": false, "self_graded": true },
-    { "key": "card_recall", "skill": "recall", "answer_type": "card", "item_types": ["word", "kanji"], "options": [], "offline": true, "homework": false, "self_graded": true }
+    { "key": "card_recall", "skill": "recall", "answer_type": "card", "item_types": ["word", "kanji"], "options": [], "offline": true, "homework": false, "self_graded": true },
+    { "key": "draw_kanji", "skill": "writing", "answer_type": "card", "item_types": ["kanji"], "options": [], "offline": true, "homework": false, "self_graded": true }
   ],
   "deck": {
     "title": "Exercises",
@@ -63,7 +64,9 @@
     { "mode": "card_meaning", "language": "cs", "words": ["学", "目", "school", "water", "minutes", "enough", "few", "eye", "mountain", "czech", "pairs", "sky", "abit", "tv"] },
     { "mode": "card_recall", "language": "en", "words": ["学", "school", "water", "minutes", "enough", "few", "eye", "czech", "pairs", "sky", "abit", "tv"] },
     { "mode": "card_meaning", "language": "cs", "lesson_keys": ["L2"], "max_level": 0, "words": ["目", "few", "eye", "mountain", "pairs", "sky", "abit"] },
-    { "mode": "card_meaning", "language": "cs", "labels": ["meishi"], "words": ["water", "eye"] }
+    { "mode": "card_meaning", "language": "cs", "labels": ["meishi"], "words": ["water", "eye"] },
+    { "mode": "draw_kanji", "language": "cs", "words": ["学", "目"] },
+    { "mode": "draw_kanji", "language": "en", "words": ["学"] }
   ],
   "answers": [
     { "mode": "tango_to_imi", "language": "cs", "word": "school", "chosen": "škola", "credit": 1, "compared": null },
@@ -101,6 +104,7 @@
     { "mode": "imi_to_reading", "language": "cs", "word": "tv", "options": { "require_kanji": true }, "text": "テレビ", "credit": 1, "compared": "テレビ", "why": "a word without kanji is asked in kana either way" },
     { "mode": "card_meaning", "language": "cs", "word": "学", "rating": "good", "credit": 1 },
     { "mode": "card_meaning", "language": "cs", "word": "school", "rating": "hard", "credit": 0.5 },
-    { "mode": "card_recall", "language": "cs", "word": "学", "rating": "again", "credit": 0 }
+    { "mode": "card_recall", "language": "cs", "word": "学", "rating": "again", "credit": 0 },
+    { "mode": "draw_kanji", "language": "cs", "word": "目", "rating": "hard", "credit": 0.5 }
   ]
 }
