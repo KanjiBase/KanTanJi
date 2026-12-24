@@ -204,5 +204,8 @@ test('a kanji is drawn stroke by stroke, also offline, and rated by the learner'
   await button(page, 'Stop here').click();
   await expect(page.getByText('Cards you looked at: 1.', { exact: false })).toBeVisible();
   await context.setOffline(false);
-  await expect.poll(async () => (await world.schedule(student)).states).toMatchObject([{ item: 'kanji:一', skill: 'writing' }]);
+  // A sync cut off by going offline may report it only once back; the server is then asked again after 15 s.
+  await expect
+    .poll(async () => (await world.schedule(student)).states, { timeout: 30_000 })
+    .toMatchObject([{ item: 'kanji:一', skill: 'writing' }]);
 });

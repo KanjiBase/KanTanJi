@@ -211,7 +211,8 @@ export const studying = (page: Page, name: string) => page.getByText(`Studying i
 export async function openCustom(page: Page): Promise<void> {
   const heading = page.getByText('1 · Choose an exercise', { exact: true });
   if (!(await heading.isVisible())) await page.getByRole('button', { name: 'Custom practice…', exact: true }).click();
-  await expect(heading).toBeVisible();
+  // Only a dialog that has faded in has the role, and only then does Escape close it.
+  await expect(page.getByRole('dialog').filter({ has: heading })).toBeVisible();
 }
 
 export async function expectLessons(page: Page, chosen: number[]): Promise<void> {
