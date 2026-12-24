@@ -229,6 +229,8 @@ class WordAdd(_Operation):
     #: The KanjiBase word it is, and whose text the deck gets.
     kb_entity_id: str | None = Field(default=None, max_length=36)
     kb_choice: KanjiBaseChoice = "replace"
+    #: Suggest it to KanjiBase, if it is not there.
+    propose: bool = False
 
 
 # -- classes --------------------------------------------------------------------

@@ -9,10 +9,12 @@ export type NewWord = {
   meaning: string;
   language: string;
   kanjibase: { id: string; choice: 'replace' | 'keep' } | null;
+  /** Suggest it to KanjiBase, if it is not there. */
+  propose: boolean;
 };
 
 /** Queue a word for a deck. It is in the deck once it has been handed in. */
-export function addWord({ deck, tango, meaning, language, kanjibase }: NewWord): Promise<OutboxOp> {
+export function addWord({ deck, tango, meaning, language, kanjibase, propose }: NewWord): Promise<OutboxOp> {
   return enqueue(WORD_OP, {
     word_id: newId(),
     deck_id: deck.id,
@@ -21,6 +23,7 @@ export function addWord({ deck, tango, meaning, language, kanjibase }: NewWord):
     meaning,
     language,
     ...(kanjibase ? { kb_entity_id: kanjibase.id, kb_choice: kanjibase.choice } : {}),
+    ...(propose ? { propose } : {}),
   });
 }
 

@@ -3,15 +3,21 @@
 from __future__ import annotations
 
 import logging
+import uuid
 
 from app.core.config import Settings
 from app.models.sync import WordAdd
 from app.models.user import User
-from app.models.word import KanjiBaseChoice, KanjiBaseWord, WordLookup
-from app.services import kanjibase_words
+from app.db import models
+from app.db.models import WordProposalState
+from app.models.deck import RubySegment
+from app.models.word import KanjiBaseChoice, KanjiBaseWord, WordLookup, WordPairing, WordPairings
+from app.repositories.word_proposal_repository import Waiting, WordProposalRepository
+from app.services import kanjibase_words, word_proposals
 from app.services.deck_catalog import DeckCatalog
 from app.services.deck_io import ParsedVocab
 from app.services.furigana import parse_tango, reading_of, surface_of
+from app.services.item_names import ItemNames
 from app.services.kana import contains_kanji
 from app.services.library_sync import LibrarySyncError
 
@@ -26,8 +32,12 @@ class WordError(Exception):
 
 
 class WordService:
-    def __init__(self, catalog: DeckCatalog, settings: Settings) -> None:
+    def __init__(
+        self, catalog: DeckCatalog, proposals: WordProposalRepository, names: ItemNames, settings: Settings
+    ) -> None:
         self._catalog = catalog
+        self._proposals = proposals
+        self._names = names
         self._settings = settings
 
     async def lookup(self, query: str) -> WordLookup:
@@ -37,15 +47,72 @@ class WordService:
 
     async def add(self, user: User, op: WordAdd) -> None:
         own = _own_word(op)
-        await self._catalog.add_word(
-            str(op.deck_id),
-            user.id,
-            _with_kanjibase(
-                own, await self._kanjibase_word(op.kb_entity_id), op.kb_choice, self._settings.library_primary_language
-            ),
-            word_id=op.word_id,
-            new_deck_title=op.new_deck_title,
+        theirs = await self._kanjibase_word(op.kb_entity_id)
+        word = _with_kanjibase(own, theirs, op.kb_choice, self._settings.library_primary_language)
+        added = await self._catalog.add_word(
+            str(op.deck_id), user.id, word, word_id=op.word_id, new_deck_title=op.new_deck_title
         )
+        if not added or theirs is not None:
+            return
+        if op.kb_entity_id is not None:
+            # Chosen, but KanjiBase could not be read: the learner is asked again.
+            await self._proposals.add(
+                vocab_id=op.word_id, user_id=uuid.UUID(user.id), entity_id=op.kb_entity_id,
+                state=WordProposalState.accepted,
+            )
+        elif op.propose and word_proposals.can_propose(self._settings):
+            await self._proposals.add(
+                vocab_id=op.word_id, user_id=uuid.UUID(user.id), entity_id=str(uuid.uuid4()),
+                state=WordProposalState.queued,
+            )
+
+    async def pairings(self, user: User) -> WordPairings:
+        """The learner's words KanjiBase lacked, as far as they are not settled."""
+        rows = await self._proposals.unsettled(uuid.UUID(user.id))
+        accepted = [row.proposal.entity_id for row in rows if row.proposal.state is WordProposalState.accepted]
+        theirs: dict[str, KanjiBaseWord] | None
+        try:
+            async with kanjibase_words.client_for(self._settings) as client:
+                theirs = await kanjibase_words.find_all(client, accepted)
+        except LibrarySyncError:
+            theirs = None
+        return WordPairings(
+            can_propose=word_proposals.can_propose(self._settings), words=[_pairing(row, theirs) for row in rows]
+        )
+
+    async def pair(self, user: User, word_id: uuid.UUID, entity_id: str | None, choice: KanjiBaseChoice) -> None:
+        """Link one of the user's words to KanjiBase's; without an id, leave it as it is for good.
+
+        ``LibrarySyncError`` when KanjiBase cannot be read.
+        """
+        word = await self._proposals.own_word(uuid.UUID(user.id), word_id)
+        if word is None:
+            raise WordError("That word was not found.")
+        if entity_id is not None:
+            await self._link(word, entity_id, choice)
+        proposal = await self._proposals.of_word(word_id)
+        if proposal is not None:
+            proposal.state = WordProposalState.settled
+        await self._proposals.commit()
+
+    async def _link(self, word: models.VocabItem, entity_id: str, choice: KanjiBaseChoice) -> None:
+        if word.kb_entity_id is not None:
+            raise WordError("That word is linked to KanjiBase already.")
+        async with kanjibase_words.client_for(self._settings) as client:
+            theirs = await kanjibase_words.find(client, entity_id)
+        if theirs is None:
+            raise WordError("KanjiBase no longer has that word.")
+        if choice == "replace":
+            meanings = {**(word.meanings or {}), **theirs.meanings}
+            word.tango_raw = theirs.tango
+            word.surface = theirs.surface
+            word.reading = theirs.reading
+            word.segments = [segment.model_dump() for segment in theirs.segments]
+            word.meanings = meanings
+            word.imi = meanings.get(self._settings.library_primary_language) or word.imi
+            word.labels = list(dict.fromkeys([*theirs.labels, *(word.labels or [])]))
+        word.kb_entity_id = entity_id
+        await self._names.linked(str(word.id), entity_id)
 
     async def _kanjibase_word(self, entity_id: str | None) -> KanjiBaseWord | None:
         """Read again here, so a deck gets KanjiBase's text and not what a device says it is."""
@@ -58,6 +125,27 @@ class WordService:
             # The learner's own text is a whole word without it: better that than none.
             logger.warning("A word was added without its KanjiBase one: %s", exc)
             return None
+
+
+def _pairing(row: Waiting, theirs: dict[str, KanjiBaseWord] | None) -> WordPairing:
+    """``theirs`` is ``None`` while KanjiBase cannot be read: then there is nothing to choose from yet."""
+    state = "waiting"
+    if row.proposal.state is WordProposalState.rejected:
+        state = "rejected"
+    elif row.proposal.state is WordProposalState.accepted and theirs is not None:
+        state = "accepted" if row.proposal.entity_id in theirs else "rejected"
+    word = row.word
+    return WordPairing(
+        vocab_id=str(word.id),
+        deck_id=str(row.deck_id),
+        deck_title=row.deck_title,
+        surface=word.surface,
+        reading=word.reading,
+        segments=[RubySegment.model_validate(segment) for segment in word.segments],
+        meanings=word.meanings or {"": word.imi},
+        state=state,
+        theirs=(theirs or {}).get(row.proposal.entity_id) if state == "accepted" else None,
+    )
 
 
 def _own_word(op: WordAdd) -> ParsedVocab:

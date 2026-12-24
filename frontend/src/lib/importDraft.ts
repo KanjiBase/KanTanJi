@@ -15,6 +15,8 @@ export type DraftWord = {
   id: string;
   /** The word's row id, for a deck opened in the editor: saving updates that row. */
   serverId?: string;
+  /** It is linked to a KanjiBase word. */
+  linked?: boolean;
   tango: string;
   /** The meaning in the library's primary language. */
   imi: string;
@@ -109,6 +111,7 @@ export function deckDraftFrom(
       words: entry.vocab.map((word) => ({
         id: nextId(),
         serverId: word.id,
+        linked: Boolean(word.kb_entity_id),
         tango: word.tango,
         imi: word.meanings?.[language] || word.imi,
         meanings: others(word.meanings, language),

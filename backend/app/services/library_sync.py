@@ -48,6 +48,14 @@ class LibrarySyncError(Exception):
     """KanjiBase could not be reached, or answered with something unusable."""
 
 
+class KanjiBaseBusy(LibrarySyncError):
+    """KanjiBase takes no more proposals from this account for now."""
+
+
+class KanjiBaseRefused(LibrarySyncError):
+    """KanjiBase will not have what was sent, however often it is sent."""
+
+
 class KanjiBaseClient:
     """The two KanjiBase endpoints the library needs, at the latest release."""
 
@@ -58,6 +66,7 @@ class KanjiBaseClient:
         self._base = base_url.rstrip("/")
         self._client = client
         self._owns_client = client is None
+        self._auth: dict[str, str] = {}
         self._timeout = timeout
 
     async def __aenter__(self) -> KanjiBaseClient:
@@ -95,10 +104,41 @@ class KanjiBaseClient:
         params = {"type": "vocab", "q": query, "limit": limit}
         return (await self._get("/entities", params=params)).json()["items"]
 
-    async def word(self, entity_id: str) -> dict[str, Any] | None:
-        """The word with this id, or ``None`` when KanjiBase has no such word."""
-        items = (await self._get("/entities", params={"ids": entity_id})).json()["items"]
-        return next((item for item in items if item["type"] == "vocab"), None)
+    async def words(self, entity_ids: list[str]) -> list[dict[str, Any]]:
+        """Those of these words KanjiBase has."""
+        if not entity_ids:
+            return []
+        items = (await self._get("/entities", params={"ids": entity_ids})).json()["items"]
+        return [item for item in items if item["type"] == "vocab"]
+
+    async def sign_in(self, username: str, password: str) -> None:
+        response = await self._post("/auth/login", {"username": username, "password": password})
+        self._auth = {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+    async def propose(self, proposal: dict[str, Any]) -> int:
+        """Send a proposal; returns its number."""
+        return (await self._post("/proposals", proposal)).json()["id"]
+
+    async def proposals_about(self, entity_id: str) -> dict[int, str]:
+        """The status of each proposal that touches this entity, by number."""
+        params = {"entity_id": entity_id, "limit": 500}
+        items = (await self._get("/proposals", self._auth, params)).json()["items"]
+        return {item["id"]: item["status"] for item in items}
+
+    async def _post(self, path: str, body: dict[str, Any]) -> httpx.Response:
+        assert self._client is not None, "use KanjiBaseClient as an async context manager"
+        try:
+            response = await self._client.post(f"{self._base}{path}", json=body, headers=self._auth)
+        except httpx.HTTPError as exc:
+            raise LibrarySyncError(f"KanjiBase is unreachable at {self._base}: {exc}") from exc
+        if response.is_success:
+            return response
+        problem = f"KanjiBase answered {response.status_code} for {path}: {response.text[:300]}"
+        if response.status_code == 429:
+            raise KanjiBaseBusy(problem)
+        if response.status_code in (400, 409, 422):
+            raise KanjiBaseRefused(problem)
+        raise LibrarySyncError(problem)
 
     async def readings(self, surface: str) -> list[dict[str, Any]]:
         """How KanjiBase's dictionary reads a written form, with its furigana."""

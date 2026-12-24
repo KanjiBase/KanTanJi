@@ -1604,4 +1604,18 @@ export const cs: Dictionary = {
   'addWord.alreadyThere': 'Slovo {word} už v tomto balíčku je.',
   'addWord.waiting': 'Čeká na synchronizaci',
   'addWord.waitingHint': 'Procvičovat je půjde po příští synchronizaci.',
+  'addWord.suggest': 'Navrhnout slovo do KanjiBase',
+  'addWord.suggestHint': 'Jakmile je recenzent přijme, budou tam slovo, čtení i význam veřejné. Vaše jméno se neposílá.',
+
+  'linkWord.listTitle': 'Vaše slova a KanjiBase',
+  'linkWord.waiting': 'V balíčku {deck}. Čeká na KanjiBase.',
+  'linkWord.accepted': 'V balíčku {deck}. KanjiBase ho už má.',
+  'linkWord.rejected': 'V balíčku {deck}. KanjiBase ho nepřijala; můžete ho propojit s jiným jejím slovem.',
+  'linkWord.choose': 'Vybrat text',
+  'linkWord.leave': 'Nechat, jak je',
+  'linkWord.title': 'Propojit {word} s KanjiBase',
+  'linkWord.linkToKanjiBase': 'Propojit s KanjiBase',
+  'linkWord.yours': 'Vaše: {word}',
+  'linkWord.link': 'Propojit',
+  'linkWord.saveFirst': 'Nejdřív uložte změny, pak slovo propojte.',
 };

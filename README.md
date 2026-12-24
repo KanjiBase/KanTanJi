@@ -613,6 +613,18 @@ Type it, or **Paste** what you copied; of a longer text, the page lists the word
 - **Offline** it is queued like practice. Only the downloaded courses are searched then, and the word
   can be practised after the next sync.
 
+**Suggesting it to KanjiBase.** Where KanjiBase has no such word you can suggest yours (off for every
+word, as it becomes public). KanTanJi sends it in the background, as a proposal by "KanTanJi
+learner": who suggested it is not said, there or in the text. Two learners' same word is one
+proposal, and at most `KANTANJI_WORD_PROPOSALS_PER_DAY` of a learner's words go in a day; the rest
+wait. What became of it shows on Home and on this page:
+- **accepted**: you take KanjiBase's text or keep yours. Nothing in your deck changes before that;
+- **not taken**: the word stays as it is, and can be linked to another one KanjiBase has.
+
+Any word of an imported deck can be linked in the deck builder too (**Link to KanjiBase**). Linking
+gives the word KanjiBase's name in the statistics, the schedule and the stars, of everybody who
+practised it, so nothing learned about it is lost.
+
 **From another app**, in the installed app (not in Expo Go or a browser), without copying:
 - **Android**: select the text and choose **Add to KanTanJi** in the selection menu, or share it there.
 - **iOS**: select it, **Share…**, KanTanJi. iOS lets no app add to its selection menu.
@@ -1213,6 +1225,7 @@ users ──1 gardens ──< garden_items >── plants
              └──< garden_inventory >── plants      (items on the shelf)
 users ──< practice_days                            (streak, per local day)
 users ──< user_preferences                         (what the account chose, per key: class, filters)
+users ──< word_proposals >── vocab_items           (words suggested to KanjiBase, until they are settled)
 users ──< favourite_items                          (starred words and kanji, named as answers name them)
 users ──< answer_events                            (every graded answer, for the statistics and the schedule)
 users ──< item_schedules                           (what they know, per item and skill)
@@ -1418,6 +1431,8 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | POST | `/assignments/{id}/attempts` | ✔ | Start an attempt at test homework (deck homework is played on the device) |
 | POST | `/sync` | ✔ | Hand in what a device queued offline: finished practice and homework, garden changes, added words, preferences, stars. One result per operation; safe to resend |
 | GET | `/words/lookup?q=` | ✔ | KanjiBase's words written, read or meaning this (exact ones first), and how a dictionary reads it. 503 when KanjiBase cannot be asked |
+| GET | `/words/pairings` | ✔ | Your words suggested to KanjiBase, what became of them, and whether this server suggests any |
+| POST | `/words/{id}/pair` | ✔ | Link a word of your imported deck to KanjiBase's (`kb_entity_id`), taking its text or keeping yours (`kb_choice`: `replace`, `keep`); without an id, leave it and stop asking |
 | GET | `/preferences` | ✔ | What you chose in the app (class, filters), to take over on another device |
 | GET | `/favourites` | ✔ | What you starred, and what you took the star off |
 | GET | `/schedule` | ✔ | What you know, per item and skill. Has an `ETag`; says nothing about how much waits |
@@ -1561,6 +1576,18 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
 | `KANTANJI_KANJIBASE_POLL_SECONDS` | `900` | How often to look for new merges (or a new release) |
 | `KANTANJI_KANJIBASE_REQUIRE_RELEASE` | `true` | With `FOLLOW=release`: only sync tagged releases (`false`: latest data while nothing is released) |
 | `KANTANJI_LIBRARY_PRIMARY_LANGUAGE` | `cs` | Which meaning fills the single `imi` field (empty when a word has none in it) |
+| `KANTANJI_KANJIBASE_USERNAME` / `_PASSWORD` | empty | KanTanJi's own account in KanjiBase, for suggesting learners' words; without it none are suggested |
+| `KANTANJI_WORD_PROPOSALS_PER_DAY` | `20` | Words of one learner suggested in a day |
+
+**The account for suggesting words** is an ordinary KanjiBase contributor. Its name is what reviewers
+see as the author, so call it that; Docker Compose takes both settings from the shell or `.env`:
+
+```bash
+python -m kanjibase.cli create-user "KanTanJi learner" --role contributor
+```
+
+KanjiBase lets a contributor have 50 proposals under review (`KANJIBASE_CONTRIBUTOR_OPEN_PROPOSALS`).
+Words beyond that wait in KanTanJi until some are reviewed; raise it if learners suggest many.
 
 ---
 

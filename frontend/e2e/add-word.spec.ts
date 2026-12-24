@@ -91,3 +91,68 @@ test('a word added without a connection arrives once there is one', async ({ pag
     { title: 'My words', vocab_count: 1 },
   ]);
 });
+
+test('a suggested word KanjiBase took is decided on from Home', async ({ page, request }) => {
+  const world = new World(request);
+  const student = await world.account('student');
+  const [vocabId, entityId] = [crypto.randomUUID(), crypto.randomUUID()];
+  const segments = [{ text: '火山', ruby: 'かざん' }];
+  let settled = false;
+  await page.route('**/api/v1/words/pairings', (route) =>
+    route.fulfill({
+      json: {
+        can_propose: true,
+        words: settled ? [] : [
+          {
+            vocab_id: vocabId, deck_id: 'x', deck_title: 'My words', surface: '火山', reading: 'かざん', segments,
+            meanings: { en: 'fire mountain' }, state: 'accepted',
+            theirs: {
+              kb_entity_id: entityId, tango: '<火山><かざん>', surface: '火山', reading: 'かざん', segments,
+              meanings: { en: 'volcano' }, labels: [], exact: false,
+            },
+          },
+        ],
+      },
+    }),
+  );
+  await page.route(`**/api/v1/words/${vocabId}/pair`, (route) => {
+    settled = true;
+    return route.fulfill({ status: 204 });
+  });
+  await openAs(page, student);
+
+  await expect(page.getByText('In My words. KanjiBase has it now.')).toBeVisible();
+  await button(page, 'Choose the text').click();
+  await expect(page.getByRole('radio', { name: '火山 (かざん): volcano' })).toBeChecked();
+  await page.getByRole('radio', { name: 'Keep mine' }).click();
+  const paired = page.waitForRequest(`**/api/v1/words/${vocabId}/pair`);
+  await button(page, 'Link').click();
+  expect((await paired).postDataJSON()).toEqual({ kb_entity_id: entityId, kb_choice: 'keep' });
+  await expect(page.getByText('Your words and KanjiBase')).toHaveCount(0);
+});
+
+test('a word is suggested to KanjiBase only when asked for', async ({ page, request }) => {
+  const world = new World(request);
+  const student = await world.account('student');
+  await page.route('**/api/v1/words/pairings', (route) => route.fulfill({ json: { can_propose: true, words: [] } }));
+  await answer(page, []);
+  await openAs(page, student, '#/addWord');
+  const suggest = page.getByRole('checkbox', { name: 'Suggest this word to KanjiBase' });
+  const add = async (word: string) => {
+    await page.getByLabel('Word', { exact: true }).fill(word);
+    await page.getByLabel(/^Meaning/).fill('meaning');
+    await expect(suggest).not.toBeChecked();
+  };
+  const sent = async () => {
+    const response = added(page);
+    await button(page, 'Add to the deck').click();
+    const { operations } = (await response).request().postDataJSON() as { operations: { kind: string; propose?: boolean }[] };
+    return operations.find((one) => one.kind === 'word.add')?.propose ?? false;
+  };
+  await add('あっさり');
+  await suggest.click();
+  expect(await sent()).toBe(true);
+  // Off again for the next one.
+  await add('こってり');
+  expect(await sent()).toBe(false);
+});

@@ -61,8 +61,12 @@ async def lookup(client: KanjiBaseClient, query: str) -> WordLookup:
 
 
 async def find(client: KanjiBaseClient, entity_id: str) -> KanjiBaseWord | None:
-    entity = await client.word(entity_id)
-    return None if entity is None else word_from(entity)
+    return (await find_all(client, [entity_id])).get(entity_id)
+
+
+async def find_all(client: KanjiBaseClient, entity_ids: list[str]) -> dict[str, KanjiBaseWord]:
+    """Those KanjiBase has, by id."""
+    return {entity["id"]: word_from(entity) for entity in await client.words(entity_ids)}
 
 
 def _kana(text: str) -> str:

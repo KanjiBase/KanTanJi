@@ -27,6 +27,7 @@ from app.repositories.favourite_repository import FavouriteRepository
 from app.repositories.preference_repository import PreferenceRepository
 from app.repositories.quiz_session_repository import QuizSessionRepository
 from app.repositories.schedule_repository import ScheduleRepository
+from app.repositories.word_proposal_repository import WordProposalRepository
 from app.repositories.sync_repository import SyncRepository
 from app.repositories.user_repository import UserRepository
 from app.services.assessment_service import AssessmentService
@@ -49,6 +50,7 @@ from app.services.stats_recorder import StatsRecorder
 from app.services.stats_service import StatsService
 from app.services.step_marks import StepMarks
 from app.services.sync_service import SyncService
+from app.services.item_names import ItemNames
 from app.services.word_service import WordService
 from app.services.text_analyzer import TextAnalyzer
 from app.services.unit_access import UnitAccess
@@ -295,8 +297,11 @@ def get_favourite_service(session: SessionDep) -> FavouriteService:
 FavouriteServiceDep = Annotated[FavouriteService, Depends(get_favourite_service)]
 
 
-def get_word_service(catalog: DeckCatalogDep, settings: SettingsDep) -> WordService:
-    return WordService(catalog, settings)
+def get_word_service(
+    session: SessionDep, catalog: DeckCatalogDep, schedules: ScheduleServiceDep, settings: SettingsDep
+) -> WordService:
+    words = WordProposalRepository(session)
+    return WordService(catalog, words, ItemNames(words, schedules, FavouriteRepository(session)), settings)
 
 
 WordServiceDep = Annotated[WordService, Depends(get_word_service)]

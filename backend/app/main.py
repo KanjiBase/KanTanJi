@@ -23,7 +23,7 @@ from app.api.v1 import api_router
 from app.core.config import Settings, get_settings
 from app.db.seed import seed_all
 from app.db.session import dispose_engine, get_engine, session_scope
-from app.services.library_sync import run_periodically
+from app.services import library_sync, word_proposals
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -44,16 +44,20 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info("Seeding complete: %s", result)
 
     # The library follows KanjiBase's releases: look for a new one now and then.
-    syncing = None
+    # Learners' words go the other way.
+    background = []
     if settings.library_sync_enabled:
-        syncing = asyncio.create_task(run_periodically(settings), name="library-sync")
+        background = [
+            asyncio.create_task(library_sync.run_periodically(settings), name="library-sync"),
+            asyncio.create_task(word_proposals.run_periodically(settings), name="word-proposals"),
+        ]
         logger.info("Library source: KanjiBase at %s", settings.kanjibase_url)
 
     yield
-    if syncing is not None:
-        syncing.cancel()
+    for task in background:
+        task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
-            await syncing
+            await task
     await dispose_engine()
 
 

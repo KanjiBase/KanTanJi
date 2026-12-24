@@ -1607,6 +1607,20 @@ export const en = {
   'addWord.alreadyThere': '{word} is already in this deck.',
   'addWord.waiting': 'Waiting to sync',
   'addWord.waitingHint': 'These can be practised after the next sync.',
+  'addWord.suggest': 'Suggest this word to KanjiBase',
+  'addWord.suggestHint': 'The word, its reading and meaning become public there once a reviewer accepts them. Your name is not sent.',
+
+  'linkWord.listTitle': 'Your words and KanjiBase',
+  'linkWord.waiting': 'In {deck}. Waiting for KanjiBase.',
+  'linkWord.accepted': 'In {deck}. KanjiBase has it now.',
+  'linkWord.rejected': 'In {deck}. KanjiBase did not take it; you can link it to a word it has.',
+  'linkWord.choose': 'Choose the text',
+  'linkWord.leave': 'Leave it as it is',
+  'linkWord.title': 'Link {word} to KanjiBase',
+  'linkWord.linkToKanjiBase': 'Link to KanjiBase',
+  'linkWord.yours': 'Yours: {word}',
+  'linkWord.link': 'Link',
+  'linkWord.saveFirst': 'Save your changes first, then link the word.',
 } as const;
 
 export type TranslationKey = keyof typeof en;

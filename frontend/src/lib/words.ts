@@ -86,6 +86,10 @@ export function tangoOf(surface: string, reading: string): string {
     .join('');
 }
 
+/** Furigana markup without the furigana. */
+export const surfaceOfTango = (tango: string): string =>
+  tango.replace(/<([^<>]*)><[^<>]*>/g, '$1').replace(/<[^<>]*>/g, '').trim();
+
 /** What keeps a word from being added. */
 export type WordProblem = 'word' | 'reading' | 'meaning' | null;
 

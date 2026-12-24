@@ -5,7 +5,7 @@
  */
 
 import { analyzeOffline } from '../src/offline/analyzer.ts';
-import { cleanText, findInDecks, isPassage, meaningToSend, ownDecks, tangoOf, targetDecks, wordProblem, wordsOf } from '../src/lib/words.ts';
+import { cleanText, findInDecks, isPassage, meaningToSend, ownDecks, surfaceOfTango, tangoOf, targetDecks, wordProblem, wordsOf } from '../src/lib/words.ts';
 import { offerText, takeTexts, textOfLink } from '../src/lib/incomingText.ts';
 import type { DeckDetail, DeckMeta } from '../src/types/index.ts';
 
@@ -53,6 +53,7 @@ same(tangoOf('人々', 'ひとびと'), '<人々><ひとびと>', 'a repeated ka
 same(tangoOf('消しゴム', 'けしごむ'), '消<け>しゴム', 'katakana in the word matches hiragana typed');
 same(tangoOf('食べる', 'くう'), '<食べる><くう>', 'a reading that does not fit goes over the whole word');
 same(tangoOf('テレビ', ''), 'テレビ', 'a word in kana needs none');
+same(['食<た>べる', '<学校><がっこう>', '取<と>り引<ひ>き', 'テレビ'].map(surfaceOfTango), ['食べる', '学校', '取り引き', 'テレビ'], 'and off again');
 
 console.log('--- what is missing ---');
 same(wordProblem('', '', 'x'), 'word', 'a word');

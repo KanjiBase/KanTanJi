@@ -194,6 +194,10 @@ async def kanjibase(api, monkeypatch, tmp_path):
         auth = AuthService(UserRepository(session), get_settings())
         reviewer = await auth.create_user(username="reviewer", password="password123", role=UserRole.reviewer)
         headers = {"Authorization": f"Bearer {auth.token_for(reviewer)}"}
+        # The account KanTanJi suggests words with.
+        await auth.create_user(
+            username="kantanji", password="password123", role=UserRole.contributor, display_name="KanTanJi learner"
+        )
 
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=create_app(get_settings())), base_url="http://kb/api/v1"

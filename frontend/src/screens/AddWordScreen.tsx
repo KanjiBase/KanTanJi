@@ -8,21 +8,24 @@ import { listDecks } from '../api/decks';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
+import Checkbox from '../components/Checkbox';
 import KanjiBaseWords from '../components/KanjiBaseWords';
 import PageHeader from '../components/PageHeader';
 import Screen from '../components/Screen';
 import SearchSelect from '../components/SearchSelect';
 import TextField from '../components/TextField';
+import WordPairings from '../components/WordPairings';
 import { useAuth } from '../context/AuthContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import { usePreference } from '../hooks/usePreference';
 import { useWordLookup } from '../hooks/useWordLookup';
+import { useWordPairings } from '../hooks/useWordPairings';
 import { useI18n } from '../i18n';
 import { takeTexts } from '../lib/incomingText';
 import { languageName } from '../lib/languages';
 import { romajiToKana } from '../lib/romaji';
-import { cleanText, isPassage, meaningToSend, tangoOf, targetDecks, wordProblem, wordsOf, type FoundWord } from '../lib/words';
+import { cleanText, isPassage, meaningToSend, surfaceOfTango, tangoOf, targetDecks, wordProblem, wordsOf, type FoundWord } from '../lib/words';
 import { analyzeOffline } from '../offline/analyzer';
 import { cachedDeckList, getOfflineDeck, offlineDecks } from '../offline/cache';
 import { containsKanji, normaliseReading } from '../offline/kana';
@@ -47,6 +50,7 @@ export default function AddWordScreen() {
   const { isOnline } = useNetwork();
   const { version, autoAllowed, syncNow } = useSync();
   const [remembered, remember] = usePreference('words');
+  const pairings = useWordPairings();
 
   const [passage, setPassage] = useState<{ text: string; words: string[] | null } | null>(null);
   const [word, setWord] = useState('');
@@ -56,6 +60,8 @@ export default function AddWordScreen() {
   // What was picked of KanjiBase's: `undefined` until then (the exact match applies), `null` for none.
   const [picked, setPicked] = useState<FoundWord | null | undefined>(undefined);
   const [kbChoice, setKbChoice] = useState<'replace' | 'keep' | null>(null);
+  // Off for every word: what is suggested becomes public.
+  const [suggest, setSuggest] = useState(false);
 
   const [decks, setDecks] = useState<DeckMeta[] | null>(null);
   const [queue, setQueue] = useState<OutboxOp[]>([]);
@@ -113,6 +119,7 @@ export default function AddWordScreen() {
   // --- the text ---------------------------------------------------------
   const chooseWord = (value: string) => {
     setWord(value);
+    setSuggest(false);
     setTypedReading(null);
     setPicked(undefined);
     setNotice(null);
@@ -154,6 +161,7 @@ export default function AddWordScreen() {
 
   // --- adding -----------------------------------------------------------
   const sent = meaningToSend(meaning, meaningLanguage, theirs);
+  const suggestible = pairings.can_propose && surface !== '' && match === null && lookup.status !== 'loading';
   const problem = theirs ? null : wordProblem(surface, reading, meaning);
   const ready =
     problem === null && sent !== null && surface !== '' && !alreadyThere && (target !== null || (chosen === NEW_DECK && title.trim() !== ''));
@@ -170,6 +178,7 @@ export default function AddWordScreen() {
         meaning: sent.text,
         language: sent.language,
         kanjibase: match ? { id: match.kb_entity_id, choice } : null,
+        propose: suggestible && suggest,
       });
       remember({ deck_id: deck.id, kb_choice: match ? choice : remembered?.kb_choice ?? null });
       setDeckId(deck.id);
@@ -275,6 +284,21 @@ export default function AddWordScreen() {
               maxLength={500}
             />
           )}
+          {suggestible ? (
+            <Pressable
+              accessibilityRole="checkbox"
+              aria-checked={suggest}
+              accessibilityLabel={t('addWord.suggest')}
+              onPress={() => setSuggest((on) => !on)}
+              style={styles.suggest}
+            >
+              <Checkbox state={suggest ? 'checked' : 'unchecked'} />
+              <View style={styles.suggestText}>
+                <Text style={[styles.waiting, { color: palette.text }]}>{t('addWord.suggest')}</Text>
+                <Hint>{t('addWord.suggestHint')}</Hint>
+              </View>
+            </Pressable>
+          ) : null}
         </View>
       </Card>
 
@@ -302,6 +326,8 @@ export default function AddWordScreen() {
         </View>
       </Card>
 
+      <WordPairings words={pairings.words} showWaiting refresh={pairings.refresh} />
+
       {queue.length > 0 ? (
         <Card>
           <View style={styles.block}>
@@ -309,7 +335,7 @@ export default function AddWordScreen() {
             <Hint>{t('addWord.waitingHint')}</Hint>
             {queue.map((op) => (
               <Text key={op.op_id} style={[styles.waiting, { color: palette.text }]}>
-                {`${String(op.tango).replace(/<([^<>]*)><[^<>]*>/g, '$1').replace(/<[^<>]*>/g, '')} · ${String(op.meaning)}`}
+                {`${surfaceOfTango(String(op.tango))} · ${String(op.meaning)}`}
               </Text>
             ))}
           </View>
@@ -327,6 +353,8 @@ function Hint({ children }: { children: React.ReactNode }) {
 const styles = StyleSheet.create({
   block: { gap: spacing.lg },
   field: { gap: spacing.xs },
+  suggest: { flexDirection: 'row', gap: spacing.md },
+  suggestText: { flex: 1, gap: spacing.xs },
   passage: { fontSize: 18, lineHeight: 28 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   chip: {

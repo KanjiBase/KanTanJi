@@ -363,6 +363,7 @@ class DeckCatalog:
                     "imi": word.imi,
                     "labels": list(word.labels or []),
                     **({"meanings": dict(word.meanings)} if word.meanings else {}),
+                    **({"kb_entity_id": word.kb_entity_id} if word.kb_entity_id else {}),
                     **({"lesson": word.lesson.key} if word.lesson is not None else {}),
                 }
                 for word in entry.words
@@ -438,18 +439,21 @@ class DeckCatalog:
 
     async def add_word(
         self, deck_id: str, user_id: str, word: ParsedVocab, *, word_id: uuid.UUID, new_deck_title: str | None = None
-    ) -> None:
+    ) -> bool:
         """Put one word into one of the user's own decks, leaving the rest as it is.
 
         A word the deck already has, written and read the same, is not added
         twice. With ``new_deck_title``, a deck that is not there yet is made.
+        Returns whether it was added.
         """
         if new_deck_title is not None and await self._decks.resolve(deck_id) is None:
             owner = await self._check_quota(user_id)
             await self._decks.create_personal(uuid.UUID(deck_id), _clean_title(new_deck_title), owner)
         row = await self._editable_row(deck_id, user_id)
-        if not await self._decks.has_word(row, word.surface, word.reading):
-            await self._decks.append_word(row, word, word_id=word_id)
+        if await self._decks.has_word(row, word.surface, word.reading):
+            return False
+        await self._decks.append_word(row, word, word_id=word_id)
+        return True
 
     async def _editable_row(self, deck_id: str, user_id: str) -> models.Deck:
         row = await self._owned_row(deck_id, user_id)

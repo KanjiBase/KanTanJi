@@ -21,6 +21,7 @@ import {
 } from "../lib/importDraft";
 import { languageName as nameOfLanguage } from "../lib/languages";
 import { KANJIBASE_TAGS, tagName } from "../lib/tags";
+import { surfaceOfTango } from "../lib/words";
 import { radius, spacing, useTheme } from "../theme";
 import Button from "./Button";
 import Checkbox from "./Checkbox";
@@ -71,6 +72,8 @@ type Props = {
   onChange: (value: DeckDraft) => void;
   /** An import being reviewed (default), or a deck of yours being edited. */
   purpose?: "import" | "edit";
+  /** A deck being edited: link one of its saved words to KanjiBase. */
+  onLinkWord?: (word: DraftWord) => void;
 };
 
 /**
@@ -91,6 +94,7 @@ export default function ImportEditor({
   language,
   onChange,
   purpose = "import",
+  onLinkWord,
 }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
@@ -540,6 +544,7 @@ export default function ImportEditor({
             onlyLesson={onlyLesson}
             suggestions={suggestions}
             purpose={purpose}
+            onLinkWord={onLinkWord}
             onChange={(change) => update(draft.id, change)}
           />
         ))
@@ -740,6 +745,7 @@ function EntryEditor({
   onlyLesson,
   suggestions,
   purpose,
+  onLinkWord,
   onChange,
 }: {
   draft: Draft;
@@ -752,6 +758,7 @@ function EntryEditor({
   onlyLesson: string | null | undefined;
   suggestions: string[];
   purpose: "import" | "edit";
+  onLinkWord?: (word: DraftWord) => void;
   onChange: (change: (draft: Draft) => Draft) => void;
 }) {
   const { palette } = useTheme();
@@ -978,6 +985,7 @@ function EntryEditor({
             lessons={lessons}
             onlyLesson={onlyLesson}
             suggestions={suggestions}
+            onLinkWord={onLinkWord}
             onChange={onChange}
           />
         </>
@@ -1085,6 +1093,7 @@ function Words({
   lessons,
   onlyLesson,
   suggestions,
+  onLinkWord,
   onChange,
 }: {
   draft: Draft;
@@ -1096,6 +1105,7 @@ function Words({
   /** Words without kanji: show only this lesson's (`null`: those in none; `undefined`: all). */
   onlyLesson: string | null | undefined;
   suggestions: string[];
+  onLinkWord?: (word: DraftWord) => void;
   onChange: (change: (draft: Draft) => Draft) => void;
 }) {
   const { palette } = useTheme();
@@ -1251,6 +1261,15 @@ function Words({
                   of={word.tango || String(index + 1)}
                 />
               </View>
+              {onLinkWord && word.serverId && !word.linked ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  label={t("linkWord.linkToKanjiBase")}
+                  accessibilityLabel={t("linkWord.title", { word: surfaceOfTango(word.tango) })}
+                  onPress={() => onLinkWord(word)}
+                />
+              ) : null}
               {kana && lessons.length ? (
                 <LessonSelect
                   lessons={lessons}

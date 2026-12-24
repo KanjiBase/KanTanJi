@@ -130,6 +130,8 @@ export type DocumentEntry = {
     labels?: string[];
     meanings?: Record<string, string>;
     lesson?: string;
+    /** In the editor: the KanjiBase word it is linked to. */
+    kb_entity_id?: string;
   }[];
 };
 

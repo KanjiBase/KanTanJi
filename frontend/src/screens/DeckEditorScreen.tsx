@@ -13,6 +13,7 @@ import {
 } from '../api/decks';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
+import LinkWordDialog, { type LinkableWord } from '../components/LinkWordDialog';
 import Card from '../components/Card';
 import ConfirmDialog from '../components/ConfirmDialog';
 import ImportEditor from '../components/ImportEditor';
@@ -30,7 +31,9 @@ import {
   draftsToDocument,
   lessonsToInput,
   type DeckDraft,
+  type DraftWord,
 } from '../lib/importDraft';
+import { surfaceOfTango } from '../lib/words';
 import { useNavigation, useUnsavedChanges } from '../navigation/NavigationContext';
 import { spacing, useTheme } from '../theme';
 import type { DeckMeta } from '../types';
@@ -262,6 +265,7 @@ function Editor({ deckId }: { deckId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [linking, setLinking] = useState<LinkableWord | null>(null);
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -294,6 +298,18 @@ function Editor({ deckId }: { deckId: string }) {
   const totals = useMemo(() => draftTotals(value.drafts), [value.drafts]);
   const dirty = opened !== null && fingerprint(value, title) !== saved;
   useUnsavedChanges(dirty && !saving);
+
+  // Linking changes the saved word, and the page then reads the deck again.
+  const link = (word: DraftWord) => {
+    if (!word.serverId) return;
+    if (dirty) {
+      setNotice(null);
+      setError(t('linkWord.saveFirst'));
+      return;
+    }
+    setError(null);
+    setLinking({ id: word.serverId, surface: surfaceOfTango(word.tango), detail: `${word.tango} · ${word.imi}` });
+  };
 
   const save = async () => {
     if (!opened) return;
@@ -337,6 +353,16 @@ function Editor({ deckId }: { deckId: string }) {
       {error ? <Banner tone="error">{error}</Banner> : null}
       {notice ? <Banner tone="success">{notice}</Banner> : null}
       {!opened && !error ? <ActivityIndicator color={palette.primary} /> : null}
+      {linking ? (
+        <LinkWordDialog
+          word={linking}
+          onClose={() => setLinking(null)}
+          onLinked={() => {
+            setLinking(null);
+            void load();
+          }}
+        />
+      ) : null}
 
       {opened ? (
         <>
@@ -355,6 +381,7 @@ function Editor({ deckId }: { deckId: string }) {
                 language={opened.language}
                 onChange={setValue}
                 purpose="edit"
+                onLinkWord={link}
               />
             </View>
           </Card>

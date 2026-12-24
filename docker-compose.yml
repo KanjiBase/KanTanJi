@@ -43,6 +43,10 @@ x-server-env: &server-env
   # The shared library is synced from KanjiBase's releases (app/services/library_sync.py).
   # The URL is this same container: server.py serves KanjiBase at /db.
   KANTANJI_KANJIBASE_URL: http://localhost:8000/db/api/v1
+  # KanTanJi's own contributor account there, for suggesting learners' words
+  # (README, "Configuration"); unset = nothing is suggested.
+  KANTANJI_KANJIBASE_USERNAME: ${KANTANJI_KANJIBASE_USERNAME:-}
+  KANTANJI_KANJIBASE_PASSWORD: ${KANTANJI_KANJIBASE_PASSWORD:-}
 
 services:
   db:

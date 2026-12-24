@@ -1182,6 +1182,40 @@ class UserPreference(Base):
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class WordProposalState(str, enum.Enum):
+    #: Waiting to be sent.
+    queued = "queued"
+    #: Under review in KanjiBase.
+    open = "open"
+    #: KanjiBase has the word; the learner has not said yet whose text to keep.
+    accepted = "accepted"
+    rejected = "rejected"
+    #: Answered: linked, or left as it is.
+    settled = "settled"
+
+
+class WordProposal(Base):
+    """A deck's word KanjiBase lacked when it was added, and what became of it there."""
+
+    __tablename__ = "word_proposals"
+
+    vocab_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("vocab_items.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    #: The word's id in KanjiBase. Ours to choose for a new one, so a proposal
+    #: whose answer was lost can be found again.
+    entity_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    proposal_id: Mapped[int | None] = mapped_column(Integer)
+    state: Mapped[WordProposalState] = mapped_column(
+        Enum(WordProposalState, name="word_proposal_state", native_enum=False, length=16), nullable=False, index=True
+    )
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
 class FavouriteItem(Base):
     """A word or kanji a learner starred (``app.exercises.items``).
 

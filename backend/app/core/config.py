@@ -66,6 +66,12 @@ class Settings(BaseSettings):
     #: tagged release. Off, unreleased data is synced while nothing has been
     #: released yet (handy for a fresh development setup).
     kanjibase_require_release: bool = True
+    #: KanjiBase's account for learners' words (a contributor called "KanTanJi
+    #: learner"): they are suggested in its name. Without one, nothing is suggested.
+    kanjibase_username: str = ""
+    kanjibase_password: str = ""
+    #: More of one learner's words than this wait for the next day.
+    word_proposals_per_day: int = 20
     #: Which language's meaning fills the single ``imi`` column that older
     #: clients, the export and the Reader read. KanjiBase's primary language.
     library_primary_language: str = "cs"
