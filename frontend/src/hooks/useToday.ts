@@ -1,37 +1,73 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
+import { useFavourites } from '../context/FavouritesContext';
 import { useSync } from '../context/SyncContext';
-import { DEFAULT_SIZE, doneToday, drawSet, newSet, todaySet, trickySet, type SetSize } from '../lib/today';
+import { exercisesFor } from '../exercises/registry';
+import { itemLevels, levelCounts } from '../lib/memory';
+import type { BundleChoice, BundleName, BundlesChoice } from '../lib/preferences';
+import { pickSet } from '../lib/practiceSet';
+import { DEFAULT_SIZE, drawSet, newSet, refsIn, reviewDone, trickySet, type Deal, type Library, type SetSize } from '../lib/today';
 import { useDeal } from './useDeal';
 import { usePreference } from './usePreference';
 
-/** Which sets of cards there are. Whether, never how many: PRINCIPLES.md, 9. */
-export type Today = { done: boolean; hasDecks: boolean; hasToday: boolean; hasNew: boolean; hasTricky: boolean; hasDraw: boolean };
+/** Which sets there are. Whether, never how many: PRINCIPLES.md, 9. */
+export type Today = {
+  done: boolean;
+  hasDecks: boolean;
+  hasToday: boolean;
+  hasNew: boolean;
+  /** Whether anything keeps slipping, and whether the exercise chosen for it can ask it. */
+  hasTricky: boolean;
+  canTricky: boolean;
+  canFavourites: boolean;
+  hasDraw: boolean;
+  /** How many items are known how firmly (`lib/memory.ts`). */
+  levels: number[];
+};
 
-export function useToday(): { today: Today | null; size: SetSize; setSize: (size: SetSize) => void } {
+export function useToday() {
   const read = useDeal();
   const { version } = useSync();
+  const { starred } = useFavourites();
   const [saved, save] = usePreference('today');
-  const [today, setToday] = useState<Today | null>(null);
+  const [bundles, saveBundles] = usePreference('bundles');
+  const [deal, setDeal] = useState<(Deal & Library) | null>(null);
 
   useEffect(() => {
     if (!read) return;
     let cancelled = false;
-    void read(DEFAULT_SIZE).then((deal) => {
-      if (cancelled) return;
-      setToday({
-        done: doneToday(deal.schedule, deal.now),
-        hasDecks: deal.sources.length > 0,
-        hasToday: todaySet(deal).length > 0,
-        hasNew: newSet(deal).length > 0,
-        hasTricky: trickySet(deal).length > 0,
-        hasDraw: drawSet(deal).length > 0,
-      });
+    void read(DEFAULT_SIZE).then((next) => {
+      if (!cancelled) setDeal(next);
     });
     return () => {
       cancelled = true;
     };
   }, [read, version]);
 
-  return { today, size: saved?.size ?? DEFAULT_SIZE, setSize: (size) => save({ size }) };
+  const { review, tricky, favourites } = bundles ?? {};
+  const today = useMemo<Today | null>(() => {
+    if (!deal || bundles === undefined) return null;
+    const reviewed = exercisesFor(review?.mode);
+    const canTricky = pickSet('tricky', exercisesFor(tricky?.mode), deal).length > 0;
+    return {
+      done: reviewDone(reviewed, deal.schedule, deal.now),
+      hasDecks: deal.sources.length > 0,
+      hasToday: pickSet('today', reviewed, deal).length > 0,
+      hasNew: newSet(deal).length > 0,
+      canTricky,
+      hasTricky: canTricky || trickySet(deal).length > 0,
+      canFavourites: pickSet('items', exercisesFor(favourites?.mode), deal, starred ?? []).length > 0,
+      hasDraw: drawSet(deal).length > 0,
+      levels: levelCounts(itemLevels(deal.schedule, refsIn(deal))),
+    };
+  }, [deal, bundles, review, tricky, favourites, starred]);
+
+  return {
+    today,
+    starred: starred ?? [],
+    size: (saved?.size ?? DEFAULT_SIZE) as SetSize,
+    setSize: (size: SetSize) => save({ size }),
+    choiceOf: (name: BundleName): BundleChoice => bundles?.[name] ?? {},
+    setChoice: (name: BundleName, choice: BundleChoice) => saveBundles({ ...bundles, [name]: choice } as BundlesChoice),
+  };
 }

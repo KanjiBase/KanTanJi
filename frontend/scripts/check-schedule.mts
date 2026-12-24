@@ -11,7 +11,8 @@ import { readFileSync } from 'node:fs';
 import { refOf } from '../src/exercises/items.ts';
 import { CARDS, exercisesFor } from '../src/exercises/registry.ts';
 import { nextHomework } from '../src/lib/homework.ts';
-import { doneToday, drawSet, itemsSet, newSet, reviewDone, sourcesOf, todaySet, trickySet, withOutlines, type Deal, type Picked } from '../src/lib/today.ts';
+import { doneToday, drawSet, itemsSet, newSet, refsIn, reviewDone, sourcesOf, todaySet, trickySet, withOutlines, type Deal, type Picked } from '../src/lib/today.ts';
+import { itemLevels, levelCounts } from '../src/lib/memory.ts';
 import { partsOf } from '../src/lib/practiceSet.ts';
 import { buildMixedSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
 import type { GradedExercise } from '../src/exercises/base.ts';
@@ -213,6 +214,21 @@ console.log('sets in any exercise');
   for (const one of session.questions) gradeOffline(session.id, one.id, { optionId: one.options[0].id });
   const sent = finishedOperation(session.id) as { decks: { word_ids: unknown }[]; answers: { deck_id: string; mode: string }[] };
   check(sent.decks.length === 2 && sent.decks.every((one) => one.word_ids === null) && sent.answers.every((one) => one.deck_id && one.mode === 'tango_to_imi'), 'sent as whole decks, each answer naming its own');
+}
+
+console.log('what is known, and how firmly');
+{
+  const course = deckOf('course', [['一', '二', '三', '四', '五', '六'].map((kanji) => ({ kanji, words: [{ surface: kanji }] }))]);
+  const states: Known[] = [
+    { item: 'word:一', daysAgo: 1, stability: 1.9 }, { item: 'word:二', daysAgo: 1, stability: 2 }, { item: 'word:三', daysAgo: 1, stability: 7 },
+    { item: 'kanji:四', daysAgo: 1, stability: 21 }, { item: 'word:五', daysAgo: 1, stability: 90 },
+    { item: 'word:一', skill: 'reading', daysAgo: 1, stability: 30 }, { item: 'word:elsewhere', daysAgo: 1, stability: 30 },
+  ];
+  const among = refsIn(deal(course, []));
+  const counts = (known: Known[], skill?: 'meaning' | 'reading') => levelCounts(itemLevels(scheduleOf(known), among, skill)).join();
+  check(counts(states) === '0,1,1,2,1', `each item once, where it is known best, and only of what is studied (${counts(states)})`);
+  check(counts(states, 'meaning') === '1,1,1,1,1' && counts(states, 'reading') === '0,0,0,1,0', 'or one skill alone');
+  check(counts(states.map((one) => ({ ...one, daysAgo: 400 }))) === counts(states), 'a year away shrinks nothing');
 }
 
 console.log('kanji to draw');

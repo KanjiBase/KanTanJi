@@ -33,7 +33,7 @@ export class World {
   }
 
   /** A deck of the teacher's with lessons "Lesson 1" to "Lesson 5"; their keys by number. */
-  async deck(teacher: Account, title = 'Numbers'): Promise<{ id: string; title: string; keys: string[] }> {
+  async deck(teacher: Account, title = 'Numbers', kanjiMeanings = false): Promise<{ id: string; title: string; keys: string[] }> {
     const { deck } = await this.call<{ deck: { id: string } }>('POST', '/decks/import', teacher, {
       slug: 'numbers',
       title,
@@ -42,6 +42,7 @@ export class World {
         onyomi: [],
         kunyomi: [],
         lesson: `Lesson ${index + 1}`,
+        ...(kanjiMeanings ? { meanings: { en: `number ${index + 1}`, cs: `číslo ${index + 1}` } } : {}),
         vocab: [
           { tango: `${kanji}<${'あいうえお'[index]}>`, imi: `first ${index + 1}` },
           { tango: `${kanji}日<${'かきくけこ'[index]}にち>`, imi: `second ${index + 1}` },
@@ -108,7 +109,7 @@ export class World {
   async cards(student: Account, deckId: string, count: number, daysAgo: number): Promise<void> {
     const deck = await this.call<{ entries: { vocab: { id: string }[] }[] }>('GET', `/decks/${deckId}`, student);
     const when = new Date(Date.now() - daysAgo * 86_400_000).toISOString();
-    await this.call('POST', '/sync', student, {
+    const { results } = await this.call<{ results: { status: string; reason: string | null }[] }>('POST', '/sync', student, {
       operations: [
         {
           op_id: crypto.randomUUID(), kind: 'practice.finished', decks: [{ deck_id: deckId }],
@@ -118,10 +119,16 @@ export class World {
         },
       ],
     });
+    // Practice more than 30 days old is refused, and the test would start from nothing.
+    expect(results).toMatchObject([{ status: 'applied' }]);
   }
 
   async schedule(student: Account): Promise<{ states: { item: string; skill: string }[] }> {
     return this.call('GET', '/schedule', student);
+  }
+
+  async favourites(student: Account): Promise<{ item: string; starred: boolean }[]> {
+    return (await this.call<{ favourites: { item: string; starred: boolean }[] }>('GET', '/favourites', student)).favourites;
   }
 
   async homework(teacher: Account, room: Room, deckId: string, title: string, unitId?: string): Promise<void> {

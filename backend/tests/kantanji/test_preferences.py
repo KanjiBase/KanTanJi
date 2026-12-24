@@ -57,6 +57,16 @@ async def test_how_big_a_set_of_cards_is_can_be_chosen(api, register):
     assert (await _stored(api, auth))["today"]["value"] == {"size": 5}
 
 
+async def test_each_set_remembers_its_exercise(api, register):
+    auth = await register("student")
+    typed = {"mode": "imi_to_reading", "options": {"require_kanji": True}}
+    [kept] = await _sync(api, auth, _set("bundles", {"review": typed}))
+    [refused] = await _sync(api, auth, _set("bundles", {"review": {"mode": "x" * 33}}))
+    assert (kept["status"], refused["status"]) == ("applied", "rejected")
+    stored = (await _stored(api, auth))["bundles"]["value"]
+    assert stored == {"review": typed, "tricky": None, "favourites": None, "problems": None}
+
+
 async def test_each_key_is_its_own_choice(api, register):
     auth, other = await register("student"), await register("student")
     room = str(uuid.uuid4())

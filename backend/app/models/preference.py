@@ -2,8 +2,8 @@
 
 One entry per key, each with the moment it was changed on a device: the newest
 change wins. ``focus`` is the class being studied for; ``today`` how big a set of
-flash cards is; ``practice:<scope>`` and
-``progress:<scope>`` are what the Practise and My progress pages last had
+flash cards is; ``bundles`` the exercise each set on the Practise page is asked in;
+``practice:<scope>`` and ``progress:<scope>`` are what the Practise and My progress pages last had
 chosen, for one class (its id) or for ``all`` of the learner's study.
 """
 
@@ -53,7 +53,22 @@ class TodayChoice(BaseModel):
     size: Literal[5, 10, 20]
 
 
-_GLOBAL: dict[str, type[BaseModel]] = {"focus": FocusChoice, "today": TodayChoice}
+class BundleChoice(BaseModel):
+    """The exercise a set is asked in; without one, the cards by turns."""
+
+    mode: str | None = Field(default=None, max_length=32)
+    options: dict[Annotated[str, Field(max_length=64)], bool] = Field(default_factory=dict, max_length=20)
+
+
+class BundlesChoice(BaseModel):
+    review: BundleChoice | None = None
+    tricky: BundleChoice | None = None
+    favourites: BundleChoice | None = None
+    #: What My progress lists as going wrong.
+    problems: BundleChoice | None = None
+
+
+_GLOBAL: dict[str, type[BaseModel]] = {"focus": FocusChoice, "today": TodayChoice, "bundles": BundlesChoice}
 _PER_SCOPE: dict[str, type[BaseModel]] = {"practice": PracticeChoice, "progress": ProgressChoice}
 
 

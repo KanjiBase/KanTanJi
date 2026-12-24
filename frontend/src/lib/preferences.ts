@@ -34,18 +34,26 @@ export type ProgressChoice = { days: number; deck_id?: string | null };
 /** How many flash cards a set of today has. */
 export type TodayChoice = { size: 5 | 10 | 20 };
 
+/** The exercise a set is asked in; without one, the cards by turns. */
+export type BundleChoice = { mode?: string | null; options?: ExerciseOptions };
+export type BundleName = 'review' | 'tricky' | 'favourites' | 'problems';
+/** The exercise last chosen for each set. */
+export type BundlesChoice = Partial<Record<BundleName, BundleChoice | null>>;
+
 /** For one class, or for all of the learner's study. */
 export type Scope = 'all' | (string & {});
 
-export type PreferenceKey = 'focus' | 'today' | `practice:${Scope}` | `progress:${Scope}`;
+export type PreferenceKey = 'focus' | 'today' | 'bundles' | `practice:${Scope}` | `progress:${Scope}`;
 
 export type PreferenceValue<K extends PreferenceKey> = K extends 'focus'
   ? FocusChoice
   : K extends 'today'
     ? TodayChoice
-    : K extends `practice:${string}`
-      ? PracticeChoice
-      : ProgressChoice;
+    : K extends 'bundles'
+      ? BundlesChoice
+      : K extends `practice:${string}`
+        ? PracticeChoice
+        : ProgressChoice;
 
 /** Lessons and tags are remembered for this many decks, the latest first (the server's limit). */
 const MAX_DECKS = 40;

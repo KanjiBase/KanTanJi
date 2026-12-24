@@ -325,6 +325,11 @@ export function itemsSet<E extends Exercise>(
   return hand.cards;
 }
 
+/** Every word and kanji being studied for, named as `refOf` does. */
+export function refsIn({ sources, language }: Pick<Deal, 'sources' | 'language'>): Set<string> {
+  return new Set(sources.flatMap(({ deck, pool }) => itemsOf(CARDS[0], deck, { ...pool, language }).map(refOf)));
+}
+
 /** Whether a set of cards was looked at today. */
 export function doneToday(schedule: Schedule, now: number, utcOffsetMinutes = -new Date(now).getTimezoneOffset()): boolean {
   return (

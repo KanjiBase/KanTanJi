@@ -10,6 +10,7 @@ import TodayCard from '../components/TodayCard';
 import { useAuth } from '../context/AuthContext';
 import { useGarden } from '../context/GardenContext';
 import { useNetwork } from '../context/NetworkContext';
+import { useToday } from '../hooks/useToday';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n, type TranslationKey } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
@@ -17,11 +18,16 @@ import { needsConnection, type RouteName } from '../navigation/routes';
 import { spacing, useTheme } from '../theme';
 import { canTeach } from '../types';
 
+/** Read only when shown: a visitor has no decks to deal from. */
+function Today() {
+  return <TodayCard practice={useToday()} />;
+}
+
 /**
  * The landing page.
  *
- * Today's cards lead it. It holds no deck list and no exercise picker — both
- * live on the Practise page. What is left is a welcome and a short tour of the parts of the app, so a first-time visitor knows what is here
+ * Today's set leads it. The deck list and the other sets live on the
+ * Practise page. What is left is a welcome and a short tour of the parts of the app, so a first-time visitor knows what is here
  * without reading the sidebar top to bottom.
  */
 export default function HomeScreen() {
@@ -38,7 +44,7 @@ export default function HomeScreen() {
 
   return (
     <Screen>
-      {canPractise ? <TodayCard /> : null}
+      {canPractise ? <Today /> : null}
       <Card>
         <View style={styles.hero}>
           <Text style={[styles.eyebrow, { color: palette.primary }]}>

@@ -7,6 +7,7 @@ import Banner from './Banner';
 import Button from './Button';
 import Card from './Card';
 import Dialog from './Dialog';
+import ExerciseList, { OFFERED } from './ExerciseList';
 import LessonPicker from './LessonPicker';
 import TagPicker from './TagPicker';
 import Checkbox from './Checkbox';
@@ -18,7 +19,7 @@ import { useGarden } from '../context/GardenContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import type { ExerciseOptions } from '../exercises/base';
-import { canPractise, DEFAULT_MODE, exercisePool, EXERCISES, getExercise, optionsFor } from '../exercises/registry';
+import { canPractise, DEFAULT_MODE, exercisePool, getExercise, optionsFor } from '../exercises/registry';
 import { usePreference } from '../hooks/usePreference';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n, type TranslationKey } from '../i18n';
@@ -32,9 +33,6 @@ import { cachedDeckList, downloadedDeckIds, getOfflineDeck } from '../offline/ca
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useTheme } from '../theme';
 import type { Classroom, DeckDetail, DeckMeta, Lesson } from '../types';
-
-/** Those the learner can start. */
-const OFFERED = EXERCISES.filter((exercise) => exercise.offline);
 
 /** Where a deck comes from, as the deck list filters it. */
 type Source = 'all' | 'yours' | 'shared' | 'kanjibase';
@@ -378,65 +376,24 @@ function Practice({ room, saved, onChoice }: PracticeProps) {
       {error ? <Banner tone="error">{error}</Banner> : null}
       {!isOnline ? <Banner>{t('practice.offlineOnlySaved')}</Banner> : null}
 
-      {/* 1 — the exercise, one to a line: the hints are what tells them apart. */}
+      {/* 1 — the exercise */}
       <View style={styles.section}>
         <Text style={[styles.sectionTitle, { color: palette.text }]}>
           {t('practice.chooseMode')}
         </Text>
-        <View style={styles.modeList}>
-          {OFFERED.map((item) => {
-            const active = item.key === mode;
-            return (
-              <Pressable
-                key={item.key}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: active }}
-                onPress={() => {
-                  setMode(item.key);
-                  remember({ mode: item.key });
-                }}
-                style={({ hovered }: any) => [
-                  styles.modeRow,
-                  {
-                    backgroundColor: active ? palette.primarySoft : palette.surface,
-                    borderColor: active
-                      ? palette.primary
-                      : hovered
-                        ? palette.textMuted
-                        : palette.border,
-                  },
-                ]}
-              >
-                <Checkbox state={active ? 'checked' : 'unchecked'} size={20} />
-                <View style={styles.modeText}>
-                  <Text style={[styles.modeTitle, { color: palette.text }]}>{t(item.labelKey)}</Text>
-                  <Text style={[styles.deckMeta, { color: palette.textMuted }]}>
-                    {t(item.hintKey)}
-                  </Text>
-                </View>
-              </Pressable>
-            );
-          })}
-        </View>
-        {selectedMode.options.map((option) => (
-          <View key={option.key} style={styles.writeChoice}>
-            <OptionRow<'off' | 'on'>
-              selected={options[option.key] ? 'on' : 'off'}
-              onSelect={(value) => {
-                const next = { ...options, [option.key]: value === 'on' };
-                setOptions(next);
-                remember({ options: next });
-              }}
-              choices={[
-                { value: 'off', label: t(option.offKey) },
-                { value: 'on', label: t(option.onKey) },
-              ]}
-            />
-            <Text style={[styles.deckMeta, { color: palette.textMuted }]}>
-              {t(options[option.key] ? option.onHintKey : option.offHintKey)}
-            </Text>
-          </View>
-        ))}
+        <ExerciseList
+          mode={mode}
+          onMode={(next) => {
+            const chosen = next ?? DEFAULT_MODE;
+            setMode(chosen);
+            remember({ mode: chosen });
+          }}
+          options={options}
+          onOptions={(next) => {
+            setOptions(next);
+            remember({ options: next });
+          }}
+        />
       </View>
 
       {/* 2 — the deck */}
@@ -729,7 +686,6 @@ function Tag({ label, tone }: { label: string; tone: 'primary' | 'success' | 'mu
 
 const styles = StyleSheet.create({
   section: { gap: spacing.md },
-  writeChoice: { gap: spacing.xs },
   sectionTitle: { fontSize: 20, fontWeight: '700' },
   sectionHead: {
     flexDirection: 'row',
@@ -747,18 +703,6 @@ const styles = StyleSheet.create({
   search: { flexGrow: 1, flexBasis: 240 },
   searchInput: { paddingVertical: spacing.sm },
   list: { gap: spacing.md },
-  modeList: { gap: spacing.sm },
-  modeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    borderWidth: 1.5,
-    borderRadius: radius.md,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.lg,
-  },
-  modeText: { flex: 1, gap: 2 },
-  modeTitle: { fontSize: 16, fontWeight: '700' },
   rowWrap: { flexDirection: 'row', flexWrap: 'wrap' },
   deckCard: {
     borderWidth: 1.5,

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { World, enter, openAs, openCustom } from './world';
+import { World, enter, handedIn, openAs, openCustom } from './world';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
@@ -9,10 +9,10 @@ async function rate(page: Page, answer: string): Promise<void> {
   await button(page, answer).click();
 }
 
-/** A student in a class that studies the whole deck of ten words. */
-async function learner(page: Page, world: World) {
+/** A student in a class that studies the whole deck of ten words, and with `kanji` of what its kanji mean, to draw them. */
+async function learner(page: Page, world: World, { kanji = false } = {}) {
   const [teacher, student] = [await world.account('teacher'), await world.account('student')];
-  const deck = await world.deck(teacher);
+  const deck = await world.deck(teacher, 'Numbers', kanji);
   const room = await world.room(teacher, 'The class', [student]);
   await world.studies(teacher, room, deck.id, deck.keys);
   return { student, deck };
@@ -61,10 +61,10 @@ test('stopping, or just leaving, keeps what was rated', async ({ page, request }
   await expect.poll(async () => (await world.schedule(student)).states.length).toBe(3);
 });
 
-test('coming back after months shows no pile, only a small set', async ({ page, request }) => {
+test('coming back after weeks shows no pile, only a small set', async ({ page, request }) => {
   const world = new World(request);
   const { student, deck } = await learner(page, world);
-  await world.cards(student, deck.id, 10, 90);
+  await world.cards(student, deck.id, 10, 29);
   await openAs(page, student, '#/decks');
   await enter(page, 'The class', '#/decks');
 
@@ -72,7 +72,9 @@ test('coming back after months shows no pile, only a small set', async ({ page, 
     await page.goto(`/${hash}`);
     const today = page.getByTestId('today');
     await expect(today.getByRole('button', { name: 'Start' })).toBeVisible();
-    await expect(today).toHaveText(/^TodayA small set of flash cards, about 3 min\.Start51020$/);
+    // The bars, on Practise alone, count what is known; nothing counts what waits.
+    const bars = hash === '#/decks' ? 'What you know, and how firmly0New10Learning0Settling0Firm0You know it' : '';
+    await expect(today).toHaveText(`Today${bars}A small set, about 3 min.StartFlash cards▾51020`);
   }
   await page.goto('/#/decks');
   await expect(button(page, 'Custom practice…')).toBeVisible();
@@ -133,6 +135,37 @@ test('custom practice still starts an exercise, or cards of one kind', async ({ 
   await expect(page.getByTestId('card-meaning')).toBeVisible();
 });
 
+test('the exercise of a set is a tap away, and remembered', async ({ page, request }) => {
+  const world = new World(request);
+  const { student, deck } = await learner(page, world);
+  await world.cards(student, deck.id, 10, 29);
+  await openAs(page, student, '#/decks');
+  await enter(page, 'The class', '#/decks');
+
+  const today = page.getByTestId('today');
+  await button(page, 'Today: practise with Flash cards. Change').click();
+  await page.getByRole('radio', { name: /Type the reading/ }).click();
+  const saved = handedIn(page);
+  await button(page, 'Done').click();
+  await expect(button(page, 'Today: practise with Type the reading. Change')).toBeVisible();
+  await saved;
+  await page.reload();
+  await expect(button(page, 'Today: practise with Type the reading. Change')).toBeVisible();
+
+  await today.getByRole('radio', { name: '5', exact: true }).click();
+  await button(page, 'Start').click();
+  await expect(page).toHaveURL(/#\/quiz/);
+  for (let question = 0; question < 5; question += 1) {
+    await page.getByRole('textbox').fill('ち');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: /^(Next|See results|Finish)/ }).click();
+  }
+  // The server took every answer as one of this exercise.
+  await expect.poll(async () => (await world.schedule(student)).states.filter((state) => state.skill === 'reading').length).toBe(5);
+  await page.goto('/#/decks');
+  await expect(page.getByText('Done for today.', { exact: true })).toBeVisible();
+});
+
 /** Draw a line of the stroke data with the mouse; its square is the pad. */
 async function draw(page: Page, line: [number, number][]): Promise<void> {
   const pad = page.getByTestId('drawing-pad');
@@ -147,13 +180,13 @@ async function draw(page: Page, line: [number, number][]): Promise<void> {
 
 test('a kanji is drawn stroke by stroke, also offline, and rated by the learner', async ({ page, request, context }) => {
   const world = new World(request);
-  const { student } = await learner(page, world);
+  const { student } = await learner(page, world, { kanji: true });
   await openAs(page, student, '#/decks');
   await enter(page, 'The class', '#/decks');
-  await button(page, 'Draw kanji').click();
+  await button(page, 'Start: Draw kanji').click();
   await expect(page.getByText('Write this kanji.')).toBeVisible();
-  // The first in the deck; its strokes came with the sync.
-  await expect(page.getByTestId('drawing-pad').locator('svg')).toBeVisible();
+  // The first in the deck; its strokes came with the sync. The spinner before them is an svg too, without a path.
+  await expect(page.getByTestId('drawing-pad').locator('svg path').first()).toBeAttached();
   await context.setOffline(true);
   const strokes = ((await (await request.get('/api/v1/strokes', { params: { characters: '一' } })).json()) as
     { characters: Record<string, { medians: [number, number][][] }> }).characters['一'].medians;
