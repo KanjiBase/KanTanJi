@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import io
+import sqlite3
+import time
 import zipfile
 
 import pytest
 
+from app.services import anki_package
 from app.services.anki_match import KanjiBaseWords, Roles, guess_roles, markup, match_note, skill_of
 from app.services.anki_package import AnkiPackageError, Note, NoteType, read_package, text_of
 from tests.kantanji.anki_files import Deck, write
@@ -138,6 +141,61 @@ def test_every_format_of_an_export_reads_the_same(tmp_path, name):
         ("A::B", 0, {"Word"}, [3, 1]), ("A::B", 1, {"Meaning"}, []), ("A::B", 0, {"Word"}, []), ("A::B", 1, {"Meaning"}, []),
     ]
     assert (cards[0].note.guid, cards[0].note.fields["Word"].flat) == ("星.流星tango", "流星")
+
+
+def test_a_word_made_to_be_hard_is_soon_done_with():
+    started = time.monotonic()
+    # Each kanji could take any part of the reading: there are millions of ways, and none fits.
+    assert markup("山あ" * 20 + "山い", "あ" * 60) == "山あ" * 20 + "山い"
+    assert markup("山" * 100, "あ" * 100) == "山" * 100
+    for text in ("[" * 50_000, "あ[" * 50_000, "(" * 50_000, "[sound:" * 20_000, "<rt>" * 20_000, "<!--" * 20_000):
+        _match(text, text, text)
+    assert time.monotonic() - started < 5
+
+
+@pytest.mark.parametrize("sql", [
+    "ALTER TABLE revlog RENAME TO r; CREATE VIEW revlog AS SELECT * FROM r",
+    "CREATE VIRTUAL TABLE x USING fts5(y)",
+    "CREATE TRIGGER t AFTER INSERT ON cards BEGIN SELECT 1; END",
+    "CREATE TABLE computed (a, b AS (a || a))",
+])
+def test_a_database_that_would_compute_something_is_refused(tmp_path, sql):
+    write(tmp_path / "a.apkg", [Deck("A", ["Word"], [(None, ["犬"])], [("{{Word}}", "")])], legacy=True)
+    with zipfile.ZipFile(tmp_path / "a.apkg") as archive:
+        name = next(one for one in ("collection.anki21", "collection.anki2") if one in archive.namelist())
+        archive.extract(name, tmp_path)
+    changed = sqlite3.connect(tmp_path / name)
+    changed.executescript(sql)
+    changed.close()
+    with zipfile.ZipFile(tmp_path / "b.apkg", "w") as archive:
+        archive.write(tmp_path / name, name)
+    with (tmp_path / "b.apkg").open("rb") as file, pytest.raises(AnkiPackageError):
+        read_package(file, max_unpacked=1 << 28)
+
+
+def test_a_collection_with_too_much_in_it_is_refused(tmp_path, monkeypatch):
+    path = write(tmp_path / "a.apkg", [Deck("A", ["Word"], [(None, ["犬"]), (None, ["猫"])], [("{{Word}}", "")])])
+    monkeypatch.setattr(anki_package, "_MOST_NOTES", 1)
+    with path.open("rb") as file, pytest.raises(AnkiPackageError, match="too large"):
+        read_package(file, max_unpacked=1 << 28)
+    monkeypatch.setattr(anki_package, "_MOST_NOTES", 10)
+    monkeypatch.setattr(anki_package, "_READING_TIME", -1)
+    monkeypatch.setattr(sqlite3, "connect", lambda path, connect=sqlite3.connect: _Impatient(connect(path)))
+    with path.open("rb") as file, pytest.raises(AnkiPackageError):
+        read_package(file, max_unpacked=1 << 28)
+
+
+class _Impatient:
+    """A connection that looks at the clock at every step, as a long query comes to."""
+
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        self._connection = connection
+
+    def __getattr__(self, name: str):
+        return getattr(self._connection, name)
+
+    def set_progress_handler(self, handler, _steps: int) -> None:
+        self._connection.set_progress_handler(handler, 1)
 
 
 def test_a_file_that_is_no_export_is_refused(tmp_path):

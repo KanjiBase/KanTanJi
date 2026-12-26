@@ -23,6 +23,8 @@ from app.services.text_analyzer import spellings_of
 
 #: A note longer than this is a phrase, which is not something to practise as a word.
 MAX_WORD = 16
+#: A word or a reading longer than this is not taken apart.
+_LONGEST = 64
 
 _REVERSE = "-rev"
 _KANA = r"ぁ-ゖァ-ヺー・ヽヾゝゞ"
@@ -292,22 +294,50 @@ def markup(surface: str, reading: str) -> str:
     The kana in the word are found in its reading. Where they are not, the
     word is given back as it is: a reading that does not fit says nothing.
     """
-    runs = [(char_is_kanji, "".join(chars)) for char_is_kanji, chars in groupby(surface, key=_takes_reading)]
-    pattern = "".join("(.+?)" if kanji else re.escape(to_hiragana(text)) for kanji, text in runs)
-    match = re.fullmatch(pattern, to_hiragana(reading))
-    if match is None or not match.groups():
+    if max(len(surface), len(reading)) > _LONGEST:
         return surface
-    spans = iter([match.span(index + 1) for index in range(len(match.groups()))])
+    runs = [(kanji, "".join(chars)) for kanji, chars in groupby(surface, key=_takes_reading)]
+    ends = _aligned(runs, to_hiragana(reading))
+    if ends is None or not any(kanji for kanji, _ in runs):
+        return surface
     parts = []
-    for kanji, text in runs:
+    for (kanji, text), start, end in zip(runs, [0, *ends], ends):
         if not kanji:
             parts.append(text)
             continue
-        start, end = next(spans)
         # A run with a repetition mark is not all kanji to the parser: a group says it is one.
         base = text if all(map(is_kanji, text)) else f"<{text}>"
         parts.append(f"{base}<{reading[start:end]}>")
     return "".join(parts)
+
+
+def _aligned(runs: list[tuple[bool, str]], reading: str) -> list[int] | None:
+    """Where each run ends in the reading, kanji taking as little as they can.
+
+    Every place is tried once for every run. A regular expression would try
+    all their combinations, of which a made-up word can have any number.
+    """
+    failed: set[tuple[int, int]] = set()
+
+    def ends_from(index: int, start: int) -> list[int] | None:
+        if index == len(runs):
+            return [] if start == len(reading) else None
+        if (index, start) in failed:
+            return None
+        kanji, text = runs[index]
+        if kanji:
+            offered = range(start + 1, len(reading) + 1)
+        else:
+            fits = reading.startswith(to_hiragana(text), start)
+            offered = range(start + len(text), start + len(text) + 1) if fits else range(0)
+        for end in offered:
+            rest = ends_from(index + 1, end)
+            if rest is not None:
+                return [end, *rest]
+        failed.add((index, start))
+        return None
+
+    return ends_from(0, 0)
 
 
 def _takes_reading(char: str) -> bool:

@@ -17,10 +17,12 @@ import json
 import re
 import sqlite3
 import tempfile
+import time
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
+from itertools import islice
 from pathlib import Path
 from typing import BinaryIO
 
@@ -37,14 +39,27 @@ _CHUNK = 1 << 20
 #: filtered deck. The rest are changes of a date by hand.
 _ANSWERED = (0, 1, 2, 3)
 _REFERENCE = re.compile(r"\{\{([^{}]+)\}\}")
-_SOUND = re.compile(r"\[(?:sound|anki):[^\]]*\]")
+_SOUND = re.compile(r"\[(?:sound|anki):[^\]\[]{0,512}\]")
+
+# What a file made to keep the server busy could have any amount of. Far more
+# than people do: the word is at the beginning of a field, and a line of it.
+_FIELD_LENGTH = 100_000
+_LINES = 50
+_LINE_LENGTH = 200
+_MOST_NOTES = 200_000
+_MOST_CARDS = 500_000
+_MOST_REVIEWS = 1_000_000
+#: One value in the database: all note types together, in the older format.
+_VALUE_LENGTH = 50 * 1024 * 1024
+#: Seconds for all of its queries.
+_READING_TIME = 30
 
 
 class AnkiPackageError(ValueError):
     """Not an Anki export this can read."""
 
 
-@dataclass
+@dataclass(slots=True)
 class Review:
     #: When, in milliseconds: also its id, the same in every export.
     id: int
@@ -129,18 +144,22 @@ def _unpack(archive: zipfile.ZipFile, path: Path, limit: int) -> None:
 
 
 def _cards(db: sqlite3.Connection) -> list[Card]:
-    # The file's own triggers and views are never needed, and never run.
+    db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, _VALUE_LENGTH)
+    deadline = time.monotonic() + _READING_TIME
+    db.set_progress_handler(lambda: time.monotonic() > deadline, 100_000)
     db.execute("PRAGMA trusted_schema = OFF")
     db.execute("PRAGMA query_only = ON")
     # Anki's order of names, which its indexes ask for.
     db.create_collation("unicase", lambda a, b: (a.casefold() > b.casefold()) - (a.casefold() < b.casefold()))
-    tables = {name for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    tables = _plain_tables(db)
     if not {"col", "notes", "cards", "revlog"} <= tables:
         raise AnkiPackageError("The collection in that file could not be read.")
     types, decks = (_from_tables if "notetypes" in tables else _from_json)(db)
 
     notes: dict[int, Note] = {}
-    for note_id, guid, type_id, fields in db.execute("SELECT id, guid, mid, flds FROM notes"):
+    for note_id, guid, type_id, fields in _at_most(
+        _MOST_NOTES, db.execute("SELECT id, guid, mid, flds FROM notes")
+    ):
         kind = types.get(type_id)
         if kind is not None:
             notes[note_id] = Note(
@@ -150,7 +169,9 @@ def _cards(db: sqlite3.Connection) -> list[Card]:
 
     cards: dict[int, Card] = {}
     # A card in a filtered deck remembers the one it is from.
-    for card_id, note_id, deck_id, home_id, place in db.execute("SELECT id, nid, did, odid, ord FROM cards ORDER BY id"):
+    for card_id, note_id, deck_id, home_id, place in _at_most(
+        _MOST_CARDS, db.execute("SELECT id, nid, did, odid, ord FROM cards ORDER BY id")
+    ):
         note = notes.get(note_id)
         if note is None:
             continue
@@ -158,10 +179,34 @@ def _cards(db: sqlite3.Connection) -> list[Card]:
         # A cloze note has one template for all its cards.
         front = fronts[place] if place < len(fronts) else fronts[0] if fronts else set()
         cards[card_id] = Card(note=note, place=place, deck=decks.get(home_id or deck_id, "Default"), front=front)
-    for review_id, card_id, ease, kind in db.execute("SELECT id, cid, ease, type FROM revlog ORDER BY id"):
+    for review_id, card_id, ease, kind in _at_most(
+        _MOST_REVIEWS, db.execute("SELECT id, cid, ease, type FROM revlog ORDER BY id")
+    ):
         if card_id in cards and kind in _ANSWERED and 1 <= ease <= 4:
             cards[card_id].reviews.append(Review(id=review_id, ease=ease))
     return list(cards.values())
+
+
+def _plain_tables(db: sqlite3.Connection) -> set[str]:
+    """The names of its tables, when it has only what Anki makes: a view, a
+    virtual table or a computed column would run whatever the file says."""
+    names = set()
+    for kind, name, sql in _at_most(1000, db.execute("SELECT type, name, sql FROM sqlite_master")):
+        if kind in ("view", "trigger") or re.match(r"\s*CREATE\s+VIRTUAL", sql or "", re.IGNORECASE):
+            raise AnkiPackageError("The collection in that file could not be read.")
+        if kind == "table":
+            names.add(name)
+    for name in names:
+        if any(hidden for *_, hidden in db.execute("SELECT * FROM pragma_table_xinfo(?)", (name,))):
+            raise AnkiPackageError("The collection in that file could not be read.")
+    return names
+
+
+def _at_most(limit: int, rows: Iterable[tuple]) -> Iterator[tuple]:
+    for count, row in enumerate(rows):
+        if count == limit:
+            raise AnkiPackageError("That collection is too large.")
+        yield row
 
 
 def _from_tables(db: sqlite3.Connection) -> tuple[dict[int, NoteType], dict[int, str]]:
@@ -197,14 +242,14 @@ def _fields_in(template: str) -> set[str]:
     """The fields a template shows: ``{{furigana:Reading}}`` shows Reading, ``{{#Reading}}`` only asks for it."""
     return {
         reference.split(":")[-1].strip()
-        for reference in _REFERENCE.findall(template)
+        for reference in _REFERENCE.findall(template[:_FIELD_LENGTH])
         if reference.strip()[:1] not in "#^/!"
     }
 
 
 def text_of(raw: str) -> Text:
     reader = _FieldReader()
-    reader.feed(_SOUND.sub(" ", raw))
+    reader.feed(_SOUND.sub(" ", raw[:_FIELD_LENGTH]))
     reader.close()
     return reader.text()
 
@@ -257,6 +302,5 @@ class _FieldReader(HTMLParser):
 
 
 def _lines(text: str) -> Iterator[str]:
-    for line in html.unescape(text).replace("\xa0", " ").split("\n"):
-        if clean := " ".join(line.split()):
-            yield clean
+    lines = (" ".join(line.split()) for line in html.unescape(text).replace("\xa0", " ").split("\n"))
+    yield from islice((line[:_LINE_LENGTH] for line in lines if line), _LINES)
