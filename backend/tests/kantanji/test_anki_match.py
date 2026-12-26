@@ -6,12 +6,13 @@ import io
 import sqlite3
 import time
 import zipfile
+from pathlib import Path
 
 import pytest
 
 from app.services import anki_package
 from app.services.anki_match import KanjiBaseWords, Roles, guess_roles, markup, match_note, skill_of
-from app.services.anki_package import AnkiPackageError, Note, NoteType, read_package, text_of
+from app.services.anki_package import AnkiPackageError, Deadline, Note, NoteType, read_package, text_of
 from tests.kantanji.anki_files import Deck, write
 
 ROLES = Roles("Word", "Reading", "Meaning")
@@ -153,49 +154,64 @@ def test_a_word_made_to_be_hard_is_soon_done_with():
     assert time.monotonic() - started < 5
 
 
+#: Makes what SQLite's own list of a file says about itself a lie.
+DISGUISED = "PRAGMA writable_schema = ON; UPDATE sqlite_master SET type = 'table' WHERE type = 'view'"
+REVLOG_VIEW = "ALTER TABLE revlog RENAME TO r; CREATE VIEW revlog AS SELECT * FROM r"
+
+
 @pytest.mark.parametrize("sql", [
-    "ALTER TABLE revlog RENAME TO r; CREATE VIEW revlog AS SELECT * FROM r",
-    "CREATE VIRTUAL TABLE x USING fts5(y)",
-    "CREATE TRIGGER t AFTER INSERT ON cards BEGIN SELECT 1; END",
-    "CREATE TABLE computed (a, b AS (a || a))",
+    REVLOG_VIEW,
+    f"{REVLOG_VIEW}; {DISGUISED}",
+    "DROP TABLE revlog; CREATE VIRTUAL TABLE revlog USING fts5(id, cid, ease, type)",
+    "DROP TABLE revlog; CREATE TABLE revlog (id, cid, ease, type AS (ease || ease))",
 ])
-def test_a_database_that_would_compute_something_is_refused(tmp_path, sql):
-    write(tmp_path / "a.apkg", [Deck("A", ["Word"], [(None, ["犬"])], [("{{Word}}", "")])], legacy=True)
-    with zipfile.ZipFile(tmp_path / "a.apkg") as archive:
-        name = next(one for one in ("collection.anki21", "collection.anki2") if one in archive.namelist())
-        archive.extract(name, tmp_path)
-    changed = sqlite3.connect(tmp_path / name)
-    changed.executescript(sql)
-    changed.close()
-    with zipfile.ZipFile(tmp_path / "b.apkg", "w") as archive:
-        archive.write(tmp_path / name, name)
-    with (tmp_path / "b.apkg").open("rb") as file, pytest.raises(AnkiPackageError):
+def test_a_database_that_would_compute_what_is_read_is_refused(tmp_path, sql):
+    with _changed(tmp_path, sql).open("rb") as file, pytest.raises(AnkiPackageError):
         read_package(file, max_unpacked=1 << 28)
+
+
+def test_what_else_is_in_the_database_is_not_looked_at(tmp_path):
+    path = _changed(tmp_path, "CREATE TRIGGER t AFTER INSERT ON cards BEGIN SELECT 1; END; CREATE VIEW v AS SELECT * FROM notes")
+    with path.open("rb") as file:
+        assert len(read_package(file, max_unpacked=1 << 28)) == 1
+
+
+def _changed(folder: Path, sql: str) -> Path:
+    """An export whose database was tampered with."""
+    write(folder / "a.apkg", [Deck("A", ["Word"], [(None, ["犬"])], [("{{Word}}", "")])], legacy=True)
+    with zipfile.ZipFile(folder / "a.apkg") as archive:
+        name = next(one for one in ("collection.anki21", "collection.anki2") if one in archive.namelist())
+        archive.extract(name, folder)
+    database = sqlite3.connect(folder / name)
+    database.executescript(sql)
+    database.close()
+    with zipfile.ZipFile(folder / "b.apkg", "w") as archive:
+        archive.write(folder / name, name)
+    return folder / "b.apkg"
 
 
 def test_a_collection_with_too_much_in_it_is_refused(tmp_path, monkeypatch):
-    path = write(tmp_path / "a.apkg", [Deck("A", ["Word"], [(None, ["犬"]), (None, ["猫"])], [("{{Word}}", "")])])
-    monkeypatch.setattr(anki_package, "_MOST_NOTES", 1)
-    with path.open("rb") as file, pytest.raises(AnkiPackageError, match="too large"):
-        read_package(file, max_unpacked=1 << 28)
-    monkeypatch.setattr(anki_package, "_MOST_NOTES", 10)
-    monkeypatch.setattr(anki_package, "_READING_TIME", -1)
-    monkeypatch.setattr(sqlite3, "connect", lambda path, connect=sqlite3.connect: _Impatient(connect(path)))
-    with path.open("rb") as file, pytest.raises(AnkiPackageError):
-        read_package(file, max_unpacked=1 << 28)
+    path = write(tmp_path / "a.apkg", [Deck("A", ["Word", "More"], [(None, ["犬", ""]), (None, ["猫", ""])], [("{{Word}}", "")])])
+    for limit in ("_MOST_NOTES", "_MOST_CARDS", "_MOST_FIELDS"):
+        with monkeypatch.context() as changed, path.open("rb") as file, pytest.raises(AnkiPackageError, match="too large"):
+            changed.setattr(anki_package, limit, 1)
+            read_package(file, max_unpacked=1 << 28)
 
 
-class _Impatient:
-    """A connection that looks at the clock at every step, as a long query comes to."""
+def test_the_text_of_a_collection_counts_in_its_time(tmp_path, monkeypatch):
+    """Not only the queries: they are over long before the text is taken apart."""
+    path = write(tmp_path / "a.apkg", [Deck("A", ["Word"], [(None, ["犬"])] * 20, [("{{Word}}", "")])])
+    read, text_of = [], anki_package.text_of
 
-    def __init__(self, connection: sqlite3.Connection) -> None:
-        self._connection = connection
+    def slow(raw: str):
+        read.append(raw)
+        time.sleep(0.1)
+        return text_of(raw)
 
-    def __getattr__(self, name: str):
-        return getattr(self._connection, name)
-
-    def set_progress_handler(self, handler, _steps: int) -> None:
-        self._connection.set_progress_handler(handler, 1)
+    monkeypatch.setattr(anki_package, "text_of", slow)
+    with path.open("rb") as file, pytest.raises(AnkiPackageError, match="too long"):
+        read_package(file, max_unpacked=1 << 28, deadline=Deadline(0.5))
+    assert 0 < len(read) < 20
 
 
 def test_a_file_that_is_no_export_is_refused(tmp_path):

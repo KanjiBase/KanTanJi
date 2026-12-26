@@ -31,7 +31,7 @@ from app.repositories.deck_repository import DeckRepository
 from app.repositories.schedule_repository import Imported, ScheduleRepository
 from app.services import kanjibase_words
 from app.services.anki_match import Dictionary, KanjiBaseWords, KnownWord, Match, Roles, guess_roles, match_note, skill_of
-from app.services.anki_package import Card, Note, read_package
+from app.services.anki_package import Card, Deadline, Note, read_package
 from app.services.deck_catalog import DeckCatalog
 from app.services.deck_io import KANA_SECTION, ParsedDeck, ParsedKanji, ParsedVocab
 from app.services.furigana import parse_tango
@@ -136,7 +136,8 @@ class AnkiImport:
 
 
 def _find(files: list[BinaryIO], choices: AnkiChoices, words: KanjiBaseWords, max_unpacked: int) -> list[Found]:
-    cards = combined([read_package(file, max_unpacked=max_unpacked) for file in files])
+    deadline = Deadline()
+    cards = combined([read_package(file, max_unpacked=max_unpacked, deadline=deadline) for file in files])
     settings = kanjibase_settings()
     dictionary: Dictionary = get_reference(settings.data_dir, settings.primary_language).readings_of
 
@@ -148,10 +149,10 @@ def _find(files: list[BinaryIO], choices: AnkiChoices, words: KanjiBaseWords, ma
         type_id: Roles(**chosen.model_dump()) if (chosen := choices.fields.get(str(type_id))) else guess_roles(some[0].type, some)
         for type_id, some in by_type.items()
     }
-    matches = {
-        guid: _decided(match_note(note, roles[note.type.id], words, dictionary), guid, choices, words)
-        for guid, note in notes.items()
-    }
+    matches = {}
+    for guid, note in notes.items():
+        deadline.check()
+        matches[guid] = _decided(match_note(note, roles[note.type.id], words, dictionary), guid, choices, words)
     groups: dict[tuple[str, str], list[Card]] = defaultdict(list)
     for card in cards:
         groups[card.deck, card.note.guid].append(card)
