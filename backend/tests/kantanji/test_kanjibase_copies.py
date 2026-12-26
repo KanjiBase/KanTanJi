@@ -145,6 +145,15 @@ async def test_nothing_is_dropped_that_was_not_decided_about(api, register, orde
     assert len(await _words(api, auth, deck)) == 12
 
 
+async def test_without_kanjibase_nothing_is_linked_and_its_address_is_not_told(api, register, order, copy_of, unreachable_kanjibase):
+    auth = await register("student")
+    deck = await copy_of(auth, "Copy", [*ORDER["first"], ("犬", "いぬ", "pes")])
+    word = (await _words(api, auth, deck))["犬"]["id"]
+    refused = await _replace(api, auth, deck, 503, link=[{"word_id": word, "kb_entity_id": str(uuid.uuid4())}])
+    assert refused["detail"] == "KanjiBase cannot be reached right now."
+    assert await _own(api, auth) == ["Copy"]
+
+
 async def test_only_ones_own_deck(api, register, order, copy_of):
     owner, other = await register("student"), await register("student")
     deck = await copy_of(owner, "Copy", ORDER["first"])

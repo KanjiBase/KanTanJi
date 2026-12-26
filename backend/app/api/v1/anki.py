@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from pydantic import ValidationError
 
 from app.api.deps import AnkiImportDep, CurrentUserDep, SessionDep, SettingsDep
+from app.api.kanjibase_errors import kanjibase_unreachable
 from app.models.anki import AnkiChoices, AnkiPreview, AnkiResult
 from app.services.anki_package import AnkiPackageError
 from app.services.deck_catalog import DeckCatalogError
@@ -42,7 +43,7 @@ ChoicesDep = Annotated[AnkiChoices, Depends(decided)]
 
 def _failed(exc: Exception) -> HTTPException:
     if isinstance(exc, LibrarySyncError):
-        return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "KanjiBase cannot be reached right now.")
+        return kanjibase_unreachable(exc)
     return HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
 
 

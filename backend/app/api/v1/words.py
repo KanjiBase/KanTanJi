@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from app.api.deps import CurrentUserDep, WordServiceDep
+from app.api.kanjibase_errors import kanjibase_unreachable
 from app.models.word import KanjiBaseChoice, WordLookup, WordPairings
 from app.services.library_sync import LibrarySyncError
 from app.services.word_service import WordError
@@ -29,7 +30,7 @@ async def look_up(
     try:
         return await words.lookup(query)
     except LibrarySyncError as exc:
-        raise _unreachable() from exc
+        raise kanjibase_unreachable(exc) from exc
 
 
 class PairRequest(BaseModel):
@@ -52,10 +53,4 @@ async def pair(word_id: uuid.UUID, payload: PairRequest, user: CurrentUserDep, w
     except WordError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except LibrarySyncError as exc:
-        raise _unreachable() from exc
-
-
-def _unreachable() -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="KanjiBase cannot be reached right now."
-    )
+        raise kanjibase_unreachable(exc) from exc

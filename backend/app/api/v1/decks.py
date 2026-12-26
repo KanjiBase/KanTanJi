@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from app.api.conditional import conditional
 from app.api.deps import CurrentUserDep, DeckCatalogDep, DeckWordsDep, KanjiBaseCopiesDep, OptionalUserDep, SessionDep, SettingsDep
+from app.api.kanjibase_errors import kanjibase_unreachable
 from app.models.kanjibase_copy import CopyDecision, CopyFound, CopyReplaced
 from app.schemas.deck import (
     CreateCustomDeckRequest,
@@ -477,7 +478,7 @@ async def replace_by_kanjibase(
     except DeckCatalogError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except LibrarySyncError as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        raise kanjibase_unreachable(exc) from exc
 
 
 @router.get("/{deck_id}/usage", response_model=DeckUsageResponse)
