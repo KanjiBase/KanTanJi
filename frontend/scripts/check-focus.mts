@@ -5,6 +5,7 @@
  *   npm run check:focus        # no server needed
  */
 
+import { latestOnly } from '../src/lib/latest.ts';
 import { classDecks, focusedClass } from '../src/lib/focus.ts';
 import { legacyPracticeChoice } from '../src/lib/preferences.ts';
 import { between, characterAt, parseCharacters, spanOf } from '../src/lib/characters.ts';
@@ -112,6 +113,13 @@ const under = room('u', {
   deck_ids: ['shared'],
 });
 same(classDecks(decks, under).map((d) => d.id), ['two', 'one', 'shared'], 'the deck of its unit first, each once');
+
+console.log('--- answers overtaking each other ---');
+{
+  const ask = latestOnly();
+  const [first, second, third] = [ask(), ask(), ask()];
+  same([second(), first(), third()], [true, false, true], 'an older answer does not count after a newer one, a newer one always does');
+}
 
 console.log('--- choosing kanji ---');
 const order = [...'一二三四五六七八九十'];

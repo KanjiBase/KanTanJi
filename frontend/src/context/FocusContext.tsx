@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 
 import * as teaching from '../api/teaching';
 import { focusedClass } from '../lib/focus';
+import { latestOnly } from '../lib/latest';
 import type { FocusChoice } from '../lib/preferences';
 import { cachedClassrooms } from '../offline/cache';
 import { onPreferencesChanged, readPreference, writePreference } from '../offline/preferences';
@@ -60,14 +61,18 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  // Asked again after a class was made or changed, while an older answer may be on its way.
+  const ask = useRef(latestOnly()).current;
   const fetchClasses = useCallback(async () => {
+    const stillCounts = ask();
     try {
-      update(userId, { classrooms: await teaching.listClassrooms(), settled: true });
+      const classrooms = await teaching.listClassrooms();
+      if (stillCounts()) update(userId, { classrooms, settled: true });
     } catch {
       // Neither the server nor the device could say: the pages work without a class.
       update(userId, { settled: true });
     }
-  }, [userId, update]);
+  }, [userId, update, ask]);
 
   const readChoice = useCallback(async () => {
     const before = picks.current;

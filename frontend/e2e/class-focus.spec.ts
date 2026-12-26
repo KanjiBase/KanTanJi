@@ -106,6 +106,35 @@ test('joining a class turns to it', async ({ page, request }) => {
   await expectIn(page, 'Joined last');
 });
 
+test('an answer that comes late does not take back what came since', async ({ page, request }) => {
+  const world = new World(request);
+  const teacher = await world.account('teacher');
+  // The lists asked for before the class is made, still without it, arrive after it.
+  let before = true;
+  let arrive = () => {};
+  const made = new Promise<void>((resolve) => (arrive = resolve));
+  await page.route('**/api/v1/classrooms', async (route) => {
+    if (route.request().method() !== 'GET' || !before) {
+      before = false;
+      return route.continue();
+    }
+    const response = await route.fetch();
+    await made;
+    await route.fulfill({ response });
+  });
+  await openAs(page, teacher, '#/classes');
+  await page.getByRole('button', { name: 'Create a class' }).first().click();
+  await page.getByLabel('Class name').fill('Just made');
+  await page.getByRole('radio', { name: 'Start empty', exact: true }).click();
+  await page.getByRole('button', { name: 'Create a class' }).last().click();
+  await expectIn(page, 'Just made');
+  arrive();
+  for (let look = 0; look < 30; look += 1) {
+    expect(await page.getByRole('button', { name: 'All classes', exact: true }).count()).toBe(1);
+    await page.waitForTimeout(50);
+  }
+});
+
 test('an old link to homework opens the Classes page, which works offline', async ({ page, context, request }) => {
   // The app looks for a connection only every 15 seconds.
   test.slow();
