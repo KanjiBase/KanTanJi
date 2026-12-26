@@ -5,6 +5,7 @@ import { useI18n } from '../i18n';
 import type { BundleChoice } from '../lib/preferences';
 import { radius, spacing, useTheme } from '../theme';
 import Button from './Button';
+import { CountChip } from './CountPicker';
 import ExerciseChip from './ExerciseChip';
 
 type Props = {
@@ -16,13 +17,16 @@ type Props = {
   onChoice?: (choice: BundleChoice) => void;
   /** Whether that exercise has something to ask here; null when there is nothing to ask about at all. */
   canStart?: boolean | null;
+  /** How many it asks. */
+  count?: number;
+  onCount?: (count: number) => void;
   /** Below the buttons, such as a way to the list behind it. */
   children?: React.ReactNode;
   testID?: string;
 };
 
 /** A set to start with one tap, in the exercise last chosen for it. */
-export default function PracticeTile({ title, hint, onStart, choice, onChoice, canStart = true, children, testID }: Props) {
+export default function PracticeTile({ title, hint, onStart, choice, onChoice, canStart = true, count, onCount, children, testID }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
   return (
@@ -35,6 +39,7 @@ export default function PracticeTile({ title, hint, onStart, choice, onChoice, c
       <View style={styles.actions}>
         <Button size="sm" variant="secondary" label={t('today.start')} accessibilityLabel={`${t('today.start')}: ${title}`} disabled={!canStart} onPress={onStart} />
         {choice && onChoice ? <ExerciseChip choice={choice} onChange={onChoice} of={title} /> : null}
+        {count && onCount ? <CountChip count={count} onChange={onCount} of={title} /> : null}
       </View>
       {children}
     </View>

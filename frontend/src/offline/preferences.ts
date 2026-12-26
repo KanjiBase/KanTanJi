@@ -26,6 +26,7 @@ export function writePreference<K extends PreferenceKey>(
     if (!local) return;
     await store(await local, key, value, new Date(changedAt).toISOString(), userId ? newId() : null);
     if (userId) queueChanged({ quiet: true });
+    listeners.forEach((listener) => listener());
   });
 }
 
@@ -43,10 +44,11 @@ export async function readPreference<K extends PreferenceKey>(
 const listeners = new Set<() => void>();
 
 /**
- * Called when the account's choices have been fetched, which is long before
- * the sync fetching them is over. Returns the unsubscribe function.
+ * Called when a choice was made on this device, and when the account's have
+ * been fetched, which is long before the sync fetching them is over. Returns
+ * the unsubscribe function.
  */
-export function onPreferencesPulled(listener: () => void): () => void {
+export function onPreferencesChanged(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }

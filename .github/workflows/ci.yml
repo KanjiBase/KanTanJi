@@ -108,6 +108,7 @@ jobs:
       - run: npm run check:focus
       - run: npm run check:words
       - run: npm run check:decks
+      - run: npm run check:plan
       - run: npm run check:schedule
       - run: npm run check:strokes
       - run: npm run check:layout

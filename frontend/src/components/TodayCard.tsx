@@ -5,13 +5,12 @@ import { useSync } from '../context/SyncContext';
 import { useStartSet } from '../hooks/useStartSet';
 import { useToday } from '../hooks/useToday';
 import { useI18n } from '../i18n';
-import { SET_SIZES, type SetSize } from '../lib/today';
 import { spacing, useTheme } from '../theme';
 import Button from './Button';
 import Card from './Card';
+import { CountChip } from './CountPicker';
 import ExerciseChip from './ExerciseChip';
 import MemoryBars from './MemoryBars';
-import OptionRow from './OptionRow';
 
 /** How long one answer takes, about. */
 const MINUTES_EACH = 0.3;
@@ -75,16 +74,7 @@ export default function TodayCard({ practice, memory = false }: Props) {
                 />
               ) : null}
               {chip}
-              {today.hasToday && !today.done ? (
-                <View accessibilityRole="radiogroup" accessibilityLabel={t('today.size')}>
-                  <OptionRow<`${SetSize}`>
-                    size="sm"
-                    selected={`${size}`}
-                    onSelect={(value) => setSize(Number(value) as SetSize)}
-                    choices={SET_SIZES.map((one) => ({ value: `${one}`, label: String(one) }))}
-                  />
-                </View>
-              ) : null}
+              <CountChip count={size} onChange={setSize} of={t('today.title')} />
             </View>
           </>
         )}

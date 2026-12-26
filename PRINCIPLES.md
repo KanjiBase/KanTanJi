@@ -160,7 +160,8 @@ teacher, that they are behind.
 learner needs an easy way back, not a bill.
 
 **In practice:**
-- A set is small and ends. It is as big after two months away as after a day.
+- A set ends. It is small unless the learner chooses another size, and as big after two months away
+  as after a day.
 - No count of waiting cards anywhere: page, badge, notification, teacher's view or API. No "due" or
   "overdue" in the texts.
 - The chart of what is known counts what is known, never what waits, and time off takes nothing off

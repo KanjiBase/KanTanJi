@@ -4,7 +4,7 @@ import * as teaching from '../api/teaching';
 import { focusedClass } from '../lib/focus';
 import type { FocusChoice } from '../lib/preferences';
 import { cachedClassrooms } from '../offline/cache';
-import { onPreferencesPulled, readPreference, writePreference } from '../offline/preferences';
+import { onPreferencesChanged, readPreference, writePreference } from '../offline/preferences';
 import type { Classroom } from '../types';
 import { useAuth } from './AuthContext';
 import { useNetwork } from './NetworkContext';
@@ -75,7 +75,7 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
     if (picks.current === before) update(userId, { choice });
   }, [userId, update]);
   // Chosen on another device: known here as soon as it arrives.
-  useEffect(() => onPreferencesPulled(() => void readChoice()), [readChoice]);
+  useEffect(() => onPreferencesChanged(() => void readChoice()), [readChoice]);
 
   useEffect(() => {
     if (isRestoring) return;

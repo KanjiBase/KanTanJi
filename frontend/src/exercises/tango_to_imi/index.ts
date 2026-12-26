@@ -13,6 +13,7 @@ export const tangoToImi = {
   options: [],
   offline: true,
   homework: true,
+  mixable: true,
   selfGraded: false,
   labelKey: 'practice.modeChoice',
   hintKey: 'practice.modeChoiceHint',

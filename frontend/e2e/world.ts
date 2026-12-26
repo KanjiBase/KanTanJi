@@ -215,16 +215,19 @@ export const tab = (page: Page, name: string) => page.getByRole('tab', { name, e
 /** What a learning page says it follows. */
 export const studying = (page: Page, name: string) => page.getByText(`Studying in ${name}`, { exact: true });
 
-/** Custom practice, on the Practise page: opened unless it is. */
-export async function openCustom(page: Page): Promise<void> {
-  const heading = page.getByText('1 · Choose an exercise', { exact: true });
-  if (!(await heading.isVisible())) await page.getByRole('button', { name: 'Custom practice…', exact: true }).click();
+type PracticeStep = 'Exercises' | 'Decks' | 'Only some words' | 'How many';
+
+/** Custom practice, on the Practise page, at one of its steps: opened unless it is. */
+export async function openCustom(page: Page, step: PracticeStep = 'Exercises'): Promise<void> {
+  const steps = page.getByRole('tab', { name: step, exact: true });
+  if (!(await steps.isVisible())) await page.getByRole('button', { name: 'Custom practice…', exact: true }).click();
   // Only a dialog that has faded in has the role, and only then does Escape close it.
-  await expect(page.getByRole('dialog').filter({ has: heading })).toBeVisible();
+  await expect(page.getByRole('dialog').filter({ has: steps })).toBeVisible();
+  await steps.click();
 }
 
 export async function expectLessons(page: Page, chosen: number[]): Promise<void> {
-  await openCustom(page);
+  await openCustom(page, 'Decks');
   for (let lesson = 1; lesson <= 5; lesson += 1) {
     await expect(page.getByRole('checkbox', { name: `Lesson ${lesson}`, exact: true })).toBeChecked({
       checked: chosen.includes(lesson),

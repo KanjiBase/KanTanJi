@@ -18,5 +18,6 @@ export async function readDeal(
   ]);
   const saved = await Promise.all((list ?? []).map((deck) => getOfflineDeck(deck.id)));
   const decks = saved.filter((deck): deck is DeckDetail => deck !== null);
-  return { sources: sourcesOf(room, decks, own, { order, active }), decks, schedule, language, size, now: Date.now() };
+  const learning = { order, active };
+  return { sources: sourcesOf(room, decks, own, learning), decks, schedule, language, size, now: Date.now(), room, learning };
 }

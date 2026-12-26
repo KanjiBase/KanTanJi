@@ -5,6 +5,7 @@ import type { ExerciseOptions } from '../exercises/base';
 import type { TranslationKey } from '../i18n';
 import type { CardSet } from '../hooks/useCardSession';
 import type { PracticeSet } from '../lib/practiceSet';
+import type { PracticeSetup } from '../lib/preferences';
 import type { UserRole } from '../types';
 import AddWordScreen from '../screens/AddWordScreen';
 import AnkiImportScreen from '../screens/AnkiImportScreen';
@@ -48,6 +49,8 @@ export type RouteParamList = {
         set?: PracticeSet;
         size?: number;
         items?: string[];
+        /** A practice put together by hand (`lib/practicePlan.ts`), instead of all below. */
+        plan?: PracticeSetup;
         sessionId?: string;
         assignmentId?: string;
         /** The part of the homework. */

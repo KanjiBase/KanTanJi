@@ -12,17 +12,19 @@ import OptionRow from './OptionRow';
 export const OFFERED = EXERCISES.filter((exercise) => exercise.offline);
 
 type Props = {
-  /** The one chosen; null is the cards by turns, offered with `mixed`. */
-  mode: string | null;
-  onMode: (mode: string | null) => void;
+  /** Those chosen; null is the cards by turns, offered with `mixed`. */
+  chosen: readonly (string | null)[];
+  onChoose: (key: string | null) => void;
   mixed?: boolean;
+  /** Several can be chosen, not only one. */
+  several?: boolean;
   /** The exercises' switches; each takes only its own. */
   options: ExerciseOptions;
   onOptions: (options: ExerciseOptions) => void;
 };
 
-/** The exercises, one to a line as the hints are what tells them apart, and the switches of the one chosen. */
-export default function ExerciseList({ mode, onMode, mixed = false, options, onOptions }: Props) {
+/** The exercises, one to a line as the hints are what tells them apart, and the switches of those chosen. */
+export default function ExerciseList({ chosen, onChoose, mixed = false, several = false, options, onOptions }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
   const rows = [
@@ -30,17 +32,19 @@ export default function ExerciseList({ mode, onMode, mixed = false, options, onO
     ...OFFERED,
   ];
 
+  const switches = chosen.flatMap((key) => (key && getExercise(key)?.options) || []);
+
   return (
     <>
-      <View style={styles.list} accessibilityRole="radiogroup">
+      <View style={styles.list} accessibilityRole={several ? undefined : 'radiogroup'}>
         {rows.map((item) => {
-          const active = item.key === mode;
+          const active = chosen.includes(item.key);
           return (
             <Pressable
               key={item.key ?? 'mixed'}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: active }}
-              onPress={() => onMode(item.key)}
+              accessibilityRole={several ? 'checkbox' : 'radio'}
+              aria-checked={active}
+              onPress={() => onChoose(item.key)}
               style={({ hovered }: any) => [
                 styles.row,
                 {
@@ -58,7 +62,7 @@ export default function ExerciseList({ mode, onMode, mixed = false, options, onO
           );
         })}
       </View>
-      {((mode && getExercise(mode)?.options) || []).map((option) => (
+      {[...new Map(switches.map((option) => [option.key, option])).values()].map((option) => (
         <View key={option.key} style={styles.option}>
           <OptionRow<'off' | 'on'>
             selected={options[option.key] ? 'on' : 'off'}

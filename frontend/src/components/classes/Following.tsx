@@ -30,7 +30,7 @@ export default function Following({ room, units, lessons, expansion }: PlanViewP
 
   const practise = (step: Step) => {
     const { settings } = step;
-    const picked = getExercise(settings.mode ?? practice?.mode ?? DEFAULT_MODE);
+    const picked = getExercise(settings.mode ?? practice?.setup?.exercises[0] ?? DEFAULT_MODE);
     const exercise = picked?.offline ? picked : getExercise(DEFAULT_MODE)!;
     navigate('quiz', {
       deckId: step.deck_id!,
@@ -44,7 +44,7 @@ export default function Following({ room, units, lessons, expansion }: PlanViewP
         // What is still to get right comes before what is only repeated.
         first: step.left,
       },
-      options: optionsFor(exercise, (settings.mode ? settings.options : practice?.options) ?? {}),
+      options: optionsFor(exercise, (settings.mode ? settings.options : practice?.setup?.options) ?? {}),
     });
   };
   const desk: Desk = { ...materials, practise, homework, tests };

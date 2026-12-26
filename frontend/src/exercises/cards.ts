@@ -39,6 +39,7 @@ const card = {
   options: [],
   offline: true,
   homework: false,
+  mixable: true,
   selfGraded: true,
   minWords: 1,
   drawn: false,

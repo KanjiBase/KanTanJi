@@ -141,7 +141,7 @@ const big = deckOf('big', [[{ kanji: '山', words: many }]]);
     [{ kanji: '一', words: [{ surface: '一' }, { surface: '一二', level: 1 }, { surface: '一人', level: 2 }] }, { kanji: '二', words: [{ surface: '二' }] }],
     [{ kanji: '人', words: [{ surface: '人' }] }],
   ]);
-  check(list(newSet(deal(course, []))) === 'kanji:一 word:一 kanji:二 word:二 word:一二', `new: lesson by lesson, a kanji before its words, later kanji not yet (${list(newSet(deal(course, [])))})`);
+  check(list(newSet(deal(course, [], { size: 5 }))) === 'kanji:一 word:一 kanji:二 word:二 word:一二', `new: lesson by lesson, a kanji before its words, later kanji not yet (${list(newSet(deal(course, [], { size: 5 })))})`);
   const second = deal(course, []);
   second.sources[0].startWith = ['L2'];
   check(list(newSet(second)).startsWith('kanji:人 word:人 kanji:一'), 'the lessons being practised come first');

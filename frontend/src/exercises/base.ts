@@ -73,6 +73,8 @@ type Declared = {
   /** Whether the learner can start it, and a teacher can set it. */
   offline: boolean;
   homework: boolean;
+  /** Whether it can be asked by turns with others: one question on one screen, unlike a game. */
+  mixable: boolean;
   labelKey: TranslationKey;
   hintKey: TranslationKey;
   /** How homework names it. */

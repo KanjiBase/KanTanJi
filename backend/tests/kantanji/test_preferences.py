@@ -16,6 +16,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 NOW = datetime.now(timezone.utc)
+SETUP = {"exercises": ["card_meaning", "tango_to_reading"], "decks": [{"deck_id": "own", "lesson": None}], "count": 25, "every": True}
 
 
 def _set(key: str, value: dict, *, at: datetime = NOW) -> dict:
@@ -51,10 +52,10 @@ async def test_the_newest_change_wins_whatever_order_it_arrives_in(api, register
 
 async def test_how_big_a_set_of_cards_is_can_be_chosen(api, register):
     auth = await register("student")
-    [kept] = await _sync(api, auth, _set("today", {"size": 5}))
-    [refused] = await _sync(api, auth, _set("today", {"size": 500}))
+    [kept] = await _sync(api, auth, _set("today", {"size": 37}))
+    [refused] = await _sync(api, auth, _set("today", {"size": 0}))
     assert (kept["status"], refused["status"]) == ("applied", "rejected")
-    assert (await _stored(api, auth))["today"]["value"] == {"size": 5}
+    assert (await _stored(api, auth))["today"]["value"] == {"size": 37}
 
 
 async def test_my_progress_remembers_every_filter(api, register):
@@ -88,7 +89,7 @@ async def test_each_set_remembers_its_exercise(api, register):
     [refused] = await _sync(api, auth, _set("bundles", {"review": {"mode": "x" * 33}}))
     assert (kept["status"], refused["status"]) == ("applied", "rejected")
     stored = (await _stored(api, auth))["bundles"]["value"]
-    assert stored == {"review": typed, "tricky": None, "favourites": None, "problems": None}
+    assert {name: value for name, value in stored.items() if value} == {"review": {**typed, "size": None}}
 
 
 async def test_each_key_is_its_own_choice(api, register):
@@ -97,19 +98,29 @@ async def test_each_key_is_its_own_choice(api, register):
     await _sync(
         api, auth,
         _set("focus", {"classroom_id": room}),
-        _set("practice:all", {"mode": "tango_to_imi", "options": {"require_kanji": True}}),
+        _set("practice:all", {"setup": {"exercises": ["imi_to_reading"], "decks": "active", "options": {"require_kanji": True}}}),
         _set(f"practice:{room}", {
-            "deck_id": "kb-x",
-            "decks": {"kb-x": {"lessons": ["5"], "tags": [], "class_lessons": ["1", "5"], "at": 3}},
+            "setup": {"exercises": ["card_meaning"], "decks": [{"deck_id": "kb-x", "lesson": "5"}], "count": 30},
+            "class_covers": ["1", "5"],
         }),
     )
     stored = await _stored(api, auth)
     assert set(stored) == {"focus", "practice:all", f"practice:{room}"}
     assert stored["focus"]["value"] == {"classroom_id": room}
-    assert stored["practice:all"]["value"]["options"] == {"require_kanji": True}
-    assert stored[f"practice:{room}"]["value"]["decks"]["kb-x"]["class_lessons"] == ["1", "5"]
+    assert stored["practice:all"]["value"]["setup"]["options"] == {"require_kanji": True}
+    assert stored[f"practice:{room}"]["value"]["setup"]["decks"] == [{"deck_id": "kb-x", "lesson": "5"}]
+    assert stored[f"practice:{room}"]["value"]["class_covers"] == ["1", "5"]
     assert await _stored(api, other) == {}
     assert (await api.get("/preferences")).status_code == 401
+
+
+async def test_practices_are_saved_under_a_name(api, register):
+    auth = await register("student")
+    saved = {"id": "a", "name": "Evening", "setup": SETUP}
+    [kept] = await _sync(api, auth, _set("setups", {"setups": [saved]}))
+    assert kept["status"] == "applied"
+    [stored] = (await _stored(api, auth))["setups"]["value"]["setups"]
+    assert (stored["name"], stored["setup"]) == ("Evening", {**SETUP, "labels": [], "options": {}, "readable": False})
 
 
 async def test_all_my_study_is_a_choice_too(api, register):
@@ -144,7 +155,10 @@ async def test_what_is_not_a_preference_is_refused_without_holding_up_the_rest(a
         _set("focus", {}),
         _set("focus", {"classroom_id": "3.B"}),
         _set("progress:all", {"days": "often"}),
-        _set("practice:all", {"decks": {f"d{n}": {} for n in range(41)}}),
+        _set("practice:all", {"setup": {"exercises": [], "decks": "active"}}),
+        _set("practice:all", {"setup": {"exercises": ["card_meaning"], "decks": "every"}}),
+        _set("today", {"size": 201}),
+        _set("setups", {"setups": [{"id": str(n), "name": "x", "setup": SETUP} for n in range(31)]}),
     ]
     results = await _sync(api, auth, *refused, _set("progress:all", {"days": 7}))
     assert [r["status"] for r in results] == ["rejected"] * len(refused) + ["applied"]

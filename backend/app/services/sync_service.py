@@ -293,8 +293,6 @@ class SyncService:
 
     async def _grade(self, user: User, op: PracticeFinished) -> list[GradedAnswer]:
         """Every answer graded against its own deck and exercise, in the order given."""
-        if len(op.answers) > self._settings.max_question_count:
-            raise Rejected("This practice had more questions than allowed.")
         modes = {answer.mode: get_exercise(answer.mode or "") for answer in op.answers}
         if any(exercise is None or not exercise.offline for exercise in modes.values()):
             raise Rejected("That exercise cannot be played offline.")

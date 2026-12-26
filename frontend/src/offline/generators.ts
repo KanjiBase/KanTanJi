@@ -56,7 +56,7 @@ function newId(): string {
   return `off-${Date.now().toString(36)}-${counter.toString(36)}`;
 }
 
-function shuffle<T>(items: T[]): T[] {
+export function shuffle<T>(items: T[]): T[] {
   const out = [...items];
   for (let i = out.length - 1; i > 0; i -= 1) {
     const j = Math.floor(Math.random() * (i + 1));

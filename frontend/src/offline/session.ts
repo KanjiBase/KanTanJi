@@ -3,7 +3,7 @@ import type { AboutWord, AnswerResult, DeckDetail, QuizQuestion, QuizSession, Se
 import type { GradedExercise, ExerciseOptions, RawAnswer } from '../exercises/base';
 import { itemRef } from '../exercises/items';
 import { getGraded, optionsFor } from '../exercises/registry';
-import type { AnswerKey, PoolOptions } from './generators';
+import { shuffle, type AnswerKey, type PoolOptions } from './generators';
 import { titleOf } from '../lib/languages';
 import type { Reviewed } from '../lib/schedule';
 import { aboutWord } from '../lib/wordAbout';
@@ -84,6 +84,8 @@ type SharedOptions = {
   payout?: PayoutRules | null;
   /** The exercises' switches; each takes only its own. */
   options?: ExerciseOptions;
+  /** Asks everything in any order, instead of deck by deck. */
+  mixed?: boolean;
 };
 
 export type LocalSessionOptions = PoolOptions & SharedOptions;
@@ -92,7 +94,8 @@ export type LocalSessionOptions = PoolOptions & SharedOptions;
 export type SessionPart = {
   deck: DeckDetail;
   pool?: Omit<PoolOptions, 'language'>;
-  exercises: { mode: string; questionCount: number }[];
+  /** `first`: the words this one asks, before any other of the part. */
+  exercises: { mode: string; questionCount: number; first?: string[] }[];
 };
 
 /** A session of one deck and one exercise. */
@@ -133,7 +136,7 @@ export function buildMixedSession(
     },
   }));
 
-  const questions: QuizQuestion[] = [];
+  let questions: QuizQuestion[] = [];
   const keys: LocalState['keys'] = new Map();
   const asked: LocalState['asked'] = new Map();
   const kanjibase = new Map<string, string>();
@@ -142,14 +145,14 @@ export function buildMixedSession(
   let options: ExerciseOptions = {};
   for (const { deck, pool, exercises } of parts) {
     const words = new Map(deck.entries.flatMap((entry) => entry.vocab.map((word) => [word.id, word] as const)));
-    for (const { mode, questionCount } of exercises) {
+    for (const { mode, questionCount, first } of exercises) {
       const exercise = getGraded(mode);
       if (!exercise) throw new OfflineQuizError('offline.unknownExercise');
       const own = optionsFor(exercise, shared.options ?? {});
       options = { ...options, ...own };
       const generated = exercise.build({
         deck,
-        pool: { ...pool, language },
+        pool: { ...pool, first: first ?? pool.first, language },
         questionCount,
         choiceCount,
         options: own,
@@ -174,6 +177,7 @@ export function buildMixedSession(
   if (questions.length === 0) {
     throw new OfflineQuizError('offline.notEnoughData');
   }
+  if (shared.mixed) questions = shuffle(questions).map((question, index) => ({ ...question, index }));
 
   const sessionId = `offline-${Date.now().toString(36)}`;
   const maxScore = questions.reduce((total, q) => total + q.points, 0);
@@ -321,6 +325,19 @@ const partSent = ({ deck, pool }: SessionPart) => ({
   readable_to: pool?.readableTo ?? null,
   word_ids: pool?.wordIds ?? null,
 });
+
+/**
+ * End a session where it is: what was answered counts, and nothing else was
+ * asked. Homework is whole or not at all, and has no such end.
+ */
+export function stopSession(sessionId: string): void {
+  if (!current || current.sessionId !== sessionId || current.state.answered.size === 0) return;
+  const { state } = current;
+  state.order = state.order.filter((id) => state.answered.has(id));
+  state.total = state.order.length;
+  state.maxScore = state.order.reduce((total, id) => total + (state.keys.get(id)?.points ?? 1), 0);
+  state.completedAt ??= new Date().toISOString();
+}
 
 /**
  * The finished session as a `practice.finished` operation for the outbox, or

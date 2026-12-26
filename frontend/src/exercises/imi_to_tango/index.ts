@@ -18,6 +18,7 @@ export const imiToTango = {
   options: [],
   offline: true,
   homework: true,
+  mixable: true,
   selfGraded: false,
   labelKey: 'practice.modeWord',
   hintKey: 'practice.modeWordHint',

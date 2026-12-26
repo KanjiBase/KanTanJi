@@ -82,6 +82,7 @@ export const imiToReading = {
   ],
   offline: true,
   homework: true,
+  mixable: true,
   selfGraded: false,
   labelKey: 'practice.modeWriteWord',
   hintKey: 'practice.modeWriteWordHint',

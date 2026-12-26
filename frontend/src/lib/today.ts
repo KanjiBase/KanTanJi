@@ -16,17 +16,18 @@ import { daysSince, stateKey, type ItemState, type Schedule } from './schedule';
 /**
  * Which flash cards to look at now.
  *
- * What is waiting is never a debt (PRINCIPLES.md, 9): a set is as big after two
- * months away as after a day, starts with what is best remembered, and nobody
+ * What is waiting is never a debt (PRINCIPLES.md, 9): a set is as big as the
+ * learner chose, after two months away as after a day, starts with what is best remembered, and nobody
  * is told how many cards were left out of it. So nothing here returns a count.
  */
 
-export const SET_SIZES = [5, 10, 20] as const;
-export type SetSize = (typeof SET_SIZES)[number];
-export const DEFAULT_SIZE: SetSize = 10;
+/** How many a set has until the learner says otherwise. */
+export const DEFAULT_SIZE = 10;
+/** The same for the small ones beside today's: new, tricky and drawn cards. */
+export const SMALL_SIZE = 5;
 
 /** As few cards as make a day count, which a set always tries to have. */
-export const SMALLEST: SetSize = 5;
+export const SMALLEST = 5;
 /** New cards take at most this share of a set, and only places nothing waits for. */
 const NEW_SHARE = 0.3;
 /** Days a meaning must hold before the word itself is asked for (PRINCIPLES.md, 6). */
@@ -196,7 +197,7 @@ export function todaySet(deal: Deal, exercises: readonly Exercise[] = CARDS): Pi
 /** A few cards never seen before. */
 export function newSet(deal: Deal): FlashCard[] {
   const hand = new Hands();
-  hand.add(sortOut(deal, CARDS).fresh.filter((card) => card.exercise.skill === 'meaning'), SMALLEST);
+  hand.add(sortOut(deal, CARDS).fresh.filter((card) => card.exercise.skill === 'meaning'), deal.size);
   return hand.cards;
 }
 
@@ -207,7 +208,7 @@ export function trickySet(deal: Deal, exercises: readonly Exercise[] = CARDS): P
   const hand = new Hands<Exercise>();
   const tricky = sortOut(deal, exercises).known.filter(({ state }) => state.lapses > 0 || state.difficulty >= TRICKY);
   tricky.sort((a, b) => b.state.difficulty - a.state.difficulty);
-  hand.add(tricky.map((one) => one.card), SMALLEST);
+  hand.add(tricky.map((one) => one.card), deal.size);
   return hand.cards;
 }
 
@@ -248,16 +249,8 @@ export function withOutlines(cards: FlashCard[], { states }: Schedule): FlashCar
   return cards.map((card) => (card.exercise.drawn ? { ...card, outline: !firm.has(refOf(card.item)) } : card));
 }
 
-/** Any cards of one exercise out of one deck, as Custom practice asks for them. */
-export function chosenSet(exercise: CardExercise, { deck, pool }: Pick<Source, 'deck' | 'pool'>, language: string | null, size: number): FlashCard[] {
-  const items: Item[] = exercise.pool(deck, { ...pool, language });
-  const hand = new Hands();
-  hand.add(sample(items, items.length).map((item) => ({ deckId: deck.id, exercise, item })), size);
-  return hand.cards;
-}
-
-/** Every deck there is to look things up in, whatever is being studied for. */
-export type Library = Omit<Deal, 'sources'> & { decks: DeckDetail[] };
+/** Every deck there is to look things up in, whatever is being studied for, and what decides that. */
+export type Library = Omit<Deal, 'sources'> & { decks: DeckDetail[]; room: Classroom | null; learning: Learning };
 
 /**
  * Some of these items, named as `refOf` does: least remembered first, those
@@ -267,7 +260,7 @@ export type Library = Omit<Deal, 'sources'> & { decks: DeckDetail[] };
 export function itemsSet<E extends Exercise>(
   wanted: readonly string[],
   exercises: readonly E[],
-  { decks, schedule, language, size, now, utcOffsetMinutes }: Library,
+  { decks, schedule, language, size, now, utcOffsetMinutes }: Omit<Library, 'room' | 'learning'>,
 ): Picked<E>[] {
   const offset = utcOffsetMinutes ?? -new Date(now).getTimezoneOffset();
   const states = new Map(schedule.states.map((state) => [stateKey(state.item, state.skill), state]));

@@ -30,10 +30,10 @@ export function partsOf(picked: Picked<GradedExercise>[], decks: DeckDetail[]): 
   return [...byDeck].slice(0, MAX_DECKS).flatMap(([deckId, own]) => {
     const deck = decks.find((one) => one.id === deckId);
     if (!deck) return [];
-    return [{
-      deck,
-      pool: { first: own.map((one) => one.item.id) },
-      exercises: [{ mode: own[0].exercise.key, questionCount: own.length }],
-    }];
+    const exercises = [...new Set(own.map((one) => one.exercise.key))].map((mode) => {
+      const first = own.filter((one) => one.exercise.key === mode).map((one) => one.item.id);
+      return { mode, questionCount: first.length, first };
+    });
+    return [{ deck, exercises }];
   });
 }

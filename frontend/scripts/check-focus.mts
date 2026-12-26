@@ -5,8 +5,8 @@
  *   npm run check:focus        # no server needed
  */
 
-import { classDecks, focusedClass, pickedCharacters, pickedLessons, startingDeck, studyOf } from '../src/lib/focus.ts';
-import { legacyPracticeChoice, withDeckChoice, type PracticeChoice } from '../src/lib/preferences.ts';
+import { classDecks, focusedClass } from '../src/lib/focus.ts';
+import { legacyPracticeChoice } from '../src/lib/preferences.ts';
 import { between, characterAt, parseCharacters, spanOf } from '../src/lib/characters.ts';
 import {
   earlier, isDone, isWaiting, lessonsGone, moved, nextUnit, partsDone, stepDraft, stepInput, stepProblem, unitDraft, unitProblem, upgraded, withMarks,
@@ -104,28 +104,6 @@ same(classDecks(decks, studying).map((d) => d.id), ['two', 'one', 'shared'], 'st
   same(under('theirs', 'gone'), ['two', 'one', 'shared'], 'but none of somebody else, or gone');
   same(under('one'), ['two', 'one', 'shared'], 'nor one the class has anyway');
 }
-const offered = classDecks(decks, studying);
-same(startingDeck(offered, null)?.id, 'two', 'opens on the first one studied');
-same(startingDeck(offered, { deck_id: 'shared' })?.id, 'shared', 'or on the one picked last');
-same(startingDeck(offered, { deck_id: 'three' })?.id, 'two', 'but not on one that is not the class’s');
-same(startingDeck([], null), null, 'no decks, nothing to open');
-same(studyOf(studying, 'one')?.lesson_keys, ['5'], 'what it covers of a deck');
-same([studyOf(studying, 'shared'), studyOf(null, 'one')], [null, null], 'nothing for a deck only shared, or without a class');
-
-console.log('--- its lessons ---');
-const known = new Set(['1', '2', '3', '4', '5']);
-const covers = (keys: string[] | null) => study('d', keys);
-same(pickedLessons(covers(['1', '2', '3', '4', '5']), null, known).lessons, ['1', '2', '3', '4', '5'], 'covers 1-5: 1-5');
-same(pickedLessons(covers(['5']), null, known).lessons, ['5'], 'covers only 5: only 5');
-same(pickedLessons(covers(null), null, known), { lessons: [], gone: false }, 'the whole deck: none singled out');
-const own = { lessons: ['2'], class_lessons: ['5', '4'], at: 1 };
-same(pickedLessons(covers(['4', '5']), own, known).lessons, ['2'], 'their own pick stays while the class covers the same');
-same(pickedLessons(covers(['5']), own, known).lessons, ['5'], 'and gives way once the teacher changes it');
-same(pickedLessons(covers(['5']), { lessons: [], class_lessons: ['5'], at: 1 }, known).lessons, [], 'all lessons is a pick too');
-same(pickedLessons(covers(['5']), { tags: ['n5'], at: 1 }, known).lessons, ['5'], 'picking tags alone is not picking lessons');
-same(pickedLessons(null, own, known).lessons, ['2'], 'without a class, just what was picked');
-same(pickedLessons(covers(['5', '9']), null, known), { lessons: ['5'], gone: false }, 'a lesson the deck lost is left out');
-same(pickedLessons(covers(['9']), null, known), { lessons: [], gone: true }, 'all of them lost is told apart from the whole deck');
 
 console.log('--- where the class is ---');
 const under = room('u', {
@@ -134,18 +112,6 @@ const under = room('u', {
   deck_ids: ['shared'],
 });
 same(classDecks(decks, under).map((d) => d.id), ['two', 'one', 'shared'], 'the deck of its unit first, each once');
-same(studyOf(under, 'two')?.lesson_keys, ['3'], 'starting on that unit’s lessons');
-same(studyOf(under, 'one')?.lesson_keys, ['1', '2'], 'and in another deck on all it has opened');
-
-const byKanji = (characters: string[], keys: string[] | null = null) => ({ ...study('d', keys), characters });
-const lessonsOf = [{ key: '1', name: '1', kanji: ['山', '川'] }, { key: '2', name: '2', kanji: ['空'] }];
-same(pickedCharacters(byKanji(['空']), null, lessonsOf), ['空'], 'covered by kanji: those');
-same(pickedCharacters(byKanji(['花'], ['1']), null, lessonsOf), ['山', '川', '花'], 'and those of the lessons besides');
-same(pickedLessons(byKanji(['花'], ['1']), null, known), { lessons: [], gone: false }, 'then no lesson is singled out');
-const mine = { lessons: ['2'], class_lessons: ['花'], at: 1 };
-same(pickedCharacters(byKanji(['花']), mine, lessonsOf), [], 'their own lessons instead');
-same(pickedLessons(byKanji(['花']), mine, known).lessons, ['2'], 'stay picked');
-same(pickedCharacters(byKanji(['空']), mine, lessonsOf), ['空'], 'until the class goes on to other kanji');
 
 console.log('--- choosing kanji ---');
 const order = [...'一二三四五六七八九十'];
@@ -193,6 +159,7 @@ same(
   ['curriculum.needNote', 'curriculum.badLink', 'steps.needDeck', 'steps.needWork', null],
   'what is missing is said',
 );
+const known = new Set(['1', '2', '3', '4', '5']);
 same([lessonsGone(['9'], known), lessonsGone([], known), lessonsGone(['9'], null)], [true, false, false], 'lessons all gone are not the whole deck, and not judged before the deck is read');
 const unitWrong = (fields: Partial<ReturnType<typeof unitDraft>>) => unitProblem({ ...unitDraft(unit('Week 1')), ...fields });
 same(
@@ -384,24 +351,16 @@ same(
 );
 
 console.log('--- the Practise page’s choice ---');
-let many: PracticeChoice = {};
-for (let n = 0; n < 45; n += 1) many = withDeckChoice(many, `d${n}`, { lessons: ['1'] }, n);
-check(Object.keys(many.decks!).length === 40 && !many.decks!.d4 && Boolean(many.decks!.d44), 'the 40 decks used last are kept');
-const once = withDeckChoice({ decks: { d: { lessons: ['1'], at: 1 } } }, 'd', { tags: ['n5'] }, 2);
-same(once.decks!.d, { lessons: ['1'], at: 2, tags: ['n5'] }, 'changing the tags keeps the lessons');
 same(
   legacyPracticeChoice(JSON.stringify({
     mode: 'tango_to_imi', deckId: 'kb-x', source: 'all', requireKanji: true,
     decks: { 'kb-x': { lessons: ['1', 2], tags: [], at: 5 }, other: { at: 9 }, broken: null },
   })),
   {
-    value: {
-      mode: 'tango_to_imi', deck_id: 'kb-x', source: 'all', options: { require_kanji: true },
-      decks: { other: { at: 9 }, 'kb-x': { lessons: ['1'], tags: [], at: 5 }, broken: { at: 0 } },
-    },
+    value: { setup: { exercises: ['tango_to_imi'], decks: 'active', options: { require_kanji: true }, count: 10 } },
     at: 9,
   },
-  'one saved by an earlier version is taken over, dated when it last changed',
+  'the exercise an earlier version kept is taken over, dated when it last changed',
 );
 same(legacyPracticeChoice('{'), null, 'a damaged one is not');
 

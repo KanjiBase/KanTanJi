@@ -6,7 +6,7 @@ import { exercisesFor } from '../exercises/registry';
 import { itemLevels, levelCounts } from '../lib/memory';
 import type { BundleChoice, BundleName, BundlesChoice } from '../lib/preferences';
 import { pickSet } from '../lib/practiceSet';
-import { DEFAULT_SIZE, drawSet, newSet, refsIn, reviewDone, trickySet, type Deal, type Library, type SetSize } from '../lib/today';
+import { DEFAULT_SIZE, drawSet, newSet, refsIn, reviewDone, SMALL_SIZE, trickySet, type Deal, type Library } from '../lib/today';
 import { useDeal } from './useDeal';
 import { useLearning } from './useLearning';
 import { usePreference } from './usePreference';
@@ -71,8 +71,10 @@ export function useToday() {
     learning,
     library: deal,
     starred: starred ?? [],
-    size: (saved?.size ?? DEFAULT_SIZE) as SetSize,
-    setSize: (size: SetSize) => save({ size }),
+    size: saved?.size ?? DEFAULT_SIZE,
+    setSize: (size: number) => save({ size }),
+    /** How many a set has: as the learner chose, else as it usually does. */
+    sizeOf: (name: BundleName): number => bundles?.[name]?.size ?? (name === 'favourites' ? DEFAULT_SIZE : SMALL_SIZE),
     choiceOf: (name: BundleName): BundleChoice => bundles?.[name] ?? {},
     setChoice: (name: BundleName, choice: BundleChoice) => saveBundles({ ...bundles, [name]: choice } as BundlesChoice),
   };

@@ -9,12 +9,14 @@ import HomeworkNext from '../components/HomeworkNext';
 import LearningPrompt from '../components/LearningPrompt';
 import PageHeader from '../components/PageHeader';
 import PracticeTile from '../components/PracticeTile';
+import SavedSetups from '../components/SavedSetups';
 import Screen from '../components/Screen';
 import TodayCard from '../components/TodayCard';
+import { useSetups } from '../hooks/useSetups';
 import { useStartSet } from '../hooks/useStartSet';
 import { useToday } from '../hooks/useToday';
 import { useI18n } from '../i18n';
-import { DEFAULT_SIZE } from '../lib/today';
+import type { BundleName, SavedSetup } from '../lib/preferences';
 import { spacing } from '../theme';
 
 /** What to study now: today's set first, other sets a tap away, and any practice at all behind a button. */
@@ -23,7 +25,14 @@ export default function PractiseScreen() {
   const practice = useToday();
   const startSet = useStartSet();
   const [open, setOpen] = useState<'custom' | 'favourites' | null>(null);
-  const { today, starred, choiceOf, setChoice } = practice;
+  const { today, library, starred, choiceOf, setChoice, sizeOf } = practice;
+  const setups = useSetups();
+  const [editing, setEditing] = useState<SavedSetup | null>(null);
+  /** How many a set asks, and another number. */
+  const sized = (name: BundleName) => ({
+    count: sizeOf(name),
+    onCount: (size: number) => setChoice(name, { ...choiceOf(name), size }),
+  });
 
   return (
     <Screen>
@@ -42,7 +51,8 @@ export default function PractiseScreen() {
             choice={choiceOf('favourites')}
             onChoice={(choice) => setChoice('favourites', choice)}
             canStart={starred.length === 0 ? null : today.canFavourites}
-            onStart={() => startSet({ set: 'items', items: starred, size: DEFAULT_SIZE, choice: choiceOf('favourites') })}
+            onStart={() => startSet({ set: 'items', items: starred, size: sizeOf('favourites'), choice: choiceOf('favourites') })}
+            {...sized('favourites')}
           >
             {starred.length > 0 ? (
               <View style={styles.start}>
@@ -58,22 +68,32 @@ export default function PractiseScreen() {
               choice={choiceOf('tricky')}
               onChoice={(choice) => setChoice('tricky', choice)}
               canStart={today.canTricky}
-              onStart={() => startSet({ set: 'tricky', choice: choiceOf('tricky') })}
+              onStart={() => startSet({ set: 'tricky', size: sizeOf('tricky'), choice: choiceOf('tricky') })}
+              {...sized('tricky')}
             />
           ) : null}
           {today.hasNew ? (
-            <PracticeTile title={t('today.learnNew')} hint={t('today.learnNewHint')} onStart={() => startSet({ set: 'new' })} />
+            <PracticeTile title={t('today.learnNew')} hint={t('today.learnNewHint')} onStart={() => startSet({ set: 'new', size: sizeOf('new') })} {...sized('new')} />
           ) : null}
           {today.hasDraw ? (
-            <PracticeTile title={t('today.draw')} hint={t('today.drawHint')} onStart={() => startSet({ set: 'draw' })} />
+            <PracticeTile title={t('today.draw')} hint={t('today.drawHint')} onStart={() => startSet({ set: 'draw', size: sizeOf('draw') })} {...sized('draw')} />
           ) : null}
         </View>
       ) : null}
+      {library ? <SavedSetups setups={setups} library={library} onEdit={setEditing} /> : null}
       <HomeworkNext />
       <View style={styles.start}>
         <Button variant="secondary" label={t('practice.customOpen')} onPress={() => setOpen('custom')} />
       </View>
-      <CustomPracticeDialog visible={open === 'custom'} onClose={() => setOpen(null)} />
+      <CustomPracticeDialog
+        key={editing?.id ?? 'custom'}
+        visible={open === 'custom' || editing !== null}
+        editing={editing ?? undefined}
+        onClose={() => {
+          setOpen(null);
+          setEditing(null);
+        }}
+      />
       <FavouritesDialog visible={open === 'favourites'} onClose={() => setOpen(null)} />
     </Screen>
   );

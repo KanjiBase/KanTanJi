@@ -320,8 +320,8 @@ test('a student lists an own deck under a class, for themselves alone', async ({
 
   // Offered where the class's decks are.
   await page.goto('/#/decks');
-  await openCustom(page);
-  await expect(page.getByText('My own words', { exact: true }).first()).toBeVisible();
+  await openCustom(page, 'Decks');
+  await expect(page.getByRole('checkbox', { name: 'My own words', exact: true })).toBeVisible();
   // The class itself has only what its teacher gave it.
   expect((await world.classroom(teacher, room)).deck_ids).not.toContain((await world.decks(student)).find((one) => one.is_owner)?.id);
 });

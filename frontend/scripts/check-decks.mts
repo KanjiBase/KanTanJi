@@ -121,7 +121,7 @@ console.log('new words come from the decks being learned');
   const news = (decision: Learning, known = '') => newSet(dealt(decision, known)).map((card) => refOf(card.item)).join(' ');
   const all = (decision: Learning, known = '') => todaySet({ ...dealt(decision, known), size: 100 }).map((card) => refOf(card.item));
   same(news(learning('四')), 'kanji:四 word:四', 'from the starting kanji to the end of its deck, and no further');
-  same(news(learning('四', { decks: [whole('own'), part(2)] })), 'kanji:四 word:四 kanji:山 word:山 kanji:川', 'the order first, then one\'s own');
+  same(news(learning('四', { decks: [whole('own'), part(2)] })), 'kanji:四 word:四 kanji:山 word:山 kanji:川 word:川', 'the order first, then one\'s own');
   same(news({ order: null, active: null }), '', 'nothing before the learner was asked');
   same(news({ order: { deck_id: null }, active: { decks: [whole('own')] } }), 'kanji:山 word:山 kanji:川 word:川', 'without an order, from the decks chosen');
   same(all(learning('四'), '一七山').filter((ref) => /[一七山]/.test(ref)).length, 6, 'what is known comes back from any deck');

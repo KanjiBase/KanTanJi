@@ -108,8 +108,9 @@ test('own decks are found, practised and deleted on one page', async ({ page, re
   await page.getByPlaceholder('Search decks').fill('');
   await expect(page.getByPlaceholder('Search decks')).toHaveValue('');
   await page.getByTestId(`deck-${kept.id}`).getByRole('button', { name: 'Practise' }).click();
-  await expect(page.getByRole('radio', { name: /Kept/ })).toBeChecked();
-  await expect(page.getByRole('radio', { name: /Another/ })).not.toBeChecked();
+  await page.getByRole('tab', { name: 'Decks', exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: 'Kept', exact: true })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Another', exact: true })).not.toBeChecked();
 });
 
 test('in a class its order is the ground, and its decks are shared ones', async ({ page, request }) => {

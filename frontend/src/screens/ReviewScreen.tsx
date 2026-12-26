@@ -1,28 +1,20 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
+import React from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { chestName } from '../api/garden';
 import BambooBadge from '../components/Bamboo';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
-import FlashCardView from '../components/FlashCardView';
 import ProgressBar from '../components/ProgressBar';
+import RateCard from '../components/RateCard';
 import Screen from '../components/Screen';
 import { useAuth } from '../context/AuthContext';
 import { useGarden } from '../context/GardenContext';
 import { useCardSession, type CardSet } from '../hooks/useCardSession';
-import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
-import type { Rating } from '../offline/fsrs';
 import { spacing, useTheme } from '../theme';
-
-const RATINGS = [
-  { rating: 'again', labelKey: 'review.again' },
-  { rating: 'hard', labelKey: 'review.hard' },
-  { rating: 'good', labelKey: 'review.good' },
-] as const satisfies readonly { rating: Rating; labelKey: string }[];
 
 /**
  * A set of flash cards. Kept apart from `QuizScreen`, which is all score and
@@ -31,35 +23,11 @@ const RATINGS = [
 export default function ReviewScreen(set: CardSet) {
   const { palette } = useTheme();
   const { t, language } = useI18n();
-  const { isWide } = useResponsive();
   const { navigate } = useNavigation();
   const { isAuthenticated } = useAuth();
   const { rules, streak } = useGarden();
   const session = useCardSession(set);
   const { card, position, total, rate, done } = session;
-  //-- Which card is turned over, so the next one always starts on its front.
-  const [turned, setTurned] = useState(-1);
-  const revealed = card !== null && turned === position;
-
-  const act = useRef({ revealed, rate, reveal: () => setTurned(position) });
-  act.current = { revealed, rate, reveal: () => setTurned(position) };
-  const playing = card !== null;
-  useEffect(() => {
-    if (Platform.OS !== 'web' || !playing) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-      const now = act.current;
-      const place = ['1', '2', '3'].indexOf(event.key);
-      if (now.revealed && place >= 0) now.rate(RATINGS[place].rating);
-      // On a button, Space is the button's.
-      else if (!now.revealed && event.key === ' ' && !(event.target as HTMLElement).closest?.('[role="button"],[role="link"],button,a')) {
-        event.preventDefault();
-        now.reveal();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [playing]);
 
   const toPractice = <Button variant="secondary" label={t('review.backToPractice')} onPress={() => navigate('decks')} />;
   const heading = [styles.heading, { color: palette.text }];
@@ -84,7 +52,7 @@ export default function ReviewScreen(set: CardSet) {
             {!isAuthenticated ? <Banner>{t('review.signIn')}</Banner> : null}
             <View style={styles.actions}>
               {toPractice}
-              {session.hasMore ? <Button variant="ghost" label={t('today.more')} onPress={() => { setTurned(-1); session.more(); }} /> : null}
+              {session.hasMore ? <Button variant="ghost" label={t('today.more')} onPress={session.more} /> : null}
             </View>
           </View>
         </Card>
@@ -126,30 +94,13 @@ export default function ReviewScreen(set: CardSet) {
         />
       </View>
       <ProgressBar value={position} total={total} />
-      <FlashCardView key={position} card={card} revealed={revealed} onDrawn={() => setTurned(position)} />
-      {revealed ? (
-        <View style={styles.answer}>
-          <View style={styles.ratings}>
-            {RATINGS.map(({ rating, labelKey }) => (
-              <Button key={rating} variant="secondary" style={styles.rating} label={t(labelKey)} onPress={() => rate(rating)} />
-            ))}
-          </View>
-          <Text style={[text, styles.centered]}>{t('review.rateHint')}</Text>
-        </View>
-      ) : (
-        <Button label={t('review.showAnswer')} onPress={() => setTurned(position)} />
-      )}
-      {Platform.OS === 'web' && isWide ? <Text style={[text, styles.centered]}>{t('review.keys')}</Text> : null}
+      <RateCard key={position} card={card} onRate={rate} />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  answer: { gap: spacing.md },
-  ratings: { flexDirection: 'row', gap: spacing.sm },
-  rating: { flex: 1, paddingHorizontal: spacing.sm },
-  centered: { textAlign: 'center' },
   message: { alignItems: 'center', gap: spacing.lg },
   heading: { fontSize: 26, fontWeight: '800', textAlign: 'center' },
   text: { fontSize: 14, lineHeight: 20, textAlign: 'center' },

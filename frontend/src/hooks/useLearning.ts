@@ -12,8 +12,8 @@ import { usePreference } from './usePreference';
  */
 export function useLearning() {
   const { focused } = useFocus();
-  const [order, saveOrder] = usePreference('order');
-  const [active, saveActive] = usePreference('activeDecks');
+  const [order, saveOrder] = usePreference('order', { live: true });
+  const [active, saveActive] = usePreference('activeDecks', { live: true });
   const learning = useMemo<Learning | null>(
     () => (order === undefined || active === undefined ? null : { order, active }),
     [order, active],

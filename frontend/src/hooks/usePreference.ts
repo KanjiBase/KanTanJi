@@ -3,15 +3,17 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useSync } from '../context/SyncContext';
 import type { PreferenceKey, PreferenceValue } from '../lib/preferences';
-import { readPreference, writePreference } from '../offline/preferences';
+import { onPreferencesChanged, readPreference, writePreference } from '../offline/preferences';
 
 /**
  * One remembered choice: `undefined` until it has been read, `null` when none
  * was ever made. Without a key (not known yet) it stays unread. Read once per
- * key: a choice arriving from another device must not change an open page.
+ * key: a choice arriving from another device must not change an open page,
+ * unless it is `live`, for what the page is about rather than set to.
  */
 export function usePreference<K extends PreferenceKey>(
   key: K | null,
+  { live = false }: { live?: boolean } = {},
 ): [PreferenceValue<K> | null | undefined, (value: PreferenceValue<K>) => void] {
   const { user, isRestoring } = useAuth();
   const { requestSync } = useSync();
@@ -22,13 +24,17 @@ export function usePreference<K extends PreferenceKey>(
   useEffect(() => {
     if (key === null || isRestoring) return;
     let cancelled = false;
-    void readPreference(key, userId).then((value) => {
-      if (!cancelled) setState({ owner, value });
-    });
+    const read = () =>
+      void readPreference(key, userId).then((value) => {
+        if (!cancelled) setState({ owner, value });
+      });
+    read();
+    const stopListening = live ? onPreferencesChanged(read) : undefined;
     return () => {
       cancelled = true;
+      stopListening?.();
     };
-  }, [key, userId, isRestoring, owner]);
+  }, [key, userId, isRestoring, owner, live]);
 
   const set = useCallback(
     (value: PreferenceValue<K>) => {

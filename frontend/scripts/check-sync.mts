@@ -17,7 +17,8 @@
 import { courseLanguages } from '../src/lib/languages.ts';
 import { canPractise, CARDS, exercisePool } from '../src/exercises/registry.ts';
 import { stateKey, withPractice, type Schedule } from '../src/lib/schedule.ts';
-import { chosenSet } from '../src/lib/today.ts';
+import { dealPlan, MAX_SET } from '../src/lib/practicePlan.ts';
+import type { FlashCard } from '../src/lib/today.ts';
 import { cardsOperation } from '../src/offline/cards.ts';
 import { buildMixedSession, buildOfflineSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
 import { creditFor } from '../src/offline/kana.ts';
@@ -251,7 +252,11 @@ async function main(): Promise<void> {
     });
     return results[0];
   };
-  const allCards = chosenSet(cardExercise, { deck: withKana }, null, 1000);
+  const allCards = dealPlan(
+    { exercises: [cardExercise.key], decks: [{ deck_id: withKana.id, lesson: null }], count: MAX_SET },
+    { decks: [withKana], room: null, learning: { order: null, active: null } },
+    { schedule: { states: [], last_cards_at: null }, language: null, now: Date.now() },
+  ) as FlashCard[];
   check(allCards.length > 0, `${allCards.length} cards in the deck`);
   let ratedToday = 0;
   for (const ratings of [['again', 'hard', 'good'], ['good'], ['again']] as const) {

@@ -43,8 +43,8 @@ export default function ExerciseChip({ choice, onChange, of }: Props) {
       >
         <ExerciseList
           mixed
-          mode={mode}
-          onMode={(next) => onChange({ ...choice, mode: next })}
+          chosen={[mode]}
+          onChoose={(next) => onChange({ ...choice, mode: next })}
           options={choice.options ?? {}}
           onOptions={(options) => onChange({ ...choice, options })}
         />

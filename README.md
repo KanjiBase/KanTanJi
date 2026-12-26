@@ -23,13 +23,10 @@ readable. Under *Go to* at the bottom are links out: the original KanTanJi mater
 
 The **Practise** page opens on *Today*: what you know and how firmly, and one button for a small set
 (see *Flash cards and Today*). Under it are other sets that start in one tap: **Favourites**, *Tricky
-ones*, *Learn new* and *Draw kanji*. The chip beside *Start* changes the exercise Today, Favourites or
-Tricky ones are practised in; each remembers its own, on every device.
-Every other choice is under **Custom practice…**, which asks for two things before starting: *which
-exercise* (one per line, each with an example) and *which deck*. The deck list can be searched by
-title and filtered to *Yours*, *Shared with you* or *KanjiBase* courses. That way you always know
-what you are about to practise, and the deck list is also where you edit a deck. Every deck in it is downloaded to the device by the next sync; one that is not there yet is
-flagged *Not on this device yet*.
+ones*, *Learn new* and *Draw kanji*. The chips beside *Start* change how many a set has and the
+exercise Today, Favourites or Tricky ones are practised in; each remembers its own, on every device.
+Below them are the practices you saved, and everything else is under **Custom practice…** (see there).
+Every deck is downloaded to the device by the next sync.
 
 `src/navigation/routes.ts` is the only file that knows the menu: labels live with the menu entries
 rather than on the routes, so "is it in the menu" and "what is it called" are one decision instead
@@ -95,11 +92,28 @@ Typed answers are aligned against the correct reading, so the exact characters y
 highlighted — and so are the ones you left out. You can type romaji (`ichinensei`) and it is
 transliterated to kana as you go, so no Japanese IME is needed.
 
-**Custom practice remembers your last choice** (see *The class you are studying for*): the
-exercise, the deck and where it came from, the kanji switch, and for each deck the lessons and tags
-you picked last (for the 40 decks used most recently). A remembered lesson or tag the deck no longer
-has is dropped, and a remembered deck that is gone falls back to the first deck that can be
-practised.
+### Custom practice
+
+Four steps, with a line on top that sums up the choice. Any step can be opened directly, and *Start
+practice* works from each of them once there is something to ask.
+
+1. **Exercises:** one, or several by turns in one session: graded ones, flash cards and drawing. Each
+   word is asked once, in the exercise whose skill you know it least in, or in every exercise if you say
+   so. Each exercise declares whether it can be mixed (`mixable`).
+2. **Decks:** any number of them (a session takes words from the first 20), whole or by lesson. An order is a group of decks. *The
+   decks I am learning*, and in a class *What the class is at*, follow you as you go on.
+3. **Only some words:** those with certain tags, or only words you can read: whose every kanji the
+   course has taught by that point (KanjiBase's importance level 0).
+4. **How many:** any number from 1 to 200.
+
+**The last choice is remembered**, for each class and for all your study (see *The class you are
+studying for*). *Save this for next time…* keeps one under a name, up to 30, as a tile on the Practise page: start it,
+change it, move it up or delete it, on any device. A deck that is gone is left out, and a saved practice
+with nothing left to ask says so.
+
+A session with cards and graded exercises is handed in as two: the server keeps what the learner rated
+apart from what the app checked. **Stop here** hands in what was answered. The rules are in
+`frontend/src/lib/practicePlan.ts`.
 
 ### Flash cards and Today
 
@@ -113,8 +127,8 @@ skill, and every answer feeds it: right is *Good*, half a point *Hard*, wrong *A
 exercise or homework. Tests do not count, as they name no item. It is worked out from `answer_events`
 alone, so practice that syncs late lands in its place, and learners start with the history they have.
 
-**There is never a pile** (principle 9 in [PRINCIPLES.md](PRINCIPLES.md)). Today is 5, 10 or 20 cards,
-picked on the device (`frontend/src/lib/today.ts`):
+**There is never a pile** (principle 9 in [PRINCIPLES.md](PRINCIPLES.md)). Today is as many cards as you
+like (ten to start with, 200 at most), picked on the device (`frontend/src/lib/today.ts`):
 - What is waiting comes first, the best remembered before the rest, with one place kept for the most
   faded. After two months away the set is as big as ever, and no page says how many cards were left out.
 - New cards take the free places, at most 3 in 10, in lesson order: in a class out of what it has
@@ -122,7 +136,8 @@ picked on the device (`frontend/src/lib/today.ts`):
   meaning to hold for a week.
 - Nothing comes twice in a day, *Not yet* included. **Stop here**, and leaving the page, keep what was
   rated.
-- *Learn new*, *Tricky ones* and *Draw kanji* are other small sets, up to five cards each.
+- *Learn new*, *Tricky ones* and *Draw kanji* are other sets, of five cards unless you choose
+  otherwise.
 
 **Ratings count for nothing else.** Accuracy, weak kanji, collectible cards and the steps of a class
 ignore them, because nobody checked them. For the same reason cards cannot be set as homework or as a
@@ -147,8 +162,8 @@ while you are away, and it says nothing about what waits (`frontend/src/lib/memo
 ### Favourites
 
 A star puts a word or kanji among your **Favourites**: on a flash card once it is turned over, beside
-an answer, and in My progress. They are practised from the Practise page, ten at a time, the least
-known first; *See the list* finds one or takes its star off. A kanji or a
+an answer, and in My progress. They are practised from the Practise page, ten at a time or as many
+as you choose, the least known first; *See the list* finds one or takes its star off. A kanji or a
 KanjiBase word is starred in every deck that has it, and the star is kept when no deck does; a word
 from a file is starred in its own deck.
 
@@ -162,7 +177,7 @@ opens on it, and Practise and My progress follow it and say so at the top, until
 the back arrow beside its name or *Exit class*.
 
 - **Never entered:** all your study, even with a single class. Joining or creating a class enters it.
-- **Practise** then lists only that class's decks, the ones of its current unit first, and opens on
+- **Custom practice** then lists only that class's decks, the ones of its current unit first, and opens on
   that unit's lessons or kanji (see *A class's curriculum*). Your own pick of lessons is kept until the class
   moves on.
 - **My progress** counts every unit opened so far: all its decks, and only those lessons and kanji.
@@ -421,11 +436,7 @@ The shared library is **synced from KanjiBase**, the reviewed kanji database tha
 server at `/db/` (see [kanjibase/README.md](kanjibase/README.md)). Each published **course**
 becomes one library deck, with its **lessons as sections**:
 
-- On the deck page you choose lessons (or all of them; a lesson's chip shows only its name, and its
-  kanji come up on hover or a long press). Practice takes every word of them. The choice
-  **"Only words I can read"** (only words whose every kanji the course has already taught by that
-  point, KanjiBase's importance level 0) is hidden on the practice page for now:
-  `SHOW_READABLE_CHOICE` in `components/CustomPracticeDialog.tsx` brings it back.
+- Custom practice and homework can take whole courses or chosen lessons.
 - Homework can be set for chosen lessons and that same level; the server checks a student's attempt
   practised exactly those.
 - **Links back to KanjiBase:** a pencil opens a record in KanjiBase in a new tab, with no sign-in
@@ -1804,9 +1815,7 @@ Deliberate for this stage of the project:
 - **A neglected garden is driven entirely by the clock, not by a job.** Nothing changes while the app
   is closed; the state is derived from two columns on read. The upside is that it cannot drift out of
   sync, the downside is that there is nowhere to hang a "your garden misses you" notification.
-- **Custom practice runs on one deck at a time.** The sets the app picks (Today, Favourites, …) mix up
-  to 20 decks, but the form asks for one, because lessons and tags are chosen per deck. Building a
-  custom deck out of several sources is the current answer.
+- **One session takes words from at most 20 decks.** Of more, the first 20 are used.
 
 ---
 
@@ -1854,7 +1863,7 @@ python -m pytest
 ```
 
 ```bash
-# The device side. check:grading, check:exercises, check:garden, check:garden-images, check:builder, check:tags, check:selection, check:focus, check:words, check:decks, check:payout, check:schedule, check:strokes, check:layout and check:errors need nothing; the rest need the stack up.
+# The device side. check:grading, check:exercises, check:garden, check:garden-images, check:builder, check:tags, check:selection, check:focus, check:words, check:decks, check:plan, check:payout, check:schedule, check:strokes, check:layout and check:errors need nothing; the rest need the stack up.
 cd frontend
 npm run check:offline      # all below but check:pwa
 npm run check:grading      # TS grading, and meanings per language, vs the shared fixtures
@@ -1868,6 +1877,7 @@ npm run check:builder      # the deck builder's lessons, what ticking them picks
 npm run check:tags         # tag groups and the filter vs data/tag-filter-fixtures.json, names, counts; homework languages, notes
 npm run check:selection    # which words an exercise asks, vs data/selection-fixtures.json
 npm run check:decks        # how much of a deck is known, the learning order, its start, and where new words come from
+npm run check:plan         # custom practice: which decks, exercises and how many, and handing in a mixed or stopped session
 npm run check:words        # a selected text on its way into a deck: its words, furigana, KanjiBase match, the decks offered
 npm run check:focus        # the class studied for, its decks, lessons and kanji, editing its plan, keeping and handing in choices, syncs taking turns
 npm run check:payout       # the combo and the penalties vs data/practice-payout-fixtures.json

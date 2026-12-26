@@ -27,6 +27,7 @@ export const tangoToReading = {
   options: [],
   offline: true,
   homework: true,
+  mixable: true,
   selfGraded: false,
   labelKey: 'practice.modeWriting',
   hintKey: 'practice.modeWritingHint',

@@ -36,6 +36,7 @@ import {
   type Unit,
 } from '../lib/deckUnits';
 import { titleOf } from '../lib/languages';
+import type { UnitRef } from '../lib/preferences';
 import { wrappingText } from '../lib/layout';
 import { useNavigation } from '../navigation/NavigationContext';
 import type { RouteName } from '../navigation/routes';
@@ -72,7 +73,7 @@ export default function MyDecksScreen() {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<DeckSort>('order');
   const [adding, setAdding] = useState(false);
-  const [practising, setPractising] = useState<{ deckId: string; lesson: string | null } | null>(null);
+  const [practising, setPractising] = useState<UnitRef[] | null>(null);
   const [deleting, setDeleting] = useState<ListedDeck | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -120,7 +121,7 @@ export default function MyDecksScreen() {
     return t('myDecks.behind', { count: kanji.filter((one) => behind.has(one)).length, kanji: kanji.length });
   };
   const practise = (deck: ListedDeck) => (
-    <Button size="sm" variant="secondary" label={t('myDecks.practise')} onPress={() => setPractising({ deckId: deck.id, lesson: null })} />
+    <Button size="sm" variant="secondary" label={t('myDecks.practise')} onPress={() => setPractising([{ deck_id: deck.id, lesson: null }])} />
   );
   const learnIt = (deck: ListedDeck) => {
     const [unit] = units.filter((one) => one.deck.id === deck.id);
@@ -144,7 +145,7 @@ export default function MyDecksScreen() {
       room={room}
       {...texts}
       onActive={setActive}
-      onPractise={(unit) => setPractising({ deckId: unit.ref.deck_id, lesson: unit.ref.lesson })}
+      onPractise={(unit) => setPractising([unit.ref])}
     />
   );
 
@@ -313,7 +314,7 @@ export default function MyDecksScreen() {
           </View>
         ))}
       </Dialog>
-      <CustomPracticeDialog visible={practising !== null} {...practising} onClose={() => setPractising(null)} />
+      <CustomPracticeDialog visible={practising !== null} decks={practising ?? undefined} onClose={() => setPractising(null)} />
       <DeleteDeckDialog
         deck={deleting}
         onClose={() => setDeleting(null)}

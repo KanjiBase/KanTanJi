@@ -20,6 +20,7 @@ from app.exercises import items
 from app.models.classroom import SubmissionSummary
 from app.models.garden import Ground, StreakOutcome
 from app.models.preference import check_preference
+from app.models.preference import MAX_SET
 from app.models.selection import WordSelection
 from app.models.word import KanjiBaseChoice
 from app.services.fsrs import Rating
@@ -98,7 +99,7 @@ class PracticeFinished(_Operation, WordSelection):
     meaning_language: str | None = Field(default=None, max_length=16)
     #: How clients from before ``options`` sent its one switch.
     require_kanji: bool = False
-    answers: list[PracticeAnswer] = Field(min_length=1, max_length=100)
+    answers: list[PracticeAnswer] = Field(min_length=1, max_length=MAX_SET)
     #: The device's offset from UTC when it finished, in minutes (+60 for
     #: Prague in winter), so the streak counts the learner's own day. Omitted
     #: by older clients, which means the UTC day.

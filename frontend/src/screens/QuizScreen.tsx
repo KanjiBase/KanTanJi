@@ -9,6 +9,7 @@ import Card from '../components/Card';
 import ConfirmDialog from '../components/ConfirmDialog';
 import KanjiBaseLink from '../components/KanjiBaseLink';
 import ProgressBar from '../components/ProgressBar';
+import RateCard from '../components/RateCard';
 import { releaseNote } from '../components/TestCards';
 import StarButton from '../components/StarButton';
 import TestReview from '../components/TestReview';
@@ -29,6 +30,7 @@ import { useI18n } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
 import { kanjibaseWordUrl } from '../lib/kanjibase';
 import type { PracticeSet } from '../lib/practiceSet';
+import type { PracticeSetup } from '../lib/preferences';
 import { formatScore } from '../lib/score';
 import { earnsPracticeChest } from '../offline/garden';
 import type { WordChoice } from '../offline/generators';
@@ -48,6 +50,7 @@ type Props = {
   set?: PracticeSet;
   size?: number;
   items?: string[];
+  plan?: PracticeSetup;
   /** Set when the server created the session — a teacher's test. */
   sessionId?: string;
   /** Deck homework: played here, filed with the teacher when it syncs. */
@@ -72,6 +75,7 @@ export default function QuizScreen({
   set,
   size,
   items,
+  plan,
   sessionId,
   assignmentId,
   stepId,
@@ -109,6 +113,7 @@ export default function QuizScreen({
     set,
     size,
     items,
+    plan,
     sessionId,
     assignmentId,
     stepId,
@@ -169,7 +174,7 @@ export default function QuizScreen({
     );
   }
 
-  if (quiz.status === 'error' || !quiz.question) {
+  if (quiz.status === 'error' || (!quiz.question && !quiz.card && !quiz.isFinished)) {
     return (
       <Screen centerContent>
         <Card>
@@ -216,18 +221,26 @@ export default function QuizScreen({
         <Card>
           <View style={styles.resultBody}>
             <Text style={[styles.eyebrow, { color: palette.primary }]}>{t('quiz.finished')}</Text>
-            <Text style={[styles.score, { color: palette.text }]}>
-              {formatScore(quiz.score)} / {formatScore(max)}
-            </Text>
-            <Text style={[styles.muted, { color: palette.textMuted }]}>
-              {t('quiz.percentCorrect', { percent: percentage })}
-              {percentage >= 80
-                ? t('quiz.praiseHigh')
-                : percentage >= 50
-                  ? t('quiz.praiseMid')
-                  : t('quiz.praiseLow')}
-            </Text>
-            <ProgressBar value={quiz.score} total={max} />
+            {/* Stopped after cards alone, nothing was scored. */}
+            {quiz.maxScore > 0 ? (
+              <>
+                <Text style={[styles.score, { color: palette.text }]}>
+                  {formatScore(quiz.score)} / {formatScore(max)}
+                </Text>
+                <Text style={[styles.muted, { color: palette.textMuted }]}>
+                  {t('quiz.percentCorrect', { percent: percentage })}
+                  {percentage >= 80
+                    ? t('quiz.praiseHigh')
+                    : percentage >= 50
+                      ? t('quiz.praiseMid')
+                      : t('quiz.praiseLow')}
+                </Text>
+                <ProgressBar value={quiz.score} total={max} />
+              </>
+            ) : null}
+            {quiz.cardsDone ? (
+              <Text style={[styles.muted, { color: palette.textMuted }]}>{t('quiz.cardsToo', { count: quiz.cardsDone.count })}</Text>
+            ) : null}
 
             {/* A test is filed by the server as it is handed in; deck homework
                 is filed when its queued session syncs. */}
@@ -367,7 +380,36 @@ export default function QuizScreen({
     );
   }
 
-  const { question, result, isTest } = quiz;
+  /** Ends practice early, keeping what was answered. Homework and tests are whole. */
+  const stopButton =
+    isHomework || quiz.isTest ? null : (
+      <Button
+        size="sm"
+        variant="ghost"
+        label={t('review.stop')}
+        onPress={() => (quiz.canStop ? void quiz.stop() : navigate('decks'))}
+      />
+    );
+
+  if (quiz.card) {
+    return (
+      <Screen>
+        <View style={styles.progressBlock}>
+          <View style={styles.progressHeader}>
+            <Text style={[styles.muted, { color: palette.textMuted }]}>
+              {t('quiz.questionOf', { current: quiz.questionNumber, total: quiz.total })}
+            </Text>
+            {stopButton}
+          </View>
+          <ProgressBar value={quiz.questionNumber - 1} total={quiz.total} />
+        </View>
+        <RateCard key={quiz.questionNumber} card={quiz.card} onRate={quiz.rateCard} />
+      </Screen>
+    );
+  }
+
+  const { result, isTest } = quiz;
+  const question = quiz.question!;
   const answered = result !== null;
   const askedName =
     question.prompt.surface ||
@@ -465,6 +507,7 @@ export default function QuizScreen({
           <Text style={[styles.muted, { color: palette.textMuted }]}>
             {t('quiz.pointsScored', { score: formatScore(quiz.score) })}
           </Text>
+          {stopButton}
         </View>
         <ProgressBar value={quiz.questionNumber - 1} total={quiz.total} />
       </View>
@@ -491,7 +534,7 @@ export default function QuizScreen({
       <Question
         question={question}
         result={result}
-        options={options ?? {}}
+        options={plan?.options ?? options ?? {}}
         submitting={quiz.isSubmitting}
         rubyShown={rubyShown}
         rubyToggle={

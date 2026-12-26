@@ -18,6 +18,12 @@ async function learner(page: Page, world: World, { kanji = false } = {}) {
   return { student, deck };
 }
 
+async function setSize(page: Page, size: number): Promise<void> {
+  await page.getByRole('button', { name: /^Today: how many/ }).click();
+  await page.getByRole('radio', { name: String(size), exact: true }).click();
+  await button(page, 'Done').click();
+}
+
 test('a set ends, says so without a mark, and more is only offered', async ({ page, request }) => {
   const world = new World(request);
   const { student } = await learner(page, world);
@@ -74,12 +80,12 @@ test('coming back after weeks shows no pile, only a small set', async ({ page, r
     await expect(today.getByRole('button', { name: 'Start' })).toBeVisible();
     // The bars, on Practise alone, count what is known; nothing counts what waits.
     const bars = hash === '#/decks' ? 'What you know, and how firmly0New10Learning0Settling0Firm0You know it' : '';
-    await expect(today).toHaveText(`Today${bars}A small set, about 3 min.StartFlash cards▾51020`);
+    await expect(today).toHaveText(`Today${bars}A small set, about 3 min.StartFlash cards▾10 questions▾`);
   }
   await page.goto('/#/decks');
   await expect(button(page, 'Custom practice…')).toBeVisible();
   await expect(page.locator('body')).not.toContainText(/\bdue\b|overdue|behind|missed|waiting/i);
-  await page.getByTestId('today').getByRole('radio', { name: '5', exact: true }).click();
+  await setSize(page, 5);
   await button(page, 'Start').click();
   await expect(page.getByText('1 of 5', { exact: true })).toBeVisible();
 });
@@ -122,14 +128,14 @@ test('custom practice still starts an exercise, or cards of one kind', async ({ 
   await openAs(page, student, '#/decks');
   await enter(page, 'The class', '#/decks');
   await openCustom(page);
-  await page.getByRole('radio', { name: /Pick the meaning/ }).click();
-  await page.getByRole('button', { name: /^Start/ }).last().click();
+  await button(page, 'Start practice').click();
   await expect(page).toHaveURL(/#\/quiz/);
 
   await page.goto('/#/decks');
   await openCustom(page);
-  await page.getByRole('radio', { name: /Flash cards: recall/ }).click();
-  await page.getByRole('button', { name: /^Start/ }).last().click();
+  await page.getByRole('checkbox', { name: /Flash cards: recall/ }).click();
+  await page.getByRole('checkbox', { name: /Pick the meaning/ }).click();
+  await button(page, 'Start practice').click();
   await expect(page).toHaveURL(/#\/review/);
   await expect(page.getByText('1 of 10', { exact: true })).toBeVisible();
   await expect(page.getByTestId('card-meaning')).toBeVisible();
@@ -152,7 +158,7 @@ test('the exercise of a set is a tap away, and remembered', async ({ page, reque
   await page.reload();
   await expect(button(page, 'Today: practise with Type the reading. Change')).toBeVisible();
 
-  await today.getByRole('radio', { name: '5', exact: true }).click();
+  await setSize(page, 5);
   await button(page, 'Start').click();
   await expect(page).toHaveURL(/#\/quiz/);
   for (let question = 0; question < 5; question += 1) {

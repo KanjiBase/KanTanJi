@@ -3,7 +3,7 @@
 One entry per key, each with the moment it was changed on a device: the newest
 change wins. ``focus`` is the class being studied for; ``today`` how big a set of
 flash cards is; ``words`` the deck words are added to; ``bundles`` the exercise
-each set on the Practise page is asked in; ``order`` the learning order
+each set on the Practise page is asked in; ``setups`` the practices saved under a name; ``order`` the learning order
 followed outside a class, and ``activeDecks`` the decks new words come from; ``practice:<scope>`` and
 ``progress:<scope>`` are what the Practise and My progress pages last had
 chosen, for one class (its id) or for ``all`` of the learner's study;
@@ -22,7 +22,6 @@ from pydantic import BaseModel, Field
 from app.models.word import KanjiBaseChoice
 
 DeckId = Annotated[str, Field(max_length=128)]
-_LessonKeys = Annotated[list[Annotated[str, Field(max_length=64)]], Field(max_length=200)]
 
 
 class FocusChoice(BaseModel):
@@ -30,24 +29,50 @@ class FocusChoice(BaseModel):
     classroom_id: uuid.UUID | None
 
 
-class DeckChoice(BaseModel):
-    """The part of one deck last practised."""
+#: As many answers as one practice may have (``PracticeFinished``).
+MAX_SET = 200
+SetSize = Annotated[int, Field(ge=1, le=MAX_SET)]
+_Switches = Annotated[dict[Annotated[str, Field(max_length=64)], bool], Field(max_length=20)]
 
-    lessons: _LessonKeys | None = None
-    tags: list[Annotated[str, Field(max_length=128)]] | None = Field(default=None, max_length=100)
-    #: The lessons and the kanji the class covered when these were picked: once the teacher
-    #: changes them, the class's apply again.
-    class_lessons: list[Annotated[str, Field(max_length=64)]] | None = Field(default=None, max_length=3000)
-    #: When it was last changed (ms), so a device drops the oldest first.
-    at: int = 0
+
+class DeckPart(BaseModel):
+    """A deck as the learner sees it: a part of an order, or a deck in one piece."""
+
+    deck_id: DeckId
+    #: The part of an order; ``None`` for a deck in one piece.
+    lesson: str | None = Field(default=None, max_length=64)
+
+
+class PracticeSetup(BaseModel):
+    """What a practice put together by hand asks."""
+
+    exercises: list[Annotated[str, Field(max_length=32)]] = Field(min_length=1, max_length=20)
+    #: The decks being learned, or what the class is at, as they are when it starts; or these.
+    decks: Literal["active", "class"] | Annotated[list[DeckPart], Field(max_length=200)]
+    labels: list[Annotated[str, Field(max_length=128)]] = Field(default_factory=list, max_length=100)
+    #: Only words whose every kanji the deck has taught by then.
+    readable: bool = False
+    options: _Switches = Field(default_factory=dict)
+    count: SetSize = 10
+    #: Every word in every exercise, instead of the one it is known least in.
+    every: bool = False
 
 
 class PracticeChoice(BaseModel):
-    mode: str | None = Field(default=None, max_length=32)
-    deck_id: DeckId | None = None
-    source: str | None = Field(default=None, max_length=16)
-    options: dict[Annotated[str, Field(max_length=64)], bool] = Field(default_factory=dict, max_length=20)
-    decks: dict[DeckId, DeckChoice] = Field(default_factory=dict, max_length=40)
+    """The setup last used, and what the class covered then: once that changes, the class's decks apply again."""
+
+    setup: PracticeSetup | None = None
+    class_covers: list[Annotated[str, Field(max_length=128)]] | None = Field(default=None, max_length=3000)
+
+
+class SavedSetup(BaseModel):
+    id: str = Field(max_length=64)
+    name: str = Field(min_length=1, max_length=64)
+    setup: PracticeSetup
+
+
+class SetupsChoice(BaseModel):
+    setups: list[SavedSetup] = Field(max_length=30)
 
 
 class ProgressChoice(BaseModel):
@@ -63,20 +88,24 @@ class ProgressChoice(BaseModel):
 
 
 class TodayChoice(BaseModel):
-    size: Literal[5, 10, 20]
+    size: SetSize
 
 
 class BundleChoice(BaseModel):
     """The exercise a set is asked in; without one, the cards by turns."""
 
     mode: str | None = Field(default=None, max_length=32)
-    options: dict[Annotated[str, Field(max_length=64)], bool] = Field(default_factory=dict, max_length=20)
+    options: _Switches = Field(default_factory=dict)
+    #: How many it asks; without one, as many as the set usually has.
+    size: SetSize | None = None
 
 
 class BundlesChoice(BaseModel):
     review: BundleChoice | None = None
     tricky: BundleChoice | None = None
     favourites: BundleChoice | None = None
+    new: BundleChoice | None = None
+    draw: BundleChoice | None = None
     #: What My progress lists as going wrong.
     problems: BundleChoice | None = None
 
@@ -97,16 +126,10 @@ class OrderChoice(BaseModel):
     start: str | None = Field(default=None, max_length=4)
 
 
-class ActiveDeck(BaseModel):
-    deck_id: DeckId
-    #: The part of an order; ``None`` for a deck in one piece.
-    lesson: str | None = Field(default=None, max_length=64)
-
-
 class ActiveDecksChoice(BaseModel):
     """The decks new words come from."""
 
-    decks: list[ActiveDeck] = Field(max_length=200)
+    decks: list[DeckPart] = Field(max_length=200)
 
 
 class ClassDecksChoice(BaseModel):
@@ -115,7 +138,7 @@ class ClassDecksChoice(BaseModel):
 
 _GLOBAL: dict[str, type[BaseModel]] = {
     "focus": FocusChoice, "today": TodayChoice, "bundles": BundlesChoice, "words": WordsChoice,
-    "order": OrderChoice, "activeDecks": ActiveDecksChoice,
+    "order": OrderChoice, "activeDecks": ActiveDecksChoice, "setups": SetupsChoice,
 }
 _PER_SCOPE: dict[str, type[BaseModel]] = {
     "practice": PracticeChoice, "progress": ProgressChoice, "classDecks": ClassDecksChoice,
