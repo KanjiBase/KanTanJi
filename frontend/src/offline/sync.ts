@@ -200,7 +200,7 @@ export const runSync = syncTurns((options: SyncRequest): Promise<SyncReport> => 
     };
     try {
       if (options.userId) await push(report);
-      if (options.pull) {
+      if (options.pull === 'ifChanged' ? report.pushedWork : options.pull) {
         await pull(options.userId);
         report.pulled = true;
       }

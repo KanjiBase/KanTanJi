@@ -325,7 +325,7 @@ same(begun.length, 1, 'one at a time');
 finish[0]();
 same(await full, 1, 'the first is its own');
 await settle();
-same(begun.map((request) => request.pull), [true, false], 'a change made meanwhile is handed in right after, without fetching twice');
+same(begun.map((request) => request.pull), [true, 'ifChanged'], 'a change made meanwhile is handed in right after, and fetched again only if there was one');
 finish[1]();
 same(await Promise.all(changes), [2, 2], 'by one sync for all of them');
 const failing = ask(true).catch(() => 'failed');
