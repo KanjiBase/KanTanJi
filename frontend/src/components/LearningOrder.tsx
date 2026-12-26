@@ -5,6 +5,7 @@ import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { canFollow, type LessonProgress } from '../lib/deckProgress';
 import { lessonNameOf, titleOf } from '../lib/languages';
+import { wrappingText } from '../lib/layout';
 import { radius, spacing, useTheme } from '../theme';
 import type { Classroom, DeckDetail, DeckMeta } from '../types';
 import Button from './Button';
@@ -175,15 +176,13 @@ export default function LearningOrder({ decks, order, lessons, current, room, on
 const styles = StyleSheet.create({
   block: { gap: spacing.md },
   head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: spacing.md },
-  grow: { flexGrow: 1, flexShrink: 1, flexBasis: 200, gap: 2 },
+  grow: { ...wrappingText(200), gap: 2 },
   kicker: { fontSize: 13, fontWeight: '600' },
   title: { fontSize: 20, fontWeight: '700' },
   hint: { fontSize: 14, lineHeight: 21 },
   lessons: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   lesson: {
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 200,
+    ...wrappingText(200),
     maxWidth: 420,
     gap: spacing.xs,
     borderWidth: 1,

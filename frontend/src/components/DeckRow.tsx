@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import type { ListedDeck } from '../hooks/useMyDecks';
 import { useI18n } from '../i18n';
 import { titleOf } from '../lib/languages';
+import { wrappingText } from '../lib/layout';
 import { spacing, useTheme } from '../theme';
 import Card from './Card';
 import ProgressBar from './ProgressBar';
@@ -57,7 +58,7 @@ export default function DeckRow({ deck, tags = [], behind = null, children }: Pr
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
-  about: { flexGrow: 1, flexShrink: 1, flexBasis: 260, gap: spacing.xs },
+  about: { ...wrappingText(260), gap: spacing.xs },
   title: { fontSize: 17, fontWeight: '700' },
   meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   progress: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, maxWidth: 420 },

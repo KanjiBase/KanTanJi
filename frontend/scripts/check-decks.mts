@@ -6,6 +6,7 @@
  */
 
 import { refOf } from '../src/exercises/items.ts';
+import { choicesOf, NOTHING_DECIDED, toDecide, typesInUse, type AnkiPreview } from '../src/lib/ankiImport.ts';
 import {
   classLesson, classOrder, currentLesson, deckProgress, following, kanjiBehind, sharedDecks, sortDecks,
 } from '../src/lib/deckProgress.ts';
@@ -121,6 +122,23 @@ console.log('lists');
   const rows = [row('b', 0.1, 5), row('a', 0.9, null), { title: 'c', progress: null }];
   const sorted = (sort: 'practised' | 'progress' | 'name') => sortDecks(rows, sort).map((one) => one.title).join('');
   same([sorted('practised'), sorted('progress'), sorted('name')], ['bac', 'abc', 'abc'], 'sorted by practice, progress or name');
+}
+
+console.log('what is taken from Anki');
+{
+  const counts = { recognised: 1, unsure: 0, own: 0, incomplete: 0, phrases: 0, blank: 0, other: 0 };
+  const deck = (name: string, suggested: 'progress' | 'deck' | 'skip') =>
+    ({ name, notes: 1, reviews: 0, all_reviews: 0, counts, suggested, note_types: [name] });
+  const found: AnkiPreview = {
+    decks: [deck('A::B', 'deck'), deck('C', 'progress'), deck('D', 'skip')],
+    unsure: ['A::B', 'D'].map((name) => ({ note: name, deck: name, surface: '', reading: '', meaning: '', candidates: [] })),
+    note_types: ['A::B', 'D'].map((id) => ({ id, name: id, fields: {}, chosen: {} })),
+    has_reviews: true,
+  };
+  same(choicesOf(found, NOTHING_DECIDED, 'en').decks, { 'A::B': { action: 'deck', title: 'A · B', language: 'en' }, C: { action: 'progress' }, D: { action: 'skip' } }, 'as suggested, unless decided otherwise');
+  const decided = { ...NOTHING_DECIDED, actions: { 'A::B': 'skip', D: 'deck' }, titles: { D: ' Mine ' }, languages: { D: 'cs' } } as const;
+  same(choicesOf(found, decided, 'en').decks.D, { action: 'deck', title: 'Mine', language: 'cs' }, 'under the name and in the language it is given');
+  same([toDecide(found, decided).map((one) => one.note), typesInUse(found, decided).map((one) => one.id)], [['D'], ['D']], 'nothing is asked about a deck left out');
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\ndecks check: PASS');

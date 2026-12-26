@@ -7,6 +7,7 @@ import type { CardSet } from '../hooks/useCardSession';
 import type { PracticeSet } from '../lib/practiceSet';
 import type { UserRole } from '../types';
 import AddWordScreen from '../screens/AddWordScreen';
+import AnkiImportScreen from '../screens/AnkiImportScreen';
 import CardCollectionScreen from '../screens/CardCollectionScreen';
 import ClassesScreen from '../screens/ClassesScreen';
 import DeckBuilderScreen from '../screens/DeckBuilderScreen';
@@ -74,6 +75,8 @@ export type RouteParamList = {
   /** The deck editor: one of your imported decks; without `deckId`, your decks to pick it from. */
   deckEditor: { deckId?: string } | undefined;
   import: undefined;
+  /** Decks and progress from Anki. */
+  ankiImport: undefined;
   /** Add a word met somewhere else to a deck of your own. */
   addWord: undefined;
   garden: undefined;
@@ -142,6 +145,7 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
   builder: { component: DeckBuilderScreen, requiresAuth: true, requiresOnline: true },
   deckEditor: { component: DeckEditorScreen, requiresAuth: true, requiresOnline: true },
   import: { component: DeckImportScreen, requiresAuth: true, requiresOnline: true },
+  ankiImport: { component: AnkiImportScreen, requiresAuth: true, requiresOnline: true },
   // Queued like practice; without a connection it knows only the downloaded decks.
   addWord: { component: AddWordScreen, requiresAuth: true },
   classes: { component: ClassesScreen, requiresAuth: true },
@@ -255,7 +259,7 @@ export function menuGroups(role: UserRole | null): MenuGroup[] {
 export function menuRouteOf(name: RouteName, params?: unknown): RouteName {
   if (name === 'stats') return params === undefined ? 'stats' : 'classes';
   if (name === 'homeworkEditor' || name === 'testEditor' || name === 'results') return 'classes';
-  if (name === 'builder' || name === 'deckEditor' || name === 'import' || name === 'addWord') return 'myDecks';
+  if (['builder', 'deckEditor', 'import', 'ankiImport', 'addWord'].includes(name)) return 'myDecks';
   if (name === 'quiz' || name === 'review') return 'decks';
   return name;
 }

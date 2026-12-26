@@ -13,7 +13,7 @@ import TextField from '../components/TextField';
 import { useAuth } from '../context/AuthContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
-import { canPickFiles, pickTextFile } from '../lib/filePicker';
+import { pickTextFile } from '../lib/filePicker';
 import {
   deckDraftFrom,
   draftTotals,
@@ -307,22 +307,18 @@ export default function DeckImportScreen() {
             {t('import.theFile')}
           </Text>
 
-          {canPickFiles ? (
-            <View style={styles.actions}>
-              <Button
-                label={reading ? t('import.reading') : t('import.pickFile')}
-                loading={reading}
-                onPress={choose}
-              />
-              {fileName ? (
-                <Text style={[styles.fileName, { color: palette.textMuted }]} numberOfLines={1}>
-                  {fileName}
-                </Text>
-              ) : null}
-            </View>
-          ) : (
-            <Banner>{t('import.noPickerHere')}</Banner>
-          )}
+          <View style={styles.actions}>
+            <Button
+              label={reading ? t('import.reading') : t('import.pickFile')}
+              loading={reading}
+              onPress={choose}
+            />
+            {fileName ? (
+              <Text style={[styles.fileName, { color: palette.textMuted }]} numberOfLines={1}>
+                {fileName}
+              </Text>
+            ) : null}
+          </View>
 
           <TextField
             label={t('import.orPaste')}

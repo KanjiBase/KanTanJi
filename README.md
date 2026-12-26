@@ -591,7 +591,7 @@ the order, sorted by when you practised them, by progress or by name. **Shared d
 others by where they come from: KanjiBase's courses, then each class. It says how much is known, never
 how much waits (principle 9).
 
-- **Add** offers everything that brings something in: a word, a new deck, a deck from a file.
+- **Add** offers everything that brings something in: a word, a new deck, a deck from a file or from Anki.
 - **Practise** opens *Custom practice* on that deck, also one your class does not study.
 - **Edit** on an imported deck opens its editor; on a deck built from others, the page that picks
   its kanji and words.
@@ -655,6 +655,38 @@ practised it, so nothing learned about it is lost.
 
 It opens the page with the text filled in, after signing in if need be. Nothing is added until you
 press the button.
+
+### Moving over from Anki
+
+*Decks*, **Add**, **Bring decks from Anki** (`#/ankiImport`) takes an export with its scheduling, an
+`.apkg` or a `.colpkg` in the old or the new format. It shows what it recognised before anything is kept.
+
+**Recognising cards** (`backend/app/services/anki_match.py`), by the first that fits:
+1. **The id a KanTanJi pack gave the card**, made of its content (`星kanji`, `星.流星tango`, `-rev` for the
+   reverse card; the first packs named a kanji `星`). KanjiBase keeps these ids, so an old, rearranged or
+   rewritten pack is recognised. The id of the note *type* proves nothing: other decks use the same one.
+2. **The word and its reading**, in the ways decks write them: `風邪[かぜ]`, `調子 (ちょうし)`, ruby, a field
+   for the reading, or the reading at the start of the answer.
+3. **The word alone**, when KanjiBase has only one written so. With several, or another reading, you are asked.
+4. **A single kanji** without a reading. Anything else is a word of your own; when it lacks a reading,
+   KanjiBase's dictionary gives it if there is only one.
+
+Which field is the word, the reading and the meaning is guessed from what is in them, and can be
+changed on the page. Whole sentences and blank cards are counted and left out. A second file can supply
+the text of cards that are blank in the first.
+
+**For each deck** you take the progress only, which is suggested when KanjiBase has nearly all of it; the
+progress and a deck of your own, with the other words too; or nothing. Words of a deck made this way
+are recognised in the next export.
+
+**Reviews become part of the schedule** and of *What you know*: *Again* is a wrong answer, *Hard* half,
+*Good* and *Easy* right. A card showing the word trains the meaning, one showing the meaning trains
+recall. They are kept in `imported_reviews`, apart from the answers given here, so statistics, bamboo,
+streaks and "done for today" do not count them. Each has Anki's own id, so taking over again adds only new
+ones and Anki can be used alongside.
+
+The file is read as data: its media stay packed, card HTML is only turned into text, and its size is
+limited packed and unpacked. KanjiBase has to be reachable.
 
 ### Importing a deck file
 
@@ -1249,6 +1281,7 @@ users ──1 gardens ──< garden_items >── plants
              └──< garden_inventory >── plants      (items on the shelf)
 users ──< practice_days                            (streak, per local day)
 users ──< user_preferences                         (what the account chose, per key: class, filters)
+users ──< imported_reviews                         (reviews from Anki, which only the schedule counts)
 users ──< word_proposals >── vocab_items           (words suggested to KanjiBase, until they are settled)
 users ──< favourite_items                          (starred words and kanji, named as answers name them)
 users ──< answer_events                            (every graded answer, for the statistics and the schedule)
@@ -1455,6 +1488,8 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | POST | `/assignments/{id}/attempts` | ✔ | Start an attempt at test homework (deck homework is played on the device) |
 | POST | `/sync` | ✔ | Hand in what a device queued offline: finished practice and homework, garden changes, added words, preferences, stars. One result per operation; safe to resend |
 | GET | `/words/lookup?q=` | ✔ | KanjiBase's words written, read or meaning this (exact ones first), and how a dictionary reads it. 503 when KanjiBase cannot be asked |
+| POST | `/decks/import/anki/preview` | ✔ | What an Anki export holds and how much is recognised (multipart: `files`, and `choices` as JSON). Keeps nothing |
+| POST | `/decks/import/anki` | ✔ | Take over its reviews, and make decks where `choices` say so |
 | GET | `/words/pairings` | ✔ | Your words suggested to KanjiBase, what became of them, and whether this server suggests any |
 | POST | `/words/{id}/pair` | ✔ | Link a word of your imported deck to KanjiBase's (`kb_entity_id`), taking its text or keeping yours (`kb_choice`: `replace`, `keep`); without an id, leave it and stop asking |
 | GET | `/preferences` | ✔ | What you chose in the app (class, filters), to take over on another device |
@@ -1602,6 +1637,7 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
 | `KANTANJI_LIBRARY_PRIMARY_LANGUAGE` | `cs` | Which meaning fills the single `imi` field (empty when a word has none in it) |
 | `KANTANJI_KANJIBASE_USERNAME` / `_PASSWORD` | empty | KanTanJi's own account in KanjiBase, for suggesting learners' words; without it none are suggested |
 | `KANTANJI_WORD_PROPOSALS_PER_DAY` | `20` | Words of one learner suggested in a day |
+| `KANTANJI_ANKI_MAX_BYTES` / `_MAX_UNPACKED_BYTES` | 100 MB / 200 MB | The largest Anki export, and its collection unpacked. `frontend/nginx.conf` has the first one too |
 
 **The account for suggesting words** is an ordinary KanjiBase contributor. Its name is what reviewers
 see as the author, so call it that; Docker Compose takes both settings from the shell or `.env`:
@@ -1717,9 +1753,9 @@ Deliberate for this stage of the project:
   the style ceiling is flat cartoon illustration and each drawing is coordinates tuned by eye. To
   switch to painted or AI-generated raster art, `src/components/art/index.tsx` is the one place to
   change — swap the registry's components for `<Image>`.
-- **Choosing an import file needs a browser.** The picker is a DOM `<input type="file">`
-  (`src/lib/filePicker.ts`); on a phone the same screen offers a paste box instead. A real native
-  picker means adding `expo-document-picker` + `expo-file-system` and rebuilding the app.
+- **Uploading a class's handouts needs a browser.** Decks are imported from a file on a phone too
+  (`src/lib/devicePicker.ts`), but a sheet there has to be UTF-8, as the app cannot decode Shift_JIS or
+  windows-1250.
 - **Do not run `npm audit fix --force` in `frontend/`.** For an advisory deep in a dependency, npm's
   "fix" is often a downgrade that would wreck the project: it has offered `expo@44` and `@52`,
   `react-native-svg@10` and `workbox-cli@2`. Update an Expo app with `npx expo install --check` and

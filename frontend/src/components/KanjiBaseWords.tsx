@@ -54,7 +54,7 @@ export default function KanjiBaseWords({ lookup, match, onPick, choice, onChoose
     <View style={[styles.box, { borderColor: palette.border }]}>
       <Text style={[styles.heading, { color: palette.textMuted }]}>{t('addWord.inKanjiBase')}</Text>
       {offered.map((word) => (
-        <Found
+        <FoundWordRow
           key={word.kb_entity_id}
           word={word}
           selected={word.kb_entity_id === match?.kb_entity_id}
@@ -99,7 +99,7 @@ export default function KanjiBaseWords({ lookup, match, onPick, choice, onChoose
           />
           {search.status === 'loading' ? <ActivityIndicator size="small" color={palette.primary} /> : null}
           {search.words.map((word) => (
-            <Found
+            <FoundWordRow
               key={word.kb_entity_id}
               word={word}
               selected={false}
@@ -134,7 +134,8 @@ export default function KanjiBaseWords({ lookup, match, onPick, choice, onChoose
   );
 }
 
-function Found({ word, selected, onPress }: { word: FoundWord; selected: boolean; onPress: () => void }) {
+/** One word of KanjiBase, to be picked. */
+export function FoundWordRow({ word, selected, onPress }: { word: FoundWord; selected: boolean; onPress: () => void }) {
   const { palette } = useTheme();
   const { meaningLanguage } = useI18n();
   const meaning = foundMeaning(word, meaningLanguage)?.text ?? '';

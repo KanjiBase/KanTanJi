@@ -31,6 +31,7 @@ import {
   type DeckSort,
 } from '../lib/deckProgress';
 import { titleOf } from '../lib/languages';
+import { wrappingText } from '../lib/layout';
 import { useNavigation } from '../navigation/NavigationContext';
 import type { RouteName } from '../navigation/routes';
 import { spacing, useTheme } from '../theme';
@@ -42,6 +43,7 @@ const ADD: { route: RouteName; title: TranslationKey; hint: TranslationKey; offl
   { route: 'addWord', title: 'nav.addWord', hint: 'myDecks.addWordHint', offline: true },
   { route: 'builder', title: 'deckEditor.newDeck', hint: 'myDecks.newDeckHint' },
   { route: 'import', title: 'nav.import', hint: 'myDecks.importHint' },
+  { route: 'ankiImport', title: 'anki.title', hint: 'myDecks.ankiHint' },
 ];
 
 /**
@@ -270,7 +272,7 @@ const styles = StyleSheet.create({
   muted: { fontSize: 14, lineHeight: 21 },
   group: { gap: spacing.md },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
-  search: { flexGrow: 1, flexShrink: 1, flexBasis: 240 },
+  search: { ...wrappingText(240) },
   searchInput: { paddingVertical: spacing.sm },
   choice: { gap: spacing.xs },
 });

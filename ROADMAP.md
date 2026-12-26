@@ -53,6 +53,8 @@ Each item is one line:
 
 <!-- Move finished items here, optionally with date: - [x] Title (2026-12-01) -->
 
+- [x] **Moving over from Anki** — an export's cards are recognised as KanjiBase's words, their reviews feed the schedule, and other decks can become one's own (2026-12-26) `effort:L` `area:frontend,backend` `status:done`
+- [x] **One Decks page** — the learning order with where you are in it, your decks with progress, shared decks by source; adding and importing start there (2026-12-26) `effort:M` `area:frontend` `status:done`
 - [x] **Practise and My progress, redesigned** — any small set in any exercise, favourites, a chart of what is known, and problems that can be filtered and practised (2026-12-24) `effort:L` `area:frontend,backend` `status:done`
 - [x] **Flash cards, a schedule and Today** — every answer feeds a spaced-repetition schedule; Practise and home lead with one small set that never turns into a pile; kanji can be drawn (2026-12-24) `effort:L` `area:frontend,backend` `status:done`
 - [x] **Keep tests in progress** — a paper being sat is stored in the database, so a restart no longer loses it (2026-12-23) `effort:M` `area:backend` `status:done`

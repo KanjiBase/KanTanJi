@@ -1,21 +1,15 @@
 import { Platform } from 'react-native';
 
-/**
- * Reading a text file the user chose.
- *
- * Only the browser gets a real picker. Doing the same on native would mean two
- * new dependencies (`expo-document-picker` to choose the file and
- * `expo-file-system` to read it) plus a rebuild of the native app, so the import
- * screen offers a paste box there instead — which works everywhere, including in
- * the browser when dragging a file around is inconvenient.
- */
+import { pickOnDevice } from './devicePicker';
+
+/** Choosing a file, in a browser and in the app. */
 
 export type PickedFile = {
   name: string;
   text: string;
 };
 
-/** True where `pickFile` can actually open a dialog. */
+/** Whether `pickFile` works here: it gives a browser's `File`, for a class's handouts. */
 export const canPickFiles: boolean = Platform.OS === 'web';
 
 /**
@@ -62,7 +56,16 @@ export function pickFile(accept: string): Promise<File | null> {
   });
 }
 
-export async function pickTextFile(accept = '.json,application/json'): Promise<PickedFile | null> {
+/** A file to upload or read, from the browser's dialog or the phone's. */
+export type ChosenFile = { name: string; file: File };
+
+export async function pickAnyFile(accept: string): Promise<ChosenFile | null> {
+  if (Platform.OS !== 'web') return pickOnDevice();
   const file = await pickFile(accept);
-  return file && { name: file.name, text: decodeText(new Uint8Array(await file.arrayBuffer())) };
+  return file && { name: file.name, file };
+}
+
+export async function pickTextFile(accept = '.json,application/json'): Promise<PickedFile | null> {
+  const picked = await pickAnyFile(accept);
+  return picked && { name: picked.name, text: decodeText(new Uint8Array(await picked.file.arrayBuffer())) };
 }
