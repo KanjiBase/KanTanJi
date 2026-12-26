@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Platform, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '../context/AuthContext';
 import { useGarden } from '../context/GardenContext';
@@ -15,8 +16,6 @@ import Button from './Button';
 import Dialog from './Dialog';
 import OfflineIcon from './OfflineIcon';
 import SignOutIcon from './SignOutIcon';
-
-const androidStatusBarHeight = Platform.OS === 'android' ? StatusBar.currentHeight ?? 0 : 0;
 
 type Props = {
   sidebarOpen: boolean;
@@ -35,6 +34,7 @@ type Props = {
  */
 export default function AppHeader({ sidebarOpen, onToggleSidebar, offlineHidden, onShowOffline }: Props) {
   const { palette } = useTheme();
+  const insets = useSafeAreaInsets();
   const { isDark, toggleDark } = useAppTheme();
   const { t } = useI18n();
   const { isCompact } = useResponsive();
@@ -82,7 +82,7 @@ export default function AppHeader({ sidebarOpen, onToggleSidebar, offlineHidden,
         {
           backgroundColor: palette.surface,
           borderBottomColor: palette.border,
-          paddingTop: spacing.md + androidStatusBarHeight,
+          paddingTop: spacing.md + insets.top,
         },
       ]}
     >

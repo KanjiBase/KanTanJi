@@ -109,6 +109,7 @@ jobs:
       - run: npm run check:words
       - run: npm run check:schedule
       - run: npm run check:strokes
+      - run: npm run check:layout
 
   kantanji-e2e:
     name: KanTanJi web, end to end (Playwright)

@@ -8,6 +8,7 @@ import { useSync } from '../../context/SyncContext';
 import { useI18n } from '../../i18n';
 import { canPickFiles, pickFile } from '../../lib/filePicker';
 import { HANDOUT_TYPES, sizeOf } from '../../lib/files';
+import { wrappingText } from '../../lib/layout';
 import { spacing, useTheme } from '../../theme';
 import type { ClassFile, ClassFiles, Classroom } from '../../types';
 import Banner from '../Banner';
@@ -192,7 +193,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm,
     borderBottomWidth: 1, paddingVertical: spacing.sm,
   },
-  text: { flexGrow: 1, flexShrink: 1, flexBasis: 180, minWidth: 0 },
+  text: wrappingText(180),
   name: { fontSize: 15, fontWeight: '600' },
   meta: { fontSize: 13, lineHeight: 18 },
 });

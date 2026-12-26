@@ -6,6 +6,7 @@ import * as teaching from '../../api/teaching';
 import { useNetwork } from '../../context/NetworkContext';
 import { useI18n } from '../../i18n';
 import { useNavigation } from '../../navigation/NavigationContext';
+import { wrappingText } from '../../lib/layout';
 import { spacing, useTheme } from '../../theme';
 import type { Classroom, ClassroomMember } from '../../types';
 import Banner from '../Banner';
@@ -120,7 +121,7 @@ export default function StudentsTab({ room, onChanged }: Props) {
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.md },
-  text: { flexGrow: 1, flexShrink: 1, flexBasis: 160, gap: 2 },
+  text: { ...wrappingText(160), gap: 2 },
   name: { fontSize: 16, fontWeight: '600' },
   meta: { fontSize: 14 },
   code: { fontSize: 18, fontWeight: '800', letterSpacing: 3 },

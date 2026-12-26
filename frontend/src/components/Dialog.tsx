@@ -1,6 +1,7 @@
 import React from 'react';
 import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { useTakenEdges } from '../hooks/useTakenEdges';
 import { radius, spacing, useTheme } from '../theme';
 import PopupBackdrop from './PopupBackdrop';
 
@@ -36,10 +37,21 @@ type Props = {
  */
 export default function Dialog({ visible, title, subtitle, onClose, children, footer, headerAction, wide = false }: Props) {
   const { palette } = useTheme();
+  const taken = useTakenEdges();
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
+      <View
+        style={[
+          styles.backdrop,
+          {
+            paddingTop: spacing.lg + taken.top,
+            paddingRight: spacing.lg + taken.right,
+            paddingBottom: spacing.lg + taken.bottom,
+            paddingLeft: spacing.lg + taken.left,
+          },
+        ]}
+      >
         {/* Focusable by script only (tabIndex -1): it is where the focus
             starts, not a stop on the way through with Tab. */}
         <View
@@ -82,7 +94,6 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: spacing.lg,
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
   },
   panel: {

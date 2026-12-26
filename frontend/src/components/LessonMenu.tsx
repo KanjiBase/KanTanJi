@@ -10,10 +10,12 @@ import {
   useWindowDimensions,
   type ViewInstance,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useI18n } from '../i18n';
 import { MIXED, type LessonValue } from '../lib/customLessons';
 import type { DraftLesson } from '../lib/importDraft';
+import { menuPlace } from '../lib/layout';
 import { radius, spacing, useTheme } from '../theme';
 import PopupBackdrop from './PopupBackdrop';
 
@@ -30,9 +32,6 @@ type Props = {
   variant?: 'row' | 'chip';
 };
 
-/** Below this much room under the button, the menu opens upwards instead. */
-const MENU_HEIGHT = 320;
-
 /**
  * A dropdown for the lesson something is in: the lesson's name, which opens
  * the deck's lessons to pick from, "No lesson", and a way to edit them.
@@ -45,6 +44,7 @@ export default function LessonMenu({ lessons, value, onChange, onEdit, label, va
   const { palette } = useTheme();
   const { t } = useI18n();
   const window = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const anchor = useRef<ViewInstance>(null);
   const [frame, setFrame] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
 
@@ -62,9 +62,7 @@ export default function LessonMenu({ lessons, value, onChange, onEdit, label, va
     onChange(key);
   };
 
-  // Open downwards when there is room, upwards when the button sits low.
-  const below = frame ? window.height - (frame.y + frame.height) : 0;
-  const upwards = frame !== null && below < MENU_HEIGHT && frame.y > below;
+  const place = frame ? menuPlace(frame, window.height, insets) : null;
   const menuWidth = frame ? Math.max(frame.width, Math.min(240, window.width - 2 * spacing.lg)) : 0;
   const menuLeft = frame ? Math.max(spacing.sm, Math.min(frame.x, window.width - menuWidth - spacing.sm)) : 0;
 
@@ -122,9 +120,8 @@ export default function LessonMenu({ lessons, value, onChange, onEdit, label, va
                   borderColor: palette.border,
                   left: menuLeft,
                   width: menuWidth,
-                  maxHeight: MENU_HEIGHT,
                 },
-                upwards ? { bottom: window.height - frame.y + 4 } : { top: frame.y + frame.height + 4 },
+                place,
               ]}
             >
               <ScrollView style={styles.list}>

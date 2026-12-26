@@ -1791,7 +1791,7 @@ python -m pytest
 ```
 
 ```bash
-# The device side. check:grading, check:exercises, check:garden, check:garden-images, check:builder, check:tags, check:selection, check:focus, check:words, check:payout, check:schedule, check:strokes and check:errors need nothing; the rest need the stack up.
+# The device side. check:grading, check:exercises, check:garden, check:garden-images, check:builder, check:tags, check:selection, check:focus, check:words, check:payout, check:schedule, check:strokes, check:layout and check:errors need nothing; the rest need the stack up.
 cd frontend
 npm run check:offline      # all below but check:pwa
 npm run check:grading      # TS grading, and meanings per language, vs the shared fixtures
@@ -1809,6 +1809,7 @@ npm run check:focus        # the class studied for, its decks, lessons and kanji
 npm run check:payout       # the combo and the penalties vs data/practice-payout-fixtures.json
 npm run check:schedule     # FSRS vs data/schedule-fixtures.json, and which cards a set is made of
 npm run check:strokes      # which drawn lines are taken for a stroke, vs data/stroke-fixtures.json
+npm run check:layout       # room for the phone's bars and keyboard, and wrapping, in the phone's layout engine
 npm run check:errors       # how a server's 422 is worded per field, in English and Czech
 npm run check:pwa          # headless Chrome: install, stop the server, practise, read the saved copies, recover
 ```

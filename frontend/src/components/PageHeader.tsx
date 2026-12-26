@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { wrappingText } from '../lib/layout';
 import { spacing, useTheme } from '../theme';
 
 type Props = {
@@ -39,8 +40,8 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: spacing.md,
   },
-  text: { gap: spacing.xs, flexGrow: 1, flexShrink: 1, flexBasis: 280 },
+  text: { ...wrappingText(280), gap: spacing.xs },
   title: { fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
   subtitle: { fontSize: 15, lineHeight: 22 },
-  action: { flexDirection: 'row', gap: spacing.sm },
+  action: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, maxWidth: '100%' },
 });

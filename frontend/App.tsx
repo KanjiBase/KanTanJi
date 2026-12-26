@@ -1,6 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-context';
 
 import AppHeader from './src/components/AppHeader';
 import AppSidebar from './src/components/AppSidebar';
@@ -14,6 +15,7 @@ import { SyncProvider } from './src/context/SyncContext';
 import { useIncomingText } from './src/hooks/useIncomingText';
 import { useResponsive } from './src/hooks/useResponsive';
 import { useSidebarSwipe } from './src/hooks/useSidebarSwipe';
+import { useTakenEdges } from './src/hooks/useTakenEdges';
 import { I18nProvider } from './src/i18n';
 import { NavigationProvider } from './src/navigation/NavigationContext';
 import Navigator from './src/navigation/Navigator';
@@ -22,6 +24,7 @@ import { AppThemeProvider, useTheme } from './src/theme';
 function AppShell() {
   const { palette, isDark } = useTheme();
   const { isCompact } = useResponsive();
+  const taken = useTakenEdges();
   useIncomingText();
 
   // The sidebar is docked open on a desktop-sized window and closed on a phone,
@@ -41,7 +44,19 @@ function AppShell() {
   }, [isOnline]);
 
   return (
-    <View style={[styles.root, { backgroundColor: palette.background }]} {...swipe}>
+    <View
+      style={[
+        styles.root,
+        {
+          backgroundColor: palette.background,
+          // The header keeps clear of the top itself, in its own colour.
+          paddingBottom: taken.bottom,
+          paddingLeft: taken.left,
+          paddingRight: taken.right,
+        },
+      ]}
+      {...swipe}
+    >
       <StatusBar style={isDark ? 'light' : 'dark'} />
       <AppHeader
         sidebarOpen={sidebarOpen}
@@ -65,27 +80,29 @@ export default function App() {
     // Appearance and language wrap everything, so even the login screen and
     // error states are themed and translated. Network sits above auth because
     // auth's start-up revalidation needs to tolerate being offline.
-    <AppThemeProvider>
-      <I18nProvider>
-        <NetworkProvider>
-          <AuthProvider>
-            {/* Sync needs to know who is signed in and what the connection
-                is; the garden replays the sync queue, so it sits inside. */}
-            <SyncProvider>
-              <GardenProvider>
-                <FocusProvider>
-                  <FavouritesProvider>
-                    <NavigationProvider>
-                      <AppShell />
-                    </NavigationProvider>
-                  </FavouritesProvider>
-                </FocusProvider>
-              </GardenProvider>
-            </SyncProvider>
-          </AuthProvider>
-        </NetworkProvider>
-      </I18nProvider>
-    </AppThemeProvider>
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+      <AppThemeProvider>
+        <I18nProvider>
+          <NetworkProvider>
+            <AuthProvider>
+              {/* Sync needs to know who is signed in and what the connection
+                  is; the garden replays the sync queue, so it sits inside. */}
+              <SyncProvider>
+                <GardenProvider>
+                  <FocusProvider>
+                    <FavouritesProvider>
+                      <NavigationProvider>
+                        <AppShell />
+                      </NavigationProvider>
+                    </FavouritesProvider>
+                  </FocusProvider>
+                </GardenProvider>
+              </SyncProvider>
+            </AuthProvider>
+          </NetworkProvider>
+        </I18nProvider>
+      </AppThemeProvider>
+    </SafeAreaProvider>
   );
 }
 
