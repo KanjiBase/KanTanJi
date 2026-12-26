@@ -25,6 +25,8 @@ from app.services.text_analyzer import spellings_of
 MAX_WORD = 16
 #: A word or a reading longer than this is not taken apart.
 _LONGEST = 64
+#: As many notes say which field is what.
+_SAMPLE = 500
 
 _REVERSE = "-rev"
 _KANA = r"ぁ-ゖァ-ヺー・ヽヾゝゞ"
@@ -207,7 +209,7 @@ def _match_pack(base: str, reverse: bool, words: KanjiBaseWords) -> Match | None
 
 # -- which field is what -----------------------------------------------------
 def guess_roles(kind: NoteType, notes: Iterable[Note]) -> Roles:
-    """Read off the notes themselves: names of fields are in any language."""
+    """Read off the first notes themselves: names of fields are in any language."""
     japanese: Counter[str] = Counter()
     readings: Counter[str] = Counter()
     latin: Counter[str] = Counter()
@@ -216,6 +218,8 @@ def guess_roles(kind: NoteType, notes: Iterable[Note]) -> Roles:
         if not any(text.lines for text in note.fields.values()):
             continue
         count += 1
+        if count > _SAMPLE:
+            break
         for name, text in note.fields.items():
             first = text.lines[0] if text.lines else ""
             if _JAPANESE.search(first) and not _LATIN.search(first):
@@ -226,6 +230,7 @@ def guess_roles(kind: NoteType, notes: Iterable[Note]) -> Roles:
                 latin[name] += 1
     if count == 0:
         return Roles(None, None, None)
+    count = min(count, _SAMPLE)
 
     def best(scores: Counter[str], *taken: str | None) -> str | None:
         """The first of the fields that nearly all notes have so."""

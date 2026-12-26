@@ -192,7 +192,7 @@ def _changed(folder: Path, sql: str) -> Path:
 
 def test_a_collection_with_too_much_in_it_is_refused(tmp_path, monkeypatch):
     path = write(tmp_path / "a.apkg", [Deck("A", ["Word", "More"], [(None, ["犬", ""]), (None, ["猫", ""])], [("{{Word}}", "")])])
-    for limit in ("_MOST_NOTES", "_MOST_CARDS", "_MOST_FIELDS"):
+    for limit in ("_MOST_NOTES", "_MOST_CARDS", "_MOST_FIELDS", "_MOST_NAMES"):
         with monkeypatch.context() as changed, path.open("rb") as file, pytest.raises(AnkiPackageError, match="too large"):
             changed.setattr(anki_package, limit, 1)
             read_package(file, max_unpacked=1 << 28)

@@ -52,6 +52,9 @@ _MOST_REVIEWS = 1_000_000
 #: One value in the database: all note types together, in the older format.
 _VALUE_LENGTH = 50 * 1024 * 1024
 _MOST_FIELDS = 100
+#: Decks, note types, and their fields and cards.
+_MOST_NAMES = 20_000
+_NAME_LENGTH = 500
 #: Seconds for everything that is done with what one request sent.
 _READING_TIME = 60
 
@@ -192,7 +195,7 @@ def _cards(db: sqlite3.Cursor, deadline: Deadline) -> list[Card]:
         _MOST_NOTES, db.execute("SELECT id, guid, mid, flds FROM notes"), deadline
     ):
         kind = types.get(type_id)
-        if kind is not None:
+        if kind is not None and len(str(guid)) <= _NAME_LENGTH:
             notes[note_id] = Note(
                 id=note_id, guid=str(guid), type=kind,
                 fields={name: text_of(raw) for name, raw in zip(kind.fields, str(fields).split(_UNIT, _MOST_FIELDS))},
@@ -253,15 +256,21 @@ def _at_most(limit: int, rows: Iterable[tuple], deadline: Deadline | None = None
         yield row
 
 
+def _names(rows: Iterable[tuple]) -> Iterator[tuple[int, str]]:
+    return ((number, str(name)[:_NAME_LENGTH]) for number, name in _at_most(_MOST_NAMES, rows))
+
+
 def _from_tables(db: sqlite3.Cursor) -> tuple[dict[int, NoteType], dict[int, str]]:
-    types = {type_id: NoteType(type_id, name, [], []) for type_id, name in db.execute("SELECT id, name FROM notetypes")}
-    for type_id, name in db.execute("SELECT ntid, name FROM fields ORDER BY ntid, ord"):
+    types = {type_id: NoteType(type_id, name, [], []) for type_id, name in _names(db.execute("SELECT id, name FROM notetypes"))}
+    for type_id, name in _names(db.execute("SELECT ntid, name FROM fields ORDER BY ntid, ord")):
         if type_id in types:
             types[type_id].fields.append(name)
-    for type_id, config in db.execute("SELECT ntid, config FROM templates ORDER BY ntid, ord"):
+    for type_id, config in _at_most(
+        _MOST_NAMES, db.execute("SELECT ntid, config FROM templates ORDER BY ntid, ord")
+    ):
         if type_id in types:
             types[type_id].fronts.append(_fields_in(Notetype.Template.Config.FromString(config).q_format))
-    return types, {deck_id: _deck_name(name) for deck_id, name in db.execute("SELECT id, name FROM decks")}
+    return types, {deck_id: _deck_name(name) for deck_id, name in _names(db.execute("SELECT id, name FROM decks"))}
 
 
 def _from_json(db: sqlite3.Cursor) -> tuple[dict[int, NoteType], dict[int, str]]:

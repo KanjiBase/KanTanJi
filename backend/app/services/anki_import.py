@@ -145,10 +145,11 @@ def _find(files: list[BinaryIO], choices: AnkiChoices, words: KanjiBaseWords, ma
     by_type: dict[int, list[Note]] = defaultdict(list)
     for note in notes.values():
         by_type[note.type.id].append(note)
-    roles = {
-        type_id: Roles(**chosen.model_dump()) if (chosen := choices.fields.get(str(type_id))) else guess_roles(some[0].type, some)
-        for type_id, some in by_type.items()
-    }
+    roles = {}
+    for type_id, some in by_type.items():
+        deadline.check()
+        chosen = choices.fields.get(str(type_id))
+        roles[type_id] = Roles(**chosen.model_dump()) if chosen else guess_roles(some[0].type, some)
     matches = {}
     for guid, note in notes.items():
         deadline.check()
