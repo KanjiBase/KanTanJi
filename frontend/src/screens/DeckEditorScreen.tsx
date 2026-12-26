@@ -2,25 +2,14 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../api/client';
-import {
-  deleteDeck,
-  fetchDeckUsage,
-  listDecks,
-  openDeckEditor,
-  saveDeckContent,
-  type DeckEditorDocument,
-  type DeckUsage,
-} from '../api/decks';
+import { openDeckEditor, saveDeckContent, type DeckEditorDocument } from '../api/decks';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import LinkWordDialog, { type LinkableWord } from '../components/LinkWordDialog';
 import Card from '../components/Card';
-import ConfirmDialog from '../components/ConfirmDialog';
 import ImportEditor from '../components/ImportEditor';
-import OptionRow from '../components/OptionRow';
 import PageHeader from '../components/PageHeader';
 import Screen from '../components/Screen';
-import { Tag } from '../components/TaskCard';
 import TextField from '../components/TextField';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
@@ -36,10 +25,10 @@ import {
 import { surfaceOfTango } from '../lib/words';
 import { useNavigation, useUnsavedChanges } from '../navigation/NavigationContext';
 import { spacing, useTheme } from '../theme';
-import type { DeckMeta } from '../types';
+import MyDecksScreen from './MyDecksScreen';
 
 type Props = {
-  /** The deck to edit; without one, the page asks which. */
+  /** The deck to edit; without one (the page reloaded), the list to pick it from. */
   deckId?: string;
 };
 
@@ -54,205 +43,13 @@ type Props = {
  * built on this one, homework set on it and practice waiting on a device to
  * sync all stay valid.
  *
- * Its list holds all your own decks: a deck you built from others opens in
- * the deck builder, which edits it. Any of them can be deleted from here,
- * after a confirmation that says what will stop working. Courses come from
- * KanjiBase and are edited there.
+ * A deck built from others is edited in the deck builder, and courses in
+ * KanjiBase, where they come from.
  */
 export default function DeckEditorScreen({ deckId }: Props) {
-  return deckId ? <Editor deckId={deckId} /> : <Chooser />;
+  return deckId ? <Editor deckId={deckId} /> : <MyDecksScreen />;
 }
 
-/** Step 1: which deck — or a new one, or one to delete. */
-function Chooser() {
-  const { palette } = useTheme();
-  const { t } = useI18n();
-  const { navigate } = useNavigation();
-  const [decks, setDecks] = useState<DeckMeta[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  //-- The deck about to be deleted, and what uses it (null while being asked).
-  const [deleting, setDeleting] = useState<{ deck: DeckMeta; usage: DeckUsage | null } | null>(null);
-  const [busy, setBusy] = useState(false);
-  //-- Narrowing the list, as on the Practise page: a title search and the kind.
-  const [query, setQuery] = useState('');
-  const [kind, setKind] = useState<'all' | 'personal' | 'custom'>('all');
-
-  const loadDecks = useCallback(
-    (signal?: AbortSignal) =>
-      listDecks(signal)
-        // Your own decks: imported ones are edited here, built ones in the builder.
-        .then((list) => setDecks(list.filter((deck) => deck.is_owner && (deck.kind === 'personal' || deck.kind === 'custom'))))
-        .catch((err) => {
-          if (signal?.aborted) return;
-          setError(err instanceof ApiError ? err.message : t('common.unknownError'));
-        }),
-    [t],
-  );
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void loadDecks(controller.signal);
-    return () => controller.abort();
-  }, [loadDecks]);
-
-  const counts = {
-    all: decks?.length ?? 0,
-    personal: (decks ?? []).filter((deck) => deck.kind === 'personal').length,
-    custom: (decks ?? []).filter((deck) => deck.kind === 'custom').length,
-  };
-  // With only one kind there is nothing to choose between.
-  const shownKind = counts.personal && counts.custom ? kind : 'all';
-  const needle = query.trim().toLocaleLowerCase();
-  const shownDecks = (decks ?? []).filter(
-    (deck) =>
-      (shownKind === 'all' || deck.kind === shownKind) &&
-      (!needle || deck.title.toLocaleLowerCase().includes(needle)),
-  );
-
-  const open = (deck: DeckMeta) =>
-    deck.kind === 'custom' ? navigate('builder', { editDeckId: deck.id }) : navigate('deckEditor', { deckId: deck.id });
-
-  /** Ask what uses the deck first, so the confirmation can say what stops working. */
-  const askDelete = async (deck: DeckMeta) => {
-    setError(null);
-    setNotice(null);
-    setDeleting({ deck, usage: null });
-    try {
-      const usage = await fetchDeckUsage(deck.id);
-      setDeleting((current) => (current?.deck.id === deck.id ? { deck, usage } : current));
-    } catch (err) {
-      setDeleting(null);
-      setError(err instanceof ApiError ? err.message : t('common.unknownError'));
-    }
-  };
-
-  const confirmDelete = async () => {
-    if (!deleting) return;
-    const { deck } = deleting;
-    setBusy(true);
-    try {
-      await deleteDeck(deck.id);
-      setNotice(t('decks.deleted', { title: deck.title }));
-      // Asked again rather than filtered: decks built from this one alone went with it.
-      await loadDecks();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('common.unknownError'));
-    } finally {
-      setBusy(false);
-      setDeleting(null);
-    }
-  };
-
-  return (
-    <Screen>
-      <PageHeader
-        title={t('deckEditor.title')}
-        subtitle={t('deckEditor.subtitle')}
-        action={<Button label={t('deckEditor.newDeck')} onPress={() => navigate('builder')} />}
-      />
-      {error ? <Banner tone="error">{error}</Banner> : null}
-      {notice ? <Banner tone="success">{notice}</Banner> : null}
-      {decks === null && !error ? <ActivityIndicator color={palette.primary} /> : null}
-      {decks && decks.length === 0 ? (
-        <Card>
-          <View style={styles.block}>
-            <Text style={[styles.muted, { color: palette.textMuted }]}>{t('deckEditor.none')}</Text>
-            <View style={styles.row}>
-              <Button label={t('deckEditor.importOne')} onPress={() => navigate('import')} />
-            </View>
-          </View>
-        </Card>
-      ) : null}
-      {decks && decks.length > 0 ? (
-        <View style={styles.toolbar}>
-          <View style={styles.search}>
-            <TextField
-              value={query}
-              onChangeText={setQuery}
-              placeholder={t('practice.searchDecks')}
-              accessibilityLabel={t('practice.searchDecks')}
-              autoCorrect={false}
-              style={styles.searchInput}
-            />
-          </View>
-          {counts.personal && counts.custom ? (
-            <OptionRow<'all' | 'personal' | 'custom'>
-              size="sm"
-              selected={shownKind}
-              onSelect={setKind}
-              choices={[
-                { value: 'all', label: `${t('deckEditor.kindAll')} · ${counts.all}` },
-                { value: 'personal', label: `${t('deckEditor.kindImported')} · ${counts.personal}` },
-                { value: 'custom', label: `${t('deckEditor.kindBuilt')} · ${counts.custom}` },
-              ]}
-            />
-          ) : null}
-        </View>
-      ) : null}
-      {decks && decks.length > 0 && shownDecks.length === 0 ? (
-        <Text style={[styles.muted, { color: palette.textMuted }]}>{t('deckEditor.noMatch')}</Text>
-      ) : null}
-      {shownDecks.map((deck) => (
-        <Card key={deck.id}>
-          <View style={styles.deckRow}>
-            <View style={styles.grow}>
-              <Text style={[styles.deckTitle, { color: palette.text }]}>{deck.title}</Text>
-              <View style={styles.meta}>
-                <Tag label={deck.kind === 'custom' ? t('deckEditor.kindBuilt') : t('deckEditor.kindImported')} />
-                <Text style={[styles.muted, { color: palette.textMuted }]}>
-                  {t('deckEditor.counts', { kanji: deck.kanji_count, words: deck.vocab_count })}
-                </Text>
-              </View>
-            </View>
-            <View style={styles.actions}>
-              <Button size="sm" variant="secondary" label={t('common.edit')} onPress={() => open(deck)} />
-              <Button size="sm" variant="danger" label={t('common.delete')} onPress={() => void askDelete(deck)} />
-            </View>
-          </View>
-        </Card>
-      ))}
-
-      <ConfirmDialog
-        visible={deleting !== null}
-        title={t('decks.deleteTitle')}
-        message={deleting ? deleteMessage(deleting.deck, deleting.usage, t) : undefined}
-        confirmLabel={busy ? t('deckEditor.deleting') : t('common.delete')}
-        destructive
-        onConfirm={() => {
-          if (deleting?.usage && !busy) void confirmDelete();
-        }}
-        onCancel={() => setDeleting(null)}
-      />
-    </Screen>
-  );
-}
-
-/**
- * What deleting a deck breaks, in the order it matters: who loses it, what
- * is built on it, homework, the devices it was downloaded to, the statistics.
- */
-function deleteMessage(deck: DeckMeta, usage: DeckUsage | null, t: ReturnType<typeof useI18n>['t']): string {
-  if (!usage) return t('deckEditor.checkingUse');
-  const lines = [t('decks.deleteConfirm', { title: deck.title })];
-  const list = (items: string[]) =>
-    items.length > 3 ? `${items.slice(0, 3).join(', ')} ${t('deckEditor.andMore', { count: items.length - 3 })}` : items.join(', ');
-  if (usage.classes.length) lines.push(`• ${t('deckEditor.loseClasses', { classes: list(usage.classes) })}`);
-  if (usage.custom_decks_deleted.length) {
-    lines.push(`• ${t('deckEditor.loseCustomDeleted', { decks: list(usage.custom_decks_deleted) })}`);
-  }
-  if (usage.custom_decks.length) lines.push(`• ${t('deckEditor.loseCustom', { decks: list(usage.custom_decks) })}`);
-  if (usage.others_custom_decks_deleted) {
-    lines.push(`• ${t('deckEditor.loseOthersDeleted', { count: usage.others_custom_decks_deleted })}`);
-  }
-  if (usage.others_custom_decks) lines.push(`• ${t('deckEditor.loseOthers', { count: usage.others_custom_decks })}`);
-  if (usage.homework.length) lines.push(`• ${t('deckEditor.loseHomework', { homework: list(usage.homework) })}`);
-  lines.push(`• ${t('deckEditor.loseDevices')}`);
-  if (usage.answers) lines.push(`• ${t('deckEditor.loseStats', { count: usage.answers })}`);
-  return lines.join('\n');
-}
-
-/** Step 2: the deck, in the review-and-edit view. */
 function Editor({ deckId }: { deckId: string }) {
   const { palette } = useTheme();
   const { t } = useI18n();
@@ -347,7 +144,7 @@ function Editor({ deckId }: { deckId: string }) {
         title={opened ? t('deckEditor.editing', { title: opened.deck.title }) : t('deckEditor.title')}
         subtitle={t('deckEditor.editingSubtitle')}
         action={
-          <Button variant="secondary" label={t('deckEditor.another')} onPress={() => navigate('deckEditor')} />
+          <Button variant="secondary" label={t('myDecks.all')} onPress={() => navigate('myDecks')} />
         }
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
@@ -440,14 +237,6 @@ function fingerprint(value: DeckDraft, title: string): string {
 const styles = StyleSheet.create({
   block: { gap: spacing.lg },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
-  deckRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
-  meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
-  search: { flexGrow: 1, flexBasis: 240 },
-  searchInput: { paddingVertical: spacing.sm },
-  grow: { flex: 1, minWidth: 180, gap: 4 },
-  deckTitle: { fontSize: 17, fontWeight: '700' },
   sectionTitle: { fontSize: 20, fontWeight: '700' },
   muted: { fontSize: 14, lineHeight: 21 },
 });

@@ -15,6 +15,7 @@ import DeckImportScreen from '../screens/DeckImportScreen';
 import GardenScreen from '../screens/GardenScreen';
 import HomeScreen from '../screens/HomeScreen';
 import LoginScreen from '../screens/LoginScreen';
+import MyDecksScreen from '../screens/MyDecksScreen';
 import PractiseScreen from '../screens/PractiseScreen';
 import QuizScreen from '../screens/QuizScreen';
 import ReaderScreen from '../screens/ReaderScreen';
@@ -36,6 +37,8 @@ export type RouteParamList = {
   login: { redirectTo?: RouteName } | undefined;
   /** Practise: today's flash cards, and any other practice. */
   decks: undefined;
+  /** Your decks: the learning order, your own, and the shared ones by where they come from. */
+  myDecks: undefined;
   quiz:
     | {
         deckId?: string;
@@ -68,7 +71,7 @@ export type RouteParamList = {
   /** With a text it shows that one, such as a reading of a class. */
   reader: { title: string; text: string } | undefined;
   builder: { editDeckId?: string } | undefined;
-  /** The deck editor: one of your imported decks; without `deckId`, it asks which. */
+  /** The deck editor: one of your imported decks; without `deckId`, your decks to pick it from. */
   deckEditor: { deckId?: string } | undefined;
   import: undefined;
   /** Add a word met somewhere else to a deck of your own. */
@@ -130,6 +133,7 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
   // Offline-first: these all work from what is on the device.
   home: { component: HomeScreen },
   decks: { component: PractiseScreen },
+  myDecks: { component: MyDecksScreen },
   reader: { component: ReaderScreen },
   settings: { component: SettingsScreen },
   quiz: { component: QuizScreen },
@@ -196,11 +200,11 @@ export type MenuGroup = {
  * Labels live with the menu rather than on the route, so "is it in the menu" and
  * "what is it called" are one decision instead of two that can disagree. The
  * routes deliberately missing are `quiz` and `review` (reached from Practise, so
- * you always know what you are about to practise), the two editors (opened from
- * the Classes page) and `login`.
+ * you always know what you are about to practise), everything that adds or
+ * changes a deck (on Decks), the two editors (opened from the Classes page) and
+ * `login`.
  *
- * Grouping is for legibility: a teacher has ten entries, and four short lists
- * scan far better than one long one.
+ * Grouping is for legibility: a few short lists scan far better than one long one.
  */
 const MENU_GROUPS: MenuGroup[] = [
   {
@@ -208,18 +212,10 @@ const MENU_GROUPS: MenuGroup[] = [
     items: [
       { route: 'home', labelKey: 'nav.home' },
       { route: 'decks', labelKey: 'nav.decks' },
+      // Adding, building and importing are on that page.
+      { route: 'myDecks', labelKey: 'nav.myDecks' },
       // { route: 'reader', labelKey: 'nav.reader' },
       { route: 'stats', labelKey: 'nav.stats' },
-    ],
-  },
-  {
-    titleKey: 'nav.groupCreate',
-    items: [
-      { route: 'addWord', labelKey: 'nav.addWord' },
-      // One entry for your decks: the list of them, editing, and New deck,
-      // which opens the page that puts a deck together from others.
-      { route: 'deckEditor', labelKey: 'nav.deckEditor' },
-      { route: 'import', labelKey: 'nav.import' },
     ],
   },
   {
@@ -259,8 +255,7 @@ export function menuGroups(role: UserRole | null): MenuGroup[] {
 export function menuRouteOf(name: RouteName, params?: unknown): RouteName {
   if (name === 'stats') return params === undefined ? 'stats' : 'classes';
   if (name === 'homeworkEditor' || name === 'testEditor' || name === 'results') return 'classes';
-  // New deck (and editing a deck built from others) lives under the deck builder.
-  if (name === 'builder') return 'deckEditor';
+  if (name === 'builder' || name === 'deckEditor' || name === 'import' || name === 'addWord') return 'myDecks';
   if (name === 'quiz' || name === 'review') return 'decks';
   return name;
 }

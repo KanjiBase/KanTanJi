@@ -37,9 +37,9 @@ order, we cannot tell a word the learner can read from one they can't.
   defined, or the vocabulary will be sorted wrong. (KanTanJi solves this with
   placeholder `setto-` sets.)
 
-**Today:** `partial` — KanTanJi orders data by sets. A class goes through units of
-lessons that open over time, and Practise starts its students on the current one; there is no per-user "known kanji"
-progress yet.
+**Today:** `partial` — KanTanJi orders data by sets. Every learner can follow an order on the Decks
+page: it shows how much of each lesson is known and where they are, and new cards come from there. In a
+class it is the class's order, at its current unit. The reader and the word filters do not use it yet.
 
 ## 2. Show only what the learner can read `core`
 

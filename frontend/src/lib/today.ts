@@ -7,6 +7,7 @@ import { RETENTION, retrievability } from '../offline/fsrs';
 import { sample, type PoolOptions } from '../offline/generators';
 import { localDay } from '../offline/garden';
 import type { Classroom, DeckDetail, VocabItem } from '../types';
+import type { Following } from './deckProgress';
 import { classDecks, ownDecksUnder, startingDeck } from './focus';
 import { wordLesson } from './lessons';
 import type { ClassDecksChoice, PracticeChoice } from './preferences';
@@ -356,8 +357,10 @@ export function reviewDone(
 /**
  * Where cards come from. In a class, what it has opened so far, beginning with
  * where it is now; the learner's own decks under it bring back what is known in
- * them, but no new cards, as they are not what it studies. Otherwise what is known out of any deck, and new cards out
- * of the one practised last, beginning with the lessons picked in it.
+ * them, but no new cards, as they are not what it studies. Otherwise what is
+ * known out of any deck, and new cards out of the learning order that is
+ * followed, from where the learner is in it. Without one, out of the deck
+ * practised last, beginning with the lessons picked in it.
  *
  * `decks` in the order they are listed.
  */
@@ -366,6 +369,7 @@ export function sourcesOf(
   decks: DeckDetail[],
   choice: PracticeChoice | null,
   own: ClassDecksChoice | null = null,
+  order: Following | null = null,
 ): Source[] {
   if (room) {
     const mine = ownDecksUnder(decks, room, own).map((deck): Source => ({ deck, introduces: false }));
@@ -383,10 +387,10 @@ export function sourcesOf(
     if (open.length) return [...open, ...mine];
     return [...classDecks(decks, room).map((deck) => ({ deck, introduces: true })), ...mine];
   }
-  const last = startingDeck(decks, choice);
+  const from = order?.deckId ?? startingDeck(decks, choice)?.id;
   return decks.map((deck) => ({
     deck,
-    introduces: deck.id === last?.id,
-    startWith: choice?.decks?.[deck.id]?.lessons ?? undefined,
+    introduces: deck.id === from,
+    startWith: order ? order.startWith : (choice?.decks?.[deck.id]?.lessons ?? undefined),
   }));
 }

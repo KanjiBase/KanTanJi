@@ -69,6 +69,14 @@ async def test_my_progress_remembers_every_filter(api, register):
     assert (await _stored(api, auth))["progress:all"]["value"] == chosen
 
 
+async def test_the_learning_order_and_where_to_start_in_it_are_remembered(api, register):
+    auth = await register("student")
+    [followed] = await _sync(api, auth, _set("order", {"deck_id": "course", "lesson": "L3"}))
+    [refused] = await _sync(api, auth, _set("order", {"lesson": "L3"}))
+    assert (followed["status"], refused["status"]) == ("applied", "rejected")
+    assert (await _stored(api, auth))["order"]["value"] == {"deck_id": "course", "lesson": "L3"}
+
+
 async def test_each_set_remembers_its_exercise(api, register):
     auth = await register("student")
     typed = {"mode": "imi_to_reading", "options": {"require_kanji": True}}

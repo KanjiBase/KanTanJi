@@ -1,0 +1,276 @@
+import React, { useMemo, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+
+import Banner from '../components/Banner';
+import Button from '../components/Button';
+import Card from '../components/Card';
+import CustomPracticeDialog from '../components/CustomPracticeDialog';
+import DeckRow from '../components/DeckRow';
+import DeleteDeckDialog from '../components/DeleteDeckDialog';
+import Dialog from '../components/Dialog';
+import LearningOrder from '../components/LearningOrder';
+import OptionRow from '../components/OptionRow';
+import PageHeader from '../components/PageHeader';
+import Screen from '../components/Screen';
+import Tabs from '../components/Tabs';
+import TextField from '../components/TextField';
+import { useAuth } from '../context/AuthContext';
+import { useFocus } from '../context/FocusContext';
+import { useNetwork } from '../context/NetworkContext';
+import { useMyDecks, type ListedDeck } from '../hooks/useMyDecks';
+import { usePreference } from '../hooks/usePreference';
+import { useI18n, type TranslationKey } from '../i18n';
+import {
+  canFollow,
+  classLesson,
+  classOrder,
+  currentLesson,
+  kanjiBehind,
+  sharedDecks,
+  sortDecks,
+  type DeckSort,
+} from '../lib/deckProgress';
+import { titleOf } from '../lib/languages';
+import { useNavigation } from '../navigation/NavigationContext';
+import type { RouteName } from '../navigation/routes';
+import { spacing, useTheme } from '../theme';
+
+type Tab = 'mine' | 'shared';
+
+/** The ways a deck or a word gets here. */
+const ADD: { route: RouteName; title: TranslationKey; hint: TranslationKey; offline?: boolean }[] = [
+  { route: 'addWord', title: 'nav.addWord', hint: 'myDecks.addWordHint', offline: true },
+  { route: 'builder', title: 'deckEditor.newDeck', hint: 'myDecks.newDeckHint' },
+  { route: 'import', title: 'nav.import', hint: 'myDecks.importHint' },
+];
+
+/**
+ * Everything about decks in one place: the learning order at the bottom of it
+ * all, the learner's own decks with how much of them is known, and the shared
+ * ones by where they come from. Adding, building and importing start here.
+ */
+export default function MyDecksScreen() {
+  const { palette } = useTheme();
+  const { t, meaningLanguage } = useI18n();
+  const { navigate } = useNavigation();
+  const { isAuthenticated } = useAuth();
+  const { isOnline } = useNetwork();
+  const { classrooms, focused } = useFocus();
+  const { decks, details, error: loadError, reload } = useMyDecks();
+  const [choice, follow] = usePreference('order');
+  const [tab, setTab] = useState<Tab>('mine');
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<DeckSort>('practised');
+  const [adding, setAdding] = useState(false);
+  const [practising, setPractising] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<ListedDeck | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const room = focused ?? null;
+  const orderId = room ? classOrder(room) : (choice?.deck_id ?? null);
+  const order = (orderId && details.get(orderId)) || null;
+  const lessons = decks?.find((deck) => deck.id === orderId)?.progress?.lessons ?? [];
+  const current = !order ? null : room ? classLesson(room, order) : currentLesson(lessons, choice?.lesson);
+  const behind = useMemo(() => (order ? kanjiBehind(order, current) : null), [order, current]);
+
+  const needle = query.trim().toLocaleLowerCase();
+  const matches = (deck: ListedDeck) => !needle || titleOf(deck, meaningLanguage).toLocaleLowerCase().includes(needle);
+  const mine = (decks ?? []).filter((deck) => deck.is_owner);
+  const shown = sortDecks(mine.filter(matches), sort);
+
+  const behindOf = (deck: ListedDeck): string | null => {
+    const kanji = details.get(deck.id)?.entries.filter((entry) => !entry.kana).map((entry) => entry.kanji) ?? [];
+    if (!behind || deck.id === orderId || kanji.length === 0) return null;
+    return t('myDecks.behind', { count: kanji.filter((one) => behind.has(one)).length, kanji: kanji.length });
+  };
+  const practise = (deck: ListedDeck) => (
+    <Button size="sm" variant="secondary" label={t('myDecks.practise')} onPress={() => setPractising(deck.id)} />
+  );
+  const followIt = (deck: ListedDeck) =>
+    !room && canFollow(deck) && deck.id !== orderId ? (
+      <Button
+        size="sm"
+        variant="ghost"
+        label={t('myDecks.follow')}
+        onPress={() => {
+          follow({ deck_id: deck.id });
+          setTab('mine');
+        }}
+      />
+    ) : null;
+
+  return (
+    <Screen>
+      <PageHeader
+        title={t('nav.myDecks')}
+        subtitle={t('myDecks.subtitle')}
+        action={
+          isAuthenticated ? (
+            <Button label={t('myDecks.add')} onPress={() => setAdding(true)} />
+          ) : (
+            <Button label={t('nav.signIn')} onPress={() => navigate('login', { redirectTo: 'myDecks' })} />
+          )
+        }
+      />
+      {(error ?? loadError) ? <Banner tone="error">{error ?? loadError}</Banner> : null}
+      {notice ? <Banner tone="success">{notice}</Banner> : null}
+      <Tabs<Tab>
+        tabs={[
+          { value: 'mine', label: t('myDecks.mine') },
+          { value: 'shared', label: t('myDecks.shared') },
+        ]}
+        selected={tab}
+        onSelect={setTab}
+      />
+
+      {decks === null || focused === undefined || choice === undefined ? (
+        <ActivityIndicator color={palette.primary} />
+      ) : tab === 'mine' ? (
+        <>
+          <LearningOrder
+            decks={decks}
+            order={order}
+            lessons={lessons}
+            current={current}
+            room={room}
+            onFollow={(deckId) => follow({ deck_id: deckId })}
+            onStartFrom={(lesson) => follow({ deck_id: orderId, lesson })}
+          />
+          <Text style={[styles.heading, { color: palette.text }]}>{t('myDecks.yours')}</Text>
+          {mine.length === 0 ? (
+            <Card>
+              <Text style={[styles.muted, { color: palette.textMuted }]}>{t('myDecks.none')}</Text>
+            </Card>
+          ) : (
+            <View style={styles.toolbar}>
+              <View style={styles.search}>
+                <TextField
+                  value={query}
+                  onChangeText={setQuery}
+                  placeholder={t('practice.searchDecks')}
+                  accessibilityLabel={t('practice.searchDecks')}
+                  autoCorrect={false}
+                  style={styles.searchInput}
+                />
+              </View>
+              <OptionRow<DeckSort>
+                size="sm"
+                selected={sort}
+                onSelect={setSort}
+                choices={[
+                  { value: 'practised', label: t('myDecks.sortPractised') },
+                  { value: 'progress', label: t('myDecks.sortProgress') },
+                  { value: 'name', label: t('myDecks.sortName') },
+                ]}
+              />
+            </View>
+          )}
+          {mine.length > 0 && shown.length === 0 ? (
+            <Text style={[styles.muted, { color: palette.textMuted }]}>{t('deckEditor.noMatch')}</Text>
+          ) : null}
+          {shown.map((deck) => (
+            <DeckRow
+              key={deck.id}
+              deck={deck}
+              tags={[t(deck.kind === 'custom' ? 'deckEditor.kindBuilt' : 'deckEditor.kindImported')]}
+              behind={behindOf(deck)}
+            >
+              {practise(deck)}
+              {followIt(deck)}
+              <Button
+                size="sm"
+                variant="ghost"
+                label={t('common.edit')}
+                disabled={!isOnline}
+                onPress={() =>
+                  deck.kind === 'custom'
+                    ? navigate('builder', { editDeckId: deck.id })
+                    : navigate('deckEditor', { deckId: deck.id })
+                }
+              />
+              <Button
+                size="sm"
+                variant="danger"
+                label={t('common.delete')}
+                disabled={!isOnline}
+                onPress={() => {
+                  setError(null);
+                  setNotice(null);
+                  setDeleting(deck);
+                }}
+              />
+            </DeckRow>
+          ))}
+        </>
+      ) : (
+        sharedDecks(decks, classrooms ?? []).map((group) => (
+          <View key={group.classroom?.id ?? String(group.kanjibase)} style={styles.group}>
+            <Text style={[styles.heading, { color: palette.text }]}>
+              {group.kanjibase
+                ? t('nav.kanjibase')
+                : group.classroom
+                  ? t('myDecks.fromClass', { name: group.classroom.name })
+                  : t('myDecks.fromOthers')}
+            </Text>
+            {group.kanjibase ? (
+              <Text style={[styles.muted, { color: palette.textMuted }]}>{t('myDecks.kanjibaseHint')}</Text>
+            ) : null}
+            {sortDecks(group.decks, 'name').map((deck) => (
+              <DeckRow
+                key={deck.id}
+                deck={deck}
+                tags={[
+                  ...(deck.id === orderId ? [t('myDecks.following')] : []),
+                  ...(deck.lesson_count ? [t('decks.lessonCount', { count: deck.lesson_count })] : []),
+                ]}
+                behind={behindOf(deck)}
+              >
+                {practise(deck)}
+                {followIt(deck)}
+              </DeckRow>
+            ))}
+          </View>
+        ))
+      )}
+
+      <Dialog visible={adding} title={t('myDecks.add')} onClose={() => setAdding(false)}>
+        {ADD.map(({ route, title, hint, offline }) => (
+          <View key={route} style={styles.choice}>
+            <Button
+              variant="secondary"
+              label={t(title)}
+              disabled={!isOnline && !offline}
+              onPress={() => {
+                setAdding(false);
+                navigate(route);
+              }}
+            />
+            <Text style={[styles.muted, { color: palette.textMuted }]}>{t(hint)}</Text>
+          </View>
+        ))}
+      </Dialog>
+      <CustomPracticeDialog visible={practising !== null} deckId={practising ?? undefined} onClose={() => setPractising(null)} />
+      <DeleteDeckDialog
+        deck={deleting}
+        onClose={() => setDeleting(null)}
+        onError={setError}
+        onDeleted={(deck) => {
+          setNotice(t('decks.deleted', { title: deck.title }));
+          // Asked again: decks built from this one alone went with it.
+          void reload();
+        }}
+      />
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  heading: { fontSize: 20, fontWeight: '700' },
+  muted: { fontSize: 14, lineHeight: 21 },
+  group: { gap: spacing.md },
+  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
+  search: { flexGrow: 1, flexShrink: 1, flexBasis: 240 },
+  searchInput: { paddingVertical: spacing.sm },
+  choice: { gap: spacing.xs },
+});

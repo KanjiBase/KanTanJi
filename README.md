@@ -18,7 +18,7 @@ A Japanese vocabulary trainer with a reader, a deck builder and a garden to grow
 
 The top bar holds no page links. Navigation lives in a **hideable sidebar** — docked open on a
 desktop window, a drawer with a backdrop on a phone, where a swipe from left to right opens it and
-one back closes it — grouped into Learn / Create / Classroom / More so a teacher's nine entries stay
+one back closes it — grouped into Learn / Classroom / More so the entries stay
 readable. Under *Go to* at the bottom are links out: the original KanTanJi materials and KanjiBase.
 
 The **Practise** page opens on *Today*: what you know and how firmly, and one button for a small set
@@ -33,7 +33,7 @@ flagged *Not on this device yet*.
 
 `src/navigation/routes.ts` is the only file that knows the menu: labels live with the menu entries
 rather than on the routes, so "is it in the menu" and "what is it called" are one decision instead
-of of two that can disagree. `quiz`, `builder` (New deck, opened from the Deck builder),
+of two that can disagree. `quiz`, everything that adds or changes a deck (opened from *Decks*),
 the homework and test editors and `login` are simply absent from it, and `reader` is commented out
 for now.
 
@@ -569,14 +569,34 @@ A word may carry **tags**, all optional. They come in groups:
 - **CSV:** `raberu`, as in KanjiBase's sheets, or `tag`, each repeatable.
 - **Export** writes them back.
 
-### Deck builder
+### Decks
 
-**Deck builder** (in the menu) is the one page for your own decks. Its list holds **all of them**,
-and an imported deck is edited here with the same review-and-edit view as the import page:
-- **Edit** on an imported deck opens that editor; on a deck built from others, the page that picks
+**Decks** (in the menu, `#/myDecks`) is the one place for decks. It works offline from what is on
+the device, except for changing decks.
+
+**The learning order** is at the top: the deck whose lessons you go through one after another, a
+course or one of your own with lessons. Each lesson shows how much of it you know, and where you are:
+- **You are** at the first lesson not known yet after everything you know. A lesson is behind you once
+  80 % of it is remembered for a week or longer.
+- **Start from** another lesson by tapping it, for example when you learned the first ones elsewhere.
+- **New cards**, in *Learn new* and Today, come from there on. Without an order they come from the deck
+  practised last.
+- **In a class** its ordering takes this place, at the lesson its current unit is at, and cannot be
+  changed there. Your own applies again once you leave the class.
+
+The choice is the `order` preference; the rules are in `src/lib/deckProgress.ts`.
+
+**My decks** lists your own with how much of each you know and how many of its kanji are behind you in
+the order, sorted by when you practised them, by progress or by name. **Shared decks** lists the
+others by where they come from: KanjiBase's courses, then each class. It says how much is known, never
+how much waits (principle 9).
+
+- **Add** offers everything that brings something in: a word, a new deck, a deck from a file.
+- **Practise** opens *Custom practice* on that deck, also one your class does not study.
+- **Edit** on an imported deck opens its editor; on a deck built from others, the page that picks
   its kanji and words.
 - **New deck** opens that picking page: a new deck put together from courses and your imports,
-  lesson by lesson, and split into lessons of its own if you like. It has no menu entry of its own.
+  lesson by lesson, and split into lessons of its own if you like.
   The decks it takes from are found by name in its **Built from** search box; taking out one
   that something was picked from asks first.
 - **Delete** first asks the server what uses the deck (`GET /decks/{id}/usage`), and the
@@ -603,7 +623,7 @@ edited in KanjiBase; decks you built from others, on the picking page.
 
 ### Adding a word
 
-**Add a word** (in the menu, `#/addWord`) puts a word met somewhere else into a deck of your own.
+**Add a word** (*Decks*, **Add**, or `#/addWord`) puts a word met somewhere else into a deck of your own.
 Type it, or **Paste** what you copied; of a longer text, the page lists the words to choose from.
 - **The deck** is the one used last, on any of your devices. The first time you choose one, or name
   a new one. Only decks that hold words themselves are offered: imported ones and those made here.
@@ -625,7 +645,7 @@ wait. What became of it shows on Home and on this page:
 - **accepted**: you take KanjiBase's text or keep yours. Nothing in your deck changes before that;
 - **not taken**: the word stays as it is, and can be linked to another one KanjiBase has.
 
-Any word of an imported deck can be linked in the deck builder too (**Link to KanjiBase**). Linking
+Any word of an imported deck can be linked in its editor too (**Link to KanjiBase**). Linking
 gives the word KanjiBase's name in the statistics, the schedule and the stars, of everybody who
 practised it, so nothing learned about it is lost.
 
@@ -639,7 +659,7 @@ press the button.
 ### Importing a deck file
 
 `POST /api/v1/decks/import` turns a deck file into a **personal** deck you can practise. The page
-for it is **Import a deck** in the menu (`#/import`). It takes either:
+for it is *Decks*, **Add**, **Import a deck** (`#/import`). It takes either:
 - the app's JSON;
 - a **CSV sheet** in the original spreadsheet format, as Excel exports it: rows of key/value pairs
   such as `kanji;一;tango;一<いち>;imi;jedna`.
@@ -1791,7 +1811,7 @@ python -m pytest
 ```
 
 ```bash
-# The device side. check:grading, check:exercises, check:garden, check:garden-images, check:builder, check:tags, check:selection, check:focus, check:words, check:payout, check:schedule, check:strokes, check:layout and check:errors need nothing; the rest need the stack up.
+# The device side. check:grading, check:exercises, check:garden, check:garden-images, check:builder, check:tags, check:selection, check:focus, check:words, check:decks, check:payout, check:schedule, check:strokes, check:layout and check:errors need nothing; the rest need the stack up.
 cd frontend
 npm run check:offline      # all below but check:pwa
 npm run check:grading      # TS grading, and meanings per language, vs the shared fixtures
@@ -1804,6 +1824,7 @@ npm run check:sync         # sessions played by the TS engine, re-graded by the 
 npm run check:builder      # the deck builder's lessons, what ticking them picks, a built deck's own lessons, languages and coverage
 npm run check:tags         # tag groups and the filter vs data/tag-filter-fixtures.json, names, counts; homework languages, notes
 npm run check:selection    # which words an exercise asks, vs data/selection-fixtures.json
+npm run check:decks        # how much of a deck is known, the learning order and where the learner is in it
 npm run check:words        # a selected text on its way into a deck: its words, furigana, KanjiBase match, the decks offered
 npm run check:focus        # the class studied for, its decks, lessons and kanji, editing its plan, keeping and handing in choices, syncs taking turns
 npm run check:payout       # the combo and the penalties vs data/practice-payout-fixtures.json

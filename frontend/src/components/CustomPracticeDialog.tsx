@@ -57,7 +57,12 @@ function sourceOf(deck: DeckMeta): Exclude<Source, 'all'> {
   return deck.is_owner ? 'yours' : 'shared';
 }
 
-type Props = { visible: boolean; onClose: () => void };
+type Props = {
+  visible: boolean;
+  onClose: () => void;
+  /** Opens on this deck instead of the one picked last. */
+  deckId?: string;
+};
 
 /**
  * Practice put together by hand: pick an exercise, pick a deck, press start.
@@ -70,7 +75,7 @@ type Props = { visible: boolean; onClose: () => void };
  * switches — is remembered for each class and for all study, on every device
  * of the account, and chosen again next time.
  */
-export default function CustomPracticeDialog({ visible, onClose }: Props) {
+export default function CustomPracticeDialog({ visible, onClose, deckId }: Props) {
   const { t } = useI18n();
   return (
     <Dialog
@@ -81,18 +86,26 @@ export default function CustomPracticeDialog({ visible, onClose }: Props) {
       onClose={onClose}
       headerAction={<Button size="sm" variant="ghost" label={t('common.close')} onPress={onClose} />}
     >
-      <Choices />
+      <Choices deckId={deckId} />
     </Dialog>
   );
 }
 
-function Choices() {
+function Choices({ deckId }: { deckId?: string }) {
   const { palette } = useTheme();
   const { focused } = useFocus();
   const scope = focused?.id ?? 'all';
   const [saved, save] = usePreference(focused === undefined ? null : (`practice:${scope}` as const));
   if (focused === undefined || saved === undefined) return <ActivityIndicator color={palette.primary} />;
-  return <Practice key={scope} room={focused} saved={saved ?? {}} onChoice={save} />;
+  return (
+    <Practice
+      key={scope}
+      room={focused}
+      saved={deckId ? { ...saved, deck_id: deckId, source: 'all' } : (saved ?? {})}
+      asked={deckId}
+      onChoice={save}
+    />
+  );
 }
 
 type PracticeProps = {
@@ -100,10 +113,12 @@ type PracticeProps = {
   room: Classroom | null;
   /** The last choice, as it was when the page opened. */
   saved: PracticeChoice;
+  /** A deck offered in any case, also one the class does not study. */
+  asked?: string;
   onChoice: (choice: PracticeChoice) => void;
 };
 
-function Practice({ room, saved, onChoice }: PracticeProps) {
+function Practice({ room, saved, asked, onChoice }: PracticeProps) {
   const { palette } = useTheme();
   const { t, meaningLanguage } = useI18n();
   const { isWide } = useResponsive();
@@ -212,7 +227,11 @@ function Practice({ room, saved, onChoice }: PracticeProps) {
   }, [t, version, isRestoring, userId]);
 
   const [own] = usePreference(room ? (`classDecks:${room.id}` as const) : null);
-  const offered = useMemo(() => (decks && room ? classDecks(decks, room, own) : decks), [decks, room, own]);
+  const offered = useMemo(() => {
+    if (!decks || !room) return decks;
+    const ofClass = classDecks(decks, room, own);
+    return [...ofClass, ...decks.filter((deck) => deck.id === asked && !ofClass.includes(deck))];
+  }, [decks, room, own, asked]);
 
   // Offline, only decks saved to the device can be practised, so the pre-selected
   // deck may not be a usable one.
@@ -477,7 +496,7 @@ function Practice({ room, saved, onChoice }: PracticeProps) {
                 >
                   <Pressable
                     accessibilityRole="radio"
-                    accessibilityState={{ selected: active, disabled: !available }}
+                    aria-checked={active}
                     disabled={!available}
                     onPress={() => {
                       setSelected(deck.id);
