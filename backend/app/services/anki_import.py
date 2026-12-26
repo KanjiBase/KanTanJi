@@ -131,7 +131,9 @@ class AnkiImport:
         async with kanjibase_words.client_for(self._settings, timeout=30.0) as client:
             head = await client.head()
             if _words is None or _words[:2] != (self._settings.kanjibase_url, head):
-                _words = (self._settings.kanjibase_url, head, KanjiBaseWords(await client.export()))
+                # It refuses to export while nothing was ever merged.
+                export = await client.export() if head is not None else {}
+                _words = (self._settings.kanjibase_url, head, KanjiBaseWords(export))
         return _words[2]
 
 

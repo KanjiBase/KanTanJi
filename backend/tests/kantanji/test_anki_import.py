@@ -213,6 +213,15 @@ async def test_what_cannot_be_read_is_refused_and_leaves_nothing(api, register, 
     assert await _known(api, auth) == {}
 
 
+async def test_an_empty_kanjibase_knows_no_words(api, register, kanjibase, tmp_path, monkeypatch):
+    from app.services import anki_import
+
+    monkeypatch.setattr(anki_import, "_words", None)
+    file = write(tmp_path / "a.apkg", [_genki()])
+    [deck] = (await _send(api, await register("student"), "/preview", file))["decks"]
+    assert (deck["counts"]["recognised"], deck["counts"]["own"]) == (0, 3)
+
+
 async def test_without_kanjibase_nothing_is_guessed(api, register, unreachable_kanjibase, tmp_path, monkeypatch):
     from app.services import anki_import
 
