@@ -647,6 +647,14 @@ already there, takes over what is known about the other. Merging puts decks into
 as a lesson, with the lessons they have, or without; classes and homework that used the others lose them, which the
 dialog says first. A copy of a word that KanjiBase has shares its progress; a copy of any other word starts anew.
 
+**Copies of KanjiBase's decks.** An own deck whose words are at least nine tenths in one order is marked *KanjiBase has this
+deck*. **Replace…** gives it up for the order's: the dialog shows which decks of the order have the words, to
+learn from then on; every word the order lacks, each to go into a new deck, into one of yours, to be
+linked to a KanjiBase word, or deleted, with nothing chosen beforehand; and on request the texts of yours that
+KanjiBase's replace. Progress and stars go on under KanjiBase's words, and decks built from the copy
+keep them. The server compares again before it changes anything, and refuses when a word was not decided
+about (`backend/app/services/kanjibase_copies.py`).
+
 **Saving updates the deck in place.** Every word keeps its id, so custom decks built on the deck,
 homework set on it and practice still waiting to sync keep working. Only words the editor was
 opened with can be deleted by it, so one added meanwhile, from a phone say, stays. Courses are
@@ -706,8 +714,14 @@ Which field is the word, the reading and the meaning is guessed from what is in 
 changed on the page. Whole sentences and blank cards are counted and left out. A second file can supply
 the text of cards that are blank in the first.
 
-**For each deck** you take the progress only, which is suggested when KanjiBase has nearly all of it; the
-progress and a deck of your own, with the other words too; or nothing. Words of a deck made this way
+**For each deck** you take one of these:
+- **KanjiBase's deck**, suggested when an order has nearly all of its words: the progress is taken over, the order's
+  decks become the ones you learn, and only words the order lacks make a small deck of yours;
+- the **progress only**, suggested when KanjiBase has nearly all of it, but no order does;
+- the **progress and a deck of your own**, with the other words too;
+- **nothing**.
+
+Words of a deck made this way
 are recognised in the next export.
 
 **Reviews become part of the schedule** and of *What you know*: *Again* is a wrong answer, *Hard* half,
@@ -1460,6 +1474,8 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | PUT | `/decks/{id}/content` | ✔ | Save the deck editor's document and `lessons` over the deck, in place: words and lessons keep their ids |
 | POST | `/decks/merge` | ✔ | Your own imported decks into the first of `deck_ids`; their lessons stay, each deck becomes one, or none (`parts`). A word several have is kept once, with what is known about each |
 | POST | `/decks/words/move` | ✔ | Move or copy words of one of your imported decks to another or a new one. Moved words keep their ids |
+| GET | `/decks/{id}/kanjibase` | ✔ | One of your imported decks beside KanjiBase's: the decks of an order that have its words, the words they lack, and what differs |
+| POST | `/decks/{id}/kanjibase` | ✔ | Give that deck up for KanjiBase's. `move`, `link` and `drop` have to name every word the order lacks |
 | GET | `/decks/{id}/usage` | ✔ | What uses one of your decks (classes, decks built from it, homework, answers): asked before deleting it |
 | DELETE | `/decks/{id}` | ✔ | Delete a deck you own |
 | GET | `/quiz/modes` | | Exercise types and their answer format |

@@ -5,6 +5,7 @@
  *   npm run check:decks        # no server needed
  */
 
+import { decisionOf, isCopy, orderNames, type Place } from '../src/lib/deckCopies.ts';
 import { refOf } from '../src/exercises/items.ts';
 import { choicesOf, NOTHING_DECIDED, toDecide, typesInUse, type AnkiPreview } from '../src/lib/ankiImport.ts';
 import { classLesson, classOrder, deckProgress, sharedDecks, sortDecks } from '../src/lib/deckProgress.ts';
@@ -186,6 +187,29 @@ console.log('what is taken from Anki');
   const decided = { ...NOTHING_DECIDED, actions: { 'A::B': 'skip', D: 'deck' }, titles: { D: ' Mine ' }, languages: { D: 'cs' } } as const;
   same(choicesOf(found, decided, 'en').decks.D, { action: 'deck', title: 'Mine', language: 'cs' }, 'under the name and in the language it is given');
   same([toDecide(found, decided).map((one) => one.note), typesInUse(found, decided).map((one) => one.id)], [['D'], ['D']], 'nothing is asked about a deck left out');
+}
+
+console.log('copies of KanjiBase’s decks');
+{
+  const word = (surface: string, kb?: string) => ({ id: `row-${surface}`, surface, reading: surface, kb_entity_id: kb ?? null });
+  const deck = (kind: string, ...words: object[]) => ({ id: kind, kind, entries: [{ kanji: 'x', vocab: words }] }) as unknown as DeckDetail;
+  const kana = [...'あいうえおかきくけこ'];
+  const names = orderNames([deck('library', ...kana.map((one, at) => word(one, `kb${at}`))), deck('personal', word('ん'))]);
+  same([names.length, isCopy(deck('personal', ...kana.map((one, at) => word(one, `kb${at}`))), names)], [1, true], 'one with the same words, by their KanjiBase names');
+  same(isCopy(deck('personal', ...kana.slice(0, 9).map((one) => word(one)), word('ん')), names), true, 'or as they are written, nine of ten');
+  same(isCopy(deck('personal', ...kana.slice(0, 8).map((one) => word(one)), word('ん'), word('を')), names), false, 'not with less');
+  same([isCopy(deck('personal'), names), isCopy(deck('personal', word('あ', 'other')), names)], [false, false], 'nor an empty one, or another word written the same');
+
+  const extras = ['a', 'b', 'c', 'd'].map((id) => ({ id, surface: id, reading: id, meanings: {}, linked: false }));
+  const places: Record<string, Place> = { a: { to: 'new' }, b: { to: 'deck' }, c: { to: 'drop' } };
+  const to = { newTitle: ' New ', deckId: 'mine' };
+  same(decisionOf(extras, places, to), null, 'nothing is sent while a word has no place');
+  same(
+    decisionOf(extras, { ...places, d: { to: 'link', id: 'kb', name: '' } }, to),
+    { move: [{ word_ids: ['a'], to_deck: null, new_title: 'New' }, { word_ids: ['b'], to_deck: 'mine', new_title: '' }], link: [{ word_id: 'd', kb_entity_id: 'kb' }], drop: ['c'] },
+    'then each goes where it was put',
+  );
+  same([decisionOf(extras.slice(0, 1), places, { ...to, newTitle: ' ' }), decisionOf(extras.slice(0, 2), places, { ...to, deckId: null })], [null, null], 'and not without a name or a deck');
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\ndecks check: PASS');

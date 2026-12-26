@@ -1,3 +1,4 @@
+import type { CopyDecision, CopyFound } from '../lib/deckCopies';
 import { DECK_LIST_KEY, deckKey } from '../offline/cache';
 import { cached } from '../offline/cached';
 import * as storage from '../offline/storage';
@@ -302,6 +303,15 @@ export function moveWords(fromDeck: string, wordIds: string[], { toDeck, newTitl
     method: 'POST',
     body: { from_deck: fromDeck, word_ids: wordIds, to_deck: toDeck, new_title: newTitle, lesson, copy_words: copy },
   });
+}
+
+/** Which decks of an order have the words of an own deck, and what differs. */
+export function compareWithKanjiBase(deckId: string): Promise<CopyFound> {
+  return apiRequest<CopyFound>(`/decks/${encodeURIComponent(deckId)}/kanjibase`);
+}
+
+export function replaceByKanjiBase(deckId: string, decision: CopyDecision): Promise<{ deck_ids: string[] }> {
+  return apiRequest(`/decks/${encodeURIComponent(deckId)}/kanjibase`, { method: 'POST', body: decision });
 }
 
 export type DeckUsage = {

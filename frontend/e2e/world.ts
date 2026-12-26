@@ -136,6 +136,11 @@ export class World {
     expect(results).toMatchObject([{ status: 'applied' }]);
   }
 
+  async preferences(account: Account): Promise<Record<string, { value: unknown }>> {
+    const { preferences } = await this.call<{ preferences: { key: string; value: unknown }[] }>('GET', '/preferences', account);
+    return Object.fromEntries(preferences.map((one) => [one.key, one]));
+  }
+
   async schedule(student: Account): Promise<{ states: { item: string; skill: string }[] }> {
     return this.call('GET', '/schedule', student);
   }

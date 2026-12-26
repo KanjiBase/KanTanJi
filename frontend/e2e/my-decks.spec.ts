@@ -136,3 +136,65 @@ test('in a class its order is the ground, and its decks are shared ones', async 
   await expect(page.getByText('From the class The class', { exact: true })).toBeVisible();
   await expect(page.getByTestId(`deck-${deck.id}`).getByRole('button', { name: 'Delete' })).toHaveCount(0);
 });
+
+/**
+ * The order made up of a teacher's deck, as this database has no KanjiBase
+ * course; what the server does is tested in `test_kanjibase_copies.py`.
+ */
+test('a copy of KanjiBase’s deck gives way to it, the extra words going where they are told', async ({ page, request }) => {
+  const world = new World(request);
+  const [teacher, student] = [await world.account('teacher'), await world.account('student')];
+  const room = await world.room(teacher, 'The class', [student]);
+  const order = await world.deck(teacher, 'The order', true);
+  await world.studies(teacher, room, order.id, null);
+  const mine = await world.deck(student, 'My copy', true);
+  const asLibrary = (deck: Record<string, unknown>) => (deck.id === order.id ? { ...deck, kind: 'library', is_owner: false } : deck);
+  await page.route('**/api/v1/decks', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: { ...body, decks: body.decks.map(asLibrary) } });
+  });
+  await page.route(`**/api/v1/decks/${order.id}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill(response.status() === 304 ? { response } : { response, json: asLibrary(await response.json()) });
+  });
+  const extra = (id: string, surface: string) => ({ id, surface, reading: surface, meanings: { en: `about ${surface}` }, linked: false });
+  const text = (meaning: string) => ({ title: '一', reading: 'あ', meanings: { en: meaning } });
+  await page.route(`**/api/v1/decks/${mine.id}/kanjibase`, (route) =>
+    route.fulfill({
+      json:
+        route.request().method() === 'POST'
+          ? { deck_ids: ['new'] }
+          : {
+              order: order.id, total: 10, matched: 9, fits: true, extras: [extra('w1', 'いぬ'), extra('w2', 'ねこ')],
+              units: order.keys.slice(0, 3).map((lesson, at) => ({ deck_id: order.id, lesson, words: 3 - at, of: 3, suggested: at === 0 })),
+              differences: [{ kind: 'word', mine: text('my own words'), theirs: text('first 1') }],
+            },
+    }),
+  );
+  await openAs(page, student, '#/myDecks');
+  const row = page.getByTestId(`deck-${mine.id}`);
+  await expect(row).toContainText('KanjiBase has this deck');
+  await row.getByRole('button', { name: 'Replace…' }).click();
+  await expect(page.getByText(/^The order has 9 of its 10 words/)).toBeVisible();
+  await expect(learn(page, 'Lesson 1').last()).toBeChecked();
+  await learn(page, 'Lesson 2').last().click();
+  await button(page, 'Show what differs (1)').click();
+  await expect(page.getByText('Yours: 一 · あ · my own words')).toBeVisible();
+
+  // Nothing goes before every word has a place.
+  await expect(button(page, 'Replace my deck')).toBeDisabled();
+  await page.getByTestId('extra-いぬ').getByRole('radio', { name: 'New deck' }).click();
+  await expect(page.getByText('Words still to decide about: 1.')).toBeVisible();
+  await page.getByTestId('extra-ねこ').getByRole('radio', { name: 'Delete' }).click();
+  await page.getByLabel('Name of the new deck').fill('Animals');
+  const replacing = page.waitForRequest((one) => one.method() === 'POST' && one.url().endsWith('/kanjibase'));
+  await button(page, 'Replace my deck').click();
+  expect((await replacing).postDataJSON()).toEqual({
+    move: [{ word_ids: ['w1'], to_deck: null, new_title: 'Animals' }], link: [], drop: ['w2'],
+  });
+  await expect(page.getByText("My copy is replaced by KanjiBase's deck.")).toBeVisible();
+  await expect
+    .poll(async () => ((await world.preferences(student)).activeDecks?.value as { decks: { lesson: string }[] } | undefined)?.decks.map((one) => one.lesson).sort())
+    .toEqual(order.keys.slice(0, 2).sort());
+});

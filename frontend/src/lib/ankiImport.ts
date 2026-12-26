@@ -1,8 +1,10 @@
+import type { CopyUnit } from './deckCopies';
+import type { UnitRef } from './preferences';
 import type { FoundWord } from './words';
 
 /** What the server found in an Anki export (`backend/app/models/anki.py`), and what the learner decides about it. */
 
-export type AnkiAction = 'progress' | 'deck' | 'skip';
+export type AnkiAction = 'kanjibase' | 'progress' | 'deck' | 'skip';
 
 export type AnkiCounts = Record<
   'recognised' | 'unsure' | 'own' | 'incomplete' | 'phrases' | 'blank' | 'other',
@@ -17,6 +19,9 @@ export type AnkiDeck = {
   all_reviews: number;
   counts: AnkiCounts;
   suggested: AnkiAction;
+  /** When KanjiBase has a deck of its words: which decks of the order, and how many words those lack. */
+  kanjibase: CopyUnit[];
+  extra: number;
   note_types: string[];
 };
 
@@ -59,6 +64,15 @@ export const actionFor = (deck: AnkiDeck, decided: AnkiDecisions): AnkiAction =>
 /** A deck of one's own can hold only what is a word with a reading and a meaning. */
 export const canBeDeck = ({ counts }: AnkiDeck): boolean => counts.recognised + counts.unsure + counts.own > 0;
 
+/** Of KanjiBase's deck, only what it lacks becomes one. */
+export const makesDeck = (deck: AnkiDeck, action: AnkiAction): boolean => action === 'deck' || (action === 'kanjibase' && deck.extra > 0);
+
+/** KanjiBase's decks to learn in place of those brought over. */
+export const unitsToLearn = (preview: AnkiPreview, decided: AnkiDecisions): UnitRef[] => {
+  const units = preview.decks.flatMap((deck) => (actionFor(deck, decided) === 'kanjibase' ? deck.kanjibase.filter((unit) => unit.suggested) : []));
+  return [...new Map(units.map(({ deck_id, lesson }) => [`${deck_id}#${lesson}`, { deck_id, lesson }])).values()];
+};
+
 /** `KanTanJi::Elementary 2` as the server names the deck it makes. */
 export const titleFor = (deck: AnkiDeck, decided: AnkiDecisions): string =>
   decided.titles[deck.name] ?? deck.name.replaceAll('::', ' · ').slice(-64);
@@ -83,7 +97,7 @@ export function choicesOf(preview: AnkiPreview | null, decided: AnkiDecisions, l
     decks: Object.fromEntries(
       (preview?.decks ?? []).map((deck) => {
         const action = actionFor(deck, decided);
-        if (action !== 'deck') return [deck.name, { action }];
+        if (!makesDeck(deck, action)) return [deck.name, { action }];
         return [deck.name, { action, title: titleFor(deck, decided).trim(), language: decided.languages[deck.name] ?? language }];
       }),
     ),

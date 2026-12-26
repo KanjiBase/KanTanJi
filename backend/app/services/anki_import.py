@@ -28,6 +28,7 @@ from app.models.anki import (
 from app.models.user import User
 from app.models.word import KanjiBaseWord
 from app.repositories.deck_repository import DeckRepository
+from app.repositories.deck_words_repository import DeckWordsRepository, LibraryWord
 from app.repositories.schedule_repository import Imported, ScheduleRepository
 from app.services import kanjibase_words
 from app.services.anki_match import Dictionary, KanjiBaseWords, KnownWord, Match, Roles, guess_roles, match_note, skill_of
@@ -36,12 +37,11 @@ from app.services.deck_catalog import DeckCatalog
 from app.services.deck_io import KANA_SECTION, ParsedDeck, ParsedKanji, ParsedVocab
 from app.services.furigana import parse_tango
 from app.services.kana import is_kanji, to_hiragana
+from app.services.kanjibase_copies import FITS, OrderWords
 from app.services.schedule_service import ScheduleService
 
 #: How many words the learner is asked about at once.
 MAX_ASKED = 200
-#: A deck KanjiBase has this much of needs no copy of its own.
-_NEARLY_ALL = 0.9
 _CREDIT = {1: 0.0, 2: PARTIAL_CREDIT, 3: FULL_CREDIT, 4: FULL_CREDIT}
 #: Before Anki existed: a clock that was wrong.
 _EARLIEST = datetime(2006, 1, 1, tzinfo=timezone.utc)
@@ -68,10 +68,11 @@ class Found:
 
 class AnkiImport:
     def __init__(
-        self, catalog: DeckCatalog, decks: DeckRepository, answers: ScheduleRepository, schedules: ScheduleService,
-        settings: Settings,
+        self, catalog: DeckCatalog, decks: DeckRepository, deck_words: DeckWordsRepository, answers: ScheduleRepository,
+        schedules: ScheduleService, settings: Settings,
     ) -> None:
         self._catalog = catalog
+        self._deck_words = deck_words
         self._decks = decks
         self._answers = answers
         self._schedules = schedules
@@ -81,12 +82,13 @@ class AnkiImport:
         """``AnkiPackageError`` for a file that cannot be read, ``LibrarySyncError`` without KanjiBase."""
         found = await self._find(files, choices)
         mine = await self._decks.own_words(uuid.UUID(user.id))
+        orders = OrderWords(await self._deck_words.library_words())
         decks: dict[str, list[Found]] = defaultdict(list)
         for one in found:
             decks[one.deck].append(one)
         unsure = [one for one in found if one.match.state == "unsure" and _spelling(one) not in mine]
         return AnkiPreview(
-            decks=[_deck_found(name, notes, mine) for name, notes in sorted(decks.items())],
+            decks=[_deck_found(name, notes, mine, orders) for name, notes in sorted(decks.items())],
             unsure=[_asked(one) for one in unsure[:MAX_ASKED]],
             note_types=_note_types(found),
             has_reviews=any(card.reviews for one in found for card in one.cards),
@@ -96,6 +98,7 @@ class AnkiImport:
         found = await self._find(files, choices)
         owner = uuid.UUID(user.id)
         mine = await self._decks.own_words(owner)
+        orders = OrderWords(await self._deck_words.library_words())
         by_deck: dict[str, list[Found]] = defaultdict(list)
         for one in found:
             by_deck[one.deck].append(one)
@@ -103,11 +106,14 @@ class AnkiImport:
         made: list[str] = []
         wanted: list[Found] = []
         for name, notes in by_deck.items():
-            choice = choices.decks.get(name) or AnkiDeckChoice(action=_deck_found(name, notes, mine).suggested)
+            choice = choices.decks.get(name) or AnkiDeckChoice(action=_deck_found(name, notes, mine, orders).suggested)
             if choice.action == "skip":
                 continue
             wanted.extend(notes)
-            if choice.action == "deck":
+            if choice.action in ("deck", "kanjibase"):
+                if choice.action == "kanjibase":
+                    # KanjiBase's deck has the rest.
+                    notes = [one for one in notes if one.match.state != "kanji" and not _in_order(one, orders) and _spelling_of(one) not in mine]
                 parsed = _as_deck(notes, (choice.title or "").strip() or _title(name), choice.language or choices.language)
                 if parsed.vocab_count:
                     deck = await self._catalog.import_parsed(parsed, owner_id=user.id)
@@ -204,15 +210,22 @@ def _decided(match: Match, guid: str, choices: AnkiChoices, words: KanjiBaseWord
 _COUNTED = {"known": "recognised", "kanji": "recognised", "phrase": "phrases"}
 
 
-def _deck_found(name: str, notes: list[Found], mine: dict[Spelling, str]) -> AnkiDeckFound:
+def _deck_found(name: str, notes: list[Found], mine: dict[Spelling, str], orders: OrderWords) -> AnkiDeckFound:
     counts = Counter(
         "recognised" if _item(one, mine) else _COUNTED.get(one.match.state, one.match.state) for one in notes
     )
     recognised = [one for one in notes if _item(one, mine)]
     # Of what has any text a deck could use.
     usable = counts["recognised"] + counts["unsure"] + counts["own"]
+    usable_words = {_spelling_of(one): _in_order(one, orders) for one in notes if _spelling_of(one)[0]}
+    order = orders.best(list(usable_words.values()))
+    there = [word for words in usable_words.values() for word in words if word.deck_id == order]
+    copy = bool(there) and len(there) >= FITS * len(usable_words)
     suggested: AnkiAction = (
-        "skip" if usable == 0 else "progress" if counts["recognised"] >= _NEARLY_ALL * usable else "deck"
+        "skip" if usable == 0
+        else "kanjibase" if copy
+        else "progress" if counts["recognised"] >= FITS * usable
+        else "deck"
     )
     return AnkiDeckFound(
         name=name,
@@ -221,6 +234,8 @@ def _deck_found(name: str, notes: list[Found], mine: dict[Spelling, str]) -> Ank
         all_reviews=_count_reviews(notes),
         counts=AnkiCounts(**counts),
         suggested=suggested,
+        kanjibase=orders.units(there) if copy else [],
+        extra=len(usable_words) - len(there),
         note_types=sorted({str(one.note.type.id) for one in notes}),
     )
 
@@ -269,6 +284,21 @@ def _note_types(found: list[Found]) -> list[AnkiNoteTypeFound]:
 def _spelling(one: Found) -> Spelling:
     own = one.match.own
     return (own.surface, to_hiragana(own.reading)) if own else ("", "")
+
+
+def _spelling_of(one: Found) -> Spelling:
+    """As a deck would have it: KanjiBase's text for a word it has."""
+    known = one.match.known
+    if one.match.state == "known" and known is not None:
+        return known.surface, to_hiragana(known.reading)
+    return _spelling(one) if one.match.state in ("own", "unsure") else ("", "")
+
+
+def _in_order(one: Found, orders: OrderWords) -> list[LibraryWord]:
+    known = one.match.known
+    if one.match.state == "known" and known is not None:
+        return orders.find(known.id, known.surface, known.reading)
+    return orders.find(None, *_spelling(one)) if one.match.own else []
 
 
 def _item(one: Found, mine: dict[Spelling, str]) -> str | None:

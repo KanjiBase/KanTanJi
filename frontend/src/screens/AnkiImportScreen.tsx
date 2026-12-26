@@ -12,12 +12,16 @@ import PageHeader from '../components/PageHeader';
 import Screen from '../components/Screen';
 import TextField from '../components/TextField';
 import { useSync } from '../context/SyncContext';
+import { useLearning } from '../hooks/useLearning';
 import { useMeaningLanguages } from '../hooks/useMeaningLanguages';
+import { useMyDecks } from '../hooks/useMyDecks';
 import { useI18n, type TranslationKey } from '../i18n';
 import {
   actionFor,
   canBeDeck,
   choicesOf,
+  makesDeck,
+  unitsToLearn,
   NOTHING_DECIDED,
   titleFor,
   toDecide,
@@ -36,6 +40,7 @@ import { useNavigation, useUnsavedChanges } from '../navigation/NavigationContex
 import { spacing, useTheme } from '../theme';
 
 const ACTIONS: { value: AnkiAction; labelKey: TranslationKey }[] = [
+  { value: 'kanjibase', labelKey: 'anki.kanjibase' },
   { value: 'progress', labelKey: 'anki.progress' },
   { value: 'deck', labelKey: 'anki.deck' },
   { value: 'skip', labelKey: 'anki.skip' },
@@ -66,6 +71,8 @@ export default function AnkiImportScreen() {
   const { t, meaningLanguage } = useI18n();
   const { navigate } = useNavigation();
   const { syncNow } = useSync();
+  const { setActive } = useLearning();
+  const { details } = useMyDecks();
   const [files, setFiles] = useState<ChosenFile[]>([]);
   const [preview, setPreview] = useState<AnkiPreview | null>(null);
   const [decided, setDecided] = useState<AnkiDecisions>(NOTHING_DECIDED);
@@ -119,6 +126,8 @@ export default function AnkiImportScreen() {
     setError(null);
     try {
       setDone(await importAnki(files, choicesOf(preview, decided, meaningLanguage)));
+      const units = preview ? unitsToLearn(preview, decided) : [];
+      if (units.length) setActive([...details.values()], units, true);
       // The new decks and what is known by now have to get to this device.
       void syncNow();
     } catch (err) {
@@ -325,14 +334,15 @@ function DeckCard({ deck, action, title, onAction, onTitle, language, onLanguage
         <Hint>{counts.join(' · ')}</Hint>
         <OptionRow<AnkiAction>
           size="sm"
-          choices={ACTIONS.filter(({ value }) => value === 'skip' || canBeDeck(deck)).map(({ value, labelKey }) => ({
+          choices={ACTIONS.filter(({ value }) => value === 'skip' || (canBeDeck(deck) && (value !== 'kanjibase' || deck.kanjibase.length > 0))).map(({ value, labelKey }) => ({
             value,
             label: t(labelKey),
           }))}
           selected={action}
           onSelect={onAction}
         />
-        {action === 'deck' ? (
+        {action === 'kanjibase' ? <Hint>{t(deck.extra ? 'anki.kanjibaseExtra' : 'anki.kanjibaseHint', { count: deck.extra })}</Hint> : null}
+        {makesDeck(deck, action) ? (
           <>
             <TextField label={t('import.deckName')} value={title} onChangeText={onTitle} maxLength={64} />
             <View style={styles.role}>

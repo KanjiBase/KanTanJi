@@ -19,6 +19,20 @@ class Placed(NamedTuple):
     section: models.DeckKanji
 
 
+class LibraryWord(NamedTuple):
+    """A word of an order, with the deck of it that teaches it."""
+
+    id: uuid.UUID
+    deck_id: uuid.UUID
+    #: The deck's id as devices know it.
+    public_deck_id: str
+    lesson: str | None
+    kb_entity_id: str
+    surface: str
+    reading: str
+    meanings: dict[str, str]
+
+
 class DeckWordsRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -69,6 +83,21 @@ class DeckWordsRepository:
             )
         )
         return [Placed(*row) for row in rows]
+
+    async def library_words(self) -> list[LibraryWord]:
+        """Every word of the orders that are offered, in their order."""
+        word, section, lesson = models.VocabItem, models.DeckKanji, models.DeckLesson
+        rows = await self._session.execute(
+            select(word.id, section.deck_id, models.Deck.slug, lesson.key, word.kb_entity_id, word.surface, word.reading, word.meanings)
+            .join(section, word.deck_kanji_id == section.id)
+            .join(models.Deck, models.Deck.id == section.deck_id)
+            .outerjoin(lesson, lesson.id == func.coalesce(word.lesson_id, section.lesson_id))
+            .where(
+                models.Deck.kind == DeckKind.library, models.Deck.archived_at.is_(None), word.kb_entity_id.is_not(None)
+            )
+            .order_by(section.deck_id, lesson.position, section.position, word.position)
+        )
+        return [LibraryWord(word_id, deck_id, slug or str(deck_id), *rest) for word_id, deck_id, slug, *rest in rows]
 
     async def lessons(self, deck: models.Deck) -> list[models.DeckLesson]:
         return list(
@@ -154,7 +183,7 @@ class DeckWordsRepository:
                 .on_conflict_do_nothing()
             )
 
-    async def add_source(self, source: models.Deck, word_ids: list[uuid.UUID]) -> None:
+    async def add_source(self, source_id: uuid.UUID, word_ids: list[uuid.UUID]) -> None:
         """Every deck built with one of these words now also draws on this deck."""
         links, picked = models.deck_sources, models.deck_selected_vocab
         last = (
@@ -167,7 +196,7 @@ class DeckWordsRepository:
             insert(links)
             .from_select(
                 ["deck_id", "source_deck_id", "position"],
-                select(picked.c.deck_id, literal(source.id, models.Deck.id.type), last)
+                select(picked.c.deck_id, literal(source_id, models.Deck.id.type), last)
                 .where(picked.c.vocab_item_id.in_(word_ids))
                 .distinct(),
             )

@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import json
 import logging
+import uuid
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from app.api.conditional import conditional
-from app.api.deps import CurrentUserDep, DeckCatalogDep, DeckWordsDep, OptionalUserDep, SessionDep, SettingsDep
+from app.api.deps import CurrentUserDep, DeckCatalogDep, DeckWordsDep, KanjiBaseCopiesDep, OptionalUserDep, SessionDep, SettingsDep
+from app.models.kanjibase_copy import CopyDecision, CopyFound, CopyReplaced
 from app.schemas.deck import (
     CreateCustomDeckRequest,
     CsvDeckRequest,
@@ -50,6 +52,7 @@ from app.services.deck_io import (
     parsed_to_document,
 )
 from app.services.library_match import KanjiChoiceInput
+from app.services.library_sync import LibrarySyncError
 
 logger = logging.getLogger(__name__)
 
@@ -453,6 +456,28 @@ async def get_deck(
         raise _not_found(deck_id)
     # Per user (ownership flags are in the body), and always revalidated.
     return conditional(DeckDetailResponse.from_deck(deck), request, response)
+
+
+@router.get("/{deck_id}/kanjibase", response_model=CopyFound)
+async def compare_with_kanjibase(deck_id: uuid.UUID, copies: KanjiBaseCopiesDep, user: CurrentUserDep) -> CopyFound:
+    """Which decks of an order have the words of one of your imported decks, and what differs."""
+    try:
+        return await copies.compare(user.id, deck_id)
+    except DeckCatalogError as exc:
+        raise _not_found(str(deck_id)) from exc
+
+
+@router.post("/{deck_id}/kanjibase", response_model=CopyReplaced)
+async def replace_by_kanjibase(
+    deck_id: uuid.UUID, payload: CopyDecision, copies: KanjiBaseCopiesDep, user: CurrentUserDep
+) -> CopyReplaced:
+    """Give your deck up for KanjiBase's, its other words going where you say. What you know stays."""
+    try:
+        return CopyReplaced(deck_ids=await copies.replace(user.id, deck_id, payload))
+    except DeckCatalogError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except LibrarySyncError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
 
 @router.get("/{deck_id}/usage", response_model=DeckUsageResponse)

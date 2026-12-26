@@ -54,6 +54,7 @@ from app.services.stats_service import StatsService
 from app.services.step_marks import StepMarks
 from app.services.sync_service import SyncService
 from app.services.item_names import ItemNames
+from app.services.kanjibase_copies import KanjiBaseCopies
 from app.services.word_service import WordService
 from app.services.text_analyzer import TextAnalyzer
 from app.services.unit_access import UnitAccess
@@ -274,7 +275,9 @@ def get_anki_import(
     session: SessionDep, catalog: DeckCatalogDep, decks: DeckRepositoryDep, schedules: ScheduleServiceDep,
     settings: SettingsDep,
 ) -> AnkiImport:
-    return AnkiImport(catalog, decks, ScheduleRepository(session), schedules, settings)
+    return AnkiImport(
+        catalog, decks, DeckWordsRepository(session), ScheduleRepository(session), schedules, settings
+    )
 
 
 AnkiImportDep = Annotated[AnkiImport, Depends(get_anki_import)]
@@ -322,6 +325,15 @@ def get_deck_words(session: SessionDep, catalog: DeckCatalogDep, names: ItemName
 
 
 DeckWordsDep = Annotated[DeckWords, Depends(get_deck_words)]
+
+
+def get_kanjibase_copies(
+    session: SessionDep, catalog: DeckCatalogDep, words: DeckWordsDep, names: ItemNamesDep, settings: SettingsDep
+) -> KanjiBaseCopies:
+    return KanjiBaseCopies(DeckWordsRepository(session), catalog, words, names, settings)
+
+
+KanjiBaseCopiesDep = Annotated[KanjiBaseCopies, Depends(get_kanjibase_copies)]
 
 
 def get_word_service(

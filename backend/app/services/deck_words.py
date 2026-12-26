@@ -103,6 +103,24 @@ class DeckWords:
         copy: bool = False,
     ) -> Moved:
         """Words of one deck into another, or without one into a new deck of this name."""
+        result = await self.carry(
+            user_id, source_id, word_ids, target_id=target_id, new_title=new_title, lesson_key=lesson_key, copy=copy
+        )
+        await self._rows.commit()
+        return result
+
+    async def carry(
+        self,
+        user_id: str,
+        source_id: uuid.UUID,
+        word_ids: list[uuid.UUID],
+        *,
+        target_id: uuid.UUID | None,
+        new_title: str = "",
+        lesson_key: str | None = None,
+        copy: bool = False,
+    ) -> Moved:
+        """``move`` as a part of something larger, which commits."""
         if source_id == target_id:
             raise DeckCatalogError("The words are in that deck already.")
         if target_id is None:
@@ -120,7 +138,6 @@ class DeckWords:
         result = await self._bring(await self._target(deck), words, lambda _: lesson, copy=copy)
         if not copy:
             await self._rows.delete_empty_sections(source)
-        await self._rows.commit()
         result.deck_id = target_id
         return result
 
@@ -212,7 +229,7 @@ class DeckWords:
         await self._rows.flush()
         if not copy:
             await self._names.joined([(str(old.id), str(new.id), new.kb_entity_id) for old, new in renamed if not old.kb_entity_id])
-            await self._rows.add_source(target.deck, [word.id for word, _ in words] + [kept.id for _, kept in renamed])
+            await self._rows.add_source(target.deck.id, [word.id for word, _ in words] + [kept.id for _, kept in renamed])
             await self._rows.delete_words(gone)
         await self._rows.delete_empty_sections(target.deck)
         return result

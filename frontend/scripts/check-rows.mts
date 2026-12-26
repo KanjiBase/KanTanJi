@@ -93,8 +93,9 @@ same(deckRows(deck, null, null, known).words[0].level, 4, 'known by its KanjiBas
 
 console.log('merged decks');
 const ref = (deck_id: string, lesson: string | null = null) => ({ deck_id, lesson });
-same(decksReplaced([ref('x'), ref('b', 'L1'), ref('a')], ['a', 'b'], 'a'), [ref('x'), ref('a')], 'what named either names the one they became, once');
-same(decksReplaced([ref('x')], ['a', 'b'], 'a'), [ref('x')], 'and nothing else changes');
+same(decksReplaced([ref('x'), ref('b', 'L1'), ref('a')], ['a', 'b'], [ref('a')]), [ref('x'), ref('a')], 'what named either names the one they became, once');
+same(decksReplaced([ref('x')], ['a', 'b'], [ref('a')]), [ref('x')], 'and nothing else changes');
+same(decksReplaced([ref('o', '2'), ref('a')], ['a'], [ref('o', '1'), ref('o', '2')]), [ref('o', '2'), ref('o', '1')], 'one that became several names them, each once');
 
 console.log(failures ? `\n${failures} FAILED` : '\nrows check: PASS');
 process.exitCode = failures ? 1 : 0;

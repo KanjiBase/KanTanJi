@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import uuid
 
 import pytest
 
@@ -138,6 +139,33 @@ async def test_another_deck_becomes_ones_own_with_its_progress(api, register, vo
     # The next export goes on with the words that deck has.
     [again] = [one for one in (await _send(api, auth, "/preview", file))["decks"] if one["name"] == "Genki"]
     assert (again["counts"]["recognised"], again["suggested"]) == (3, "progress")
+
+
+async def test_a_copy_of_kanjibases_deck_gives_way_to_it(api, register, course, volcano, tmp_path):
+    from sqlalchemy import update
+
+    from app.db import models
+    from app.db.session import session_scope
+
+    order = await course({"L1": [("火山", "かざん", "sopka")]})
+    async with session_scope() as session:
+        await session.execute(
+            update(models.VocabItem).where(models.VocabItem.id == uuid.UUID(order["words"]["火山"])).values(kb_entity_id=volcano)
+        )
+    auth = await register("student")
+    [pack] = (await _send(api, auth, "/preview", write(tmp_path / "pack.apkg", [_pack()])))["decks"]
+    assert (pack["suggested"], pack["extra"]) == ("kanjibase", 0)
+    assert [(unit["deck_id"], unit["lesson"], unit["words"]) for unit in pack["kanjibase"]] == [(order["slug"], "L1", 1)]
+
+    file = write(tmp_path / "genki.apkg", [_genki()])
+    [genki] = (await _send(api, auth, "/preview", file))["decks"]
+    assert (genki["suggested"], genki["kanjibase"]) == ("deck", [])
+    # Asked for all the same: only the words the order lacks become a deck.
+    done = await _send(api, auth, "", file, decks={"Genki": {"action": "kanjibase", "title": "Beside it"}})
+    assert (done["decks"], done["reviews"]) == (["Beside it"], 2)
+    [made] = [deck for deck in (await api.get("/decks", headers=auth)).json()["decks"] if deck["is_owner"]]
+    entries = (await api.get(f"/decks/{made['id']}", headers=auth)).json()["entries"]
+    assert {word["surface"] for entry in entries for word in entry["vocab"]} == {"食べる", "はい"}
 
 
 async def test_a_deck_left_out_leaves_nothing(api, register, volcano, tmp_path):

@@ -6,10 +6,12 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
+from app.models.kanjibase_copy import CopyUnit
 from app.models.word import KanjiBaseWord
 
 #: ``progress``: only what is known. ``deck``: that, and a deck of the learner's own.
-AnkiAction = Literal["progress", "deck", "skip"]
+#: ``kanjibase``: that, and a deck of only the words the order lacks: KanjiBase's deck has the others.
+AnkiAction = Literal["progress", "deck", "skip", "kanjibase"]
 _Name = Annotated[str, Field(max_length=512)]
 _Language = Annotated[str, Field(pattern=r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$")]
 
@@ -68,6 +70,10 @@ class AnkiDeckFound(BaseModel):
     all_reviews: int
     counts: AnkiCounts
     suggested: AnkiAction
+    #: When an order has nearly all of its words: the decks of the order that do.
+    kanjibase: list[CopyUnit] = []
+    #: How many of its words that order lacks.
+    extra: int = 0
     #: Its note types, by id.
     note_types: list[str]
 

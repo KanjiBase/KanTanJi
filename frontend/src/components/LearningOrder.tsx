@@ -144,5 +144,5 @@ const styles = StyleSheet.create({
   name: { fontSize: 16, fontWeight: '700' },
   progress: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, maxWidth: 420 },
   bar: { flex: 1 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
+  actions: { maxWidth: '100%', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
 });

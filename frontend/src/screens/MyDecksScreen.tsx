@@ -14,6 +14,7 @@ import MergeDecksDialog from '../components/MergeDecksDialog';
 import OptionRow from '../components/OptionRow';
 import PageBar from '../components/PageBar';
 import PageHeader from '../components/PageHeader';
+import ReplaceDeckDialog from '../components/ReplaceDeckDialog';
 import Screen from '../components/Screen';
 import Tabs from '../components/Tabs';
 import TextField from '../components/TextField';
@@ -26,6 +27,7 @@ import { useDecksMerged } from '../hooks/useDecksMerged';
 import { useMyDecks, type ListedDeck } from '../hooks/useMyDecks';
 import { useLearning } from '../hooks/useLearning';
 import { useI18n, type TranslationKey } from '../i18n';
+import { isCopy, orderNames } from '../lib/deckCopies';
 import { classLesson, classOrder, sharedDecks, sortDecks, type DeckSort } from '../lib/deckProgress';
 import {
   activeUnits,
@@ -81,6 +83,7 @@ export default function MyDecksScreen() {
   const [adding, setAdding] = useState(false);
   const [practising, setPractising] = useState<UnitRef[] | null>(null);
   const [deleting, setDeleting] = useState<ListedDeck[]>([]);
+  const [replacing, setReplacing] = useState<ListedDeck | null>(null);
   const [merging, setMerging] = useState<ListedDeck[] | null>(null);
   /** The decks picked to do something with together; null while none are being picked. */
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
@@ -91,6 +94,11 @@ export default function MyDecksScreen() {
   const orderId = room ? classOrder(room) : (learning?.order?.deck_id ?? null);
   const order = (orderId && details.get(orderId)) || null;
   const library = useMemo(() => [...details.values()], [details]);
+  /** Own decks KanjiBase has too. */
+  const copies = useMemo(() => {
+    const orders = orderNames(library);
+    return new Set(library.filter((deck) => deck.is_owner && deck.kind === 'personal' && isCopy(deck, orders)).map((deck) => deck.id));
+  }, [library]);
 
   /** Every deck there is, the parts of an order each on its own, with how much of it is known. */
   const units = useMemo(() => library.flatMap((deck) => unitsOf(deck, orderId)), [library, orderId]);
@@ -278,7 +286,7 @@ export default function MyDecksScreen() {
             <DeckRow
               key={deck.id}
               deck={deck}
-              tags={[t(deck.kind === 'custom' ? 'deckEditor.kindBuilt' : 'deckEditor.kindImported')]}
+              tags={[t(deck.kind === 'custom' ? 'deckEditor.kindBuilt' : 'deckEditor.kindImported'), ...(copies.has(deck.id) ? [t('kbCopy.mark')] : [])]}
               behind={behindOf(deck)}
               onOpen={() => open(deck)}
               picked={picked?.has(deck.id)}
@@ -288,6 +296,9 @@ export default function MyDecksScreen() {
                 <>
                   {practise(deck)}
                   {learnIt(deck)}
+                  {copies.has(deck.id) ? (
+                    <Button size="sm" variant="ghost" label={t('kbCopy.open')} disabled={!isOnline} onPress={() => setReplacing(deck)} />
+                  ) : null}
                   {deck.kind === 'custom' ? (
                     <Button size="sm" variant="ghost" label={t('common.edit')} disabled={!isOnline} onPress={() => navigate('builder', { editDeckId: deck.id })} />
                   ) : null}
@@ -366,12 +377,28 @@ export default function MyDecksScreen() {
           void reload();
         }}
       />
+      {replacing ? (
+        <ReplaceDeckDialog
+          deck={replacing}
+          decks={library}
+          others={mine.filter((deck) => deck.kind === 'personal' && deck.id !== replacing.id)}
+          choosesDecks={room === null}
+          onClose={() => setReplacing(null)}
+          onReplaced={(into, learn) => {
+            mergedInto(library, { gone: [replacing.id], into, learn });
+            setNotice(t('kbCopy.done', { title: replacing.title }));
+            setReplacing(null);
+            void reload();
+            if (autoAllowed) void syncNow();
+          }}
+        />
+      ) : null}
       {merging ? (
         <MergeDecksDialog
           decks={merging}
           onClose={() => setMerging(null)}
           onMerged={(into, title) => {
-            mergedInto(into, merging.map((deck) => deck.id));
+            mergedInto(library, { gone: merging.map((deck) => deck.id), into: [{ deck_id: into, lesson: null }] });
             setMerging(null);
             setPicked(null);
             setNotice(t('merge.done', { title }));

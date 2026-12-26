@@ -30,10 +30,12 @@ export type PracticeSetup = {
 /** What custom practice last had chosen, and what the class covered then. */
 export type PracticeChoice = { setup?: PracticeSetup | null; class_covers?: string[] | null };
 
-/** Decks, with any of `gone` (or a part of one) named as the whole of the deck that took them in, once. */
-export function decksReplaced(refs: UnitRef[], gone: readonly string[], into: string): UnitRef[] {
+/** Decks, with any of `gone` (or a part of one) named as what it became, once. */
+export function decksReplaced(refs: UnitRef[], gone: readonly string[], into: readonly UnitRef[]): UnitRef[] {
   const others = refs.filter((ref) => !gone.includes(ref.deck_id));
-  return others.length === refs.length ? refs : [...others, { deck_id: into, lesson: null }];
+  if (others.length === refs.length) return refs;
+  const has = (ref: UnitRef) => others.some((one) => one.deck_id === ref.deck_id && one.lesson === ref.lesson);
+  return [...others, ...into.filter((ref) => !has(ref))];
 }
 
 /** A practice saved under a name. */

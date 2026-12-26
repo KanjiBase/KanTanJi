@@ -14,9 +14,9 @@ const person = {
 };
 const preview = {
   decks: [
-    { name: 'KanTanJi::Elementary 2', notes: 3, reviews: 40, all_reviews: 40, counts: { ...counts, recognised: 3 }, suggested: 'progress', note_types: ['1'] },
-    { name: 'Genki', notes: 4, reviews: 5, all_reviews: 9, counts: { ...counts, recognised: 1, unsure: 1, own: 1, blank: 1 }, suggested: 'deck', note_types: ['2'] },
-    { name: 'Geography', notes: 1, reviews: 0, all_reviews: 7, counts: { ...counts, other: 1 }, suggested: 'skip', note_types: ['3'] },
+    { name: 'KanTanJi::Elementary 2', notes: 3, reviews: 40, all_reviews: 40, counts: { ...counts, recognised: 3 }, suggested: 'kanjibase', kanjibase: [{ deck_id: 'kb-order', lesson: 'L2', words: 3, of: 4, suggested: true }], extra: 0, note_types: ['1'] },
+    { name: 'Genki', notes: 4, reviews: 5, all_reviews: 9, counts: { ...counts, recognised: 1, unsure: 1, own: 1, blank: 1 }, suggested: 'deck', kanjibase: [], extra: 3, note_types: ['2'] },
+    { name: 'Geography', notes: 1, reviews: 0, all_reviews: 7, counts: { ...counts, other: 1 }, suggested: 'skip', kanjibase: [], extra: 0, note_types: ['3'] },
   ],
   unsure: [{ note: 'g1', deck: 'Genki', surface: '人', reading: 'じん', meaning: '~ people', candidates: [person] }],
   note_types: [
@@ -35,7 +35,8 @@ async function chooseFile(page: Page, name: string): Promise<void> {
 }
 
 test('decks and progress are taken over from an Anki export, deck by deck', async ({ page, request }) => {
-  const student = await new World(request).account('student');
+  const world = new World(request);
+  const student = await world.account('student');
   await page.route('**/decks/import/anki/preview', (route) => route.fulfill({ json: preview }));
   await page.route('**/decks/import/anki', (route) => route.fulfill({ json: { decks: ['Genki I'], reviews: 45, items: 5 } }));
   await openAs(page, student, '#/myDecks');
@@ -44,7 +45,8 @@ test('decks and progress are taken over from an Anki export, deck by deck', asyn
 
   await chooseFile(page, 'collection.colpkg');
   const [pack, genki, other] = preview.decks.map((deck) => page.getByTestId(`anki-${deck.name}`));
-  await expect(pack.getByRole('radio', { name: 'Progress only' })).toBeChecked();
+  await expect(pack.getByRole('radio', { name: "Use KanjiBase's deck" })).toBeChecked();
+  await expect(genki.getByRole('radio', { name: "Use KanjiBase's deck" })).toHaveCount(0);
   await expect(genki).toContainText('recognised: 1 · to decide: 1 · only yours: 1 · blank: 1');
   await expect(genki.getByRole('radio', { name: 'Progress and a deck' })).toBeChecked();
   // Nothing of it could be practised, so there is nothing to take.
@@ -57,7 +59,7 @@ test('decks and progress are taken over from an Anki export, deck by deck', asyn
   await page.getByRole('button', { name: 'Take over', exact: true }).click();
   expect(sent((await importing).postData())).toEqual({
     decks: {
-      'KanTanJi::Elementary 2': { action: 'progress' },
+      'KanTanJi::Elementary 2': { action: 'kanjibase' },
       Genki: { action: 'deck', title: 'Genki I', language: 'cs' },
       Geography: { action: 'skip' },
     },
@@ -67,6 +69,10 @@ test('decks and progress are taken over from an Anki export, deck by deck', asyn
   });
   await expect(page.getByText('New reviews: 45, about 5 words and kanji.')).toBeVisible();
   await expect(page.getByText('New decks: Genki I.')).toBeVisible();
+  // KanjiBase's deck is what is learned from here on, on every device.
+  await expect
+    .poll(async () => (await world.preferences(student)).activeDecks?.value)
+    .toEqual({ decks: [{ deck_id: 'kb-order', lesson: 'L2' }] });
 });
 
 test('a wrong field can be corrected, and a file that is no export is refused', async ({ page, request }) => {
