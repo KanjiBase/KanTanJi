@@ -83,9 +83,16 @@ class WordProposalRepository:
         )
 
     # -- the word's name in what learners did ----------------------------------
-    async def rename_answers(self, old: str, new: str, entity_id: str) -> dict[uuid.UUID, set[str]]:
+    async def used_names(self, items: list[str]) -> set[str]:
+        """Those anybody answered or starred."""
+        used: set[str] = set()
+        for row in (models.AnswerEvent, models.ImportedReview, models.FavouriteItem):
+            used.update(await self._session.scalars(select(row.item).where(row.item.in_(items)).distinct()))
+        return used
+
+    async def rename_answers(self, old: str, new: str, entity_id: str | None) -> dict[uuid.UUID, set[str]]:
         """Everybody's answers about ``old``, also those brought from Anki,
-        become answers about ``new``, that KanjiBase word.
+        become answers about ``new``, KanjiBase's word if it is one.
         Returns the skills they answered in, per learner."""
         event = models.AnswerEvent
         rows = await self._session.execute(

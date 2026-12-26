@@ -6,7 +6,7 @@ import logging
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from app.api.conditional import conditional
-from app.api.deps import CurrentUserDep, DeckCatalogDep, OptionalUserDep, SessionDep, SettingsDep
+from app.api.deps import CurrentUserDep, DeckCatalogDep, DeckWordsDep, OptionalUserDep, SessionDep, SettingsDep
 from app.schemas.deck import (
     CreateCustomDeckRequest,
     CsvDeckRequest,
@@ -30,6 +30,10 @@ from app.schemas.deck import (
     LibraryKanjiPublic,
     LibraryLookupRequest,
     LibraryLookupResponse,
+    MergeDecksRequest,
+    MergeDecksResponse,
+    MoveWordsRequest,
+    MoveWordsResponse,
     SaveDeckContentRequest,
     SaveDeckContentResponse,
     SourcePick,
@@ -302,6 +306,30 @@ async def save_deck_content(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     await session.commit()
     return SaveDeckContentResponse(deck=DeckSummary.from_meta(deck.meta), **counts)
+
+
+@router.post("/merge", response_model=MergeDecksResponse)
+async def merge_decks(payload: MergeDecksRequest, words: DeckWordsDep, user: CurrentUserDep) -> MergeDecksResponse:
+    """Put your own imported decks together. Words both have are kept once, with
+    what is known about either; the decks merged into the first one are gone."""
+    try:
+        deck_id = await words.merge(user.id, payload.deck_ids, payload.title, payload.parts)
+    except DeckCatalogError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return MergeDecksResponse(deck_id=deck_id)
+
+
+@router.post("/words/move", response_model=MoveWordsResponse)
+async def move_words(payload: MoveWordsRequest, words: DeckWordsDep, user: CurrentUserDep) -> MoveWordsResponse:
+    """Move or copy words between your own imported decks. Moved ones keep their ids."""
+    try:
+        result = await words.move(
+            user.id, payload.from_deck, payload.word_ids, target_id=payload.to_deck, new_title=payload.new_title,
+            lesson_key=payload.lesson, copy=payload.copy_words,
+        )
+    except DeckCatalogError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return MoveWordsResponse(deck_id=result.deck_id, moved=result.moved, joined=result.joined)
 
 
 @router.post("/import/csv", response_model=CsvDeckResponse)

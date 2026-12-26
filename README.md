@@ -1450,6 +1450,8 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | PATCH | `/decks/custom/{id}` | ✔ | Rename, or replace the sources and selections, or its `lessons` (matched by key, so a lesson keeps its key) |
 | GET | `/decks/{id}/editor` | ✔ | One of your imported decks, as the deck editor edits it (word ids, what follows KanjiBase, KanjiBase matches) |
 | PUT | `/decks/{id}/content` | ✔ | Save the deck editor's document and `lessons` over the deck, in place: words and lessons keep their ids |
+| POST | `/decks/merge` | ✔ | Your own imported decks into the first of `deck_ids`; their lessons stay, each deck becomes one, or none (`parts`). A word several have is kept once, with what is known about each |
+| POST | `/decks/words/move` | ✔ | Move or copy words of one of your imported decks to another or a new one. Moved words keep their ids |
 | GET | `/decks/{id}/usage` | ✔ | What uses one of your decks (classes, decks built from it, homework, answers): asked before deleting it |
 | DELETE | `/decks/{id}` | ✔ | Delete a deck you own |
 | GET | `/quiz/modes` | | Exercise types and their answer format |

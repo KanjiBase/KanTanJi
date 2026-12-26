@@ -220,6 +220,14 @@ class DeckCatalog:
             rows.append(row)
         return rows
 
+    async def create_personal(self, user_id: str, title: str) -> uuid.UUID:
+        owner = await self._check_quota(user_id)
+        return (await self._decks.create_personal(uuid.uuid4(), _clean_title(title), owner)).id
+
+    async def rename(self, deck_id: str, user_id: str, title: str) -> None:
+        row = await self._editable_row(deck_id, user_id)
+        row.title = _clean_title(title)
+
     async def deck_usage(self, deck_id: str, owner_id: str) -> DeckUsage:
         """What deleting one of the caller's decks would affect."""
         row = await self._owned_row(deck_id, owner_id)

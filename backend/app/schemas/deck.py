@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -355,6 +356,37 @@ class SaveDeckContentResponse(BaseModel):
     removed: int
     #: Kanji whose readings, meaning or lesson changed.
     kanji: int = 0
+
+
+class MergeDecksRequest(BaseModel):
+    """Your own imported decks, into the first of them."""
+
+    deck_ids: list[uuid.UUID] = Field(min_length=2, max_length=50)
+    title: str = Field(min_length=1, max_length=128)
+    #: Their lessons stay, each deck becomes one, or there are none.
+    parts: Literal["keep", "decks", "none"] = "keep"
+
+
+class MergeDecksResponse(BaseModel):
+    deck_id: uuid.UUID
+
+
+class MoveWordsRequest(BaseModel):
+    from_deck: uuid.UUID
+    word_ids: list[uuid.UUID] = Field(min_length=1, max_length=10_000)
+    #: Another own imported deck; without one, a new deck called ``new_title``.
+    to_deck: uuid.UUID | None = None
+    new_title: str = Field(default="", max_length=128)
+    #: A lesson of that deck, by key, for what is new to it.
+    lesson: str | None = Field(default=None, max_length=64)
+    copy_words: bool = False
+
+
+class MoveWordsResponse(BaseModel):
+    deck_id: uuid.UUID
+    moved: int
+    #: Words that deck had already: kept once.
+    joined: int
 
 
 class ImportDeckResponse(BaseModel):

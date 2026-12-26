@@ -22,6 +22,7 @@ from app.repositories.class_file_repository import ClassFileRepository
 from app.repositories.classroom_repository import ClassroomRepository
 from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.deck_repository import DeckRepository
+from app.repositories.deck_words_repository import DeckWordsRepository
 from app.repositories.garden_repository import GardenRepository
 from app.repositories.favourite_repository import FavouriteRepository
 from app.repositories.preference_repository import PreferenceRepository
@@ -38,6 +39,7 @@ from app.services.classroom_service import ClassroomService
 from app.services.copy_class_service import CopyClassService
 from app.services.curriculum_service import CurriculumService
 from app.services.deck_catalog import DeckCatalog
+from app.services.deck_words import DeckWords
 from app.services.card_service import CardService
 from app.services.practice_cards import PracticeCards
 from app.services.chest_service import ChestService
@@ -308,11 +310,24 @@ def get_favourite_service(session: SessionDep) -> FavouriteService:
 FavouriteServiceDep = Annotated[FavouriteService, Depends(get_favourite_service)]
 
 
+def get_item_names(session: SessionDep, schedules: ScheduleServiceDep) -> ItemNames:
+    return ItemNames(WordProposalRepository(session), schedules, FavouriteRepository(session))
+
+
+ItemNamesDep = Annotated[ItemNames, Depends(get_item_names)]
+
+
+def get_deck_words(session: SessionDep, catalog: DeckCatalogDep, names: ItemNamesDep) -> DeckWords:
+    return DeckWords(DeckWordsRepository(session), catalog, names)
+
+
+DeckWordsDep = Annotated[DeckWords, Depends(get_deck_words)]
+
+
 def get_word_service(
-    session: SessionDep, catalog: DeckCatalogDep, schedules: ScheduleServiceDep, settings: SettingsDep
+    session: SessionDep, catalog: DeckCatalogDep, names: ItemNamesDep, settings: SettingsDep
 ) -> WordService:
-    words = WordProposalRepository(session)
-    return WordService(catalog, words, ItemNames(words, schedules, FavouriteRepository(session)), settings)
+    return WordService(catalog, WordProposalRepository(session), names, settings)
 
 
 WordServiceDep = Annotated[WordService, Depends(get_word_service)]
