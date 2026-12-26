@@ -53,8 +53,16 @@ export type BundlesChoice = Partial<Record<BundleName, BundleChoice | null>>;
 /** Adding words: the deck used last, and whose text was taken where KanjiBase had the word. */
 export type WordsChoice = { deck_id?: string | null; kb_choice?: 'replace' | 'keep' | null };
 
-/** The learning order followed outside a class, and the lesson started from (without one: after what is known). */
-export type OrderChoice = { deck_id: string | null; lesson?: string | null };
+/**
+ * The learning order followed outside a class, chosen once (`null`: none, on
+ * purpose), and the kanji the learner starts from: those before it are known.
+ */
+export type OrderChoice = { deck_id: string | null; start?: string | null };
+
+/** A deck to learn: a part of an order, by its lesson, or a deck in one piece. */
+export type UnitRef = { deck_id: string; lesson: string | null };
+/** The decks new words come from. */
+export type ActiveDecksChoice = { decks: UnitRef[] };
 
 /** The learner's own decks they list under a class, for themselves alone. */
 export type ClassDecksChoice = { deck_ids: string[] };
@@ -62,7 +70,7 @@ export type ClassDecksChoice = { deck_ids: string[] };
 /** For one class, or for all of the learner's study. */
 export type Scope = 'all' | (string & {});
 
-export type PreferenceKey = 'focus' | 'today' | 'bundles' | 'words' | 'order' | `practice:${Scope}` | `progress:${Scope}` | `classDecks:${string}`;
+export type PreferenceKey = 'focus' | 'today' | 'bundles' | 'words' | 'order' | 'activeDecks' | `practice:${Scope}` | `progress:${Scope}` | `classDecks:${string}`;
 
 export type PreferenceValue<K extends PreferenceKey> = K extends 'focus'
   ? FocusChoice
@@ -74,6 +82,8 @@ export type PreferenceValue<K extends PreferenceKey> = K extends 'focus'
         ? WordsChoice
         : K extends 'order'
         ? OrderChoice
+        : K extends 'activeDecks'
+        ? ActiveDecksChoice
         : K extends `classDecks:${string}`
           ? ClassDecksChoice
           : K extends `practice:${string}`

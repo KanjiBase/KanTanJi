@@ -6,6 +6,7 @@ import ClassBar from '../components/classes/ClassBar';
 import CustomPracticeDialog from '../components/CustomPracticeDialog';
 import FavouritesDialog from '../components/FavouritesDialog';
 import HomeworkNext from '../components/HomeworkNext';
+import LearningPrompt from '../components/LearningPrompt';
 import PageHeader from '../components/PageHeader';
 import PracticeTile from '../components/PracticeTile';
 import Screen from '../components/Screen';
@@ -28,6 +29,9 @@ export default function PractiseScreen() {
     <Screen>
       <PageHeader title={t('practice.title')} subtitle={t('practice.subtitle')} />
       <ClassBar />
+      {practice.library ? (
+        <LearningPrompt learning={practice.learning} decks={practice.library.decks} schedule={practice.library.schedule} />
+      ) : null}
       <TodayCard practice={practice} memory />
       {today?.hasDecks ? (
         <View style={styles.tiles}>

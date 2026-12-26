@@ -1,17 +1,19 @@
 /**
- * Checks how far along a deck is said to be, and where the learner stands in
- * the order they follow.
+ * Checks how far along a deck is said to be, which decks are being learned, and
+ * that new words come from those alone.
  *
  *   npm run check:decks        # no server needed
  */
 
 import { refOf } from '../src/exercises/items.ts';
 import { choicesOf, NOTHING_DECIDED, toDecide, typesInUse, type AnkiPreview } from '../src/lib/ankiImport.ts';
+import { classLesson, classOrder, deckProgress, sharedDecks, sortDecks } from '../src/lib/deckProgress.ts';
 import {
-  classLesson, classOrder, currentLesson, deckProgress, following, kanjiBehind, sharedDecks, sortDecks,
-} from '../src/lib/deckProgress.ts';
+  activeUnits, beforeStart, nextUnit, placeInOrder, suggestedStart, unitProgress, unitsOf, withActive, type Learning,
+} from '../src/lib/deckUnits.ts';
+import { byName } from '../src/lib/naturalOrder.ts';
 import type { Schedule } from '../src/lib/schedule.ts';
-import { newSet, sourcesOf } from '../src/lib/today.ts';
+import { drawSet, newSet, sourcesOf, todaySet } from '../src/lib/today.ts';
 import type { Classroom, DeckDetail, DeckMeta } from '../src/types/index.ts';
 
 let failures = 0;
@@ -66,36 +68,79 @@ console.log('how much is known');
   same(deckProgress(deckOf('none'), knowing('一'), 'en').known, 0, 'an empty deck is not known');
 }
 
-console.log('where the learner is');
+const part = (lesson: number, deck_id = 'order') => ({ deck_id, lesson: `L${lesson}` });
+const whole = (deck_id: string) => ({ deck_id, lesson: null });
+const library: DeckDetail = { ...order, kind: 'library' };
+const own = deckOf('own', '山川');
+const decks = [own, library];
+const learning = (start: string | null, active: Learning['active'] = null): Learning => ({ order: { deck_id: 'order', start }, active });
+const keys = (units: { key: string }[]) => units.map((unit) => unit.key).join(' ');
+
+console.log('an order is a group of decks');
 {
-  const at = (known: number[], from?: string) =>
-    currentLesson(known.map((share, index) => ({ key: `L${index + 1}`, known: share })), from);
-  same(at([0, 0, 0]), 'L1', 'at the beginning');
-  same(at([1, 0.8, 0.5]), 'L3', 'after what is known, a few stubborn words aside');
-  same(at([0, 0, 1, 0]), 'L4', 'after the last known lesson: what comes before it was learned elsewhere');
-  same(at([0, 1, 0, 0], 'L1'), 'L1', 'unless told where to start');
-  same(at([1, 1, 0, 0], 'L1'), 'L3', 'and on from there');
-  same(at([0, 1, 0], 'gone'), 'L3', 'a lesson that is gone says nothing');
-  same(at([1, 1]), null, 'past the last one');
-  same([[...kanjiBehind(order, 'L3')].join(''), kanjiBehind(order, null).size], ['一二三四', 8], 'the kanji before it are behind');
+  same(keys(unitsOf(library)), 'order#L1 order#L2 order#L3 order#L4', 'each part of a KanjiBase order is a deck');
+  same([keys(unitsOf(own)), keys(unitsOf(order)), keys(unitsOf(order, 'order'))], ['own', 'order', 'order#L1 order#L2 order#L3 order#L4'],
+    'a deck of one\'s own is one, unless it is the order');
+  same([[...beforeStart(library, '四')].join(''), beforeStart(library, null).size, beforeStart(library, '山').size], ['一二三', 0, 0], 'the kanji before the start');
+  same(placeInOrder(deckOf('x', '五一', '六'), library), 4, 'a deck belongs where the middle of its kanji is');
+  same(placeInOrder(own, library), null, 'or nowhere, sharing none');
+  same(['E 2 (161-240)', 'E 10', 'E 2 (81-160)', 'e 1'].sort(byName), ['e 1', 'E 2 (81-160)', 'E 2 (161-240)', 'E 10'], 'numbers in names are numbers');
 }
 
-console.log('new cards follow the order');
+console.log('which decks are being learned');
 {
-  const decks = [deckOf('other', '山川'), order];
-  const schedule = knowing('一二');
-  const news = (choice: { deck_id: string | null; lesson?: string } | null) =>
-    newSet({
-      sources: sourcesOf(null, decks, { deck_id: 'other' }, null, following(decks, schedule, choice, 'en')),
-      schedule, language: 'en', size: 5, now: NOW, utcOffsetMinutes: 0,
-    })
-      .map((card) => refOf(card.item))
-      .slice(0, 2);
-  same(news({ deck_id: 'order' }), ['kanji:三', 'word:三'], 'from the lesson the learner is at, not the deck practised last');
-  same(news({ deck_id: 'order', lesson: 'L4' }), ['kanji:七', 'word:七'], 'or the one they start from');
-  same(news(null), ['kanji:山', 'word:山'], 'without an order, the deck practised last');
-  same(news({ deck_id: null }), ['kanji:山', 'word:山'], 'also when none is followed on purpose');
-  same(news({ deck_id: 'gone' }), ['kanji:山', 'word:山'], 'or the one followed is gone');
+  same(keys(activeUnits(decks, learning('四'))), 'order#L2', 'the one with the starting kanji, until the learner says');
+  same(keys(activeUnits(decks, learning(null))), 'order#L1', 'the first, from the beginning');
+  same(keys(activeUnits(decks, learning('四', { decks: [whole('own'), part(3), part(1), whole('gone')] }))), 'order#L1 order#L3 own',
+    'those chosen: the order\'s in its sequence, then the others');
+  same(withActive(decks, learning('四'), [part(3)], true), { decks: [part(2), part(3)] }, 'adding one keeps the first');
+  same(withActive(decks, learning('四', { decks: [part(2), whole('gone')] }), [part(2)], false), { decks: [whole('gone')] }, 'one not on this device is left alone');
+  const progress = unitProgress(unitsOf(library), learning('四'), knowing('五'), 'en');
+  same([...progress.values()], [1, 0.5, 0.5, 0], 'what is before the start is known');
+}
+
+console.log('going on to the next deck');
+{
+  const next = (start: string | null, active: Learning['active'], known: string) =>
+    nextUnit(decks, learning(start, active), knowing(known), 'en')?.key ?? null;
+  same(next('三', null, ''), null, 'not while there is something to learn');
+  same(next('三', null, '三四'), 'order#L3', 'once it is learned, the one after it');
+  same(next('三', null, '三四五六'), 'order#L4', 'past those that are known already');
+  same(next('三', { decks: [part(2), whole('own')] }, '三四'), null, 'with every deck being learned, not only the order\'s');
+  same(next('七', null, '七八'), null, 'nothing after the last; what is before the start is not offered');
+  same(suggestedStart(library, knowing('三四'), 'en'), '五', 'somebody with a history starts after what they know');
+  same(suggestedStart(library, knowing(''), 'en'), '一', 'or at the beginning');
+}
+
+console.log('new words come from the decks being learned');
+{
+  const dealt = (decision: Learning, known = '') => {
+    const schedule = knowing(known);
+    return { sources: sourcesOf(null, decks, null, decision), schedule, language: 'en', size: 20, now: NOW, utcOffsetMinutes: 0 };
+  };
+  const news = (decision: Learning, known = '') => newSet(dealt(decision, known)).map((card) => refOf(card.item)).join(' ');
+  const all = (decision: Learning, known = '') => todaySet({ ...dealt(decision, known), size: 100 }).map((card) => refOf(card.item));
+  same(news(learning('四')), 'kanji:四 word:四', 'from the starting kanji to the end of its deck, and no further');
+  same(news(learning('四', { decks: [whole('own'), part(2)] })), 'kanji:四 word:四 kanji:山 word:山 kanji:川', 'the order first, then one\'s own');
+  same(news({ order: null, active: null }), '', 'nothing before the learner was asked');
+  same(news({ order: { deck_id: null }, active: { decks: [whole('own')] } }), 'kanji:山 word:山 kanji:川 word:川', 'without an order, from the decks chosen');
+  same(all(learning('四'), '一七山').filter((ref) => /[一七山]/.test(ref)).length, 6, 'what is known comes back from any deck');
+  same(all(learning('四')).some((ref) => /[一二三]/.test(ref)), false, 'what is before the start is never new');
+  same(drawSet(dealt(learning('四'))).map((card) => card.item.id).join(''), '四', 'nor to be drawn');
+}
+
+console.log('a learner who comes from Anki in the middle of the order');
+{
+  // 9 decks; the 3rd and the 4th are known, and learning starts with the first kanji of the 5th.
+  const parts = ['一二', '数多', '星室', '丁世', '整旅', '葉薬', '不争', '念愛', '芽英'];
+  const kanjibase = { ...deckOf('kb', ...parts), kind: 'library' } as DeckDetail;
+  const copy = deckOf('Elementary 2 (161-240)', '星室');
+  const schedule = knowing('星室丁世');
+  same(suggestedStart(kanjibase, schedule, 'en'), '整', 'the start offered is after what Anki knew');
+  const decision: Learning = { order: { deck_id: 'kb', start: '整' }, active: null };
+  const sources = sourcesOf(null, [copy, kanjibase], null, decision);
+  const cards = newSet({ sources, schedule, language: 'en', size: 10, now: NOW, utcOffsetMinutes: 0 });
+  same(cards.map((card) => refOf(card.item)), ['kanji:整', 'word:整', 'kanji:旅', 'word:旅'], 'and new words are from there, never 一');
 }
 
 console.log('a class goes by its own order');
@@ -122,6 +167,8 @@ console.log('lists');
   const rows = [row('b', 0.1, 5), row('a', 0.9, null), { title: 'c', progress: null }];
   const sorted = (sort: 'practised' | 'progress' | 'name') => sortDecks(rows, sort).map((one) => one.title).join('');
   same([sorted('practised'), sorted('progress'), sorted('name')], ['bac', 'abc', 'abc'], 'sorted by practice, progress or name');
+  const placed = [{ ...row('x', 0, null), place: null }, { ...row('b 10', 0, null), place: 5 }, { ...row('b 9', 0, null), place: 5 }, { ...row('z', 0, null), place: 0 }];
+  same(sortDecks(placed, 'order').map((one) => one.title), ['z', 'b 9', 'b 10', 'x'], 'or by their place in the order, those without one last');
 }
 
 console.log('what is taken from Anki');

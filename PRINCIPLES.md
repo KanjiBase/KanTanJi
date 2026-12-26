@@ -37,9 +37,10 @@ order, we cannot tell a word the learner can read from one they can't.
   defined, or the vocabulary will be sorted wrong. (KanTanJi solves this with
   placeholder `setto-` sets.)
 
-**Today:** `partial` — KanTanJi orders data by sets. Every learner can follow an order on the Decks
-page: it shows how much of each lesson is known and where they are, and new cards come from there. In a
-class it is the class's order, at its current unit. The reader and the word filters do not use it yet.
+**Today:** `partial` — KanTanJi orders data by sets. A learner chooses an order once, with the kanji they
+start from: those before it count as known. New words come only from the decks of it they are learning, and
+the next one is offered when those are known. In a class it is the class's order, at its current unit. The
+reader and the word filters do not use it yet.
 
 ## 2. Show only what the learner can read `core`
 
@@ -177,7 +178,5 @@ learner needs an easy way back, not a bill.
 
 <!-- Things that might become principles. Add a line, discuss, then promote or delete. -->
 
-- Placement: how does a learner who starts mid-way (e.g. already knows 200 kanji) declare it?
-  Pick a starting set, a quick test, or mark kanji as known manually?
 - Can a learner follow more than one order at once (e.g. class order + personal order)?
 - Should example sentences follow principle 2 strictly (only known kanji) or always use furigana?

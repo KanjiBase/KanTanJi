@@ -1,173 +1,122 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
-import { canFollow, type LessonProgress } from '../lib/deckProgress';
-import { lessonNameOf, titleOf } from '../lib/languages';
+import { isLearned, kanjiIn, unitTitle, type Unit } from '../lib/deckUnits';
+import { titleOf } from '../lib/languages';
 import { wrappingText } from '../lib/layout';
 import { radius, spacing, useTheme } from '../theme';
-import type { Classroom, DeckDetail, DeckMeta } from '../types';
+import type { Classroom, DeckDetail } from '../types';
 import Button from './Button';
 import Card from './Card';
 import ProgressBar from './ProgressBar';
-import SearchSelect from './SearchSelect';
+import { Tag } from './TaskCard';
+import Toggle from './Toggle';
 
-/** How many lessons show until all are asked for: the one before the current, and what follows it. Fewer where they are under one another. */
+/** How many decks show until all are asked for: the one before those being learned, and what follows. */
 const SHOWN = { wide: 6, narrow: 3 };
 
 type Props = {
-  decks: DeckMeta[];
-  /** The order followed: the class's in a class, else the learner's own choice. */
-  order: DeckDetail | null;
-  lessons: LessonProgress[];
-  current: string | null;
-  /** The class whose order it is; then it is not the learner's to change. */
+  order: DeckDetail;
+  units: Unit[];
+  /** The share of each deck that is known, by its key. */
+  known: ReadonlyMap<string, number>;
+  active: ReadonlySet<string>;
+  /** The kanji the learner starts from. */
+  start: string | null;
+  /** What it is here, above its name, and what that means. */
+  kicker: string;
+  hint: string;
+  note?: string;
+  /** The class whose order it is; then which decks are learned is not the learner's to say. */
   room: Classroom | null;
-  onFollow: (deckId: string | null) => void;
-  onStartFrom: (lesson: string) => void;
+  onActive: (unit: Unit, on: boolean) => void;
+  onPractise: (unit: Unit) => void;
 };
 
-/** The ground everything else stands on: the order the learner goes through, lesson by lesson, and where they are. */
-export default function LearningOrder({ decks, order, lessons, current, room, onFollow, onStartFrom }: Props) {
+/** A group of decks, such as the order everything else stands on: how much of each is known, and which are being learned. */
+export default function LearningOrder({ order, units, known, active, start, room, kicker, hint, note, onActive, onPractise }: Props) {
   const { palette } = useTheme();
   const { t, meaningLanguage } = useI18n();
   const { isWide } = useResponsive();
-  const few = isWide ? SHOWN.wide : SHOWN.narrow;
-  const [changing, setChanging] = useState(false);
   const [all, setAll] = useState(false);
-  const [picked, setPicked] = useState<string | null>(null);
+  const few = isWide ? SHOWN.wide : SHOWN.narrow;
 
-  const choose = (
-    <SearchSelect
-      label={t('myDecks.chooseOrder')}
-      multiple={false}
-      options={decks.filter(canFollow).map((deck) => ({
-        value: deck.id,
-        label: titleOf(deck, meaningLanguage),
-        hint: t('decks.lessonCount', { count: deck.lesson_count ?? 0 }),
-      }))}
-      selected={order && !room ? [order.id] : []}
-      onChange={([id]) => {
-        if (!id) return;
-        onFollow(id);
-        setChanging(false);
-        setPicked(null);
-      }}
-      placeholder={t('ownDecks.choose')}
-      searchPlaceholder={t('practice.searchDecks')}
-      noMatches={t('deckEditor.noMatch')}
-    />
-  );
-
-  if (!order) {
-    return (
-      <Card>
-        <View style={styles.block} testID="learning-order">
-          <Text style={[styles.kicker, { color: palette.textMuted }]}>{t('myDecks.order')}</Text>
-          <Text style={[styles.hint, { color: palette.textMuted }]}>{t(room ? 'myDecks.classNoOrder' : 'myDecks.noOrder')}</Text>
-          {room ? null : choose}
-        </View>
-      </Card>
-    );
-  }
-
-  const known = new Map(lessons.map((lesson) => [lesson.key, lesson.known]));
-  const every = order.lessons ?? [];
-  const at = current === null ? every.length : every.findIndex((lesson) => lesson.key === current);
-  const from = Math.max(0, Math.min(at - 1, every.length - few));
-  const shown = all ? every : every.slice(from, from + few);
-  const chosen = every.find((lesson) => lesson.key === picked);
+  const first = Math.max(0, units.findIndex((unit) => active.has(unit.key)));
+  const from = Math.max(0, Math.min(first - 1, units.length - few));
+  const shown = all ? units : units.slice(from, from + few);
+  const text = [styles.hint, { color: palette.textMuted }];
 
   return (
     <Card>
-      <View style={styles.block} testID="learning-order">
-        <View style={styles.head}>
-          <View style={styles.grow}>
-            <Text style={[styles.kicker, { color: palette.textMuted }]}>
-              {room ? t('myDecks.orderOfClass', { name: room.name }) : t('myDecks.order')}
-            </Text>
-            <Text style={[styles.title, { color: palette.text }]}>{titleOf(order, meaningLanguage)}</Text>
-          </View>
-          {room ? null : (
-            <Button size="sm" variant="secondary" label={t('myDecks.change')} onPress={() => setChanging((open) => !open)} />
-          )}
+      <View style={styles.block} testID={`order-${order.id}`}>
+        <View>
+          <Text style={[styles.kicker, { color: palette.textMuted }]}>{kicker}</Text>
+          <Text style={[styles.title, { color: palette.text }]}>{titleOf(order, meaningLanguage)}</Text>
         </View>
-        {changing ? (
-          <View style={styles.block}>
-            {choose}
-            <View style={styles.actions}>
-              <Button
-                size="sm"
-                variant="ghost"
-                label={t('myDecks.followNone')}
-                onPress={() => {
-                  onFollow(null);
-                  setChanging(false);
-                }}
-              />
-            </View>
-          </View>
-        ) : null}
-        <Text style={[styles.hint, { color: palette.textMuted }]}>{t(room ? 'myDecks.classOrderHint' : 'myDecks.orderHint')}</Text>
+        <Text style={text}>{hint}</Text>
 
-        <View style={styles.lessons}>
-          {shown.map((lesson) => {
-            const here = lesson.key === current;
-            const percent = Math.round((known.get(lesson.key) ?? 0) * 100);
-            const name = lessonNameOf(lesson, meaningLanguage);
-            return (
-              <Pressable
-                key={lesson.key}
-                accessibilityRole="button"
-                accessibilityLabel={t(here ? 'myDecks.lessonHere' : 'myDecks.lesson', { name, percent })}
-                disabled={room !== null}
-                onPress={() => setPicked(picked === lesson.key ? null : lesson.key)}
-                style={({ hovered }: any) => [
-                  styles.lesson,
-                  {
-                    borderColor: here || picked === lesson.key ? palette.primary : palette.border,
-                    backgroundColor: here ? palette.primarySoft : hovered && !room ? palette.surfaceAlt : palette.surface,
-                  },
-                ]}
-              >
-                <View style={styles.lessonHead}>
-                  <Text style={[styles.lessonName, { color: palette.text }]} numberOfLines={1}>
-                    {name}
-                  </Text>
-                  <Text style={[styles.small, { color: here ? palette.primary : palette.textMuted }]}>
-                    {here ? t('myDecks.here') : `${percent} %`}
-                  </Text>
+        {shown.map((unit) => {
+          const title = unitTitle(unit, meaningLanguage);
+          const share = known.get(unit.key) ?? 0;
+          const percent = Math.round(share * 100);
+          const learning = active.has(unit.key);
+          return (
+            <View
+              key={unit.key}
+              testID={`unit-${title}`}
+              style={[
+                styles.unit,
+                {
+                  borderColor: learning ? palette.primary : palette.border,
+                  backgroundColor: learning ? palette.primarySoft : palette.surface,
+                },
+              ]}
+            >
+              <View style={styles.about}>
+                <View style={styles.head}>
+                  <Text style={[styles.name, { color: palette.text }]}>{title}</Text>
+                  {isLearned(share) ? <Tag label={t('myDecks.learned')} /> : null}
+                  {start && kanjiIn(unit).includes(start) ? <Tag label={t('myDecks.startHere', { kanji: start })} /> : null}
                 </View>
-                <Text style={[styles.small, { color: palette.textMuted }]} numberOfLines={1}>
-                  {lesson.kanji.join(' ')}
+                <Text style={text} numberOfLines={1}>
+                  {kanjiIn(unit).join(' ')}
                 </Text>
-                <ProgressBar value={percent} total={100} />
-              </Pressable>
-            );
-          })}
-        </View>
-        {current === null ? <Text style={[styles.hint, { color: palette.textMuted }]}>{t('myDecks.finished')}</Text> : null}
-        <View style={styles.actions}>
-          {chosen ? (
-            <Button
-              size="sm"
-              label={t('myDecks.startFrom', { name: lessonNameOf(chosen, meaningLanguage) })}
-              onPress={() => {
-                onStartFrom(chosen.key);
-                setPicked(null);
-              }}
-            />
-          ) : null}
-          {every.length > few ? (
+                <View style={styles.progress}>
+                  <View style={styles.bar}>
+                    <ProgressBar value={percent} total={100} />
+                  </View>
+                  <Text style={text}>{t('myDecks.known', { percent })}</Text>
+                </View>
+              </View>
+              <View style={styles.actions}>
+                {room ? (
+                  learning ? <Tag label={t('myDecks.classHere')} /> : null
+                ) : (
+                  <Toggle
+                    on={learning}
+                    label={t('myDecks.learning')}
+                    accessibilityLabel={t('myDecks.learningOf', { name: title })}
+                    onChange={(on) => onActive(unit, on)}
+                  />
+                )}
+                <Button size="sm" variant="ghost" label={t('myDecks.practise')} onPress={() => onPractise(unit)} />
+              </View>
+            </View>
+          );
+        })}
+        {units.length > few ? (
+          <View style={styles.actions}>
             <Button
               size="sm"
               variant="ghost"
-              label={all ? t('myDecks.fewerLessons') : t('myDecks.allLessons', { count: every.length })}
+              label={all ? t('myDecks.fewerLessons') : t('myDecks.allLessons', { count: units.length })}
               onPress={() => setAll((open) => !open)}
             />
-          ) : null}
-        </View>
+          </View>
+        ) : null}
+        {note ? <Text style={text}>{note}</Text> : null}
       </View>
     </Card>
   );
@@ -175,22 +124,22 @@ export default function LearningOrder({ decks, order, lessons, current, room, on
 
 const styles = StyleSheet.create({
   block: { gap: spacing.md },
-  head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: spacing.md },
-  grow: { ...wrappingText(200), gap: 2 },
   kicker: { fontSize: 13, fontWeight: '600' },
   title: { fontSize: 20, fontWeight: '700' },
-  hint: { fontSize: 14, lineHeight: 21 },
-  lessons: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  lesson: {
-    ...wrappingText(200),
-    maxWidth: 420,
-    gap: spacing.xs,
+  hint: { fontSize: 14, lineHeight: 20 },
+  unit: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.md,
     borderWidth: 1,
     borderRadius: radius.md,
     padding: spacing.md,
   },
-  lessonHead: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
-  lessonName: { fontSize: 15, fontWeight: '700', flexShrink: 1 },
-  small: { fontSize: 13 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  about: { ...wrappingText(240), gap: spacing.xs },
+  head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  name: { fontSize: 16, fontWeight: '700' },
+  progress: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, maxWidth: 420 },
+  bar: { flex: 1 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
 });

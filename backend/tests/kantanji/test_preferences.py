@@ -69,12 +69,16 @@ async def test_my_progress_remembers_every_filter(api, register):
     assert (await _stored(api, auth))["progress:all"]["value"] == chosen
 
 
-async def test_the_learning_order_and_where_to_start_in_it_are_remembered(api, register):
+async def test_the_learning_order_its_start_and_the_active_decks_are_remembered(api, register):
     auth = await register("student")
-    [followed] = await _sync(api, auth, _set("order", {"deck_id": "course", "lesson": "L3"}))
-    [refused] = await _sync(api, auth, _set("order", {"lesson": "L3"}))
-    assert (followed["status"], refused["status"]) == ("applied", "rejected")
-    assert (await _stored(api, auth))["order"]["value"] == {"deck_id": "course", "lesson": "L3"}
+    order = {"deck_id": "course", "start": "整"}
+    active = {"decks": [{"deck_id": "course", "lesson": "L3"}, {"deck_id": "own", "lesson": None}]}
+    [kept, too, refused] = await _sync(
+        api, auth, _set("order", order), _set("activeDecks", active), _set("activeDecks", {"decks": [{"lesson": "L3"}]})
+    )
+    assert (kept["status"], too["status"], refused["status"]) == ("applied", "applied", "rejected")
+    stored = await _stored(api, auth)
+    assert (stored["order"]["value"], stored["activeDecks"]["value"]) == (order, active)
 
 
 async def test_each_set_remembers_its_exercise(api, register):

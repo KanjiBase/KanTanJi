@@ -118,7 +118,7 @@ picked on the device (`frontend/src/lib/today.ts`):
 - What is waiting comes first, the best remembered before the rest, with one place kept for the most
   faded. After two months away the set is as big as ever, and no page says how many cards were left out.
 - New cards take the free places, at most 3 in 10, in lesson order: in a class out of what it has
-  opened, otherwise out of the deck practised last. A word waits for its kanji, and *recall* for the
+  opened, otherwise out of the decks marked *Learning* (see *Decks*). A word waits for its kanji, and *recall* for the
   meaning to hold for a week.
 - Nothing comes twice in a day, *Not yet* included. **Stop here**, and leaving the page, keep what was
   rated.
@@ -574,20 +574,27 @@ A word may carry **tags**, all optional. They come in groups:
 **Decks** (in the menu, `#/myDecks`) is the one place for decks. It works offline from what is on
 the device, except for changing decks.
 
-**The learning order** is at the top: the deck whose lessons you go through one after another, a
-course or one of your own with lessons. Each lesson shows how much of it you know, and where you are:
-- **You are** at the first lesson not known yet after everything you know. A lesson is behind you once
-  80 % of it is remembered for a week or longer.
-- **Start from** another lesson by tapping it, for example when you learned the first ones elsewhere.
-- **New cards**, in *Learn new* and Today, come from there on. Without an order they come from the deck
-  practised last.
-- **In a class** its ordering takes this place, at the lesson its current unit is at, and cannot be
-  changed there. Your own applies again once you leave the class.
+**An order is a group of decks.** KanjiBase's order is stored as one deck with lessons, and each of those
+is a deck to the learner (`src/lib/deckUnits.ts`). It is at the top, deck by deck, with how much of each you know.
 
-The choice is the `order` preference; the rules are in `src/lib/deckProgress.ts`.
+**The order and the kanji you start from are chosen once**, on the Practise or the Decks page. The app offers
+the place after what it knows about you, for example from Anki. The kanji before it count as known: they
+never come as new, but can still be practised on purpose. Changing it is in *Settings*, **Learning
+order**, behind a warning, as other words then come as new. What you know, statistics and stars stay. You
+can also do without an order and learn only the decks you pick.
+
+**New words come only from the decks marked *Learning***, the order's first and in its sequence. At the start
+that is the deck with your starting kanji. What you already know comes back from any deck. Once you know the
+decks you are learning (80 % of a deck remembered for a week or longer), the app offers the next one of the
+order; nothing new starts by itself, and nothing new is offered before you have chosen.
+
+**In a class** its ordering takes this place, at the deck its current unit is at, and which decks are learned
+is the class's to say. Your own choice applies again once you leave it.
+
+The choices are the preferences `order` and `activeDecks`.
 
 **My decks** lists your own with how much of each you know and how many of its kanji are behind you in
-the order, sorted by when you practised them, by progress or by name. **Shared decks** lists the
+the order. They are sorted by their place in the order, by when you practised them, by progress or by name. **Shared decks** lists the
 others by where they come from: KanjiBase's courses, then each class. It says how much is known, never
 how much waits (principle 9).
 
@@ -1860,7 +1867,7 @@ npm run check:sync         # sessions played by the TS engine, re-graded by the 
 npm run check:builder      # the deck builder's lessons, what ticking them picks, a built deck's own lessons, languages and coverage
 npm run check:tags         # tag groups and the filter vs data/tag-filter-fixtures.json, names, counts; homework languages, notes
 npm run check:selection    # which words an exercise asks, vs data/selection-fixtures.json
-npm run check:decks        # how much of a deck is known, the learning order and where the learner is in it
+npm run check:decks        # how much of a deck is known, the learning order, its start, and where new words come from
 npm run check:words        # a selected text on its way into a deck: its words, furigana, KanjiBase match, the decks offered
 npm run check:focus        # the class studied for, its decks, lessons and kanji, editing its plan, keeping and handing in choices, syncs taking turns
 npm run check:payout       # the combo and the penalties vs data/practice-payout-fixtures.json

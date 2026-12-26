@@ -4,7 +4,7 @@ One entry per key, each with the moment it was changed on a device: the newest
 change wins. ``focus`` is the class being studied for; ``today`` how big a set of
 flash cards is; ``words`` the deck words are added to; ``bundles`` the exercise
 each set on the Practise page is asked in; ``order`` the learning order
-followed outside a class; ``practice:<scope>`` and
+followed outside a class, and ``activeDecks`` the decks new words come from; ``practice:<scope>`` and
 ``progress:<scope>`` are what the Practise and My progress pages last had
 chosen, for one class (its id) or for ``all`` of the learner's study;
 ``classDecks:<class>`` the learner's own decks they list under a class. Nobody
@@ -91,9 +91,22 @@ class WordsChoice(BaseModel):
 class OrderChoice(BaseModel):
     """The deck whose lessons the learner goes through, in their order."""
 
+    #: ``None``: no order, only decks of their own, chosen on purpose.
     deck_id: DeckId | None
-    #: Where they start; without it, after what they know.
+    #: The kanji they start from; those before it count as known.
+    start: str | None = Field(default=None, max_length=4)
+
+
+class ActiveDeck(BaseModel):
+    deck_id: DeckId
+    #: The part of an order; ``None`` for a deck in one piece.
     lesson: str | None = Field(default=None, max_length=64)
+
+
+class ActiveDecksChoice(BaseModel):
+    """The decks new words come from."""
+
+    decks: list[ActiveDeck] = Field(max_length=200)
 
 
 class ClassDecksChoice(BaseModel):
@@ -102,7 +115,7 @@ class ClassDecksChoice(BaseModel):
 
 _GLOBAL: dict[str, type[BaseModel]] = {
     "focus": FocusChoice, "today": TodayChoice, "bundles": BundlesChoice, "words": WordsChoice,
-    "order": OrderChoice,
+    "order": OrderChoice, "activeDecks": ActiveDecksChoice,
 }
 _PER_SCOPE: dict[str, type[BaseModel]] = {
     "practice": PracticeChoice, "progress": ProgressChoice, "classDecks": ClassDecksChoice,

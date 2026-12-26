@@ -60,8 +60,9 @@ function sourceOf(deck: DeckMeta): Exclude<Source, 'all'> {
 type Props = {
   visible: boolean;
   onClose: () => void;
-  /** Opens on this deck instead of the one picked last. */
+  /** Opens on this deck instead of the one picked last, and on this part of it. */
   deckId?: string;
+  lesson?: string | null;
 };
 
 /**
@@ -75,7 +76,7 @@ type Props = {
  * switches — is remembered for each class and for all study, on every device
  * of the account, and chosen again next time.
  */
-export default function CustomPracticeDialog({ visible, onClose, deckId }: Props) {
+export default function CustomPracticeDialog({ visible, onClose, deckId, lesson }: Props) {
   const { t } = useI18n();
   return (
     <Dialog
@@ -86,12 +87,12 @@ export default function CustomPracticeDialog({ visible, onClose, deckId }: Props
       onClose={onClose}
       headerAction={<Button size="sm" variant="ghost" label={t('common.close')} onPress={onClose} />}
     >
-      <Choices deckId={deckId} />
+      <Choices deckId={deckId} lesson={lesson} />
     </Dialog>
   );
 }
 
-function Choices({ deckId }: { deckId?: string }) {
+function Choices({ deckId, lesson }: Pick<Props, 'deckId' | 'lesson'>) {
   const { palette } = useTheme();
   const { focused } = useFocus();
   const scope = focused?.id ?? 'all';
@@ -101,11 +102,17 @@ function Choices({ deckId }: { deckId?: string }) {
     <Practice
       key={scope}
       room={focused}
-      saved={deckId ? { ...saved, deck_id: deckId, source: 'all' } : (saved ?? {})}
+      saved={deckId ? openedOn(saved ?? {}, focused, deckId, lesson ?? null) : (saved ?? {})}
       asked={deckId}
       onChoice={save}
     />
   );
+}
+
+/** The remembered choice, turned to one deck or a part of it. */
+function openedOn(saved: PracticeChoice, room: Classroom | null, deckId: string, lesson: string | null): PracticeChoice {
+  const part = { ...saved.decks?.[deckId], lessons: lesson ? [lesson] : [], class_lessons: coveredBy(studyOf(room, deckId)), at: Date.now() };
+  return { ...saved, deck_id: deckId, source: 'all', decks: { ...saved.decks, [deckId]: part } };
 }
 
 type PracticeProps = {

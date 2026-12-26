@@ -6,6 +6,7 @@ import Button from '../components/Button';
 import Card from '../components/Card';
 import Dialog from '../components/Dialog';
 import OptionRow from '../components/OptionRow';
+import OrderSettings from '../components/OrderSettings';
 import Screen from '../components/Screen';
 import TextField from '../components/TextField';
 import { ApiError } from '../api/client';
@@ -220,6 +221,13 @@ export default function SettingsScreen() {
           <Text style={[styles.savedMeta, { color: palette.textMuted }]}>
             {t('settings.meaningHint')}
           </Text>
+        </View>
+      </Card>
+
+      <Card>
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('order.title')}</Text>
+          <OrderSettings />
         </View>
       </Card>
 

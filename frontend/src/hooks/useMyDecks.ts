@@ -69,5 +69,5 @@ export function useMyDecks() {
       }) ?? null,
     [list, details, device, meaningLanguage],
   );
-  return { decks, details, error, reload };
+  return { decks, details, schedule: device?.schedule ?? null, error, reload };
 }

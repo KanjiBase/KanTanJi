@@ -7,10 +7,10 @@ import { RETENTION, retrievability } from '../offline/fsrs';
 import { sample, type PoolOptions } from '../offline/generators';
 import { localDay } from '../offline/garden';
 import type { Classroom, DeckDetail, VocabItem } from '../types';
-import type { Following } from './deckProgress';
-import { classDecks, ownDecksUnder, startingDeck } from './focus';
+import { activeUnits, beforeStart, type Learning } from './deckUnits';
+import { classDecks, ownDecksUnder } from './focus';
 import { wordLesson } from './lessons';
-import type { ClassDecksChoice, PracticeChoice } from './preferences';
+import type { ClassDecksChoice } from './preferences';
 import { daysSince, stateKey, type ItemState, type Schedule } from './schedule';
 
 /**
@@ -44,6 +44,10 @@ export type Source = {
   /** Whether new cards may come out of it, and which lessons they come from first. */
   introduces: boolean;
   startWith?: string[];
+  /** Kanji that are never new, nor the words under them: the learner starts after them. */
+  skips?: ReadonlySet<string>;
+  /** New cards of a lower one come first, whatever lesson they are in. */
+  rank?: number;
 };
 
 export type Deal = {
@@ -91,7 +95,7 @@ function sortOut<E extends Exercise>({ sources, schedule, language, now, utcOffs
   const further: Picked<E>[] = [];
   const met: Picked<E>[] = [];
   const taken = new Set<string>();
-  for (const { deck, pool, introduces, startWith } of sources) {
+  for (const { deck, pool, introduces, startWith, skips, rank = 0 } of sources) {
     const lessons = new Map((deck.lessons ?? []).map((lesson, place) => [lesson.key, place]));
     const teachesAt = new Map(deck.entries.flatMap((entry, place) => entry.vocab.map((word) => [word.id, { entry, place }] as const)));
     const entryAt = new Map(deck.entries.map((entry, place) => [entry, place]));
@@ -122,11 +126,12 @@ function sortOut<E extends Exercise>({ sources, schedule, language, now, utcOffs
       const { entry, place } = item.type === 'word' ? teachesAt.get(item.id)! : { entry: item.entry, place: entryAt.get(item.entry)! };
       const lesson = item.type === 'word' ? wordLesson(entry, item.word) : (entry.lesson ?? null);
       const level = item.type === 'word' ? (item.word.level ?? 0) : 0;
-      // Its kanji are not taught yet.
-      if (level > 1) continue;
+      // Its kanji are not taught yet, or known from elsewhere.
+      if (level > 1 || skips?.has(entry.kanji)) continue;
       fresh.push({
         card: cardOf(exercises[0]),
         place: [
+          rank,
           startWith?.length && !(lesson && startWith.includes(lesson)) ? 1 : 0,
           (lesson != null ? lessons.get(lesson) : undefined) ?? lessons.size,
           level,
@@ -216,12 +221,12 @@ export function drawSet({ sources, schedule, language, size, now, utcOffsetMinut
   const studied = new Set(schedule.states.map((state) => state.item));
   const known: Known<CardExercise>[] = [];
   const fresh: FlashCard[] = [];
-  for (const { deck, pool, introduces } of sources) {
+  for (const { deck, pool, introduces, skips } of sources) {
     for (const item of drawKanji.pool(deck, { ...pool, language })) {
       const card = { deckId: deck.id, exercise: drawKanji, item };
       const state = written.get(refOf(item));
       if (!state) {
-        if (introduces || studied.has(refOf(item))) fresh.push(card);
+        if ((introduces && !skips?.has(item.id)) || studied.has(refOf(item))) fresh.push(card);
       } else if (localDay(Date.parse(state.last_reviewed_at), offset) !== localDay(now, offset)) {
         known.push({ card, state, recall: retrievability(state, daysSince(state, now)) });
       }
@@ -358,18 +363,16 @@ export function reviewDone(
  * Where cards come from. In a class, what it has opened so far, beginning with
  * where it is now; the learner's own decks under it bring back what is known in
  * them, but no new cards, as they are not what it studies. Otherwise what is
- * known out of any deck, and new cards out of the learning order that is
- * followed, from where the learner is in it. Without one, out of the deck
- * practised last, beginning with the lessons picked in it.
+ * known out of any deck, and new cards out of the decks the learner has active,
+ * from the kanji they start with. Nothing new before they have been asked.
  *
  * `decks` in the order they are listed.
  */
 export function sourcesOf(
   room: Classroom | null,
   decks: DeckDetail[],
-  choice: PracticeChoice | null,
   own: ClassDecksChoice | null = null,
-  order: Following | null = null,
+  learning: Learning = { order: null, active: null },
 ): Source[] {
   if (room) {
     const mine = ownDecksUnder(decks, room, own).map((deck): Source => ({ deck, introduces: false }));
@@ -387,10 +390,17 @@ export function sourcesOf(
     if (open.length) return [...open, ...mine];
     return [...classDecks(decks, room).map((deck) => ({ deck, introduces: true })), ...mine];
   }
-  const from = order?.deckId ?? startingDeck(decks, choice)?.id;
-  return decks.map((deck) => ({
-    deck,
-    introduces: deck.id === from,
-    startWith: order ? order.startWith : (choice?.decks?.[deck.id]?.lessons ?? undefined),
-  }));
+  const orderId = learning.order?.deck_id;
+  const active = learning.order ? activeUnits(decks, learning) : [];
+  const introducing = [...new Set(active.map((unit) => unit.deck))].map((deck, rank): Source => {
+    const lessons = active.flatMap((unit) => (unit.deck === deck && unit.lesson ? [unit.lesson.key] : []));
+    return {
+      deck,
+      introduces: true,
+      rank,
+      pool: lessons.length ? { lessonKeys: lessons } : undefined,
+      skips: deck.id === orderId ? beforeStart(deck, learning.order?.start) : undefined,
+    };
+  });
+  return [...introducing, ...decks.map((deck): Source => ({ deck, introduces: false }))];
 }

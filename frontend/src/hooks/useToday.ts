@@ -8,6 +8,7 @@ import type { BundleChoice, BundleName, BundlesChoice } from '../lib/preferences
 import { pickSet } from '../lib/practiceSet';
 import { DEFAULT_SIZE, drawSet, newSet, refsIn, reviewDone, trickySet, type Deal, type Library, type SetSize } from '../lib/today';
 import { useDeal } from './useDeal';
+import { useLearning } from './useLearning';
 import { usePreference } from './usePreference';
 
 /** Which sets there are. Whether, never how many: PRINCIPLES.md, 9. */
@@ -27,6 +28,9 @@ export type Today = {
 
 export function useToday() {
   const read = useDeal();
+  const learning = useLearning();
+  // Another decision about what to learn deals other cards.
+  const decided = JSON.stringify(learning.learning);
   const { version } = useSync();
   const { starred } = useFavourites();
   const [saved, save] = usePreference('today');
@@ -42,7 +46,7 @@ export function useToday() {
     return () => {
       cancelled = true;
     };
-  }, [read, version]);
+  }, [read, version, decided]);
 
   const { review, tricky, favourites } = bundles ?? {};
   const today = useMemo<Today | null>(() => {
@@ -64,6 +68,8 @@ export function useToday() {
 
   return {
     today,
+    learning,
+    library: deal,
     starred: starred ?? [],
     size: (saved?.size ?? DEFAULT_SIZE) as SetSize,
     setSize: (size: SetSize) => save({ size }),

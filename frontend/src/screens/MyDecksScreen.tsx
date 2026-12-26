@@ -9,31 +9,38 @@ import DeckRow from '../components/DeckRow';
 import DeleteDeckDialog from '../components/DeleteDeckDialog';
 import Dialog from '../components/Dialog';
 import LearningOrder from '../components/LearningOrder';
+import LearningPrompt from '../components/LearningPrompt';
 import OptionRow from '../components/OptionRow';
 import PageHeader from '../components/PageHeader';
 import Screen from '../components/Screen';
 import Tabs from '../components/Tabs';
 import TextField from '../components/TextField';
+import Toggle from '../components/Toggle';
 import { useAuth } from '../context/AuthContext';
 import { useFocus } from '../context/FocusContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useMyDecks, type ListedDeck } from '../hooks/useMyDecks';
-import { usePreference } from '../hooks/usePreference';
+import { useLearning } from '../hooks/useLearning';
 import { useI18n, type TranslationKey } from '../i18n';
+import { classLesson, classOrder, sharedDecks, sortDecks, type DeckSort } from '../lib/deckProgress';
 import {
-  canFollow,
-  classLesson,
-  classOrder,
-  currentLesson,
-  kanjiBehind,
-  sharedDecks,
-  sortDecks,
-  type DeckSort,
-} from '../lib/deckProgress';
+  activeUnits,
+  beforeStart,
+  isGroup,
+  isLearned,
+  kanjiIn,
+  placeInOrder,
+  unitKey,
+  unitProgress,
+  unitsOf,
+  type Unit,
+} from '../lib/deckUnits';
 import { titleOf } from '../lib/languages';
 import { wrappingText } from '../lib/layout';
 import { useNavigation } from '../navigation/NavigationContext';
 import type { RouteName } from '../navigation/routes';
+import { EMPTY_SCHEDULE } from '../lib/schedule';
+import type { DeckDetail } from '../types';
 import { spacing, useTheme } from '../theme';
 
 type Tab = 'mine' | 'shared';
@@ -58,27 +65,53 @@ export default function MyDecksScreen() {
   const { isAuthenticated } = useAuth();
   const { isOnline } = useNetwork();
   const { classrooms, focused } = useFocus();
-  const { decks, details, error: loadError, reload } = useMyDecks();
-  const [choice, follow] = usePreference('order');
+  const { decks, details, schedule, error: loadError, reload } = useMyDecks();
+  const choices = useLearning();
+  const { learning } = choices;
   const [tab, setTab] = useState<Tab>('mine');
   const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<DeckSort>('practised');
+  const [sort, setSort] = useState<DeckSort>('order');
   const [adding, setAdding] = useState(false);
-  const [practising, setPractising] = useState<string | null>(null);
+  const [practising, setPractising] = useState<{ deckId: string; lesson: string | null } | null>(null);
   const [deleting, setDeleting] = useState<ListedDeck | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const room = focused ?? null;
-  const orderId = room ? classOrder(room) : (choice?.deck_id ?? null);
+  const orderId = room ? classOrder(room) : (learning?.order?.deck_id ?? null);
   const order = (orderId && details.get(orderId)) || null;
-  const lessons = decks?.find((deck) => deck.id === orderId)?.progress?.lessons ?? [];
-  const current = !order ? null : room ? classLesson(room, order) : currentLesson(lessons, choice?.lesson);
-  const behind = useMemo(() => (order ? kanjiBehind(order, current) : null), [order, current]);
+  const library = useMemo(() => [...details.values()], [details]);
+
+  /** Every deck there is, the parts of an order each on its own, with how much of it is known. */
+  const units = useMemo(() => library.flatMap((deck) => unitsOf(deck, orderId)), [library, orderId]);
+  const known = useMemo(
+    () => unitProgress(units, room || !learning ? { order: null, active: null } : learning, schedule ?? EMPTY_SCHEDULE, meaningLanguage),
+    [units, room, learning, schedule, meaningLanguage],
+  );
+  const active = useMemo(() => {
+    if (room) {
+      const lesson = order && classLesson(room, order);
+      return new Set(order && lesson ? [unitKey({ deck_id: order.id, lesson })] : []);
+    }
+    return new Set(learning?.order ? activeUnits(library, learning).map((unit) => unit.key) : []);
+  }, [room, order, learning, library]);
+  const setActive = (unit: Unit, on: boolean) => choices.setActive(library, [unit.ref], on);
+
+  /** The kanji the learner has been through: before the start, and in the decks they know. */
+  const behind = useMemo(() => {
+    if (!order) return null;
+    const learned = unitsOf(order, order.id).filter((unit) => isLearned(known.get(unit.key) ?? 0));
+    return new Set([...(room ? [] : beforeStart(order, learning?.order?.start)), ...learned.flatMap(kanjiIn)]);
+  }, [order, known, room, learning]);
 
   const needle = query.trim().toLocaleLowerCase();
   const matches = (deck: ListedDeck) => !needle || titleOf(deck, meaningLanguage).toLocaleLowerCase().includes(needle);
-  const mine = (decks ?? []).filter((deck) => deck.is_owner);
+  const mine = (decks ?? [])
+    .filter((deck) => deck.is_owner && deck.id !== orderId)
+    .map((deck) => {
+      const detail = details.get(deck.id);
+      return { ...deck, place: detail ? placeInOrder(detail, order) : null };
+    });
   const shown = sortDecks(mine.filter(matches), sort);
 
   const behindOf = (deck: ListedDeck): string | null => {
@@ -87,20 +120,33 @@ export default function MyDecksScreen() {
     return t('myDecks.behind', { count: kanji.filter((one) => behind.has(one)).length, kanji: kanji.length });
   };
   const practise = (deck: ListedDeck) => (
-    <Button size="sm" variant="secondary" label={t('myDecks.practise')} onPress={() => setPractising(deck.id)} />
+    <Button size="sm" variant="secondary" label={t('myDecks.practise')} onPress={() => setPractising({ deckId: deck.id, lesson: null })} />
   );
-  const followIt = (deck: ListedDeck) =>
-    !room && canFollow(deck) && deck.id !== orderId ? (
-      <Button
-        size="sm"
-        variant="ghost"
-        label={t('myDecks.follow')}
-        onPress={() => {
-          follow({ deck_id: deck.id });
-          setTab('mine');
-        }}
+  const learnIt = (deck: ListedDeck) => {
+    const [unit] = units.filter((one) => one.deck.id === deck.id);
+    return room || !unit ? null : (
+      <Toggle
+        on={active.has(unit.key)}
+        label={t('myDecks.learning')}
+        accessibilityLabel={t('myDecks.learningOf', { name: titleOf(deck, meaningLanguage) })}
+        onChange={(on) => setActive(unit, on)}
       />
-    ) : null;
+    );
+  };
+  const group = (deck: DeckDetail, texts: { kicker: string; hint: string; note?: string }) => (
+    <LearningOrder
+      key={deck.id}
+      order={deck}
+      units={unitsOf(deck, orderId)}
+      known={known}
+      active={active}
+      start={room || deck.id !== orderId ? null : (learning?.order?.start ?? null)}
+      room={room}
+      {...texts}
+      onActive={setActive}
+      onPractise={(unit) => setPractising({ deckId: unit.ref.deck_id, lesson: unit.ref.lesson })}
+    />
+  );
 
   return (
     <Screen>
@@ -126,19 +172,24 @@ export default function MyDecksScreen() {
         onSelect={setTab}
       />
 
-      {decks === null || focused === undefined || choice === undefined ? (
+      {decks === null || focused === undefined || learning === null ? (
         <ActivityIndicator color={palette.primary} />
       ) : tab === 'mine' ? (
         <>
-          <LearningOrder
-            decks={decks}
-            order={order}
-            lessons={lessons}
-            current={current}
-            room={room}
-            onFollow={(deckId) => follow({ deck_id: deckId })}
-            onStartFrom={(lesson) => follow({ deck_id: orderId, lesson })}
-          />
+          {schedule ? <LearningPrompt learning={choices} decks={library} schedule={schedule} /> : null}
+          {order
+            ? group(
+                order,
+                room
+                  ? { kicker: t('myDecks.orderOfClass', { name: room.name }), hint: t('myDecks.classOrderHint') }
+                  : { kicker: t('myDecks.order'), hint: t('myDecks.orderHint'), note: t('myDecks.changeInSettings') },
+              )
+            : null}
+          {!order && room ? (
+            <Card>
+              <Text style={[styles.muted, { color: palette.textMuted }]}>{t('myDecks.classNoOrder')}</Text>
+            </Card>
+          ) : null}
           <Text style={[styles.heading, { color: palette.text }]}>{t('myDecks.yours')}</Text>
           {mine.length === 0 ? (
             <Card>
@@ -161,6 +212,7 @@ export default function MyDecksScreen() {
                 selected={sort}
                 onSelect={setSort}
                 choices={[
+                  { value: 'order', label: t('myDecks.sortOrder') },
                   { value: 'practised', label: t('myDecks.sortPractised') },
                   { value: 'progress', label: t('myDecks.sortProgress') },
                   { value: 'name', label: t('myDecks.sortName') },
@@ -179,7 +231,7 @@ export default function MyDecksScreen() {
               behind={behindOf(deck)}
             >
               {practise(deck)}
-              {followIt(deck)}
+              {learnIt(deck)}
               <Button
                 size="sm"
                 variant="ghost"
@@ -206,19 +258,27 @@ export default function MyDecksScreen() {
           ))}
         </>
       ) : (
-        sharedDecks(decks, classrooms ?? []).map((group) => (
-          <View key={group.classroom?.id ?? String(group.kanjibase)} style={styles.group}>
+        sharedDecks(decks, classrooms ?? []).map((source) => (
+          <View key={source.classroom?.id ?? String(source.kanjibase)} style={styles.group}>
             <Text style={[styles.heading, { color: palette.text }]}>
-              {group.kanjibase
+              {source.kanjibase
                 ? t('nav.kanjibase')
-                : group.classroom
-                  ? t('myDecks.fromClass', { name: group.classroom.name })
+                : source.classroom
+                  ? t('myDecks.fromClass', { name: source.classroom.name })
                   : t('myDecks.fromOthers')}
             </Text>
-            {group.kanjibase ? (
+            {source.kanjibase ? (
               <Text style={[styles.muted, { color: palette.textMuted }]}>{t('myDecks.kanjibaseHint')}</Text>
             ) : null}
-            {sortDecks(group.decks, 'name').map((deck) => (
+            {sortDecks(source.decks, 'name').map((deck) => {
+              const detail = details.get(deck.id);
+              if (detail && isGroup(detail)) {
+                return group(detail, {
+                  kicker: t(deck.id === orderId ? 'myDecks.order' : 'myDecks.otherOrder'),
+                  hint: t('decks.lessonCount', { count: deck.lesson_count ?? 0 }),
+                });
+              }
+              return (
               <DeckRow
                 key={deck.id}
                 deck={deck}
@@ -229,9 +289,10 @@ export default function MyDecksScreen() {
                 behind={behindOf(deck)}
               >
                 {practise(deck)}
-                {followIt(deck)}
+                {learnIt(deck)}
               </DeckRow>
-            ))}
+              );
+            })}
           </View>
         ))
       )}
@@ -252,7 +313,7 @@ export default function MyDecksScreen() {
           </View>
         ))}
       </Dialog>
-      <CustomPracticeDialog visible={practising !== null} deckId={practising ?? undefined} onClose={() => setPractising(null)} />
+      <CustomPracticeDialog visible={practising !== null} {...practising} onClose={() => setPractising(null)} />
       <DeleteDeckDialog
         deck={deleting}
         onClose={() => setDeleting(null)}

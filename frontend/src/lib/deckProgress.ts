@@ -4,19 +4,19 @@ import type { Classroom, DeckDetail, DeckMeta } from '../types';
 import { classStudies } from './focus';
 import { wordLesson } from './lessons';
 import { itemLevels, type Level } from './memory';
-import type { OrderChoice } from './preferences';
+import { byName } from './naturalOrder';
 import type { Schedule } from './schedule';
 
 /**
- * How far along a deck is, and where the learner stands in the order they
- * follow (PRINCIPLES.md, 1). Shares of what is known only: how much is left,
- * or waits, is said nowhere (PRINCIPLES.md, 9).
+ * How far along a deck is. Shares of what is known only: how much is left, or
+ * waits, is said nowhere (PRINCIPLES.md, 9). Where the learner is in the order
+ * they follow is in `deckUnits.ts`.
  */
 
 /** Known: remembered for a week or longer. */
 const KNOWN: Level = 2;
 /** A lesson is behind the learner once this share of it is known: a few stubborn words do not hold them back. */
-const BEHIND = 0.8;
+export const BEHIND = 0.8;
 
 export type LessonProgress = { key: string; known: number };
 export type DeckProgress = {
@@ -27,23 +27,29 @@ export type DeckProgress = {
   lessons: LessonProgress[];
 };
 
-/** What is in a deck, as the schedule names it, and the lesson each is in. */
-function itemsByLesson(deck: DeckDetail, language: string | null): { ref: string; lesson: string | null }[] {
-  const lessonOf = new Map(
-    deck.entries.flatMap((entry) => entry.vocab.map((word) => [word.id, wordLesson(entry, word)] as const)),
-  );
-  return CARDS[0].pool(deck, { language }).map((item) => ({
-    ref: refOf(item),
-    lesson: item.type === 'word' ? (lessonOf.get(item.id) ?? null) : (item.entry.lesson ?? null),
-  }));
+/** What is in a deck, as the schedule names it, with the lesson and the kanji each is under. */
+function itemsByLesson(deck: DeckDetail, language: string | null): { ref: string; lesson: string | null; kanji: string }[] {
+  const entryOf = new Map(deck.entries.flatMap((entry) => entry.vocab.map((word) => [word.id, entry] as const)));
+  return CARDS[0].pool(deck, { language }).map((item) => {
+    if (item.type === 'kanji') return { ref: refOf(item), lesson: item.entry.lesson ?? null, kanji: item.entry.kanji };
+    const entry = entryOf.get(item.id)!;
+    return { ref: refOf(item), lesson: wordLesson(entry, item.word), kanji: entry.kanji };
+  });
 }
 
-export function deckProgress(deck: DeckDetail, schedule: Schedule, language: string | null): DeckProgress {
+/** `before`: kanji that count as known, with the words under them, whatever the schedule says. */
+export function deckProgress(
+  deck: DeckDetail,
+  schedule: Schedule,
+  language: string | null,
+  before: ReadonlySet<string> = new Set(),
+): DeckProgress {
   const items = itemsByLesson(deck, language);
   const refs = new Set(items.map((item) => item.ref));
   const levels = itemLevels(schedule, refs);
+  const behind = new Set(items.filter((item) => before.has(item.kanji)).map((item) => item.ref));
   const share = (among: ReadonlySet<string>): number =>
-    among.size ? [...among].filter((ref) => (levels.get(ref) ?? 0) >= KNOWN).length / among.size : 0;
+    among.size ? [...among].filter((ref) => behind.has(ref) || (levels.get(ref) ?? 0) >= KNOWN).length / among.size : 0;
 
   const inLesson = new Map((deck.lessons ?? []).map((lesson) => [lesson.key, new Set<string>()]));
   for (const { ref, lesson } of items) if (lesson !== null) inLesson.get(lesson)?.add(ref);
@@ -57,19 +63,6 @@ export function deckProgress(deck: DeckDetail, schedule: Schedule, language: str
 
 /** Whether a deck can be followed: it has an order of its own. */
 export const canFollow = (deck: DeckMeta): boolean => (deck.lesson_count ?? 0) > 0;
-
-/**
- * The lesson the learner is at, or `null` past the last one: from the one they
- * said they start from, the first that is not behind them. Without a say it is
- * the first after everything they know, since what comes before a known lesson
- * was learned somewhere else.
- */
-export function currentLesson(lessons: LessonProgress[], from?: string | null): string | null {
-  const behind = lessons.map((lesson) => lesson.known >= BEHIND);
-  const chosen = from ? lessons.findIndex((lesson) => lesson.key === from) : -1;
-  const start = chosen >= 0 ? chosen : behind.lastIndexOf(true) + 1;
-  return lessons.find((_, index) => index >= start && !behind[index])?.key ?? null;
-}
 
 /** What a class goes by: its ordering, else the first deck it studies. */
 export const classOrder = (room: Classroom): string | null =>
@@ -85,35 +78,22 @@ export function classLesson(room: Classroom, deck: DeckDetail): string | null {
   return at?.key ?? null;
 }
 
-/** The kanji before the lesson the learner is at; all of them past the last one. */
-export function kanjiBehind(deck: DeckDetail, current: string | null): Set<string> {
-  const lessons = deck.lessons ?? [];
-  const at = lessons.findIndex((lesson) => lesson.key === current);
-  return new Set(lessons.slice(0, at < 0 ? lessons.length : at).flatMap((lesson) => lesson.kanji));
-}
+export type DeckSort = 'order' | 'practised' | 'progress' | 'name';
 
-/** Where new cards come from: the order that is followed, and its lessons from the current one on. */
-export type Following = { deckId: string; startWith: string[] };
-
-export function following(
-  decks: DeckDetail[],
-  schedule: Schedule,
-  choice: OrderChoice | null,
-  language: string | null,
-): Following | null {
-  const deck = decks.find((one) => one.id === choice?.deck_id);
-  if (!deck) return null;
-  const keys = (deck.lessons ?? []).map((lesson) => lesson.key);
-  const current = currentLesson(deckProgress(deck, schedule, language).lessons, choice?.lesson);
-  return { deckId: deck.id, startWith: current === null ? [] : keys.slice(keys.indexOf(current)) };
-}
-
-export type DeckSort = 'practised' | 'progress' | 'name';
-
-export function sortDecks<D extends { title: string; progress: DeckProgress | null }>(decks: D[], sort: DeckSort): D[] {
+/** `place` is where a deck belongs in the order that is followed; those that do not come last. */
+export function sortDecks<D extends { title: string; progress: DeckProgress | null; place?: number | null }>(
+  decks: D[],
+  sort: DeckSort,
+): D[] {
   const value = (deck: D): number =>
-    sort === 'practised' ? (deck.progress?.practisedAt ?? 0) : sort === 'progress' ? (deck.progress?.known ?? 0) : 0;
-  return [...decks].sort((a, b) => value(b) - value(a) || a.title.localeCompare(b.title));
+    sort === 'practised'
+      ? (deck.progress?.practisedAt ?? 0)
+      : sort === 'progress'
+        ? (deck.progress?.known ?? 0)
+        : sort === 'order'
+          ? -(deck.place ?? Number.MAX_SAFE_INTEGER)
+          : 0;
+  return [...decks].sort((a, b) => value(b) - value(a) || byName(a.title, b.title));
 }
 
 export type DeckSource<D> = { classroom: Classroom | null; kanjibase: boolean; decks: D[] };
