@@ -1322,8 +1322,8 @@ class AnswerEvent(Base):
 class ItemSchedule(Base):
     """How well a learner knows one item in one skill (``app.services.fsrs``).
 
-    Worked out from ``answer_events`` and nothing else, so it can be thrown
-    away and made again at any time (``ScheduleService``).
+    Worked out from ``answer_events`` and ``imported_reviews`` and nothing
+    else, so it can be thrown away and made again at any time (``ScheduleService``).
     """
 
     __tablename__ = "item_schedules"
@@ -1339,6 +1339,29 @@ class ItemSchedule(Base):
     last_reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     reviews: Mapped[int] = mapped_column(Integer, nullable=False)
     lapses: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class ImportedReview(Base):
+    """One review of a card in another program (Anki), as an answer about an item.
+
+    Kept apart from ``answer_events``: it says what the learner knows, so the
+    schedule counts it, but it was not practice here, which is what the
+    statistics, rewards and streaks are about.
+    """
+
+    __tablename__ = "imported_reviews"
+    __table_args__ = (Index("ix_imported_reviews_user_id_item_skill", "user_id", "item", "skill"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    #: Anki's id of the review, the same in every export, so importing again adds only what is new.
+    review_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    #: As in ``AnswerEvent``.
+    item: Mapped[str] = mapped_column(Text, nullable=False)
+    skill: Mapped[str] = mapped_column(String(16), nullable=False)
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    credit: Mapped[float] = mapped_column(Float, nullable=False)
 
 
 class ScheduleBuild(Base):

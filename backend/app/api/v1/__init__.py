@@ -6,10 +6,12 @@ router below.
 
 from fastapi import APIRouter
 
-from app.api.v1 import admin, analyze, assessments, auth, cards, classrooms, curriculum, decks, favourites, files, garden, preferences, quiz, schedule, stats, strokes, sync, words
+from app.api.v1 import admin, analyze, anki, assessments, auth, cards, classrooms, curriculum, decks, favourites, files, garden, preferences, quiz, schedule, stats, strokes, sync, words
 
 api_router = APIRouter()
 api_router.include_router(auth.router)
+# Before the decks, whose addresses take anything for an id.
+api_router.include_router(anki.router)
 api_router.include_router(decks.router)
 api_router.include_router(quiz.router)
 api_router.include_router(garden.router)

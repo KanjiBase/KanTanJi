@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import NamedTuple
 
-from sqlalchemy import delete, func, select, tuple_
+from sqlalchemy import delete, func, select, tuple_, union, union_all
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +22,14 @@ class Answered(NamedTuple):
     item: str
     skill: str
     answered_at: datetime
+    credit: float
+
+
+class Imported(NamedTuple):
+    review_id: int
+    item: str
+    skill: str
+    reviewed_at: datetime
     credit: float
 
 
@@ -46,17 +54,36 @@ class ScheduleRepository:
     async def answers(
         self, user_id: uuid.UUID, about: Iterable[tuple[str, str]] | None = None
     ) -> list[Answered]:
-        """The user's answers about these (item, skill), or about any, in the
-        order they were given."""
-        event = models.AnswerEvent
-        query = (
-            select(event.item, event.skill, event.answered_at, event.credit)
-            .where(event.user_id == user_id, event.item.is_not(None), event.skill.is_not(None))
-            .order_by(event.item, event.skill, event.answered_at, event.id)
+        """The user's answers about these (item, skill), or about any, here and
+        in the program they came from, in the order they were given."""
+        event, review = models.AnswerEvent, models.ImportedReview
+        given = select(event.item, event.skill, event.answered_at, event.credit, event.id).where(
+            event.user_id == user_id, event.item.is_not(None), event.skill.is_not(None)
+        )
+        imported = select(review.item, review.skill, review.reviewed_at, review.credit, review.review_id).where(
+            review.user_id == user_id
         )
         if about is not None:
-            query = query.where(tuple_(event.item, event.skill).in_(sorted(about)))
-        return [Answered(*row) for row in await self._session.execute(query)]
+            wanted = sorted(about)
+            given = given.where(tuple_(event.item, event.skill).in_(wanted))
+            imported = imported.where(tuple_(review.item, review.skill).in_(wanted))
+        every = union_all(given, imported).subquery()
+        item, skill, answered_at, credit, number = every.c
+        rows = await self._session.execute(
+            select(item, skill, answered_at, credit).order_by(item, skill, answered_at, number)
+        )
+        return [Answered(*row) for row in rows]
+
+    async def add_imported(self, user_id: uuid.UUID, reviews: list[Imported]) -> int:
+        """Keep reviews from another program; those kept before are left as
+        they are. Returns how many are new."""
+        added = 0
+        for start in range(0, len(reviews), _BATCH):
+            statement = insert(models.ImportedReview).values(
+                [{"user_id": user_id, **review._asdict()} for review in reviews[start : start + _BATCH]]
+            )
+            added += (await self._session.execute(statement.on_conflict_do_nothing())).rowcount
+        return added
 
     async def last_self_graded_at(self, user_id: uuid.UUID) -> datetime | None:
         event = models.AnswerEvent
@@ -89,5 +116,6 @@ class ScheduleRepository:
             )
 
     async def learners(self) -> list[uuid.UUID]:
-        """Everybody who has answered anything."""
-        return list(await self._session.scalars(select(models.AnswerEvent.user_id).distinct()))
+        """Everybody who has answered anything, here or before."""
+        everybody = union(select(models.AnswerEvent.user_id), select(models.ImportedReview.user_id))
+        return list(await self._session.scalars(everybody))

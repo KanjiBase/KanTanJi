@@ -31,3 +31,6 @@ regex==2026.9.29
 # generators
 anki==25.9.2
 weasyprint==66.0
+
+# Anki exports that learners bring in (app/services/anki_package.py)
+zstandard==0.26.0

@@ -20,8 +20,8 @@ TIMEOUT_SECONDS = 5.0
 MAX_WORDS = 20
 
 
-def client_for(settings: Settings) -> KanjiBaseClient:
-    return KanjiBaseClient(settings.kanjibase_url, timeout=TIMEOUT_SECONDS)
+def client_for(settings: Settings, *, timeout: float = TIMEOUT_SECONDS) -> KanjiBaseClient:
+    return KanjiBaseClient(settings.kanjibase_url, timeout=timeout)
 
 
 def word_from(entity: dict[str, Any], *, query: str | None = None) -> KanjiBaseWord:

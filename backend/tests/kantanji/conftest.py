@@ -203,7 +203,7 @@ async def kanjibase(api, monkeypatch, tmp_path):
         transport=httpx.ASGITransport(app=create_app(get_settings())), base_url="http://kb/api/v1"
     ) as client:
         monkeypatch.setattr(
-            kanjibase_words, "client_for", lambda settings: KanjiBaseClient("http://kb/api/v1", client=client)
+            kanjibase_words, "client_for", lambda settings, **_: KanjiBaseClient("http://kb/api/v1", client=client)
         )
 
         async def add(**word) -> str:
@@ -228,4 +228,4 @@ def unreachable_kanjibase(api, monkeypatch):
         raise httpx.ConnectError("refused", request=request)
 
     down = httpx.AsyncClient(transport=httpx.MockTransport(refuse))
-    monkeypatch.setattr(kanjibase_words, "client_for", lambda settings: KanjiBaseClient("http://kb", client=down))
+    monkeypatch.setattr(kanjibase_words, "client_for", lambda settings, **_: KanjiBaseClient("http://kb", client=down))

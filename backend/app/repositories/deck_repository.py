@@ -23,7 +23,7 @@ from app.models.deck import Deck, DeckMeta, Example, KanjiEntry, Lesson, RubySeg
 from app.repositories.kanji_rows import ensure_kanji_rows
 from app.services.deck_io import ParsedDeck, ParsedLesson, ParsedVocab
 from app.services.furigana import parse_tango
-from app.services.kana import is_kanji
+from app.services.kana import is_kanji, to_hiragana
 
 logger = logging.getLogger(__name__)
 
@@ -691,6 +691,19 @@ class DeckRepository:
         self._session.add(deck)
         await self._session.flush()
         return deck
+
+    async def own_words(self, owner_id: uuid.UUID) -> dict[tuple[str, str], str]:
+        """The words in the user's imported decks, by how they are written and
+        read (in hiragana), with the id answers about them name."""
+        word = models.VocabItem
+        rows = await self._session.execute(
+            select(word.surface, word.reading, word.kb_entity_id, word.id)
+            .join(models.DeckKanji, word.deck_kanji_id == models.DeckKanji.id)
+            .join(models.Deck, models.DeckKanji.deck_id == models.Deck.id)
+            .where(models.Deck.owner_id == owner_id, models.Deck.kind == DeckKind.personal)
+            .order_by(models.Deck.created_at.desc(), word.id)
+        )
+        return {(surface, to_hiragana(reading)): entity_id or str(row_id) for surface, reading, entity_id, row_id in rows}
 
     async def has_word(self, deck: models.Deck, surface: str, reading: str) -> bool:
         stmt = (

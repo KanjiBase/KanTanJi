@@ -111,6 +111,15 @@ class KanjiBaseClient:
         items = (await self._get("/entities", params={"ids": entity_ids})).json()["items"]
         return [item for item in items if item["type"] == "vocab"]
 
+    async def head(self) -> int | None:
+        """The number of the newest merge, or ``None`` while there is none."""
+        newest = (await self._get("/revisions", params={"limit": 1})).json()
+        return newest[0]["id"] if newest else None
+
+    async def export(self) -> dict[str, Any]:
+        """Everything KanjiBase has, a few megabytes."""
+        return (await self._get("/export")).json()
+
     async def sign_in(self, username: str, password: str) -> None:
         response = await self._post("/auth/login", {"username": username, "password": password})
         self._auth = {"Authorization": f"Bearer {response.json()['access_token']}"}

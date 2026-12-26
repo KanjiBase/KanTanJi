@@ -84,14 +84,19 @@ class WordProposalRepository:
 
     # -- the word's name in what learners did ----------------------------------
     async def rename_answers(self, old: str, new: str, entity_id: str) -> dict[uuid.UUID, set[str]]:
-        """Everybody's answers about ``old`` become answers about ``new``, that KanjiBase word.
+        """Everybody's answers about ``old``, also those brought from Anki,
+        become answers about ``new``, that KanjiBase word.
         Returns the skills they answered in, per learner."""
         event = models.AnswerEvent
         rows = await self._session.execute(
             update(event).where(event.item == old).values(item=new, kb_entity_id=entity_id).returning(event.user_id, event.skill)
         )
         skills: dict[uuid.UUID, set[str]] = {}
-        for user_id, skill in rows:
+        review = models.ImportedReview
+        imported = await self._session.execute(
+            update(review).where(review.item == old).values(item=new).returning(review.user_id, review.skill)
+        )
+        for user_id, skill in [*rows, *imported]:
             skills.setdefault(user_id, set())
             if skill is not None:
                 skills[user_id].add(skill)

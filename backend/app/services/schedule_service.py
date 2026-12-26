@@ -4,6 +4,7 @@ Every answer about an item counts, whichever exercise it was given in; a
 test's questions are about no item. After a session the whole history of the
 items in it is gone through again instead of adding the new answer to the old
 state, so practice that syncs late or out of order ends in the same place.
+Reviews brought over from Anki are answers too.
 
 A learner whose schedule was never made, or was made by an earlier version of
 the algorithm, gets it from all their answers the first time it is asked for.

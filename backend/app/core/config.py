@@ -160,6 +160,12 @@ class Settings(BaseSettings):
     #: All files of one teacher together.
     class_files_quota: int = 500 * 1024 * 1024
 
+    # --- decks from Anki ---------------------------------------------------
+    #: One export, media included.
+    anki_max_bytes: int = 100 * 1024 * 1024
+    #: Its collection, unpacked.
+    anki_max_unpacked_bytes: int = 200 * 1024 * 1024
+
     # --- http ------------------------------------------------------------
     cors_origins: list[str] = ["*"]
 

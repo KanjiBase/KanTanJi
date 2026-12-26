@@ -31,6 +31,7 @@ from app.repositories.word_proposal_repository import WordProposalRepository
 from app.repositories.sync_repository import SyncRepository
 from app.repositories.user_repository import UserRepository
 from app.services.assessment_service import AssessmentService
+from app.services.anki_import import AnkiImport
 from app.services.auth_service import AuthService
 from app.services.class_file_service import ClassFileService
 from app.services.classroom_service import ClassroomService
@@ -265,6 +266,16 @@ def get_schedule_service(session: SessionDep) -> ScheduleService:
 
 
 ScheduleServiceDep = Annotated[ScheduleService, Depends(get_schedule_service)]
+
+
+def get_anki_import(
+    session: SessionDep, catalog: DeckCatalogDep, decks: DeckRepositoryDep, schedules: ScheduleServiceDep,
+    settings: SettingsDep,
+) -> AnkiImport:
+    return AnkiImport(catalog, decks, ScheduleRepository(session), schedules, settings)
+
+
+AnkiImportDep = Annotated[AnkiImport, Depends(get_anki_import)]
 
 
 def get_stats_recorder(session: SessionDep, schedules: ScheduleServiceDep) -> StatsRecorder:
