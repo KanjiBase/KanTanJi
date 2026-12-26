@@ -27,10 +27,13 @@ type Props = {
   theirs?: FoundWord | null;
   onClose: () => void;
   onLinked: () => void;
+  /** More words wait for the same: how many, and to leave this one as it is. */
+  left?: number;
+  onSkip?: () => void;
 };
 
 /** Links a word of an own deck to KanjiBase's, taking its text or keeping one's own. */
-export default function LinkWordDialog({ word, theirs = null, onClose, onLinked }: Props) {
+export default function LinkWordDialog({ word, theirs = null, onClose, onLinked, left = 0, onSkip }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
   const { autoAllowed, syncNow } = useSync();
@@ -67,10 +70,12 @@ export default function LinkWordDialog({ word, theirs = null, onClose, onLinked 
     <Dialog
       visible
       title={t('linkWord.title', { word: word.surface })}
+      subtitle={left ? t('linkWord.left', { count: left }) : undefined}
       onClose={onClose}
       footer={
         <>
           <Button label={t('common.cancel')} variant="secondary" onPress={onClose} />
+          {onSkip ? <Button label={t('linkWord.skip')} variant="secondary" onPress={onSkip} /> : null}
           <Button label={t('linkWord.link')} disabled={!match} loading={linking} onPress={() => void link()} />
         </>
       }

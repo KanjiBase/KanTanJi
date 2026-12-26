@@ -66,6 +66,7 @@
     "check:words": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-words.mts",
     "check:decks": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-decks.mts",
     "check:plan": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-plan.mts",
+    "check:rows": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-rows.mts",
     "check:payout": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-payout.mts",
     "check:schedule": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-schedule.mts",
     "check:strokes": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-strokes.mts",
@@ -74,7 +75,7 @@
     "check:pwa": "node scripts/check-pwa.cjs",
     "garden:images": "node scripts/garden-images.mjs",
     "check:garden-images": "node scripts/garden-images.mjs --check",
-    "check:offline": "npm run check:grading && npm run check:exercises && npm run check:quiz && npm run check:analyzer && npm run check:garden && npm run check:garden-images && npm run check:sync && npm run check:builder && npm run check:tags && npm run check:selection && npm run check:focus && npm run check:words && npm run check:decks && npm run check:plan && npm run check:payout && npm run check:schedule && npm run check:strokes && npm run check:layout && npm run check:errors",
+    "check:offline": "npm run check:grading && npm run check:exercises && npm run check:quiz && npm run check:analyzer && npm run check:garden && npm run check:garden-images && npm run check:sync && npm run check:builder && npm run check:tags && npm run check:selection && npm run check:focus && npm run check:words && npm run check:decks && npm run check:plan && npm run check:rows && npm run check:payout && npm run check:schedule && npm run check:strokes && npm run check:layout && npm run check:errors",
     "art:preview": "node scripts/render-art.cjs",
     "icons": "node scripts/make-icons.cjs"
   },

@@ -144,6 +144,13 @@ export class World {
     return (await this.call<{ decks: { id: string; title: string; is_owner: boolean; vocab_count: number }[] }>('GET', '/decks', account)).decks;
   }
 
+  async deckDetail(account: Account, deckId: string): Promise<{
+    lessons?: { key: string; name: string }[];
+    entries: { lesson?: string | null; vocab: { surface: string; imi: string; labels?: string[]; lesson?: string | null }[] }[];
+  }> {
+    return this.call('GET', `/decks/${deckId}`, account);
+  }
+
   async classroom(account: Account, room: Room): Promise<{ deck_ids: string[] }> {
     return this.call('GET', `/classrooms/${room.id}`, account);
   }

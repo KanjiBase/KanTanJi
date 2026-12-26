@@ -13,6 +13,7 @@ import CardCollectionScreen from '../screens/CardCollectionScreen';
 import ClassesScreen from '../screens/ClassesScreen';
 import DeckBuilderScreen from '../screens/DeckBuilderScreen';
 import DeckEditorScreen from '../screens/DeckEditorScreen';
+import DeckScreen from '../screens/DeckScreen';
 import DeckImportScreen from '../screens/DeckImportScreen';
 import GardenScreen from '../screens/GardenScreen';
 import HomeScreen from '../screens/HomeScreen';
@@ -77,6 +78,8 @@ export type RouteParamList = {
   builder: { editDeckId?: string } | undefined;
   /** The deck editor: one of your imported decks; without `deckId`, your decks to pick it from. */
   deckEditor: { deckId?: string } | undefined;
+  /** A deck to look at, or one lesson of it; without `deckId`, your decks to pick it from. */
+  deck: { deckId?: string; lesson?: string | null } | undefined;
   import: undefined;
   /** Decks and progress from Anki. */
   ankiImport: undefined;
@@ -147,6 +150,7 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
 
   builder: { component: DeckBuilderScreen, requiresAuth: true, requiresOnline: true },
   deckEditor: { component: DeckEditorScreen, requiresAuth: true, requiresOnline: true },
+  deck: { component: DeckScreen },
   import: { component: DeckImportScreen, requiresAuth: true, requiresOnline: true },
   ankiImport: { component: AnkiImportScreen, requiresAuth: true, requiresOnline: true },
   // Queued like practice; without a connection it knows only the downloaded decks.
@@ -262,7 +266,7 @@ export function menuGroups(role: UserRole | null): MenuGroup[] {
 export function menuRouteOf(name: RouteName, params?: unknown): RouteName {
   if (name === 'stats') return params === undefined ? 'stats' : 'classes';
   if (name === 'homeworkEditor' || name === 'testEditor' || name === 'results') return 'classes';
-  if (['builder', 'deckEditor', 'import', 'ankiImport', 'addWord'].includes(name)) return 'myDecks';
+  if (['builder', 'deckEditor', 'deck', 'import', 'ankiImport', 'addWord'].includes(name)) return 'myDecks';
   if (name === 'quiz' || name === 'review') return 'decks';
   return name;
 }

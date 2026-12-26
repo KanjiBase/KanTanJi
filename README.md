@@ -611,8 +611,10 @@ how much waits (principle 9).
 
 - **Add** offers everything that brings something in: a word, a new deck, a deck from a file or from Anki.
 - **Practise** opens *Custom practice* on that deck, also one your class does not study.
-- **Edit** on an imported deck opens its editor; on a deck built from others, the page that picks
-  its kanji and words.
+- **A deck's name opens it.** An imported deck of your own opens to be edited (see below); a deck of an
+  order, a shared one, or one built from others opens to be looked at, with the same rows. **Edit** on a
+  built deck opens the page that picks its kanji and words.
+- **Select decks** picks several of your own, to practise together, learn or stop learning, merge or delete.
 - **New deck** opens that picking page: a new deck put together from courses and your imports,
   lesson by lesson, and split into lessons of its own if you like.
   The decks it takes from are found by name in its **Built from** search box; taking out one
@@ -622,17 +624,28 @@ how much waits (principle 9).
   it (deleted with it if built from it alone), other people's, homework on it, devices' copies and
   unsynced practice, and the statistics.
 
-The editor of an imported deck has:
-- readings and meaning per kanji, with KanjiBase's beside them, to follow or copy from;
-- meanings in the library's primary language, or in it **and any other** language of the courses,
-  kanji and words alike. Languages not on screen are kept as they are;
-- words, editable, added or removed, with their tags (KanjiBase's nine a tap away);
-- kanji, and the words without kanji, added or removed. A kanji typed in is **looked up in KanjiBase**
-  at once, so it follows KanjiBase's readings and meaning and offers its words. Kana that looks
-  like a kanji is caught: ニ for 二, ー for 一, with the kanji offered instead;
-- **lessons**: named, ordered, added and removed. Each kanji is put in one, and each word without
-  kanji in one of its own. The Practise page and the homework editor then offer the deck's lessons
+**A deck is a list of rows**, one tab for words and one for kanji: what each means, its lesson and tags, how well
+you know it and when you last practised it. Rows are sorted by any of these, searched and filtered.
+- **Tapping a row** opens that entry alone, with *Previous* and *Next*: a word with its meanings, tags and
+  link to KanjiBase; a kanji with its readings and meaning, KanjiBase's beside them to follow or
+  copy from, and its words. Meanings are in the library's primary language, or in it **and any other** language
+  of the courses; languages not on screen are kept as they are.
+- **Picking rows** offers what can be done with all of them: practise, star, move or copy to another deck,
+  tags, lesson, link to KanjiBase, delete. A word with kanji goes into a lesson with its kanji.
+- **Add a word** puts it under a kanji it has. **Add the kanji** looks kanji up in KanjiBase
+  at once, so they follow KanjiBase's readings and meaning and offer its words. Kana that looks
+  like a kanji is caught: ニ for 二, ー for 一, with the kanji offered instead.
+- **Lessons** are named, ordered, added and removed. Custom practice and the homework editor then offer them
   as they do a course's.
+
+Changes are a draft until *Save changes*, and *Discard changes* undoes them. Moving, copying and linking change the saved
+deck, so they ask for the draft to be saved first.
+
+**Moving and merging keep what you know.** Words keep their rows, so progress, stars and decks built from
+them go on (`backend/app/services/deck_words.py`). A word both decks have is kept once: the row linked to KanjiBase, or the one
+already there, takes over what is known about the other. Merging puts decks into the first one, each
+as a lesson, with the lessons they have, or without; classes and homework that used the others lose them, which the
+dialog says first. A copy of a word that KanjiBase has shares its progress; a copy of any other word starts anew.
 
 **Saving updates the deck in place.** Every word keeps its id, so custom decks built on the deck,
 homework set on it and practice still waiting to sync keep working. Only words the editor was
@@ -719,13 +732,8 @@ document, with the counts and any broken rows (`/decks/import/csv` still does ju
 file is decoded as UTF-8, Shift_JIS or windows-1250. A sheet whose Japanese Excel turned into `?` is
 answered with a reminder to save as *CSV UTF-8*.
 
-**Review and edit before importing.** Once the server has read the file, the page lists every kanji
-in it — and the words without kanji — **editable in place**:
-- **readings** (on'yomi, kun'yomi) and the kanji's **meaning** in fields to correct or fill in;
-- its **words**, each word and meaning editable, removable, and new ones added (`+ Add a word`);
-- **Leave out** drops a kanji and its words from the import;
-- filters (*In KanjiBase*, *Differs from KanjiBase*, *Not in KanjiBase*, *Without kanji*) and a
-  search, 20 kanji per page.
+**Review and edit before importing.** Once the server has read the file, the page lists its words and kanji as
+**rows**, edited like those of a deck of yours (see *Decks*). **Leave out** drops a kanji and its words from the import.
 
 **Matching against KanjiBase.** The preview also compares every kanji with the library, which is
 KanjiBase's reviewed data as last synced, and shows KanjiBase's readings, meaning and words **next to
@@ -737,7 +745,7 @@ the file's** for each one it has — also where they are the same. For readings 
   *Copy into mine* fills the fields with KanjiBase's, to edit from there.
 
 KanjiBase's **words** the file lacks can be ticked in, one by one or all at once; they are copied in
-with every language's meanings. Buttons apply a choice to every kanji at once.
+with every language's meanings. Kanji picked together get the same choice.
 
 The import matches the library again itself, so only the server's own data is ever taken.
 
@@ -1604,7 +1612,7 @@ KanTanJi/
 │       ├── offline/                  # local store (SQLite / IndexedDB), outbox, sync engine,
 │       │                             # and the on-device quiz, garden and reader engines
 │       ├── screens/                  # Home, Login, Practise, Review, Quiz, Reader, DeckBuilder,
-│       │                             # DeckEditor, DeckImport, AddWord, Garden, CardCollection, Stats,
+│       │                             # Deck, DeckEditor, DeckImport, AddWord, Garden, CardCollection, Stats,
 │       │                             # Classes, HomeworkEditor, TestEditor, Settings
 │       └── theme/                    # four themes × light/dark, provider
 └── docker-compose.yml
@@ -1865,7 +1873,7 @@ python -m pytest
 ```
 
 ```bash
-# The device side. check:grading, check:exercises, check:garden, check:garden-images, check:builder, check:tags, check:selection, check:focus, check:words, check:decks, check:plan, check:payout, check:schedule, check:strokes, check:layout and check:errors need nothing; the rest need the stack up.
+# The device side. check:grading, check:exercises, check:garden, check:garden-images, check:builder, check:tags, check:selection, check:focus, check:words, check:decks, check:plan, check:rows, check:payout, check:schedule, check:strokes, check:layout and check:errors need nothing; the rest need the stack up.
 cd frontend
 npm run check:offline      # all below but check:pwa
 npm run check:grading      # TS grading, and meanings per language, vs the shared fixtures
@@ -1880,6 +1888,7 @@ npm run check:tags         # tag groups and the filter vs data/tag-filter-fixtur
 npm run check:selection    # which words an exercise asks, vs data/selection-fixtures.json
 npm run check:decks        # how much of a deck is known, the learning order, its start, and where new words come from
 npm run check:plan         # custom practice: which decks, exercises and how many, and handing in a mixed or stopped session
+npm run check:rows         # a deck's words and kanji as rows: sorting, finding, changing many at once
 npm run check:words        # a selected text on its way into a deck: its words, furigana, KanjiBase match, the decks offered
 npm run check:focus        # the class studied for, its decks, lessons and kanji, editing its plan, keeping and handing in choices, syncs taking turns
 npm run check:payout       # the combo and the penalties vs data/practice-payout-fixtures.json

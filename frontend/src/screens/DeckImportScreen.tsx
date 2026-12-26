@@ -6,7 +6,7 @@ import { importDeck, previewImport, type ImportPreview, type ImportedDeck } from
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
-import ImportEditor from '../components/ImportEditor';
+import DraftEditor from '../components/DraftEditor';
 import OptionRow from '../components/OptionRow';
 import Screen from '../components/Screen';
 import TextField from '../components/TextField';
@@ -292,8 +292,8 @@ export default function DeckImportScreen() {
     );
   }
 
-  return (
-    <Screen>
+  const file = (
+    <>
       <View style={styles.titleBlock}>
         <Text style={[styles.pageTitle, { color: palette.text }]}>{t('import.title')}</Text>
         <Text style={[styles.muted, { color: palette.textMuted }]}>{t('import.subtitle')}</Text>
@@ -346,21 +346,9 @@ export default function DeckImportScreen() {
           )}
         </View>
       </Card>
-
-      {editing && editing.drafts.length > 0 && sheet.status === 'read' ? (
-        <Card>
-          <View style={styles.block}>
-            <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('import.edit.title')}</Text>
-            <ImportEditor
-              value={editing}
-              matches={sheet.result.matches}
-              language={sheet.result.language ?? 'cs'}
-              onChange={setDrafts}
-            />
-          </View>
-        </Card>
-      ) : null}
-
+    </>
+  );
+  const form = (
       <Card>
         <View style={styles.block}>
           <Text style={[styles.sectionTitle, { color: palette.text }]}>
@@ -422,6 +410,28 @@ export default function DeckImportScreen() {
           />
         </View>
       </Card>
+  );
+  if (editing && editing.drafts.length > 0 && sheet.status === 'read') {
+    return (
+      <DraftEditor
+        value={editing}
+        matches={sheet.result.matches}
+        language={sheet.result.language ?? 'cs'}
+        onChange={setDrafts}
+        header={
+          <>
+            {file}
+            {form}
+          </>
+        }
+      />
+    );
+  }
+
+  return (
+    <Screen>
+      {file}
+      {form}
     </Screen>
   );
 }

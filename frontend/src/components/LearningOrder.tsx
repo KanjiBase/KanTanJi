@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
@@ -33,10 +33,11 @@ type Props = {
   room: Classroom | null;
   onActive: (unit: Unit, on: boolean) => void;
   onPractise: (unit: Unit) => void;
+  onOpen: (unit: Unit) => void;
 };
 
 /** A group of decks, such as the order everything else stands on: how much of each is known, and which are being learned. */
-export default function LearningOrder({ order, units, known, active, start, room, kicker, hint, note, onActive, onPractise }: Props) {
+export default function LearningOrder({ order, units, known, active, start, room, kicker, hint, note, onActive, onPractise, onOpen }: Props) {
   const { palette } = useTheme();
   const { t, meaningLanguage } = useI18n();
   const { isWide } = useResponsive();
@@ -76,7 +77,9 @@ export default function LearningOrder({ order, units, known, active, start, room
             >
               <View style={styles.about}>
                 <View style={styles.head}>
-                  <Text style={[styles.name, { color: palette.text }]}>{title}</Text>
+                  <Pressable accessibilityRole="link" accessibilityLabel={t('myDecks.open', { name: title })} onPress={() => onOpen(unit)}>
+                    <Text style={[styles.name, { color: palette.primary }]}>{title}</Text>
+                  </Pressable>
                   {isLearned(share) ? <Tag label={t('myDecks.learned')} /> : null}
                   {start && kanjiIn(unit).includes(start) ? <Tag label={t('myDecks.startHere', { kanji: start })} /> : null}
                 </View>

@@ -10,7 +10,9 @@ import DeleteDeckDialog from '../components/DeleteDeckDialog';
 import Dialog from '../components/Dialog';
 import LearningOrder from '../components/LearningOrder';
 import LearningPrompt from '../components/LearningPrompt';
+import MergeDecksDialog from '../components/MergeDecksDialog';
 import OptionRow from '../components/OptionRow';
+import PageBar from '../components/PageBar';
 import PageHeader from '../components/PageHeader';
 import Screen from '../components/Screen';
 import Tabs from '../components/Tabs';
@@ -19,6 +21,8 @@ import Toggle from '../components/Toggle';
 import { useAuth } from '../context/AuthContext';
 import { useFocus } from '../context/FocusContext';
 import { useNetwork } from '../context/NetworkContext';
+import { useSync } from '../context/SyncContext';
+import { useDecksMerged } from '../hooks/useDecksMerged';
 import { useMyDecks, type ListedDeck } from '../hooks/useMyDecks';
 import { useLearning } from '../hooks/useLearning';
 import { useI18n, type TranslationKey } from '../i18n';
@@ -67,6 +71,8 @@ export default function MyDecksScreen() {
   const { isOnline } = useNetwork();
   const { classrooms, focused } = useFocus();
   const { decks, details, schedule, error: loadError, reload } = useMyDecks();
+  const { autoAllowed, syncNow } = useSync();
+  const mergedInto = useDecksMerged();
   const choices = useLearning();
   const { learning } = choices;
   const [tab, setTab] = useState<Tab>('mine');
@@ -74,7 +80,10 @@ export default function MyDecksScreen() {
   const [sort, setSort] = useState<DeckSort>('order');
   const [adding, setAdding] = useState(false);
   const [practising, setPractising] = useState<UnitRef[] | null>(null);
-  const [deleting, setDeleting] = useState<ListedDeck | null>(null);
+  const [deleting, setDeleting] = useState<ListedDeck[]>([]);
+  const [merging, setMerging] = useState<ListedDeck[] | null>(null);
+  /** The decks picked to do something with together; null while none are being picked. */
+  const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -120,6 +129,45 @@ export default function MyDecksScreen() {
     if (!behind || deck.id === orderId || kanji.length === 0) return null;
     return t('myDecks.behind', { count: kanji.filter((one) => behind.has(one)).length, kanji: kanji.length });
   };
+  const open = (deck: ListedDeck) =>
+    deck.is_owner && deck.kind === 'personal' && isOnline ? navigate('deckEditor', { deckId: deck.id }) : navigate('deck', { deckId: deck.id });
+  const chosen = shown.filter((deck) => picked?.has(deck.id));
+  const refsOf = (some: ListedDeck[]): UnitRef[] => some.map((deck) => ({ deck_id: deck.id, lesson: null }));
+  const allActive = chosen.length > 0 && chosen.every((deck) => active.has(deck.id));
+  const togglePick = (id: string) =>
+    setPicked((now) => {
+      const next = new Set(now);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const bar = picked ? (
+    <PageBar label={t('myDecks.picked', { count: chosen.length })}>
+      <Button size="sm" label={t('myDecks.practiseTogether')} disabled={chosen.length === 0} onPress={() => setPractising(refsOf(chosen))} />
+      {room ? null : (
+        <Button
+          size="sm"
+          variant="secondary"
+          label={t(allActive ? 'myDecks.learnNot' : 'myDecks.learnThese')}
+          disabled={chosen.length === 0}
+          onPress={() => choices.setActive(library, refsOf(chosen), !allActive)}
+        />
+      )}
+      <Button
+        size="sm"
+        variant="secondary"
+        label={t('merge.open')}
+        disabled={!isOnline || chosen.length < 2 || chosen.some((deck) => deck.kind !== 'personal')}
+        onPress={() => setMerging(chosen)}
+      />
+      <Button size="sm" variant="danger" label={t('common.delete')} disabled={!isOnline || chosen.length === 0} onPress={() => remove(chosen)} />
+      <Button size="sm" variant="ghost" label={t('common.done')} onPress={() => setPicked(null)} />
+    </PageBar>
+  ) : null;
+  const remove = (some: ListedDeck[]) => {
+    setError(null);
+    setNotice(null);
+    setDeleting(some);
+  };
   const practise = (deck: ListedDeck) => (
     <Button size="sm" variant="secondary" label={t('myDecks.practise')} onPress={() => setPractising([{ deck_id: deck.id, lesson: null }])} />
   );
@@ -146,11 +194,12 @@ export default function MyDecksScreen() {
       {...texts}
       onActive={setActive}
       onPractise={(unit) => setPractising([unit.ref])}
+      onOpen={(unit) => navigate('deck', { deckId: unit.ref.deck_id, lesson: unit.ref.lesson })}
     />
   );
 
   return (
-    <Screen>
+    <Screen footer={tab === 'mine' ? bar : null}>
       <PageHeader
         title={t('nav.myDecks')}
         subtitle={t('myDecks.subtitle')}
@@ -219,6 +268,7 @@ export default function MyDecksScreen() {
                   { value: 'name', label: t('myDecks.sortName') },
                 ]}
               />
+              {isAuthenticated && !picked ? <Button size="sm" variant="ghost" label={t('myDecks.pick')} onPress={() => setPicked(new Set())} /> : null}
             </View>
           )}
           {mine.length > 0 && shown.length === 0 ? (
@@ -230,31 +280,20 @@ export default function MyDecksScreen() {
               deck={deck}
               tags={[t(deck.kind === 'custom' ? 'deckEditor.kindBuilt' : 'deckEditor.kindImported')]}
               behind={behindOf(deck)}
+              onOpen={() => open(deck)}
+              picked={picked?.has(deck.id)}
+              onPick={picked ? () => togglePick(deck.id) : undefined}
             >
-              {practise(deck)}
-              {learnIt(deck)}
-              <Button
-                size="sm"
-                variant="ghost"
-                label={t('common.edit')}
-                disabled={!isOnline}
-                onPress={() =>
-                  deck.kind === 'custom'
-                    ? navigate('builder', { editDeckId: deck.id })
-                    : navigate('deckEditor', { deckId: deck.id })
-                }
-              />
-              <Button
-                size="sm"
-                variant="danger"
-                label={t('common.delete')}
-                disabled={!isOnline}
-                onPress={() => {
-                  setError(null);
-                  setNotice(null);
-                  setDeleting(deck);
-                }}
-              />
+              {picked ? null : (
+                <>
+                  {practise(deck)}
+                  {learnIt(deck)}
+                  {deck.kind === 'custom' ? (
+                    <Button size="sm" variant="ghost" label={t('common.edit')} disabled={!isOnline} onPress={() => navigate('builder', { editDeckId: deck.id })} />
+                  ) : null}
+                  <Button size="sm" variant="danger" label={t('common.delete')} disabled={!isOnline} onPress={() => remove([deck])} />
+                </>
+              )}
             </DeckRow>
           ))}
         </>
@@ -288,6 +327,7 @@ export default function MyDecksScreen() {
                   ...(deck.lesson_count ? [t('decks.lessonCount', { count: deck.lesson_count })] : []),
                 ]}
                 behind={behindOf(deck)}
+                onOpen={() => open(deck)}
               >
                 {practise(deck)}
                 {learnIt(deck)}
@@ -316,15 +356,30 @@ export default function MyDecksScreen() {
       </Dialog>
       <CustomPracticeDialog visible={practising !== null} decks={practising ?? undefined} onClose={() => setPractising(null)} />
       <DeleteDeckDialog
-        deck={deleting}
-        onClose={() => setDeleting(null)}
+        decks={deleting}
+        onClose={() => setDeleting([])}
         onError={setError}
-        onDeleted={(deck) => {
-          setNotice(t('decks.deleted', { title: deck.title }));
+        onDeleted={(gone) => {
+          setNotice(t('decks.deleted', { title: gone.map((deck) => deck.title).join(', ') }));
+          setPicked(null);
           // Asked again: decks built from this one alone went with it.
           void reload();
         }}
       />
+      {merging ? (
+        <MergeDecksDialog
+          decks={merging}
+          onClose={() => setMerging(null)}
+          onMerged={(into, title) => {
+            mergedInto(into, merging.map((deck) => deck.id));
+            setMerging(null);
+            setPicked(null);
+            setNotice(t('merge.done', { title }));
+            void reload();
+            if (autoAllowed) void syncNow();
+          }}
+        />
+      ) : null}
     </Screen>
   );
 }

@@ -1,17 +1,20 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { ApiError } from '../api/client';
 import { openDeckEditor, saveDeckContent, type DeckEditorDocument } from '../api/decks';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
-import LinkWordDialog, { type LinkableWord } from '../components/LinkWordDialog';
-import Card from '../components/Card';
-import ImportEditor from '../components/ImportEditor';
+import LinkWordDialog from '../components/LinkWordDialog';
+import DraftEditor from '../components/DraftEditor';
+import MoveWordsDialog from '../components/MoveWordsDialog';
+import PageBar from '../components/PageBar';
 import PageHeader from '../components/PageHeader';
+import RowActions from '../components/RowActions';
 import Screen from '../components/Screen';
 import TextField from '../components/TextField';
-import { useResponsive } from '../hooks/useResponsive';
+import { useSync } from '../context/SyncContext';
+import { useMyDecks } from '../hooks/useMyDecks';
 import { useI18n } from '../i18n';
 import {
   deckDraftFrom,
@@ -33,15 +36,10 @@ type Props = {
 };
 
 /**
- * The deck editor: one of your own imported decks, every kanji and word
- * editable in place — the import page's review, on a deck that already exists.
- *
- * Readings and meanings (in one language or two), words and their tags, kanji
- * and words without kanji added or removed, the deck's lessons, and
- * KanjiBase's data alongside, to follow or copy from.
- * Saving updates the deck in place: words keep their ids, so a custom deck
- * built on this one, homework set on it and practice waiting on a device to
- * sync all stay valid.
+ * One of your own imported decks, a word or a kanji to a row, all of it to
+ * change. Saving updates the deck in place: words keep their ids, so a custom
+ * deck built on this one, homework set on it and practice waiting on a device
+ * to sync all stay valid.
  *
  * A deck built from others is edited in the deck builder, and courses in
  * KanjiBase, where they come from.
@@ -53,7 +51,8 @@ export default function DeckEditorScreen({ deckId }: Props) {
 function Editor({ deckId }: { deckId: string }) {
   const { palette } = useTheme();
   const { t } = useI18n();
-  const { isWide } = useResponsive();
+  const { autoAllowed, syncNow } = useSync();
+  const { schedule } = useMyDecks();
   const { navigate, confirmLeave } = useNavigation();
   const [opened, setOpened] = useState<DeckEditorDocument | null>(null);
   const [value, setValue] = useState<DeckDraft>({ drafts: [], lessons: [], found: [] });
@@ -62,7 +61,10 @@ function Editor({ deckId }: { deckId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [linking, setLinking] = useState<LinkableWord | null>(null);
+  const [linking, setLinking] = useState<DraftWord[]>([]);
+  const [moving, setMoving] = useState<DraftWord[] | null>(null);
+  // Read again, the rows are others: nothing picked or open before means anything.
+  const [generation, setGeneration] = useState(0);
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -73,6 +75,7 @@ function Editor({ deckId }: { deckId: string }) {
         setOpened(document);
         setValue(fresh);
         setTitle(document.deck.title);
+        setGeneration((now) => now + 1);
         // What "unchanged" looks like, ids aside, to know when there is something to save.
         setSaved(fingerprint(fresh, document.deck.title));
       } catch (err) {
@@ -96,16 +99,19 @@ function Editor({ deckId }: { deckId: string }) {
   const dirty = opened !== null && fingerprint(value, title) !== saved;
   useUnsavedChanges(dirty && !saving);
 
-  // Linking changes the saved word, and the page then reads the deck again.
-  const link = (word: DraftWord) => {
-    if (!word.serverId) return;
-    if (dirty) {
-      setNotice(null);
-      setError(t('linkWord.saveFirst'));
-      return;
-    }
-    setError(null);
-    setLinking({ id: word.serverId, surface: surfaceOfTango(word.tango), detail: `${word.tango} · ${word.imi}` });
+  // These change the saved deck, and the page then reads it again.
+  const whenSaved = (act: () => void) => {
+    setNotice(null);
+    setError(dirty ? t('deckEditor.saveFirst') : null);
+    if (!dirty) act();
+  };
+
+  const linkedAny = useRef(false);
+  const linkNext = (words: DraftWord[]) => {
+    setLinking(words);
+    if (words.length || !linkedAny.current) return;
+    linkedAny.current = false;
+    void load();
   };
 
   const save = async () => {
@@ -129,6 +135,7 @@ function Editor({ deckId }: { deckId: string }) {
           kanji: result.kanji ?? 0,
         }),
       );
+      if (autoAllowed) void syncNow();
       // Reopened, so new words have their ids and KanjiBase's matches are current.
       await load();
     } catch (err) {
@@ -138,86 +145,111 @@ function Editor({ deckId }: { deckId: string }) {
     }
   };
 
-  return (
-    <Screen>
+  const header = (
+    <>
       <PageHeader
-        title={opened ? t('deckEditor.editing', { title: opened.deck.title }) : t('deckEditor.title')}
+        title={opened ? opened.deck.title : t('deckEditor.title')}
         subtitle={t('deckEditor.editingSubtitle')}
-        action={
-          <Button variant="secondary" label={t('myDecks.all')} onPress={() => navigate('myDecks')} />
-        }
+        action={<Button variant="secondary" label={t('myDecks.all')} onPress={() => navigate('myDecks')} />}
       />
       {error ? <Banner tone="error">{error}</Banner> : null}
       {notice ? <Banner tone="success">{notice}</Banner> : null}
-      {!opened && !error ? <ActivityIndicator color={palette.primary} /> : null}
-      {linking ? (
+    </>
+  );
+  if (!opened) {
+    return (
+      <Screen>
+        {header}
+        {error ? null : <ActivityIndicator color={palette.primary} />}
+      </Screen>
+    );
+  }
+
+  return (
+    <>
+      <DraftEditor
+        key={generation}
+        value={value}
+        matches={opened.matches}
+        language={opened.language}
+        onChange={setValue}
+        purpose="edit"
+        schedule={schedule}
+        onLinkWords={(words) => whenSaved(() => setLinking(words))}
+        actions={(words, rows, done) => (
+          <>
+            <RowActions rows={rows} onDone={done} />
+            <Button size="sm" variant="secondary" label={t('move.open')} onPress={() => whenSaved(() => setMoving(words))} />
+          </>
+        )}
+        header={
+          <>
+            {header}
+            <View style={styles.name}>
+              <TextField label={t('import.deckName')} value={title} onChangeText={setTitle} />
+            </View>
+          </>
+        }
+        footer={
+          dirty ? (
+            <PageBar
+              label={
+                totals.words
+                  ? t('deckEditor.willHave', { kanji: totals.kanji, words: totals.words })
+                  : t('deckEditor.nothingLeft')
+              }
+              warn={totals.words === 0}
+            >
+              <Button
+                size="sm"
+                variant="secondary"
+                label={t('deckEditor.discard')}
+                disabled={saving}
+                onPress={() =>
+                  confirmLeave(() => {
+                    setNotice(null);
+                    void load();
+                  })
+                }
+              />
+              <Button
+                size="sm"
+                label={saving ? t('deckEditor.saving') : t('deckEditor.save')}
+                loading={saving}
+                disabled={totals.words === 0}
+                onPress={() => void save()}
+              />
+            </PageBar>
+          ) : null
+        }
+      />
+      {linking.length ? (
         <LinkWordDialog
-          word={linking}
-          onClose={() => setLinking(null)}
+          key={linking[0].id}
+          word={{ id: linking[0].serverId!, surface: surfaceOfTango(linking[0].tango), detail: `${linking[0].tango} · ${linking[0].imi}` }}
+          left={linking.length - 1}
+          onSkip={linking.length > 1 ? () => linkNext(linking.slice(1)) : undefined}
+          onClose={() => linkNext([])}
           onLinked={() => {
-            setLinking(null);
+            linkedAny.current = true;
+            linkNext(linking.slice(1));
+          }}
+        />
+      ) : null}
+      {moving ? (
+        <MoveWordsDialog
+          deckId={deckId}
+          wordIds={moving.flatMap((word) => word.serverId ?? [])}
+          onClose={() => setMoving(null)}
+          onMoved={({ moved, joined }, copied) => {
+            setMoving(null);
+            setNotice([t(copied ? 'move.copied' : 'move.moved', { count: moved }), ...(joined ? [t('move.joined', { count: joined })] : [])].join(' '));
+            if (autoAllowed) void syncNow();
             void load();
           }}
         />
       ) : null}
-
-      {opened ? (
-        <>
-          <Card>
-            <View style={styles.block}>
-              <TextField label={t('import.deckName')} value={title} onChangeText={setTitle} />
-            </View>
-          </Card>
-
-          <Card>
-            <View style={styles.block}>
-              <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('import.edit.title')}</Text>
-              <ImportEditor
-                value={value}
-                matches={opened.matches}
-                language={opened.language}
-                onChange={setValue}
-                purpose="edit"
-                onLinkWord={link}
-              />
-            </View>
-          </Card>
-
-          <Card>
-            <View style={styles.block}>
-              <Text style={[styles.muted, { color: totals.words ? palette.textMuted : palette.danger }]}>
-                {totals.words
-                  ? t('deckEditor.willHave', { kanji: totals.kanji, words: totals.words })
-                  : t('deckEditor.nothingLeft')}
-              </Text>
-              <View style={styles.row}>
-                <Button
-                  label={saving ? t('deckEditor.saving') : t('deckEditor.save')}
-                  loading={saving}
-                  disabled={!dirty || totals.words === 0}
-                  onPress={save}
-                  fullWidth={!isWide}
-                />
-                <Button
-                  variant="secondary"
-                  label={t('deckEditor.discard')}
-                  disabled={!dirty || saving}
-                  onPress={() =>
-                    confirmLeave(() => {
-                      setNotice(null);
-                      void load();
-                    })
-                  }
-                />
-              </View>
-              {!dirty ? (
-                <Text style={[styles.muted, { color: palette.textMuted }]}>{t('deckEditor.noChanges')}</Text>
-              ) : null}
-            </View>
-          </Card>
-        </>
-      ) : null}
-    </Screen>
+    </>
   );
 }
 
@@ -234,9 +266,4 @@ function fingerprint(value: DeckDraft, title: string): string {
   ]);
 }
 
-const styles = StyleSheet.create({
-  block: { gap: spacing.lg },
-  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
-  sectionTitle: { fontSize: 20, fontWeight: '700' },
-  muted: { fontSize: 14, lineHeight: 21 },
-});
+const styles = StyleSheet.create({ name: { maxWidth: 480, gap: spacing.sm } });

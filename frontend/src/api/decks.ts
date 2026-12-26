@@ -284,6 +284,26 @@ export function readCsvDeck(text: string, signal?: AbortSignal): Promise<CsvDeck
 
 /** Deletes any deck you own — imported or custom. */
 /** What deleting one of your decks would affect: asked before the confirmation. */
+/** What becomes of the lessons of merged decks: they stay, each deck is one, or there are none. */
+export type MergeParts = 'keep' | 'decks' | 'none';
+
+/** Own imported decks into the first of them; the others are gone. */
+export function mergeDecks(deckIds: string[], title: string, parts: MergeParts): Promise<{ deck_id: string }> {
+  return apiRequest('/decks/merge', { method: 'POST', body: { deck_ids: deckIds, title, parts } });
+}
+
+/** `toDeck` null makes a new deck called `newTitle`. */
+export type WordMove = { toDeck: string | null; newTitle: string; lesson: string | null; copy: boolean };
+/** `joined`: how many the deck had already. */
+export type MovedWords = { deck_id: string; moved: number; joined: number };
+
+export function moveWords(fromDeck: string, wordIds: string[], { toDeck, newTitle, lesson, copy }: WordMove): Promise<MovedWords> {
+  return apiRequest('/decks/words/move', {
+    method: 'POST',
+    body: { from_deck: fromDeck, word_ids: wordIds, to_deck: toDeck, new_title: newTitle, lesson, copy_words: copy },
+  });
+}
+
 export type DeckUsage = {
   /** Classes it is shared with. */
   classes: string[];

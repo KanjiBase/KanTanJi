@@ -53,6 +53,7 @@ Each item is one line:
 
 <!-- Move finished items here, optionally with date: - [x] Title (2026-12-01) -->
 
+- [x] **Managing one's decks** — a deck as rows to sort, open one by one and change together; words move between decks, and decks merge, without losing what is known (2026-12-26) `effort:L` `area:frontend,backend` `status:done`
 - [x] **Practice of one's own** — custom practice step by step, several decks and exercises in one session, sets of any size, and setups saved under a name (2026-12-26) `effort:L` `area:frontend,backend` `status:done`
 - [x] **Moving over from Anki** — an export's cards are recognised as KanjiBase's words, their reviews feed the schedule, and other decks can become one's own (2026-12-26) `effort:L` `area:frontend,backend` `status:done`
 - [x] **One Decks page** — the learning order with where you are in it, your decks with progress, shared decks by source; adding and importing start there (2026-12-26) `effort:M` `area:frontend` `status:done`
