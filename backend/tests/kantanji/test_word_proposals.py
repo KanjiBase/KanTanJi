@@ -132,14 +132,16 @@ async def test_keeping_ones_own_text_only_links(api, register, own_deck, kanjiba
     auth = await register("student")
     deck = await own_deck(auth)
     word_id = await _add(api, auth, deck, meaning="moje")
-    entity = await kanjibase.add(kanji="火", tango="火<か>山<ざん>", meaning={"cs": "sopka"})
+    # Written otherwise in KanjiBase, so whose text the word keeps shows.
+    entity = await kanjibase.add(kanji="火", tango="<火山><かざん>", meaning={"cs": "sopka"})
     # KanjiBase got it meanwhile: it is not suggested again.
     await suggesting()
     assert await _states(api, auth) == ["accepted"]
     assert len(await _proposals(kanjibase)) == 1
     assert await _pair(api, auth, word_id, entity, "keep") == 204
     word = await _word(api, auth, deck, word_id)
-    assert (word["kb_entity_id"], word["meanings"], word["tango_raw"]) == (entity, {"cs": "moje"}, "火山<かざん>")
+    # The learner's own, its reading split over the kanji when it was added.
+    assert (word["kb_entity_id"], word["meanings"], word["tango_raw"]) == (entity, {"cs": "moje"}, "火<か>山<ざん>")
 
 
 async def test_a_rejected_word_stays_and_can_be_left_alone(api, register, own_deck, kanjibase, suggesting):
