@@ -1091,7 +1091,6 @@ export const cs: Dictionary = {
   'streak.resultMore': 'Ještě {count} procvičování na 50%+ dnes udrží týdenní sérii — nebo jedno bez chyby.',
   'homework.doneOffline': 'offline',
   'homework.queuedAttempts': 'Dokončené pokusy čekající na odeslání učiteli: {count}.',
-  'homework.testNeedsConnection': 'Test vyžaduje připojení — jeho odpovědi zůstávají na serveru.',
   'offline.downloadedDecks': 'Stažené balíčky',
   'offline.noDownloadedDecks':
     'Zatím nic staženého. Balíčky se stáhnou samy při příští synchronizaci.',
@@ -1102,7 +1101,6 @@ export const cs: Dictionary = {
   'sync.neverSynced': 'Zatím nesynchronizováno.',
   'sync.syncNow': 'Synchronizovat',
   'sync.syncing': 'Synchronizace…',
-  'sync.needsConnection': 'Synchronizace vyžaduje připojení.',
   'sync.policyTitle': 'Automatická synchronizace',
   'sync.policyWifi': 'Na Wi-Fi',
   'sync.policyAny': 'Na jakémkoli připojení',
@@ -1127,7 +1125,8 @@ export const cs: Dictionary = {
   'sync.rejectedBanner':
     'Změny, které se nepodařilo synchronizovat: {count} — klepněte pro podrobnosti.',
   'sync.badgePending': '☁ {count} k odeslání',
-  'sync.badgeSyncing': '⟳ Synchronizace',
+  'sync.badgeSlow': '⟳ Synchronizace trvá…',
+  'sync.badgeFailed': '☁ Synchronizace selhala: zkusit znovu',
   'sync.badgeSignIn': '☁ Přihlaste se',
   'sync.resultSynced': 'Synchronizováno — bambus i zahrada jsou aktuální.',
   'sync.homeworkSynced': 'Synchronizováno — učitel tento pokus vidí.',
@@ -1190,7 +1189,6 @@ export const cs: Dictionary = {
     'Tento krok nelze vrátit. Smažou se vaše balíčky, zahrada, testy — a každá třída, kterou učíte, i s jejími úkoly a výsledky studentů — a budete odhlášeni.',
   'settings.deletePassword': 'Vaše heslo pro potvrzení',
   'settings.deleteConfirm': 'Smazat můj účet',
-  'settings.deleteNeedsConnection': 'Smazání účtu vyžaduje připojení.',
 
   // --- small UI changes ---
   'quiz.tapToShowFurigana': 'Klepněte kamkoli pro zobrazení furigany',
@@ -1529,7 +1527,6 @@ export const cs: Dictionary = {
   'cards.practiceNone': 'Zatím žádná nečeká.',
   'cards.practiceComing': 'Cvičení čekající na synchronizaci: {count}. Jejich karty přibudou potom.',
   'cards.practiceClaim': 'Vyzvednout karty za cvičení',
-  'cards.practiceNeedsConnection': 'Vyzvednutí potřebuje připojení: odpovědi počítá server.',
   'cards.practiceClaimed': 'Přidáno do vaší sbírky: {count}',
   'cards.practiceNothing': 'Nebylo co vyzvednout.',
   'chests.title': 'Truhly',
@@ -1556,7 +1553,6 @@ export const cs: Dictionary = {
   'cards.offline': 'Offline: takto vypadala vaše sbírka {date}. Otevírání truhel a spojování karet potřebuje připojení.',
   'cards.offlineNoDate': 'Offline: takto vypadala vaše sbírka při poslední synchronizaci. Otevírání truhel a spojování karet potřebuje připojení.',
   'cards.notSaved': 'Vaše sbírka zatím není uložená v tomto zařízení. Stačí se jednou připojit.',
-  'cards.combineNeedsConnection': 'Spojování potřebuje připojení: novou kopii vytváří server.',
 
   // Obecné zprávy jsou psané tak, aby seděly s jakýmkoli číslem
   // ("počet znaků musí být alespoň 3" i "… 8"), bez skloňování.

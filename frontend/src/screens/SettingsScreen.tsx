@@ -326,15 +326,11 @@ export default function SettingsScreen() {
             <Button
               label={sync.status === 'syncing' ? t('sync.syncing') : t('sync.syncNow')}
               loading={sync.status === 'syncing'}
-              disabled={!isOnline || sync.status === 'syncing'}
+              online
+              disabled={sync.status === 'syncing'}
               onPress={() => void sync.syncNow()}
             />
           </View>
-          {!isOnline ? (
-            <Text style={[styles.savedMeta, { color: palette.textMuted }]}>
-              {t('sync.needsConnection')}
-            </Text>
-          ) : null}
 
           <Text style={[styles.subheading, { color: palette.textMuted }]}>
             {t('sync.policyTitle')}
@@ -563,6 +559,7 @@ export default function SettingsScreen() {
               label={t('settings.deleteConfirm')}
               onPress={confirmDelete}
               loading={busy}
+              online
               disabled={!currentPassword}
               style={{ ...styles.dialogAction, backgroundColor: palette.danger, borderColor: palette.danger }}
             />
@@ -570,7 +567,6 @@ export default function SettingsScreen() {
         }
       >
         {error ? <Banner tone="error">{error}</Banner> : null}
-        {!isOnline ? <Banner>{t('settings.deleteNeedsConnection')}</Banner> : null}
         <TextField
           label={t('settings.deletePassword')}
           value={currentPassword}

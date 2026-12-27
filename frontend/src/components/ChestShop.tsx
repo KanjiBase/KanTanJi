@@ -98,7 +98,7 @@ export default function ChestShop({ show = () => true, onPlace, onOpened }: Prop
                 <Button
                   size="sm"
                   label={t('chests.open', { count: owned })}
-                  disabled={!isOnline}
+                  online
                   onPress={() => setOpening({ chest, owned: true })}
                 />
               ) : null}
@@ -109,7 +109,8 @@ export default function ChestShop({ show = () => true, onPlace, onOpened }: Prop
                     size="sm"
                     variant={owned > 0 ? 'secondary' : 'primary'}
                     label={t('chests.buy')}
-                    disabled={!isOnline || bamboo < chest.cost}
+                    online
+                    disabled={bamboo < chest.cost}
                     onPress={() => setOpening({ chest, owned: false })}
                   />
                 </View>
@@ -118,9 +119,6 @@ export default function ChestShop({ show = () => true, onPlace, onOpened }: Prop
           </View>
         );
       })}
-      {!isOnline ? (
-        <Text style={[styles.muted, { color: palette.warning }]}>{t('streak.chestNeedsConnection')}</Text>
-      ) : null}
 
       <ChestDialog
         visible={opening !== null}

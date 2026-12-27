@@ -122,12 +122,9 @@ export default function KanjiBaseWords({ lookup, match, onPick, choice, onChoose
             size="sm"
             variant="secondary"
             label={t('addWord.search')}
-            disabled={!isOnline}
+            online
             onPress={() => setSearching(true)}
           />
-          {isOnline ? null : (
-            <Text style={[styles.hint, { color: palette.textMuted }]}>{t('offline.needsConnection')}</Text>
-          )}
         </View>
       )}
     </View>

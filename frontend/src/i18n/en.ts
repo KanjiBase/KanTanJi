@@ -1093,7 +1093,6 @@ export const en = {
   'streak.resultMore': '{count} more practice(s) at 50%+ today keep your weekly streak — or one without a mistake.',
   'homework.doneOffline': 'done offline',
   'homework.queuedAttempts': '{count} finished attempt(s) waiting to sync to your teacher.',
-  'homework.testNeedsConnection': 'A test needs a connection — its answers are kept on the server.',
   'offline.downloadedDecks': 'Downloaded decks',
   'offline.noDownloadedDecks':
     'Nothing downloaded yet. Decks download by themselves at the next sync.',
@@ -1104,7 +1103,6 @@ export const en = {
   'sync.neverSynced': 'Not synced yet.',
   'sync.syncNow': 'Sync now',
   'sync.syncing': 'Syncing…',
-  'sync.needsConnection': 'Syncing needs a connection.',
   'sync.policyTitle': 'Sync automatically',
   'sync.policyWifi': 'On Wi-Fi',
   'sync.policyAny': 'On any connection',
@@ -1128,7 +1126,8 @@ export const en = {
   'sync.rejectedIntro': '{count} change(s) could not be applied:',
   'sync.rejectedBanner': '{count} change(s) could not be synced — tap to see why.',
   'sync.badgePending': '☁ {count} to sync',
-  'sync.badgeSyncing': '⟳ Syncing',
+  'sync.badgeSlow': '⟳ Still syncing…',
+  'sync.badgeFailed': '☁ Sync failed: tap to retry',
   'sync.badgeSignIn': '☁ Sign in to sync',
   'sync.resultSynced': 'Synced — your bamboo and garden are up to date.',
   'sync.homeworkSynced': 'Synced — your teacher can see this attempt.',
@@ -1192,7 +1191,6 @@ export const en = {
     'This cannot be undone. Your decks, your garden, your tests — and every class you teach, with its homework and the students\' results in it — will be deleted, and you will be signed out.',
   'settings.deletePassword': 'Your password, to confirm',
   'settings.deleteConfirm': 'Delete my account',
-  'settings.deleteNeedsConnection': 'Deleting your account needs a connection.',
 
   // --- small UI changes ---
   'quiz.tapToShowFurigana': 'Tap anywhere to show furigana',
@@ -1531,7 +1529,6 @@ export const en = {
   'cards.practiceNone': 'None waiting yet.',
   'cards.practiceComing': 'Practice still to sync: {count}. Its cards come after.',
   'cards.practiceClaim': 'Claim cards from practice',
-  'cards.practiceNeedsConnection': 'Claiming needs a connection: the server counts your answers.',
   'cards.practiceClaimed': 'Added to your collection: {count}',
   'cards.practiceNothing': 'There was nothing to claim.',
   'chests.title': 'Chests',
@@ -1558,7 +1555,6 @@ export const en = {
   'cards.offline': 'Offline: this is your collection as of {date}. Opening chests and combining cards need a connection.',
   'cards.offlineNoDate': 'Offline: this is your collection as last synced. Opening chests and combining cards need a connection.',
   'cards.notSaved': 'Your collection is not saved on this device yet. Connect once and it will be.',
-  'cards.combineNeedsConnection': 'Combining needs a connection: the server makes the new copy.',
 
   // A request the server refused before our own code ran (a 422): which
   // message fits which field is in `lib/apiErrors.ts`. {field} is a label

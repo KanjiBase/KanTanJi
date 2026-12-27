@@ -19,8 +19,12 @@ import { useSidebarSwipe } from './src/hooks/useSidebarSwipe';
 import { useTakenEdges } from './src/hooks/useTakenEdges';
 import { I18nProvider } from './src/i18n';
 import { NavigationProvider } from './src/navigation/NavigationContext';
+import * as storage from './src/offline/storage';
 import Navigator from './src/navigation/Navigator';
 import { AppThemeProvider, useTheme } from './src/theme';
+
+/** Whether the offline notice was shown to whoever uses the app now. */
+const OFFLINE_EXPLAINED = 'device:offlineExplained';
 
 function AppShell() {
   const { palette, isDark } = useTheme();
@@ -36,12 +40,22 @@ function AppShell() {
   // On a phone a sideways swipe works the menu too: right opens it, left closes it.
   const swipe = useSidebarSwipe(isCompact, sidebarOpen, setSidebarOpen);
 
-  // The offline notice, closed by the user: the header then shows an icon
-  // instead. Only for this spell offline — the next one shows the notice again.
+  // The offline notice explains itself once, the first time this user is
+  // offline here; from then on the header's offline icon says it, and opens
+  // the notice when tapped.
   const { isOnline } = useNetwork();
-  const [offlineHidden, setOfflineHidden] = useState(false);
+  const [offlineHidden, setOfflineHidden] = useState(true);
   useEffect(() => {
-    if (isOnline) setOfflineHidden(false);
+    if (isOnline) return;
+    let live = true;
+    void storage.readData<boolean>(OFFLINE_EXPLAINED).then((explained) => {
+      if (!live || explained) return;
+      setOfflineHidden(false);
+      void storage.write(OFFLINE_EXPLAINED, true, null, storage.currentStore());
+    });
+    return () => {
+      live = false;
+    };
   }, [isOnline]);
 
   return (

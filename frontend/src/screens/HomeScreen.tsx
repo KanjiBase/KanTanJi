@@ -178,9 +178,6 @@ function Feature({
   const { isWide } = useResponsive();
   const { navigate } = useNavigation();
   const { isAuthenticated } = useAuth();
-  const { isOnline } = useNetwork();
-
-  const blockedOffline = needsConnection(route) && !isOnline;
 
   return (
     <Card style={isWide ? styles.halfCard : undefined}>
@@ -189,10 +186,8 @@ function Feature({
         <Text style={[styles.featureText, { color: palette.textMuted }]}>{t(bodyKey)}</Text>
         {needsAccount && !isAuthenticated ? (
           <Banner>{t(signInKey)}</Banner>
-        ) : blockedOffline ? (
-          <Banner>{t('offline.needsConnection')}</Banner>
         ) : (
-          <Button label={t(actionKey)} variant="secondary" onPress={() => navigate(route)} />
+          <Button label={t(actionKey)} variant="secondary" online={needsConnection(route)} onPress={() => navigate(route)} />
         )}
       </View>
     </Card>

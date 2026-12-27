@@ -14,6 +14,7 @@
  *   npm run check:sync -- http://host:3000
  */
 
+import { SLOW_SYNC_MS, syncBadge } from '../src/lib/syncBadge.ts';
 import { courseLanguages } from '../src/lib/languages.ts';
 import { canPractise, CARDS, exercisePool } from '../src/exercises/registry.ts';
 import { stateKey, withPractice, type Schedule } from '../src/lib/schedule.ts';
@@ -457,6 +458,15 @@ async function main(): Promise<void> {
 
   // The credit rule itself, from the same table both sides use.
   check(creditFor(0) === 1 && creditFor(1) === 0.5 && creditFor(2) === 0, 'credit rule: 1 / 0.5 / 0');
+
+  // What the header says about syncing: nothing while all is well.
+  const calm = { status: 'idle', problem: null, pendingCount: 0, isOnline: true, autoAllowed: true, syncingFor: 0 } as const;
+  check(syncBadge(calm) === null && syncBadge({ ...calm, status: 'syncing', syncingFor: 2000 }) === null, 'sync badge: quiet while syncing goes well');
+  check(syncBadge({ ...calm, status: 'syncing', syncingFor: SLOW_SYNC_MS }) === 'slow', 'sync badge: a sync that takes long says so');
+  check(syncBadge({ ...calm, pendingCount: 3 }) === null && syncBadge({ ...calm, pendingCount: 3, isOnline: false }) === 'pending', 'sync badge: answers kept on the device, offline');
+  check(syncBadge({ ...calm, pendingCount: 3, autoAllowed: false }) === 'pending', 'sync badge: or waiting for Wi-Fi, where tapping it syncs now');
+  check(syncBadge({ ...calm, status: 'error', problem: 'server' }) === 'failed' && syncBadge({ ...calm, status: 'error', problem: 'network', isOnline: false }) === null, 'sync badge: a server that refuses, not a lost connection');
+  check(syncBadge({ ...calm, problem: 'auth', pendingCount: 2 }) === 'signIn', 'sync badge: signed out first');
 
   if (failures > 0) {
     console.error(`\n${failures} failure(s)`);

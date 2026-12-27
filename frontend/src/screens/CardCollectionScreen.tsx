@@ -397,7 +397,6 @@ export default function CardCollectionScreen() {
                 }
                 every={collection.practice_every ?? 10}
                 coming={pending.practices}
-                isOnline={isOnline}
                 busy={claiming}
                 note={claimNote}
                 onClaim={() => void claim()}
@@ -420,7 +419,7 @@ export default function CardCollectionScreen() {
                 <Button
                   size="sm"
                   label={t("karuta.play")}
-                  disabled={!isOnline}
+                  online
                   onPress={() => navigate("karuta")}
                 />
               </View>
@@ -491,7 +490,6 @@ export default function CardCollectionScreen() {
                 <SetHeader
                   name={group.name}
                   set={group.set}
-                  canClaim={isOnline}
                   busy={claimingSets}
                   onClaim={() => void claimSetRewards()}
                 />
@@ -587,7 +585,6 @@ export default function CardCollectionScreen() {
         card={opened}
         need={need}
         meaning={opened ? meaningOf(opened) : ""}
-        canCombine={isOnline}
         onChange={replace}
         onClose={() => setOpenId(null)}
       />
@@ -659,7 +656,6 @@ function PracticeCards({
   waiting,
   every,
   coming,
-  isOnline,
   busy,
   note,
   onClaim,
@@ -668,7 +664,6 @@ function PracticeCards({
   every: number;
   /** Practice still in the device's queue: it counts once it syncs. */
   coming: number;
-  isOnline: boolean;
   busy: boolean;
   note: string | null;
   onClaim: () => void;
@@ -704,11 +699,6 @@ function PracticeCards({
             {t("cards.practiceComing", { count: coming })}
           </Text>
         ) : null}
-        {!isOnline ? (
-          <Text style={[styles.small, { color: palette.warning }]}>
-            {t("cards.practiceNeedsConnection")}
-          </Text>
-        ) : null}
         {note ? (
           <Text style={[styles.small, { color: palette.textMuted }]}>
             {note}
@@ -719,7 +709,8 @@ function PracticeCards({
         size="sm"
         label={t("cards.practiceClaim")}
         loading={busy}
-        disabled={!isOnline || waiting === 0}
+        online
+        disabled={waiting === 0}
         onPress={onClaim}
       />
     </View>
@@ -780,13 +771,11 @@ function TierStamp({
 function SetHeader({
   name,
   set,
-  canClaim,
   busy,
   onClaim,
 }: {
   name: string;
   set: CardSet | null;
-  canClaim: boolean;
   busy: boolean;
   onClaim: () => void;
 }) {
@@ -816,7 +805,7 @@ function SetHeader({
               size="sm"
               label={t("cards.setClaim")}
               loading={busy}
-              disabled={!canClaim}
+              online
               onPress={onClaim}
             />
           ) : null}
@@ -883,15 +872,12 @@ function CardDialog({
   card,
   need,
   meaning,
-  canCombine,
   onChange,
   onClose,
 }: {
   card: CollectibleCard | null;
   need: number;
   meaning: string;
-  /** Combining happens on the server: offline the buttons wait. */
-  canCombine: boolean;
   onChange: (card: CollectibleCard) => void;
   onClose: () => void;
 }) {
@@ -998,11 +984,6 @@ function CardDialog({
 
         {notice ? <Banner tone="success">{notice}</Banner> : null}
         {error ? <Banner tone="error">{error}</Banner> : null}
-        {!canCombine && combinable(card, cardNeed) ? (
-          <Text style={[styles.small, { color: palette.warning }]}>
-            {t("cards.combineNeedsConnection")}
-          </Text>
-        ) : null}
 
         <View style={styles.rows}>
           {RARITIES.map((rarity, index) => {
@@ -1044,7 +1025,8 @@ function CardDialog({
                   <Button
                     size="sm"
                     label={t("cards.combine", { count: cardNeed })}
-                    disabled={busy !== null || !canCombine}
+                    online
+                    disabled={busy !== null}
                     loading={busy === rarity}
                     onPress={() => void combine(rarity)}
                   />

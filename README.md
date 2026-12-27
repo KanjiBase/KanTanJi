@@ -866,6 +866,12 @@ student needs and syncs it.
   or **Only when I ask**. On mobile data with the default, changes wait and the header shows
   *☁ N to sync* — tap it to sync now. Automatic syncs happen on reconnecting, on returning to the
   app, at start-up, and a couple of seconds after each change.
+- **A quiet header** (`lib/syncBadge.ts`). A sync that goes well says nothing; the header speaks
+  only when signing in is needed, the server refused a sync, a sync runs over 10 s, or changes wait
+  (offline, or for Wi-Fi). Offline, the yellow notice explains itself the first time for each user;
+  after that the header's offline icon says it, and tapping it opens the notice. A button that needs
+  the server (`online` on `Button`) is greyed with the offline icon rather than a line of text
+  beside it; a screen reader still hears why.
 - **Where it is stored.** One database per account: **SQLite** (`expo-sqlite`) on a phone,
   **IndexedDB** in a browser. A student's whole working set is well under 1 MB (the 486-word
   library deck is 139 KB). Signing out deletes it — after warning if anything has not synced.

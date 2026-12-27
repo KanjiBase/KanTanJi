@@ -34,7 +34,7 @@ function Line({ part, action, children }: { part: WorkPart; action?: React.React
 }
 
 /** The button that begins an attempt; it names the part when there are several. */
-function Start({ part, homework, disabled, onPress }: Pick<PartProps, 'part' | 'homework'> & { disabled?: boolean; onPress: () => void }) {
+function Start({ part, homework, disabled, online, onPress }: Pick<PartProps, 'part' | 'homework'> & { disabled?: boolean; online?: boolean; onPress: () => void }) {
   const { t } = useI18n();
   const name = useName(part);
   const label = t(part.result?.attempts ? 'homework.retake' : 'homework.start');
@@ -45,6 +45,7 @@ function Start({ part, homework, disabled, onPress }: Pick<PartProps, 'part' | '
       label={label}
       accessibilityLabel={homework.parts.length > 1 ? `${label}: ${name}` : undefined}
       disabled={disabled}
+      online={online}
       onPress={onPress}
     />
   );
@@ -133,7 +134,7 @@ function PaperPart({ part, homework, desk }: PartProps) {
   const closed = answersOut(homework, part);
   const attempts = attemptsNote(release, t);
   const waiting = part.result?.attempts ? releaseNote(release, t, language) : null;
-  const canStart = desk.isOnline && !closed && attemptsLeft(release) !== 0;
+  const canStart = !closed && attemptsLeft(release) !== 0;
   const canReview = desk.isOnline && Boolean(part.result?.attempts) && release?.shown !== false;
   return (
     <Line
@@ -150,7 +151,7 @@ function PaperPart({ part, homework, desk }: PartProps) {
             />
           ) : null}
           {canStart ? (
-            <Start part={part} homework={homework} disabled={desk.starting} onPress={() => void desk.sit(homework, part)} />
+            <Start part={part} homework={homework} disabled={desk.starting} online onPress={() => void desk.sit(homework, part)} />
           ) : null}
         </View>
       }
@@ -158,11 +159,7 @@ function PaperPart({ part, homework, desk }: PartProps) {
       <Standing part={part} desk={desk} />
       {attempts ? <TaskCard.Meta tone="primary">{attempts}</TaskCard.Meta> : null}
       {waiting ? <TaskCard.Meta tone="primary">{waiting}</TaskCard.Meta> : null}
-      {closed ? (
-        <TaskCard.Meta tone="warning">{t('homework.closedForAnswers')}</TaskCard.Meta>
-      ) : !desk.isOnline ? (
-        <TaskCard.Meta tone="warning">{t('homework.testNeedsConnection')}</TaskCard.Meta>
-      ) : null}
+      {closed ? <TaskCard.Meta tone="warning">{t('homework.closedForAnswers')}</TaskCard.Meta> : null}
     </Line>
   );
 }
