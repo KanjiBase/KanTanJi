@@ -24,6 +24,8 @@ _HALF_VOICED = dict(zip("はひふへほ", "ぱぴぷぺぽ", strict=True))
 _GEMINATING = set("つくちき")
 #: The most ways of reading a run that are tried before it is left whole.
 _MAX_TRIES = 2000
+#: Longer than any word: a sentence or a whole field is not aligned.
+_LONGEST_SURFACE, _LONGEST_READING = 64, 128
 
 
 def align_markup(surface: str, reading: str, reference: ReferenceData) -> tuple[str | None, bool]:
@@ -38,12 +40,13 @@ def align_markup(surface: str, reading: str, reference: ReferenceData) -> tuple[
     when the kana do not line up.
     """
     reading = furigana.katakana_to_hiragana(reading)
-    runs = _RUNS.findall(surface)
-    pattern = "".join("(.+?)" if furigana.is_kanji(run[0]) else re.escape(furigana.katakana_to_hiragana(run)) for run in runs)
-    match = re.fullmatch(pattern, reading)
-    if match is None:
+    if len(surface) > _LONGEST_SURFACE or len(reading) > _LONGEST_READING:
         return None, False
-    parts, sure, groups = [], True, iter(match.groups())
+    runs = _RUNS.findall(surface)
+    rubies = _kanji_readings(runs, reading)
+    if rubies is None:
+        return None, False
+    parts, sure, groups = [], True, iter(rubies)
     for run in runs:
         if not furigana.is_kanji(run[0]):
             parts.append(run)
@@ -62,6 +65,35 @@ def align_markup(surface: str, reading: str, reference: ReferenceData) -> tuple[
             parts.append(f"<{run}><{ruby}>")
             sure = False
     return "".join(parts), sure
+
+
+def _kanji_readings(runs: list[str], reading: str) -> list[str] | None:
+    """The part of the reading over each run of kanji, the kana between them
+    anchoring it, each run taking as little as it can. Every place is tried
+    once for every run, so a long or odd word costs no more than its length."""
+    failed: set[tuple[int, int]] = set()
+
+    def from_here(index: int, start: int) -> list[str] | None:
+        if index == len(runs):
+            return [] if start == len(reading) else None
+        if (index, start) in failed:
+            return None
+        run = runs[index]
+        if furigana.is_kanji(run[0]):
+            for end in range(start + 1, len(reading) + 1):
+                rest = from_here(index + 1, end)
+                if rest is not None:
+                    return [reading[start:end], *rest]
+        else:
+            kana = furigana.katakana_to_hiragana(run)
+            if reading.startswith(kana, start):
+                rest = from_here(index + 1, start + len(kana))
+                if rest is not None:
+                    return rest
+        failed.add((index, start))
+        return None
+
+    return from_here(0, 0)
 
 
 def split_by_kanji(run: str, ruby: str, reference: ReferenceData) -> list[str] | None:
