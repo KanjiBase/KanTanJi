@@ -1068,10 +1068,31 @@ finished practice that counts:
 - At most one chest is given for practice. It needs no `cost`; without one it cannot be bought.
 
 **Cards.** Every kanji the KanjiBase courses teach is a card (`kanji:一`).
-- **Any copy can be of any rarity.** A card's rarity is rolled with the chest's odds, and the kanji
-  is any one of the pool, equally likely.
+- **Any copy can be of any rarity.** A card's rarity is rolled with the chest's odds. The kanji is
+  any one of the pool, except that half the time (`KANTANJI_CARD_LEARNED_BIAS`) it is one you have
+  learned and have no card of yet, while there is one.
 - **Combining:** 3 copies of a card at one rarity make 1 copy at the next (common → rare → epic →
   legendary). The 3 is `KANTANJI_CARD_COMBINE_COUNT`.
+- **A card shows how well you know its kanji**, by itself or through any word written with it: the
+  memory steps of `src/lib/memory.ts` (`app/services/memory_levels.py` on the server, both held to
+  `data/memory-fixtures.json`). From step 1 the card has a red seal that fills in; at the top step
+  (known for good) it turns gold, shows its readings, and **combines with one copy fewer** (never
+  fewer than two). The collection has a *Learned* filter.
+- **Sets:** the kanji one lesson of a course teaches are a set, shown as a group with its progress
+  and three stamps. Each tier pays once (`card_set_rewards`): **gathered** (every card) and
+  **polished** (every card rare or rarer) give unopened chests, **mastered** (every kanji known for
+  good, cards or not) marks the set for good. What each tier pays is `data/card-sets.json`.
+- **The wanted card:** each local day wants one card you had none of when the day began, preferably
+  a kanji you have practised. 5 right answers that day on words with it (`KANTANJI_WANTED_CARD_ANSWERS`)
+  earn it, rare, claimed with the cards from practice. It is gone with the day; nothing carries over.
+  It is shown in the collection and on the Today card.
+- **Karuta** (from the collection, needs a connection): some of your cards lie on the table, a
+  meaning or the readings of one is called, and you take it. A wrong card only shakes; the call
+  waits. A round is 10 different cards (`KANTANJI_KARUTA_CALLS`) and pays the same however it went,
+  20 bamboo plus 2 for each card whose kanji you know for good, for 5 rounds a day
+  (`KANTANJI_KARUTA_*`); a retried round (`round_id`) is paid once. The game is
+  `src/lib/karuta.ts` (`npm run check:karuta`), the payout `app/services/karuta.py`. Karuta answers
+  are not recorded as practice: they feed neither the schedule nor the statistics.
 - **Cards from practice:** every 10 right answers on words written with a kanji earn a **common
   card of that kanji**, claimed with **Claim cards from practice** in the collection. The claimed
   cards are then shown as a chest's last window shows what came out, and added.
@@ -1091,8 +1112,8 @@ finished practice that counts:
   - for each card, its readings and meaning, the copies per rarity, and a Combine button.
 - **Each rarity can have its own font** for the card's kanji, set in
   `frontend/src/config/cardFonts.ts`: put the font file in `frontend/assets/fonts/` and point the
-  rarity at it. Now: common ShokakiSarariGyotai (a semi-cursive brush font), rare Naganoshi, epic
-  mofuji04, legendary Rampart One. A rarity with no font, a card not collected yet, and a card whose font has not loaded yet use the
+  rarity at it. Now: common the app's usual font (plain, easy to read), rare Naganoshi, epic
+  mofuji04, legendary ShokakiSarariGyotai (a semi-cursive brush font). A rarity with no font, a card not collected yet, and a card whose font has not loaded yet use the
   app's usual font. Each font loads the first time a card of its rarity is drawn (or a chest is
   about to be opened), not at start-up.
 - **Offline**, the collection shows the copy kept on the device, with when it was saved; search and

@@ -149,6 +149,19 @@ class Settings(BaseSettings):
     #: Right answers on words written with a kanji (practice and homework, not
     #: tests) that earn one common card of it. At least 1.
     practice_card_answers: int = 10
+    #: The odds that a card from a chest is one of a kanji the user has learned
+    #: (memory step 1 or more) and has no card of yet, while there is one.
+    card_learned_bias: float = 0.5
+    #: Right answers in one day on words written with the day's wanted card
+    #: that earn it (``app.services.card_wish``). At least 1.
+    wanted_card_answers: int = 5
+    #: Karuta with your own cards (``app.services.karuta``): cards taken in a
+    #: round, what a finished round pays, the extra for each card taken whose
+    #: kanji is known for good, and how many rounds a day are paid.
+    karuta_calls: int = 10
+    karuta_bamboo: int = 20
+    karuta_mastered_bonus: int = 2
+    karuta_rounds_paid_per_day: int = 5
 
     # --- text analyser ---------------------------------------------------
     max_analyze_length: int = 5000
@@ -187,6 +200,11 @@ class Settings(BaseSettings):
     def chests_path(self) -> Path:
         """The kinds of chest: what each drops, and what it costs."""
         return self.data_dir / "chests.json"
+
+    @property
+    def card_sets_path(self) -> Path:
+        """What finishing a set of cards pays."""
+        return self.data_dir / "card-sets.json"
 
     @property
     def sync_database_url(self) -> str:

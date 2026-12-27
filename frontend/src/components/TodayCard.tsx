@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
+import { cachedCollection, type Wish } from '../api/cards';
+import { useAuth } from '../context/AuthContext';
 import { useSync } from '../context/SyncContext';
 import { useStartSet } from '../hooks/useStartSet';
 import { useToday } from '../hooks/useToday';
@@ -29,7 +31,8 @@ type Props = {
 export default function TodayCard({ practice, memory = false }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
-  const { status } = useSync();
+  const { status, version } = useSync();
+  const wanted = useWanted(version);
   const startSet = useStartSet();
   const { today, size, setSize, choiceOf, setChoice } = practice;
   const choice = choiceOf('review');
@@ -65,6 +68,17 @@ export default function TodayCard({ practice, memory = false }: Props) {
                   : t(choice.mode ? 'practice.nothingThisWay' : 'today.nothing')}
               </Text>
             )}
+            {wanted && !wanted.claimed ? (
+              <Text style={text}>
+                {wanted.ready
+                  ? t('today.wantedReady', { kanji: wanted.card.face })
+                  : t('today.wanted', {
+                      kanji: wanted.card.face,
+                      count: Math.min(wanted.progress, wanted.need),
+                      need: wanted.need,
+                    })}
+              </Text>
+            ) : null}
             <View style={styles.row}>
               {today.hasToday ? (
                 <Button
@@ -81,6 +95,25 @@ export default function TodayCard({ practice, memory = false }: Props) {
       </View>
     </Card>
   );
+}
+
+/**
+ * Today's wanted card, from the collection the last sync kept on the device,
+ * so it shows offline too; null while there is none.
+ */
+function useWanted(version: number): Wish | null {
+  const { user } = useAuth();
+  const [wanted, setWanted] = useState<Wish | null>(null);
+  useEffect(() => {
+    let live = true;
+    void cachedCollection().then((copy) => {
+      if (live) setWanted(user ? (copy?.collection.wanted ?? null) : null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [version, user]);
+  return wanted;
 }
 
 const styles = StyleSheet.create({

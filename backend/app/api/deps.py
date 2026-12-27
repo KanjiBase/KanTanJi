@@ -42,6 +42,9 @@ from app.services.deck_catalog import DeckCatalog
 from app.services.deck_words import DeckWords
 from app.services.card_service import CardService
 from app.services.practice_cards import PracticeCards
+from app.services.card_sets import CardSets
+from app.services.card_wish import CardWishes
+from app.services.karuta import Karuta
 from app.services.chest_service import ChestService
 from app.services.garden_service import GardenService
 from app.services.homework_results import HomeworkResults
@@ -228,6 +231,39 @@ def get_practice_cards(session: SessionDep, cards: CardServiceDep, settings: Set
 
 
 PracticeCardsDep = Annotated[PracticeCards, Depends(get_practice_cards)]
+
+
+def get_card_sets(
+    session: SessionDep,
+    cards: CardServiceDep,
+    gardens: GardenRepositoryDep,
+    garden: GardenServiceDep,
+    settings: SettingsDep,
+) -> CardSets:
+    return CardSets(session, cards, gardens, garden, settings)
+
+
+CardSetsDep = Annotated[CardSets, Depends(get_card_sets)]
+
+
+def get_card_wishes(session: SessionDep, cards: CardServiceDep, settings: SettingsDep) -> CardWishes:
+    return CardWishes(session, cards, settings)
+
+
+CardWishesDep = Annotated[CardWishes, Depends(get_card_wishes)]
+
+
+def get_karuta(
+    session: SessionDep,
+    cards: CardServiceDep,
+    gardens: GardenRepositoryDep,
+    garden: GardenServiceDep,
+    settings: SettingsDep,
+) -> Karuta:
+    return Karuta(session, cards, gardens, garden, settings)
+
+
+KarutaDep = Annotated[Karuta, Depends(get_karuta)]
 
 
 def get_chest_service(

@@ -18,8 +18,8 @@ import type { Rarity } from '../types';
  * online.
  */
 export const CARD_FONTS: Partial<Record<Rarity, FontSource>> = {
-  common: require('../../assets/fonts/common.ttf'),
   rare: require('../../assets/fonts/Naganoshi.ttf'),
   epic: require('../../assets/fonts/mofuji04.ttf'),
-  legendary: require('../../assets/fonts/RampartOne-Regular.ttf'),
+  // A semi-cursive brush hand: the hardest to read, so only on the rarest cards.
+  legendary: require('../../assets/fonts/ShokakiSarariGyotai.ttf'),
 };

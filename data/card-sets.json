@@ -1,0 +1,8 @@
+{
+  "_comment": "What finishing a set of cards pays. A set is the kanji one lesson of a course teaches (the first lesson that teaches each). Each tier pays once: 'gathered' when you have every card of the set, 'polished' when every one is rare or rarer, 'mastered' when you know every kanji of it for good (memory step 4). A reward is unopened chests ('chest' is an id from chests.json, never the streak chest; 'count' defaults to 1) or nothing: an empty object still marks the set with its stamp. backend/app/services/card_sets.py reads it.",
+  "tiers": {
+    "gathered": { "chest": "cards", "count": 1 },
+    "polished": { "chest": "garden", "count": 1 },
+    "mastered": {}
+  }
+}

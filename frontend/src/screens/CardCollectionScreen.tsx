@@ -10,21 +10,27 @@ import {
 import {
   cachedCollection,
   claimPracticeCards,
+  claimSets,
   combineCards,
   fetchCollection,
   keepCollection,
   type Card as CollectibleCard,
   type CardCollection,
+  type CardSet,
   type ClaimedCard,
+  type ClaimedTier,
+  type Wish,
+  SET_TIERS,
 } from "../api/cards";
 import { ApiError } from "../api/client";
+import { chestName, listChests, type ChestType } from "../api/garden";
 import Banner from "../components/Banner";
 import Button from "../components/Button";
 import Card from "../components/Card";
 import { cardDrops, DropGrid } from "../components/ChestDialog";
 import ChestShop from "../components/ChestShop";
 import Dialog from "../components/Dialog";
-import KanjiCard from "../components/KanjiCard";
+import KanjiCard, { MASTERED } from "../components/KanjiCard";
 import OptionRow from "../components/OptionRow";
 import PageHeader from "../components/PageHeader";
 import Screen from "../components/Screen";
@@ -34,11 +40,16 @@ import { useGarden } from "../context/GardenContext";
 import { useAuth } from "../context/AuthContext";
 import { useNetwork } from "../context/NetworkContext";
 import { useSync } from "../context/SyncContext";
-import { useI18n } from "../i18n";
+import { useNavigation } from "../navigation/NavigationContext";
+import { useI18n, type TranslationKey } from "../i18n";
+import type { Level } from "../lib/memory";
 import { radius, spacing, useTheme } from "../theme";
 import { RARITIES, type Rarity } from "../types";
 
-type Show = "all" | "owned" | "missing" | "combinable";
+type Show = "all" | "owned" | "missing" | "combinable" | "learned";
+
+/** The group of cards no course teaches any more; no set key looks like it. */
+const RETIRED_GROUP = " retired";
 
 /** Cards drawn before "show more": a whole library can hold hundreds of kanji. */
 const PAGE = 120;
@@ -58,11 +69,28 @@ function copies(card: CollectibleCard): number {
   );
 }
 
+/**
+ * Copies that combine for this card. A device copy from before the server
+ * said so per card has the collection's count, which was then everyone's.
+ */
+function needOf(card: CollectibleCard, collectionNeed: number): number {
+  return card.combine_need ?? collectionNeed;
+}
+
+function levelOfCard(card: CollectibleCard): Level {
+  return Math.min(Math.max(card.level ?? 0, 0), MASTERED) as Level;
+}
+
 /** Some rarity (below the top one) has enough copies to combine. */
-function combinable(card: CollectibleCard, need: number): boolean {
+function combinable(card: CollectibleCard, collectionNeed: number): boolean {
+  const need = needOf(card, collectionNeed);
   return RARITIES.slice(0, -1).some(
     (rarity) => (card.owned[rarity] ?? 0) >= need,
   );
+}
+
+function readingsOf(card: CollectibleCard): string {
+  return [...card.onyomi, ...card.kunyomi].join("・");
 }
 
 /**
@@ -84,7 +112,19 @@ export default function CardCollectionScreen() {
   const { t, language, meaningLanguage } = useI18n();
   const { isOnline } = useNetwork();
   const { version } = useSync();
-  const { pending } = useGarden();
+  const { pending, refresh: refreshGarden } = useGarden();
+  const { navigate } = useNavigation();
+  /** Set tiers just paid, on show; null while none are. */
+  const [paid, setPaid] = useState<ClaimedTier[] | null>(null);
+  const [claimingSets, setClaimingSets] = useState(false);
+  const [chestTypes, setChestTypes] = useState<ChestType[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    listChests(controller.signal)
+      .then((list) => setChestTypes(list.chests))
+      .catch(() => setChestTypes([]));
+    return () => controller.abort();
+  }, []);
   const [collection, setCollection] = useState<CardCollection | null>(null);
   /** The cards just claimed for practice, on show; null while none are. */
   const [claimed, setClaimed] = useState<ClaimedCard[] | null>(null);
@@ -173,6 +213,7 @@ export default function CardCollectionScreen() {
       owned: cards.filter((card) => copies(card) > 0).length,
       missing: cards.filter((card) => copies(card) === 0).length,
       combinable: cards.filter((card) => combinable(card, need)).length,
+      learned: cards.filter((card) => levelOfCard(card) > 0).length,
     }),
     [cards, need],
   );
@@ -190,6 +231,7 @@ export default function CardCollectionScreen() {
     if (show === "owned" && copies(card) === 0) return false;
     if (show === "missing" && copies(card) > 0) return false;
     if (show === "combinable" && !combinable(card, need)) return false;
+    if (show === "learned" && levelOfCard(card) === 0) return false;
     if (!needle) return true;
     return (
       card.face.includes(needle) ||
@@ -203,18 +245,51 @@ export default function CardCollectionScreen() {
   });
   const visible = shown.slice(0, limit);
   // Grouped by set (the course that teaches the kanji), in order.
+  const setsByKey = useMemo(
+    () => new Map((collection?.sets ?? []).map((set) => [set.key, set])),
+    [collection],
+  );
   const groups = useMemo(() => {
-    const out: { name: string; cards: CollectibleCard[] }[] = [];
+    const out: {
+      key: string;
+      name: string;
+      set: CardSet | null;
+      cards: CollectibleCard[];
+    }[] = [];
     for (const card of visible) {
-      const name = card.in_pool
-        ? (card.set ?? t("cards.otherSet"))
-        : t("cards.retired");
-      const group = out.find((item) => item.name === name);
+      const key = card.in_pool
+        ? (card.set_key ?? card.set ?? "")
+        : RETIRED_GROUP;
+      const lesson = card.lesson_names?.[language] ?? card.lesson ?? null;
+      const name = !card.in_pool
+        ? t("cards.retired")
+        : [card.set ?? t("cards.otherSet"), lesson]
+            .filter(Boolean)
+            .join(" › ");
+      const group = out.find((item) => item.key === key);
       if (group) group.cards.push(card);
-      else out.push({ name, cards: [card] });
+      else
+        out.push({ key, name, set: setsByKey.get(key) ?? null, cards: [card] });
     }
     return out;
-  }, [visible, t]);
+  }, [visible, t, language, setsByKey]);
+
+  /** Every set tier reached, paid: chests land among those waiting to be opened. */
+  const claimSetRewards = async () => {
+    if (claimingSets) return;
+    setClaimingSets(true);
+    try {
+      const claimedTiers = await claimSets();
+      if (claimedTiers.length) setPaid(claimedTiers);
+      await Promise.all([load(), refreshGarden()]);
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : t("common.unknownError"),
+      );
+    } finally {
+      setClaimingSets(false);
+    }
+  };
 
   const opened = cards.find((card) => card.id === openId) ?? null;
   /**
@@ -309,8 +384,17 @@ export default function CardCollectionScreen() {
                   ))}
                 </View>
               </View>
+              {collection.wanted ? (
+                <WantedCard
+                  wish={collection.wanted}
+                  meaning={meaningOf(collection.wanted.card)}
+                />
+              ) : null}
               <PracticeCards
-                waiting={collection.practice_waiting ?? 0}
+                waiting={
+                  (collection.practice_waiting ?? 0) +
+                  (collection.wanted?.ready ? 1 : 0)
+                }
                 every={collection.practice_every ?? 10}
                 coming={pending.practices}
                 isOnline={isOnline}
@@ -318,6 +402,28 @@ export default function CardCollectionScreen() {
                 note={claimNote}
                 onClaim={() => void claim()}
               />
+              <View
+                style={[
+                  styles.practice,
+                  { borderColor: palette.border, backgroundColor: palette.surfaceAlt },
+                ]}
+              >
+                <KanjiCard face="札" rarity="epic" width={40} />
+                <View style={styles.practiceText}>
+                  <Text style={[styles.practiceName, { color: palette.text }]}>
+                    {t("karuta.title")}
+                  </Text>
+                  <Text style={[styles.small, { color: palette.textMuted }]}>
+                    {t("karuta.teaser", { count: collection.karuta_calls ?? 10 })}
+                  </Text>
+                </View>
+                <Button
+                  size="sm"
+                  label={t("karuta.play")}
+                  disabled={!isOnline}
+                  onPress={() => navigate("karuta")}
+                />
+              </View>
               <ChestShop
                 show={(chest) => Boolean(chest.drops.cards)}
                 onOpened={() => void load()}
@@ -364,6 +470,10 @@ export default function CardCollectionScreen() {
                     value: "combinable",
                     label: `${t("cards.showCombinable")} · ${counts.combinable}`,
                   },
+                  {
+                    value: "learned",
+                    label: `${t("cards.showLearned")} · ${counts.learned}`,
+                  },
                 ]}
               />
             </View>
@@ -376,11 +486,15 @@ export default function CardCollectionScreen() {
           ) : null}
 
           {groups.map((group) => (
-            <View key={group.name} style={styles.block}>
-              {groups.length > 1 ? (
-                <Text style={[styles.label, { color: palette.textMuted }]}>
-                  {group.name}
-                </Text>
+            <View key={group.key} style={styles.block}>
+              {groups.length > 1 || group.set ? (
+                <SetHeader
+                  name={group.name}
+                  set={group.set}
+                  canClaim={isOnline}
+                  busy={claimingSets}
+                  onClaim={() => void claimSetRewards()}
+                />
               ) : null}
               <View style={styles.grid}>
                 {group.cards.map((card) => {
@@ -393,9 +507,12 @@ export default function CardCollectionScreen() {
                       accessibilityLabel={t("cards.cardLabel", {
                         kanji: card.face,
                         meaning: meaningOf(card),
-                        state: best
-                          ? t(RARITY_KEYS[best])
-                          : t("cards.notCollected"),
+                        state: [
+                          best ? t(RARITY_KEYS[best]) : t("cards.notCollected"),
+                          ...(levelOfCard(card)
+                            ? [t(`memory.level${levelOfCard(card)}` as TranslationKey)]
+                            : []),
+                        ].join(", "),
                       })}
                       onPress={() => setOpenId(card.id)}
                       style={({ hovered }: any) => [
@@ -408,6 +525,8 @@ export default function CardCollectionScreen() {
                         rarity={best}
                         width={84}
                         caption={meaningOf(card)}
+                        level={levelOfCard(card)}
+                        detail={readingsOf(card)}
                       />
                       {total > 1 ? (
                         <View
@@ -490,6 +609,44 @@ export default function CardCollectionScreen() {
       >
         {claimed ? <DropGrid drops={cardDrops(claimed, meaningLanguage)} /> : null}
       </Dialog>
+
+      <Dialog
+        visible={paid !== null}
+        title={t("cards.setsPaidTitle")}
+        onClose={() => setPaid(null)}
+        footer={<Button label={t("common.close")} onPress={() => setPaid(null)} />}
+      >
+        <View style={styles.rows}>
+          {(paid ?? []).map((item) => {
+            const chest = chestTypes.find((type) => type.id === item.chest);
+            return (
+              <View
+                key={`${item.set.key}|${item.tier}`}
+                style={[styles.row, { borderColor: palette.border }]}
+              >
+                <TierStamp tier={item.tier} reached />
+                <View style={styles.rowText}>
+                  <Text style={[styles.reading, { color: palette.text }]}>
+                    {[item.set.course, item.set.lesson_names[language] ?? item.set.lesson]
+                      .filter(Boolean)
+                      .join(" › ")}
+                  </Text>
+                  <Text style={[styles.small, { color: palette.textMuted }]}>
+                    {t(TIER_KEYS[item.tier])}
+                    {" · "}
+                    {item.chest
+                      ? t("cards.setsPaidChest", {
+                          count: item.count,
+                          chest: chest ? chestName(chest, language) : item.chest,
+                        })
+                      : t("cards.setsPaidStamp")}
+                  </Text>
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      </Dialog>
     </Screen>
   );
 }
@@ -569,6 +726,158 @@ function PracticeCards({
   );
 }
 
+const TIER_KEYS = {
+  gathered: "cards.tierGathered",
+  polished: "cards.tierPolished",
+  mastered: "cards.tierMastered",
+} as const satisfies Record<CardSet["claimed"][number], TranslationKey>;
+
+const TIER_MARKS = { gathered: "集", polished: "輝", mastered: "極" } as const;
+const TIER_COLORS = {
+  gathered: RARITY_COLORS.common,
+  polished: RARITY_COLORS.rare,
+  mastered: RARITY_COLORS.legendary,
+} as const;
+
+/** A tier's stamp: filled once reached. */
+function TierStamp({
+  tier,
+  reached,
+}: {
+  tier: CardSet["claimed"][number];
+  reached: boolean;
+}) {
+  const { palette } = useTheme();
+  const { t } = useI18n();
+  const color = TIER_COLORS[tier];
+  return (
+    <View
+      accessibilityLabel={`${t(TIER_KEYS[tier])}: ${reached ? t("cards.tierReached") : t("cards.tierNotYet")}`}
+      style={[
+        styles.stamp,
+        {
+          borderColor: reached ? color : palette.border,
+          backgroundColor: reached ? color : "transparent",
+        },
+      ]}
+    >
+      <Text
+        style={[
+          styles.stampText,
+          { color: reached ? "#FFFFFF" : palette.textMuted },
+        ]}
+      >
+        {TIER_MARKS[tier]}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * A lesson's set over its cards: how many are collected, its three tiers as
+ * stamps, and a button when a tier is reached and not paid yet.
+ */
+function SetHeader({
+  name,
+  set,
+  canClaim,
+  busy,
+  onClaim,
+}: {
+  name: string;
+  set: CardSet | null;
+  canClaim: boolean;
+  busy: boolean;
+  onClaim: () => void;
+}) {
+  const { palette } = useTheme();
+  const { t } = useI18n();
+  return (
+    <View style={styles.setHeader}>
+      <Text style={[styles.label, styles.setName, { color: palette.textMuted }]}>
+        {name}
+      </Text>
+      {set ? (
+        <>
+          <Text style={[styles.small, { color: palette.textMuted }]}>
+            {t("cards.setProgress", { owned: set.owned, total: set.total })}
+          </Text>
+          <View style={styles.stamps}>
+            {SET_TIERS.map((tier) => (
+              <TierStamp
+                key={tier}
+                tier={tier}
+                reached={set.claimed.includes(tier) || set.ready.includes(tier)}
+              />
+            ))}
+          </View>
+          {set.ready.length ? (
+            <Button
+              size="sm"
+              label={t("cards.setClaim")}
+              loading={busy}
+              disabled={!canClaim}
+              onPress={onClaim}
+            />
+          ) : null}
+        </>
+      ) : null}
+    </View>
+  );
+}
+
+/** Today's wanted card: practising its words today earns it, rare. */
+function WantedCard({ wish, meaning }: { wish: Wish; meaning: string }) {
+  const { palette } = useTheme();
+  const { t } = useI18n();
+  const shown = Math.min(wish.progress, wish.need);
+  return (
+    <View
+      style={[
+        styles.practice,
+        { borderColor: RARITY_COLORS[wish.rarity], backgroundColor: palette.surfaceAlt },
+      ]}
+    >
+      <KanjiCard
+        face={wish.card.face}
+        rarity={wish.claimed ? wish.rarity : null}
+        width={48}
+      />
+      <View style={styles.practiceText}>
+        <Text style={[styles.practiceName, { color: palette.text }]}>
+          {t("cards.wantedTitle", { kanji: wish.card.face })}
+        </Text>
+        {meaning ? (
+          <Text style={[styles.small, { color: palette.textMuted }]}>{meaning}</Text>
+        ) : null}
+        <Text
+          style={[
+            wish.ready || wish.claimed ? styles.waiting : styles.small,
+            { color: wish.ready || wish.claimed ? palette.success : palette.textMuted },
+          ]}
+        >
+          {wish.claimed
+            ? t("cards.wantedClaimed")
+            : wish.ready
+              ? t("cards.wantedReady")
+              : t("cards.wantedRule", { count: shown, need: wish.need })}
+        </Text>
+        <View style={[styles.bar, { backgroundColor: palette.surface }]}>
+          <View
+            style={[
+              styles.barFill,
+              {
+                backgroundColor: RARITY_COLORS[wish.rarity],
+                width: `${(100 * shown) / wish.need}%`,
+              },
+            ]}
+          />
+        </View>
+      </View>
+    </View>
+  );
+}
+
 /** One card: what it is, the copies at each rarity, and combining them. */
 function CardDialog({
   card,
@@ -599,6 +908,8 @@ function CardDialog({
 
   if (!card) return null;
   const best = bestRarity(card);
+  const level = levelOfCard(card);
+  const cardNeed = needOf(card, need);
 
   const combine = async (rarity: Rarity) => {
     setBusy(rarity);
@@ -638,7 +949,13 @@ function CardDialog({
     >
       <View style={styles.dialogBody}>
         <View style={styles.dialogTop}>
-          <KanjiCard face={card.face} rarity={best} width={110} />
+          <KanjiCard
+            face={card.face}
+            rarity={best}
+            width={110}
+            level={level}
+            detail={readingsOf(card)}
+          />
           <View style={styles.grow}>
             {card.onyomi.length ? (
               <Text style={[styles.reading, { color: palette.text }]}>
@@ -664,12 +981,24 @@ function CardDialog({
                 {t("cards.notYet")}
               </Text>
             ) : null}
+            <Text style={[styles.small, { color: palette.text }]}>
+              {level
+                ? t("cards.known", {
+                    level: t(`memory.level${level}` as TranslationKey),
+                  })
+                : t("cards.notKnown")}
+            </Text>
+            {level >= MASTERED ? (
+              <Text style={[styles.small, { color: palette.success }]}>
+                {t("cards.masteredPerk", { count: cardNeed })}
+              </Text>
+            ) : null}
           </View>
         </View>
 
         {notice ? <Banner tone="success">{notice}</Banner> : null}
         {error ? <Banner tone="error">{error}</Banner> : null}
-        {!canCombine && combinable(card, need) ? (
+        {!canCombine && combinable(card, cardNeed) ? (
           <Text style={[styles.small, { color: palette.warning }]}>
             {t("cards.combineNeedsConnection")}
           </Text>
@@ -704,17 +1033,17 @@ function CardDialog({
                   {!top ? (
                     <Text style={[styles.small, { color: palette.textMuted }]}>
                       {t("cards.towardsNext", {
-                        count: Math.min(count, need),
-                        need,
+                        count: Math.min(count, cardNeed),
+                        need: cardNeed,
                         next: t(RARITY_KEYS[RARITIES[index + 1]]),
                       })}
                     </Text>
                   ) : null}
                 </View>
-                {!top && count >= need ? (
+                {!top && count >= cardNeed ? (
                   <Button
                     size="sm"
-                    label={t("cards.combine", { count: need })}
+                    label={t("cards.combine", { count: cardNeed })}
                     disabled={busy !== null || !canCombine}
                     loading={busy === rarity}
                     onPress={() => void combine(rarity)}
@@ -818,6 +1147,23 @@ const styles = StyleSheet.create({
   },
   badgeText: { fontSize: 11, fontWeight: "800" },
   more: { alignItems: "center" },
+  setHeader: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  setName: { flexShrink: 1 },
+  stamps: { flexDirection: "row", gap: 4 },
+  stamp: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stampText: { fontSize: 12, fontWeight: "700" },
   dialogBody: { gap: spacing.lg },
   dialogTop: {
     flexDirection: "row",

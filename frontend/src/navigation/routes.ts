@@ -10,6 +10,7 @@ import type { UserRole } from '../types';
 import AddWordScreen from '../screens/AddWordScreen';
 import AnkiImportScreen from '../screens/AnkiImportScreen';
 import CardCollectionScreen from '../screens/CardCollectionScreen';
+import KarutaScreen from '../screens/KarutaScreen';
 import ClassesScreen from '../screens/ClassesScreen';
 import DeckBuilderScreen from '../screens/DeckBuilderScreen';
 import DeckEditorScreen from '../screens/DeckEditorScreen';
@@ -88,6 +89,8 @@ export type RouteParamList = {
   garden: undefined;
   /** The card collection: every kanji card, which you have, combining them. */
   cards: undefined;
+  /** Karuta with your own cards. */
+  karuta: undefined;
   /**
    * Your classes: the plan, homework and tests, settings and, for the teacher,
    * the students and their progress. It opens on the class that was entered (`FocusContext`);
@@ -160,6 +163,8 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
   // Rolled and combined on the server.
   // Offline it shows the copy the last sync kept; combining and chests wait for a connection.
   cards: { component: CardCollectionScreen, requiresAuth: true },
+  // A round is paid by the server when it ends.
+  karuta: { component: KarutaScreen, requiresAuth: true, requiresOnline: true },
   // Worked out on the server from every graded answer. Your own (no params)
   // opens offline on the copy the last sync saved; a student's and a test's
   // need the server.
@@ -268,6 +273,7 @@ export function menuRouteOf(name: RouteName, params?: unknown): RouteName {
   if (name === 'homeworkEditor' || name === 'testEditor' || name === 'results') return 'classes';
   if (['builder', 'deckEditor', 'deck', 'import', 'ankiImport', 'addWord'].includes(name)) return 'myDecks';
   if (name === 'quiz' || name === 'review') return 'decks';
+  if (name === 'karuta') return 'cards';
   return name;
 }
 

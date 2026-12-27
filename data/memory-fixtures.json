@@ -1,0 +1,17 @@
+{
+  "_comment": "How firmly something is known, in five steps (0-4), from how many days its memory lasts (stability). Both sides are held to these: backend/tests/kantanji/test_cards_game.py (app/services/memory_levels.py) and npm run check:memory (src/lib/memory.ts). A collectible card shows its kanji's step, and step 4 (mastered) combines with one copy fewer.",
+  "steps": [2, 7, 21, 90],
+  "cases": [
+    { "stability": 0, "level": 0 },
+    { "stability": 0.21, "level": 0 },
+    { "stability": 1.99, "level": 0 },
+    { "stability": 2, "level": 1 },
+    { "stability": 6.9, "level": 1 },
+    { "stability": 7, "level": 2 },
+    { "stability": 20.99, "level": 2 },
+    { "stability": 21, "level": 3 },
+    { "stability": 89.9, "level": 3 },
+    { "stability": 90, "level": 4 },
+    { "stability": 400, "level": 4 }
+  ]
+}

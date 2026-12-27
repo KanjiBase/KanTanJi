@@ -1077,6 +1077,8 @@ class PracticeDay(Base):
     qualifying: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     #: Flash cards rated, which are paid up to a number a day.
     cards: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    #: Karuta rounds finished, which are paid up to a number a day (``app.services.karuta``).
+    karuta: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
 
 class ChestDrop(Base):
@@ -1148,6 +1150,42 @@ class PracticeCardClaim(Base):
     #: The card (``UserCard.card_id``), ``kanji:一``.
     card_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     claimed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class CardSetReward(Base):
+    """One tier of one set of cards that has paid its reward
+    (``app.services.card_sets``), so it never pays twice."""
+
+    __tablename__ = "card_set_rewards"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    #: ``<course slug>/<lesson key>`` (``CardDefinition.set_key``).
+    set_key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    #: ``gathered``, ``polished`` or ``mastered``.
+    tier: Mapped[str] = mapped_column(String(16), primary_key=True)
+    claimed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class CardWish(Base):
+    """A wanted card claimed: the card a learner's day wanted, earned by
+    practising its words that day (``app.services.card_wish``). Only claims are
+    kept; which card a day wants is worked out, never stored."""
+
+    __tablename__ = "card_wishes"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    #: The learner's local date.
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    card_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    claimed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
 
 
 # --------------------------------------------------------------------------

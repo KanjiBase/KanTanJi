@@ -152,7 +152,8 @@ says how complete it is.
 Retakes can only improve standing (best attempt counts). Flash cards pay the same for every rating, so
 an honest *Not yet* costs nothing.
 
-**Today:** `holds` (garden, homework, tests, flash cards).
+**Today:** `holds` (garden, homework, tests, flash cards, card sets, the wanted card, karuta: a round
+pays for being finished, wrong cards cost nothing).
 
 ## 9. The schedule is never a debt `core`
 
