@@ -140,7 +140,10 @@ export default function KarutaScreen() {
             <Text style={[styles.text, { color: palette.text }]}>
               {t("karuta.notEnough", { count: calls, have: owned.length })}
             </Text>
-            <Button label={t("karuta.toCards")} onPress={() => navigate("cards")} />
+            <View style={styles.buttons}>
+              <Button label={t("karuta.toPractice")} onPress={() => navigate("decks")} />
+              <Button variant="secondary" label={t("karuta.toCards")} onPress={() => navigate("cards")} />
+            </View>
           </View>
         </Card>
       ) : null}
@@ -237,6 +240,7 @@ export default function KarutaScreen() {
 
 const styles = StyleSheet.create({
   block: { gap: spacing.md },
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   text: { fontSize: 15, lineHeight: 22 },
   small: { fontSize: 13, lineHeight: 19 },
   callBox: { alignItems: "center", gap: spacing.xs },

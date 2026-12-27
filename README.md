@@ -1105,8 +1105,9 @@ finished practice that counts:
 
 **Cards.** Every kanji the KanjiBase courses teach is a card (`kanji:一`).
 - **Any copy can be of any rarity.** A card's rarity is rolled with the chest's odds. The kanji is
-  any one of the pool, except that half the time (`KANTANJI_CARD_LEARNED_BIAS`) it is one you have
-  learned and have no card of yet, while there is one.
+  one you have learned (memory step 1): one you have no card of yet while there is one, else another
+  copy of one you have. Only someone who has learned nothing gets any kanji of the pool.
+  `KANTANJI_CARD_LEARNED_BIAS` (default 1) is the share of cards that follow this rule.
 - **Combining:** 3 copies of a card at one rarity make 1 copy at the next (common → rare → epic →
   legendary). The 3 is `KANTANJI_CARD_COMBINE_COUNT`.
 - **A card shows how well you know its kanji**, by itself or through any word written with it: the
@@ -1122,8 +1123,9 @@ finished practice that counts:
   a kanji you have practised. 5 right answers that day on words with it (`KANTANJI_WANTED_CARD_ANSWERS`)
   earn it, rare, claimed with the cards from practice. It is gone with the day; nothing carries over.
   It is shown in the collection and on the Today card.
-- **Karuta** (from the collection, needs a connection): some of your cards lie on the table, a
-  meaning or the readings of one is called, and you take it. A wrong card only shakes; the call
+- **Karuta** (from the collection, needs a connection): some of your cards of kanji you have
+  practised (memory step 1; the server checks it too) lie on the table, a meaning or the readings of
+  one is called, and you take it. A wrong card only shakes; the call
   waits. A round is 10 different cards (`KANTANJI_KARUTA_CALLS`) and pays the same however it went,
   20 bamboo plus 2 for each card whose kanji you know for good, for 5 rounds a day
   (`KANTANJI_KARUTA_*`); a retried round (`round_id`) is paid once. The game is

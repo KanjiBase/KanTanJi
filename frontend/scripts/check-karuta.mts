@@ -6,7 +6,7 @@
  *   npm run check:karuta        # no server needed
  */
 
-import { callsOf, startRound, take, type KarutaCard } from '../src/lib/karuta.ts';
+import { callsOf, playable, startRound, take, type KarutaCard } from '../src/lib/karuta.ts';
 
 let failures = 0;
 function check(ok: boolean, label: string): void {
@@ -22,8 +22,8 @@ function seeded(seed: number): () => number {
   };
 }
 
-const card = (face: string, meaning: string, onyomi: string[] = [], kunyomi: string[] = []): KarutaCard => ({
-  id: `kanji:${face}`, face, meanings: meaning ? { en: meaning } : {}, onyomi, kunyomi,
+const card = (face: string, meaning: string, onyomi: string[] = [], kunyomi: string[] = [], level = 1): KarutaCard => ({
+  id: `kanji:${face}`, face, meanings: meaning ? { en: meaning } : {}, onyomi, kunyomi, level,
 });
 const cards = [
   card('一', 'one', ['イチ']), card('二', 'two', ['ニ']), card('三', 'three', ['サン']),
@@ -34,6 +34,10 @@ const cards = [
 ];
 
 check(callsOf(card('〇', ''), 'en').length === 0, 'a card with nothing to call is left out');
+check(
+  playable([card('一', 'one', ['イチ']), card('二', 'two', ['ニ'], [], 0)], 'en').map((one) => one.face).join('') === '一',
+  'a card whose kanji was never practised is not dealt: a call for it could only be guessed',
+);
 check(callsOf(cards[3], 'en').find((call) => call.kind === 'reading')?.text === 'サン・やま', 'readings are called together');
 
 for (const seed of [1, 2, 3, 4, 5]) {

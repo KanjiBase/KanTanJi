@@ -149,9 +149,10 @@ class Settings(BaseSettings):
     #: Right answers on words written with a kanji (practice and homework, not
     #: tests) that earn one common card of it. At least 1.
     practice_card_answers: int = 10
-    #: The odds that a card from a chest is one of a kanji the user has learned
-    #: (memory step 1 or more) and has no card of yet, while there is one.
-    card_learned_bias: float = 0.5
+    #: The odds that a card from a chest is of a kanji the user has learned
+    #: (memory step 1 or more): one they have no card of yet while there is one,
+    #: else another copy. The rest of the time it is any kanji.
+    card_learned_bias: float = 1.0
     #: Right answers in one day on words written with the day's wanted card
     #: that earn it (``app.services.card_wish``). At least 1.
     wanted_card_answers: int = 5

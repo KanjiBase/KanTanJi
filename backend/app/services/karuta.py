@@ -9,8 +9,11 @@ pays the same (PRINCIPLES.md, 8): ``karuta_bamboo``, plus
 good, which practice over weeks earns, not this round. Rounds are paid up to
 ``karuta_rounds_paid_per_day`` a day; more can be played for fun.
 
-The round is played on the device, so the server only checks that what was
-taken is the learner's own cards, and remembers each round by its id
+Only cards of kanji the learner has practised (memory step 1 or more) are
+dealt: a chest can bring a kanji not met yet, and a call for it could not be
+answered but by guessing. The round is played on the device, so the server
+only checks that what was taken is the learner's own such cards, and
+remembers each round by its id
 (``sync_receipts``), so a retried request is answered the same and never
 paid twice.
 """
@@ -30,7 +33,7 @@ from app.repositories.garden_repository import GardenRepository
 from app.services.card_service import CardError, CardService
 from app.services.card_wish import local_day
 from app.services.garden_service import GardenService
-from app.services.memory_levels import MASTERED
+from app.services.memory_levels import LEARNED, MASTERED
 
 RECEIPT_KIND = "karuta.finished"
 
@@ -85,6 +88,8 @@ class Karuta:
         views = {view.card.id: view for view in collection.cards if view.copies}
         if any(card_id not in views for card_id in taken):
             raise CardError("Only your own cards can be on the table.")
+        if any(views[card_id].level < LEARNED for card_id in taken):
+            raise CardError("Only cards of kanji you have practised can be on the table.")
 
         mastered = sum(1 for card_id in taken if views[card_id].level >= MASTERED)
         day = local_day(now or datetime.now(timezone.utc), utc_offset_minutes)

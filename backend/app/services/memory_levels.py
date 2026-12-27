@@ -10,6 +10,8 @@ from __future__ import annotations
 
 #: The days from which each step above the first begins.
 STEPS = (2, 7, 21, 90)
+#: The first step above nothing: met, and remembered two days or more.
+LEARNED = 1
 #: The top step.
 MASTERED = len(STEPS)
 

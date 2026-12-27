@@ -6,6 +6,7 @@
  * each a different one, which is what the server pays for
  * (`backend/app/services/karuta.py`).
  */
+import { LEARNED } from './memory';
 
 export type CallKind = 'meaning' | 'reading';
 export type Call = { cardId: string; kind: CallKind; text: string };
@@ -17,6 +18,8 @@ export type KarutaCard = {
   meanings: Record<string, string>;
   onyomi: string[];
   kunyomi: string[];
+  /** How firmly its kanji is known (`lib/memory.ts`). */
+  level?: number;
 };
 
 export type RoundState = {
@@ -54,8 +57,13 @@ function shuffled<T>(items: T[], random: Random): T[] {
 }
 
 /** The cards a round can use: those that have something to call. */
+/**
+ * The cards a round can deal: with something to call out, and of a kanji the
+ * learner has practised, as the server checks (`backend/app/services/karuta.py`).
+ * A chest can bring a kanji not met yet; a call for it could only be guessed.
+ */
 export function playable<C extends KarutaCard>(cards: C[], language: string): C[] {
-  return cards.filter((card) => callsOf(card, language).length > 0);
+  return cards.filter((card) => (card.level ?? 0) >= LEARNED && callsOf(card, language).length > 0);
 }
 
 /**

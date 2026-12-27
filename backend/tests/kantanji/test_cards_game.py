@@ -38,13 +38,27 @@ def _card(face: str) -> CardDefinition:
     return CardDefinition(id=f"kanji:{face}", kind="kanji", face=face)
 
 
-def test_a_chest_leans_towards_kanji_learned_and_not_collected():
+def test_a_chest_brings_a_kanji_learned_and_not_collected_while_there_is_one():
+    pool = [_card(face) for face in "一二三四五六七八九十"]
+    chests = ChestService(None, None, None, SimpleNamespace(card_learned_bias=1.0), rng=random.Random(7))
+    picks = {chests._pick_card(pool, had={"kanji:二"}, levels={"一": 1, "二": 3}).face for _ in range(200)}
+    assert picks == {"一"}
+
+
+def test_once_every_learned_kanji_is_collected_a_chest_brings_another_copy_of_one():
+    pool = [_card(face) for face in "一二三四五六七八九十"]
+    chests = ChestService(None, None, None, SimpleNamespace(card_learned_bias=1.0), rng=random.Random(3))
+    picks = {chests._pick_card(pool, had={"kanji:一", "kanji:二"}, levels={"一": 1, "二": 3}).face for _ in range(200)}
+    # Never a kanji not learned yet, which a karuta table could not use.
+    assert picks == {"一", "二"}
+
+
+def test_a_lower_bias_leaves_room_for_any_kanji():
     pool = [_card(face) for face in "一二三四五六七八九十"]
     chests = ChestService(None, None, None, SimpleNamespace(card_learned_bias=0.5), rng=random.Random(7))
     picks = [chests._pick_card(pool, had={"kanji:二"}, levels={"一": 1, "二": 3}).face for _ in range(2000)]
     # Half the time 一 (learned, missing), the other half any of ten: 0.5 + 0.05.
     assert 0.5 < picks.count("一") / len(picks) < 0.6
-    assert 0.03 < picks.count("二") / len(picks) < 0.08, "a learned card already owned is not favoured"
 
 
 def test_with_nothing_learned_a_chest_draws_from_the_whole_pool():
@@ -275,7 +289,7 @@ async def test_a_karuta_round_pays_for_finishing_once_and_up_to_a_number_a_day(a
     user = await _user_id(api, auth)
     for char in TEN:
         await _give(user, f"kanji:{char}", "common", 1)
-    await _know(user, "kanji:一", 150)
+        await _know(user, f"kanji:{char}", 150 if char == "一" else 3)
     taken = [f"kanji:{char}" for char in TEN]
     balance = (await api.get("/garden/chests", headers=auth)).json()["bamboo"]
 
@@ -302,7 +316,24 @@ async def test_karuta_takes_only_your_own_cards_a_whole_round_of_them(api, regis
     user = await _user_id(api, auth)
     for char in TEN[:9]:
         await _give(user, f"kanji:{char}", "common", 1)
+        await _know(user, f"kanji:{char}", 3)
     nine = [f"kanji:{char}" for char in TEN[:9]]
     assert (await _finish(api, auth, nine)).status_code == 400, "a round not finished"
     assert (await _finish(api, auth, [*nine, "kanji:十"])).status_code == 400, "a card not owned"
     assert (await _finish(api, auth, [*nine, nine[0]])).status_code == 400, "a card taken twice"
+
+
+@needs_database
+async def test_karuta_plays_only_cards_whose_kanji_have_been_practised(api, register, course):
+    await course({"L1": [(char, "かな", char) for char in TEN]})
+    auth = await register("student")
+    user = await _user_id(api, auth)
+    for char in TEN:
+        await _give(user, f"kanji:{char}", "common", 1)
+    for char in TEN[:9]:
+        await _know(user, f"kanji:{char}", 3)
+    taken = [f"kanji:{char}" for char in TEN]
+    # 十 came from a chest but was never practised: a call for it could not be answered.
+    assert (await _finish(api, auth, taken)).status_code == 400
+    await _know(user, "kanji:十", 3)
+    assert (await _finish(api, auth, taken)).status_code == 200

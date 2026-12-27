@@ -6,7 +6,7 @@ import { shuffle, type PoolOptions } from '../offline/generators';
 import type { Classroom, DeckDetail, VocabItem } from '../types';
 import { activeUnits, type Learning } from './deckUnits';
 import { classStudies } from './focus';
-import { levelOf } from './memory';
+import { LEARNED, levelOf } from './memory';
 import type { PracticeChoice, PracticeSetup, UnitRef } from './preferences';
 import { daysSince, stateKey, type Schedule } from './schedule';
 import type { Picked } from './today';
@@ -69,7 +69,7 @@ function filtered(filter: DeckFilter, decks: DeckDetail[]): PlanSource[] {
 
 /** What the learner knows: met, and remembered for two days or more (`lib/memory.ts`, step 1). */
 const knownItems = (schedule: Schedule | undefined): Set<string> =>
-  new Set((schedule?.states ?? []).filter((state) => levelOf(state.stability) >= 1).map((state) => state.item));
+  new Set((schedule?.states ?? []).filter((state) => levelOf(state.stability) >= LEARNED).map((state) => state.item));
 
 /** The decks chosen, as they are now. A part of a deck and the whole of it are the whole. */
 export function sourcesOfPlan({ decks: chosen }: Pick<PracticeSetup, 'decks'>, { decks, room, learning }: PlanContext): PlanSource[] {

@@ -11,6 +11,8 @@ import type { Schedule } from './schedule';
 const STEPS = [2, 7, 21, 90] as const;
 export const LEVELS = [0, 1, 2, 3, 4] as const;
 export type Level = (typeof LEVELS)[number];
+/** The first step above nothing: met, and remembered two days or more. */
+export const LEARNED: Level = 1;
 
 export const levelOf = (stability: number): Level => STEPS.filter((days) => stability >= days).length as Level;
 
