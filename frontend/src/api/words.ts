@@ -41,3 +41,8 @@ export function pairWord(wordId: string, entityId: string | null, choice: 'repla
     body: { kb_entity_id: entityId, kb_choice: choice },
   });
 }
+
+/** Correct a word of a deck of the learner's own: its text with furigana, and its meaning in one language. */
+export function editWord(wordId: string, edit: { tango: string; meaning: string; language: string }): Promise<void> {
+  return apiRequest<void>(`/words/${wordId}`, { method: 'PATCH', body: edit });
+}

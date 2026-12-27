@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
+import { WordDetails } from '../components/AboutWordCard';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Dialog from '../components/Dialog';
+import EditWordButton from '../components/EditWordButton';
 import KanjiBaseLink from '../components/KanjiBaseLink';
 import PageBar from '../components/PageBar';
 import PageHeader from '../components/PageHeader';
@@ -18,8 +20,9 @@ import { useStartPlan } from '../hooks/useStartPlan';
 import { useI18n, type TranslationKey } from '../i18n';
 import { deckRows, knowledgeOf } from '../lib/deckRows';
 import { unitsOf, unitTitle } from '../lib/deckUnits';
-import { kanjibaseKanjiUrl, kanjibaseWordUrl } from '../lib/kanjibase';
+import { kanjibaseKanjiUrl } from '../lib/kanjibase';
 import { titleOf } from '../lib/languages';
+import { aboutWord } from '../lib/wordAbout';
 import { DEFAULT_MODE } from '../exercises/registry';
 import { useNavigation } from '../navigation/NavigationContext';
 import { spacing, useTheme } from '../theme';
@@ -28,6 +31,8 @@ import MyDecksScreen from './MyDecksScreen';
 type Props = { deckId?: string; lesson?: string | null };
 
 /** A deck to look at, a word or a kanji to a row: a deck of an order, a shared one, or one built from others. */
+const WORD = 'word:';
+
 export default function DeckScreen({ deckId, lesson = null }: Props) {
   return deckId ? <Shown deckId={deckId} lesson={lesson} /> : <MyDecksScreen />;
 }
@@ -59,7 +64,8 @@ function Shown({ deckId, lesson }: { deckId: string; lesson: string | null }) {
     );
   }
   const unit = lesson === null ? undefined : unitsOf(deck, deck.id).find((one) => one.ref.lesson === lesson);
-  const link = row ? (state.tab === 'kanji' ? kanjibaseKanjiUrl(row.title) : row.kanjibase ? kanjibaseWordUrl(row.ref!.slice('word:'.length)) : null) : null;
+  const word = row?.ref?.startsWith(WORD) ? deck.entries.flatMap((entry) => entry.vocab).find((one) => one.id === row.ref!.slice(WORD.length)) : undefined;
+  const about = word ? aboutWord(word, meaningLanguage) : null;
 
   return (
     <>
@@ -117,8 +123,10 @@ function Shown({ deckId, lesson }: { deckId: string; lesson: string | null }) {
             <View style={styles.row}>
               <Tag label={row.level === null ? t('rows.neverPractised') : t(`memory.level${row.level}` as TranslationKey)} />
               {row.part ? <Tag label={row.part} /> : null}
-              {link ? <KanjiBaseLink url={link} label={t('rows.openInKanjiBase', { name: row.title })} /> : null}
+              {state.tab === 'kanji' ? <KanjiBaseLink url={kanjibaseKanjiUrl(row.title)} label={t('rows.openInKanjiBase', { name: row.title })} /> : null}
+              {word ? <EditWordButton word={word} /> : null}
             </View>
+            {about ? <WordDetails about={about} /> : null}
           </>
         ) : null}
       </Dialog>

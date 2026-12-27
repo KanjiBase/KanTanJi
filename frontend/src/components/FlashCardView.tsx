@@ -7,7 +7,7 @@ import { refOf } from '../exercises/items';
 import { kanjiMeaning } from '../exercises/cards';
 import { useScript } from '../context/ScriptContext';
 import { useI18n } from '../i18n';
-import { kanjibaseKanjiUrl, kanjibaseWordUrl } from '../lib/kanjibase';
+import { kanjibaseKanjiUrl } from '../lib/kanjibase';
 import { headwordSize } from '../lib/layout';
 import { meaningOf } from '../lib/meaning';
 import { aboutWord } from '../lib/wordAbout';
@@ -16,6 +16,7 @@ import { spacing, useTheme } from '../theme';
 import { WordDetails } from './AboutWordCard';
 import Card from './Card';
 import DrawingPad from './DrawingPad';
+import EditWordButton from './EditWordButton';
 import KanjiBaseLink from './KanjiBaseLink';
 import RichText from './RichText';
 import Ruby from './Ruby';
@@ -36,9 +37,6 @@ export default function FlashCardView({ card: { item, exercise, outline }, revea
   const segments = isWord ? write(item.word.segments) : [{ text: item.entry.kanji, ruby: null }];
   const surface = isWord ? item.word.surface : item.entry.kanji;
   const about = aboutWord(isWord ? item.word : item.entry, meaningLanguage);
-  const url = isWord
-    ? item.word.kb_entity_id && kanjibaseWordUrl(item.word.kb_entity_id)
-    : kanjibaseKanjiUrl(item.entry.kanji);
   const showsItem = exercise.front === 'item' || revealed;
   const showsMeaning = exercise.front === 'meaning' || revealed;
   const hasRuby = segments.some((segment) => segment.ruby);
@@ -54,7 +52,7 @@ export default function FlashCardView({ card: { item, exercise, outline }, revea
           {revealed ? (
             <View style={styles.link}>
               <StarButton item={refOf(item)} name={surface} />
-              {url ? <KanjiBaseLink url={url} label={t('kanjibase.open', { name: surface })} /> : null}
+              {isWord ? <EditWordButton word={item.word} /> : <KanjiBaseLink url={kanjibaseKanjiUrl(item.entry.kanji)} label={t('kanjibase.open', { name: surface })} />}
             </View>
           ) : null}
           <Text style={[styles.ask, muted]}>{t(ask)}</Text>

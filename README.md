@@ -1618,6 +1618,7 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | POST | `/decks/import/anki/preview` | ✔ | What an Anki export holds and how much is recognised (multipart: `files`, and `choices` as JSON). Keeps nothing |
 | POST | `/decks/import/anki` | ✔ | Take over its reviews, and make decks where `choices` say so |
 | GET | `/words/pairings` | ✔ | Your words suggested to KanjiBase, what became of them, and whether this server suggests any |
+| PATCH | `/words/{id}` | ✔ | Correct a word of your imported deck: `tango` with furigana, `meaning` in `language`. A changed text unlinks it from KanjiBase; another's word, or a library one, is 404 (KanjiBase words are corrected there) |
 | POST | `/words/{id}/pair` | ✔ | Link a word of your imported deck to KanjiBase's (`kb_entity_id`), taking its text or keeping yours (`kb_choice`: `replace`, `keep`); without an id, leave it and stop asking |
 | GET | `/preferences` | ✔ | What you chose in the app (class, filters), to take over on another device |
 | GET | `/favourites` | ✔ | What you starred, and what you took the star off |

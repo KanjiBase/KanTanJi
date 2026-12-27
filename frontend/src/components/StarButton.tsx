@@ -31,7 +31,7 @@ export default function StarButton({ item, name }: Props) {
       accessibilityLabel={t(on ? 'favourites.remove' : 'favourites.add', { name })}
       aria-pressed={on}
       onPress={() => setStarred(item, !on)}
-      hitSlop={6}
+      hitSlop={8}
       style={({ hovered }: any) => [styles.button, hovered && { backgroundColor: palette.surfaceAlt }]}
     >
       <Svg width={22} height={22} viewBox="0 0 24 24" accessibilityElementsHidden importantForAccessibility="no">
@@ -48,5 +48,5 @@ export default function StarButton({ item, name }: Props) {
 }
 
 const styles = StyleSheet.create({
-  button: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  button: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
 });

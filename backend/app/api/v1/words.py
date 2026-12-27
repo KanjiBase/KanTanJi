@@ -13,7 +13,7 @@ from app.api.deps import CurrentUserDep, WordServiceDep
 from app.api.kanjibase_errors import kanjibase_unreachable
 from app.models.word import KanjiBaseChoice, WordLookup, WordPairings
 from app.services.library_sync import LibrarySyncError
-from app.services.word_service import WordError
+from app.services.word_service import WordError, WordNotFound
 
 router = APIRouter(prefix="/words", tags=["words"])
 
@@ -43,6 +43,24 @@ class PairRequest(BaseModel):
 async def pairings(user: CurrentUserDep, words: WordServiceDep) -> WordPairings:
     """The learner's words KanjiBase lacked, and what became of them there."""
     return await words.pairings(user)
+
+
+class EditRequest(BaseModel):
+    #: With furigana markup: ``食<た>べる``.
+    tango: str = Field(max_length=300)
+    meaning: str = Field(max_length=500)
+    language: str = Field(pattern=r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$")
+
+
+@router.patch("/{word_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def edit(word_id: uuid.UUID, payload: EditRequest, user: CurrentUserDep, words: WordServiceDep) -> None:
+    """Correct a word of a deck of one's own. A word of KanjiBase is corrected there, by a proposal."""
+    try:
+        await words.edit(user, word_id, payload.tango, payload.meaning, payload.language)
+    except WordNotFound as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except WordError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
 @router.post("/{word_id}/pair", status_code=status.HTTP_204_NO_CONTENT)

@@ -6,20 +6,22 @@ import { radius, spacing, useTheme } from '../theme';
 import PencilIcon from './PencilIcon';
 
 type Props = {
-  /** The KanjiBase page to open (`lib/kanjibase.ts`). */
-  url: string;
-  /** What it opens, for screen readers and the tooltip: "Open 日 in KanjiBase". */
+  /** What it does, for screen readers and the tooltip: "Open 日 in KanjiBase". */
   label: string;
-};
+} & (
+  | { /** The KanjiBase page to open (`lib/kanjibase.ts`). */ url: string; onPress?: never }
+  | { url?: never; /** Edits here instead, for a word that is the learner's own. */ onPress: () => void }
+);
 
 /**
  * A small round pencil that opens a word's or a kanji's record in KanjiBase,
- * in a new tab (the browser, on a phone), to look at it or correct it there.
+ * in a new tab (the browser, on a phone), to look at it or correct it there;
+ * or, for a word of the learner's own deck, edits it here (`onPress`).
  *
  * Like the "?" buttons, it names itself in a tooltip on hover, or on a long
  * press on a touch screen, where a tap still opens the page.
  */
-export default function KanjiBaseLink({ url, label }: Props) {
+export default function KanjiBaseLink({ url, label, onPress }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
   const [showHint, setShowHint] = useState(false);
@@ -27,13 +29,14 @@ export default function KanjiBaseLink({ url, label }: Props) {
   return (
     <View style={styles.wrap}>
       <Pressable
-        accessibilityRole="link"
+        accessibilityRole={url ? 'link' : 'button'}
         accessibilityLabel={label}
-        accessibilityHint={t('nav.opensNewTab')}
-        testID="kanjibase-link"
+        accessibilityHint={url ? t('nav.opensNewTab') : undefined}
+        testID={url ? 'kanjibase-link' : 'edit-word'}
         onPress={() => {
           setShowHint(false);
-          void Linking.openURL(url);
+          if (url) void Linking.openURL(url);
+          else onPress?.();
         }}
         onHoverIn={() => setShowHint(true)}
         onHoverOut={() => setShowHint(false)}
@@ -47,7 +50,7 @@ export default function KanjiBaseLink({ url, label }: Props) {
           },
         ]}
       >
-        <PencilIcon size={16} color={palette.primary} />
+        <PencilIcon size={14} color={palette.primary} />
       </Pressable>
       {showHint ? (
         <View
@@ -61,7 +64,7 @@ export default function KanjiBaseLink({ url, label }: Props) {
   );
 }
 
-const SIZE = 30;
+const SIZE = 26;
 
 const styles = StyleSheet.create({
   wrap: { alignItems: 'flex-end', zIndex: 2 },

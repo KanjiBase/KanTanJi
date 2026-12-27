@@ -28,7 +28,11 @@ MAX_SURFACE, MAX_READING = 64, 128
 
 
 class WordError(Exception):
-    """A word that cannot be added."""
+    """A word that cannot be added or changed so."""
+
+
+class WordNotFound(WordError):
+    """Not a word in a deck of the user's own."""
 
 
 class WordService:
@@ -95,6 +99,26 @@ class WordService:
             proposal.state = WordProposalState.settled
         await self._proposals.commit()
 
+    async def edit(self, user: User, word_id: uuid.UUID, tango: str, meaning: str, language: str) -> None:
+        """Correct a word of a deck of the user's own: its text with furigana and its meaning in one
+        language. Another text is another word, no longer the KanjiBase one it was linked to."""
+        word = await self._proposals.own_word(uuid.UUID(user.id), word_id)
+        if word is None:
+            raise WordNotFound("That word was not found.")
+        checked = _checked(tango, meaning)
+        if checked.tango_raw != word.tango_raw:
+            word.tango_raw = checked.tango_raw
+            word.surface = checked.surface
+            word.reading = checked.reading
+            word.segments = checked.segments
+            word.kb_entity_id = None
+        before = dict(word.meanings or {})
+        word.meanings = {**before, language: checked.imi}
+        # The meaning shown where a language has none, unless it is another language's.
+        if word.imi not in {meaning for other, meaning in before.items() if other != language}:
+            word.imi = checked.imi
+        await self._proposals.commit()
+
     async def _link(self, word: models.VocabItem, entity_id: str, choice: KanjiBaseChoice) -> None:
         if word.kb_entity_id is not None:
             raise WordError("That word is linked to KanjiBase already.")
@@ -149,24 +173,30 @@ def _pairing(row: Waiting, theirs: dict[str, KanjiBaseWord] | None) -> WordPairi
 
 
 def _own_word(op: WordAdd) -> ParsedVocab:
-    tango, meaning = " ".join(op.tango.split()), " ".join(op.meaning.split())
+    word = _checked(op.tango, op.meaning)
+    word.meanings = {op.language: word.imi}
+    return word
+
+
+def _checked(tango: str, meaning: str) -> ParsedVocab:
+    """A word written with furigana and its meaning, as a deck keeps them; ``WordError`` if it cannot be one."""
+    tango, meaning = " ".join(tango.split()), " ".join(meaning.split())
     segments = parse_tango(tango)
     surface, reading = surface_of(segments), reading_of(segments)
     if not surface:
-        raise WordError("There was no word to add.")
+        raise WordError("There is no word.")
     if not meaning:
-        raise WordError(f"{surface} needs a meaning, so it was not added.")
+        raise WordError(f"{surface} needs a meaning.")
     if len(surface) > MAX_SURFACE or len(reading) > MAX_READING:
-        raise WordError("That is too long for one word, so it was not added.")
+        raise WordError("That is too long for one word.")
     if contains_kanji(reading):
-        raise WordError(f"{surface} needs its reading in kana, so it was not added.")
+        raise WordError(f"{surface} needs its reading in kana.")
     return ParsedVocab(
         tango_raw=tango,
         surface=surface,
         reading=reading,
         imi=meaning,
         segments=[segment.model_dump() for segment in segments],
-        meanings={op.language: meaning},
     )
 
 
