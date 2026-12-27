@@ -216,6 +216,22 @@ async def test_nobody_signs_in_as_the_curator(api):
         assert response.status_code == 401
 
 
+async def test_a_system_account_is_made_whatever_names_learners_took_first():
+    from app.db import models
+    from app.db.session import session_scope
+    from app.repositories.user_repository import UserRepository
+
+    system_id = uuid.uuid4()
+    wanted = f"system {system_id.hex[:6]}"
+    async with session_scope() as session:
+        for squatted in (wanted, f"{wanted[:23]} {system_id.hex[:8]}"):
+            session.add(models.User(username=squatted, display_name="x", password_hash="x"))
+        await session.flush()
+        await UserRepository(session).ensure_system_user(system_id, wanted, "System", "!")
+        made = await session.get(models.User, system_id)
+        assert made is not None and made.username.startswith(f"{wanted} ")
+
+
 async def test_a_course_leaving_the_library_closes_its_class(api, public, register):
     from sqlalchemy import update
 

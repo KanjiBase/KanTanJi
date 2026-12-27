@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 import uuid
 
 from sqlalchemy import delete, func, select
@@ -70,14 +71,17 @@ class UserRepository:
 
     async def ensure_system_user(self, user_id: uuid.UUID, username: str, display_name: str, password_hash: str) -> None:
         """Make a system account unless it exists. A learner may have taken its
-        username first; it then takes one with its id in it."""
+        username first; it then takes one with a random suffix, which nobody can
+        claim ahead of it as they could one derived from its public id."""
         if await self._session.get(models.User, user_id) is not None:
             return
-        taken = await self.get_by_username(username) is not None
+        name = username
+        while await self.get_by_username(name) is not None:
+            name = f"{username[:23]} {secrets.token_hex(4)}"
         self._session.add(
             models.User(
                 id=user_id,
-                username=f"{username[:23]} {user_id.hex[:8]}" if taken else username,
+                username=name,
                 display_name=display_name,
                 password_hash=password_hash,
                 role=models.UserRole.teacher,
