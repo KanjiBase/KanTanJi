@@ -56,6 +56,10 @@ _CREDIT = {1: 0.0, 2: PARTIAL_CREDIT, 3: FULL_CREDIT, 4: FULL_CREDIT}
 #: Before Anki existed: a clock that was wrong.
 _EARLIEST = datetime(2006, 1, 1, tzinfo=timezone.utc)
 _TITLE_LENGTH = 64
+#: Fields of a card kept as notes on its word, and the longest label: a text
+#: field is already capped in lines and their length (``anki_package``).
+_NOTES_A_WORD = 20
+_NOTE_LABEL = 64
 
 #: Reading and matching keep a processor busy and hold a whole collection.
 _one_at_a_time = asyncio.Semaphore(1)
@@ -365,10 +369,13 @@ def _as_deck(found: list[Found], title: str, language: str) -> ParsedDeck:
         if one.match.state == "kanji":
             section(one.match.kanji)
             continue
-        word = _as_word(one.match, language, _fields_as_notes(one.note, one.roles))
+        word = _as_word(one.match, language)
         if word is None or (word.surface, to_hiragana(word.reading)) in seen:
             continue
         seen.add((word.surface, to_hiragana(word.reading)))
+        notes = _fields_as_notes(one.note, one.roles)
+        if notes:
+            word.notes = {language: notes}
         section(next((char for char in word.surface if is_kanji(char)), KANA_SECTION)).vocab.append(word)
     return ParsedDeck(slug="anki", title=title, entries=list(sections.values()))
 
@@ -377,14 +384,14 @@ def _fields_as_notes(note: Note, roles: Roles) -> list[dict[str, str | int]]:
     """The fields of a note no part of the word took, in the note type's order:
     each a note labelled with the field's name, its text in the app's markup."""
     taken = {roles.word, roles.reading, roles.meaning}
-    texts = ((name, field_markup(note.fields.get(name, Text()))) for name in note.type.fields if name not in taken)
+    untaken = [name for name in note.type.fields if name not in taken and note.fields.get(name, Text()).lines]
     return [
-        {"label": name, "text": text, "format": "markup", "significance": place}
-        for place, (name, text) in enumerate((name, text) for name, text in texts if text.strip())
+        {"label": name[:_NOTE_LABEL], "text": field_markup(note.fields[name]), "format": "markup", "significance": place}
+        for place, name in enumerate(untaken[:_NOTES_A_WORD])
     ]
 
 
-def _as_word(match: Match, language: str, notes: list[dict[str, str | int]]) -> ParsedVocab | None:
+def _as_word(match: Match, language: str) -> ParsedVocab | None:
     known, own = match.known, match.own
     if match.state == "known" and known is not None:
         # The learner's meaning where KanjiBase has none in its language.
@@ -394,12 +401,11 @@ def _as_word(match: Match, language: str, notes: list[dict[str, str | int]]) -> 
         return ParsedVocab(
             tango_raw=known.tango, surface=known.surface, reading=known.reading, imi=next(iter(meanings.values())),
             segments=[segment.model_dump() for segment in parse_tango(known.tango)], kb_entity_id=known.id,
-            meanings=meanings, labels=list(known.labels), notes={language: notes} if notes else {},
+            meanings=meanings, labels=list(known.labels),
         )
     if match.state in ("own", "unsure") and own is not None and own.reading and own.meaning:
         return ParsedVocab(
             tango_raw=own.tango, surface=own.surface, reading=own.reading, imi=own.meaning,
             segments=[segment.model_dump() for segment in parse_tango(own.tango)], meanings={language: own.meaning},
-            notes={language: notes} if notes else {},
         )
     return None
