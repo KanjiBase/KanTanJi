@@ -16,7 +16,7 @@ import { spacing, useTheme } from '../theme';
 import { WordDetails } from './AboutWordCard';
 import Card from './Card';
 import DrawingPad from './DrawingPad';
-import EditWordButton from './EditWordButton';
+import EditWordButton, { GuessedFurigana } from './EditWordButton';
 import KanjiBaseLink from './KanjiBaseLink';
 import RichText from './RichText';
 import Ruby from './Ruby';
@@ -94,6 +94,7 @@ export default function FlashCardView({ card: { item, exercise, outline }, revea
               )}
             </View>
           ) : null}
+          {revealed && isWord ? <GuessedFurigana word={item.word} /> : null}
           {revealed && about ? (
             <View style={[styles.details, { borderTopColor: palette.border }]}>
               <WordDetails about={about} />

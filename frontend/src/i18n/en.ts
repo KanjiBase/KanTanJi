@@ -1459,6 +1459,8 @@ export const en = {
   'editWord.tango': 'Word with furigana',
   'editWord.tangoHint': 'The reading goes in angle brackets after its kanji: 学<がっ>校<こう>. A group of kanji read as one: ＜一日＞＜ついたち＞.',
   'editWord.meaning': 'Meaning',
+  'editWord.guessed': 'Furigana split over the kanji by a guess.',
+  'editWord.looksRight': 'Looks right',
   'nav.cards': 'Card collection',
   'home.cardsTitle': 'Collect the kanji',
   'home.cardsBody': 'Every kanji is a card. Finishing a practice gives you a chest of them, in any rarity, and three of a kind combine into a rarer one.',

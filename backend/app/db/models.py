@@ -383,6 +383,10 @@ class VocabItem(Base):
     imi: Mapped[str] = mapped_column(Text, nullable=False)
     #: Parsed ruby segments: ``[{"text": "一", "ruby": "いち"}, ...]``.
     segments: Mapped[list[dict]] = mapped_column(JSONB, nullable=False, default=list)
+    #: The reading was split over the kanji by a guess from their readings, as
+    #: the word came with it whole: shown so, until the learner confirms or
+    #: corrects it (``app.services.furigana_split``).
+    furigana_auto: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=sa_false())
 
     # --- from KanjiBase ---
     #: The KanjiBase word this row mirrors. The row's own id is derived from

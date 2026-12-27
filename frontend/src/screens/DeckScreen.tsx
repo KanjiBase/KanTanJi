@@ -5,7 +5,7 @@ import { WordDetails } from '../components/AboutWordCard';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Dialog from '../components/Dialog';
-import EditWordButton from '../components/EditWordButton';
+import EditWordButton, { GuessedFurigana } from '../components/EditWordButton';
 import KanjiBaseLink from '../components/KanjiBaseLink';
 import PageBar from '../components/PageBar';
 import PageHeader from '../components/PageHeader';
@@ -126,6 +126,7 @@ function Shown({ deckId, lesson }: { deckId: string; lesson: string | null }) {
               {state.tab === 'kanji' ? <KanjiBaseLink url={kanjibaseKanjiUrl(row.title)} label={t('rows.openInKanjiBase', { name: row.title })} /> : null}
               {word ? <EditWordButton word={word} /> : null}
             </View>
+            {word ? <GuessedFurigana word={word} /> : null}
             {about ? <WordDetails about={about} /> : null}
           </>
         ) : null}

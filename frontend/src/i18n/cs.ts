@@ -1457,6 +1457,8 @@ export const cs: Dictionary = {
   'editWord.tango': 'Slovo s furiganou',
   'editWord.tangoHint': 'Čtení patří do špičatých závorek za své kandži: 学<がっ>校<こう>. Skupina kandži čtená jako celek: ＜一日＞＜ついたち＞.',
   'editWord.meaning': 'Význam',
+  'editWord.guessed': 'Furigana rozdělená na kandži odhadem.',
+  'editWord.looksRight': 'Je to správně',
   'nav.cards': 'Sbírka karet',
   'home.cardsTitle': 'Sbírejte kandži',
   'home.cardsBody': 'Každé kandži je karta. Za dokončené cvičení dostanete truhlu karet v jakékoli vzácnosti a tři stejné se spojí v jednu vzácnější.',

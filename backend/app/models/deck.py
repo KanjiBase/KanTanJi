@@ -93,8 +93,13 @@ class VocabItem(BaseModel):
         ),
     )
 
-    notes: dict[str, list[Note]] = Field(default_factory=dict, description="KanjiBase's notes, per language.")
+    notes: dict[str, list[Note]] = Field(
+        default_factory=dict, description="Notes per language: KanjiBase's, or the other fields of an Anki card."
+    )
     examples: list[Example] = []
+    furigana_auto: bool = Field(
+        default=False, description="Its furigana was split over the kanji by a guess, for the learner to confirm."
+    )
 
     def meaning_in(self, language: str | None) -> str:
         """The meaning in ``language`` (``None``: the primary one), or ``""``.

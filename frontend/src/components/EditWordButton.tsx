@@ -18,7 +18,7 @@ import KanjiBaseLink from './KanjiBaseLink';
 import Ruby from './Ruby';
 import TextField from './TextField';
 
-type Word = Pick<VocabItem, 'id' | 'deck_id' | 'surface' | 'tango_raw' | 'imi' | 'meanings' | 'kb_entity_id' | 'library'>;
+type Word = Pick<VocabItem, 'id' | 'deck_id' | 'surface' | 'tango_raw' | 'imi' | 'meanings' | 'kb_entity_id' | 'library' | 'furigana_auto'>;
 
 /** The ids of the decks whose words the learner may correct here: imported decks of their own. */
 function useOwnDecks(): ReadonlySet<string> | null {
@@ -56,6 +56,43 @@ export default function EditWordButton({ word }: { word: Word }) {
       <KanjiBaseLink onPress={() => setEditing(true)} label={t('editWord.title', { name: word.surface })} />
       {editing ? <EditWordDialog word={word} onClose={() => setEditing(false)} /> : null}
     </>
+  );
+}
+
+/**
+ * A word whose furigana was guessed when its deck came in (each kanji's part
+ * of a reading given whole): it says so lightly, and one tap keeps it as it is.
+ * Correcting it is the pencil's.
+ */
+export function GuessedFurigana({ word }: { word: Word }) {
+  const { palette } = useTheme();
+  const { t, meaningLanguage } = useI18n();
+  const { syncNow } = useSync();
+  const own = useOwnDecks();
+  const [kept, setKept] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!word.furigana_auto || kept || !own?.has(word.deck_id)) return null;
+  const language = meaningLanguage ?? 'en';
+  const keep = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await editWord(word.id, { tango: word.tango_raw, meaning: meaningOf(word, language), language });
+      setKept(true);
+      void syncNow();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('common.unknownError'));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <View style={styles.guessed}>
+      <Text style={[styles.hint, styles.guessedText, { color: palette.textMuted }]}>{t('editWord.guessed')}</Text>
+      <Button size="sm" variant="ghost" label={t('editWord.looksRight')} loading={saving} online onPress={() => void keep()} />
+      {error ? <Text style={[styles.hint, { color: palette.danger }]}>{error}</Text> : null}
+    </View>
   );
 }
 
@@ -110,4 +147,6 @@ function EditWordDialog({ word, onClose }: { word: Word; onClose: () => void }) 
 const styles = StyleSheet.create({
   preview: { alignItems: 'center', paddingVertical: spacing.sm },
   hint: { fontSize: 13, lineHeight: 18 },
+  guessed: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
+  guessedText: { flexShrink: 1 },
 });

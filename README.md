@@ -774,6 +774,15 @@ labelled with the field's name, in the note type's order. Ruby and `漢字[か�
 markup. A turned flash card shows them as Anki does, the name in bold and the text below, under the
 examples. A deck imported before this keeps none: import it again to have them.
 
+**Furigana over each kanji.** A deck imported from Anki or a file, and a word added by hand, often
+gives a reading for a run of kanji at once (`自分` + `じぶん`). On the way in it is split over the
+kanji (`app/services/furigana_split.py`, with KanjiBase's `kanjibase/external/alignment.py`): by the
+dictionary when it knows the word (`自<じ>分<ぶん>`), else by the only way the kanji's own readings
+fit, rendaku and a small っ included (`お伽<とぎ>噺<ばなし>`). A run read as a whole (`一日`,
+`大人`) stays whole. A split from the kanji's readings is a guess: the word keeps `furigana_auto`,
+and its card says so lightly with **Looks right**, until the learner confirms or corrects it
+(`PATCH /words/{id}` clears it). Words copied from KanjiBase keep KanjiBase's furigana.
+
 **For each deck** you take one of these:
 - **KanjiBase's deck**, suggested when an order has nearly all of its words: the progress is taken over, the order's
   decks become the ones you learn, and only words the order lacks make a small deck of yours;

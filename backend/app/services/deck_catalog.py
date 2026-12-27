@@ -42,7 +42,9 @@ from app.services.deck_io import (
     is_kanji_character,
     parse_deck_document,
 )
+from app.services import furigana_split
 from app.services.furigana import parse_tango, reading_of, surface_of
+from app.services.furigana_split import split_deck
 
 logger = logging.getLogger(__name__)
 
@@ -338,6 +340,9 @@ class DeckCatalog:
 
     async def import_parsed(self, parsed: ParsedDeck, *, owner_id: str) -> Deck:
         owner = await self._check_quota(owner_id)
+        # A reading given for a run of kanji at once is split over them, as a deck from
+        # Anki or a file often has it; the editor keeps what the learner writes.
+        split_deck(parsed, furigana_split.reference())
         row = await self._decks.write_deck_content(
             parsed, owner_id=owner, primary_language=get_settings().library_primary_language
         )

@@ -79,6 +79,8 @@ export type VocabItem = {
   notes?: Record<string, WordNote[]>;
   /** KanjiBase's example sentences, each with its translations. */
   examples?: WordExample[];
+  /** Its furigana was split over the kanji by a guess at import, for the learner to confirm. */
+  furigana_auto?: boolean;
   /** The KanjiBase word this one is, for a link to it there. Missing for a word not from KanjiBase. */
   kb_entity_id?: string | null;
   /** The word's own lesson key, where it is not its kanji's: a personal deck's words without kanji. */

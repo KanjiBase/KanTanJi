@@ -355,6 +355,7 @@ class DeckRepository:
             level=item.level or 0,
             notes=dict(item.notes or {}),
             examples=[_example(example) for example in item.examples or []],
+            furigana_auto=item.furigana_auto,
         )
 
     # -- sources ---------------------------------------------------------
@@ -612,6 +613,7 @@ class DeckRepository:
                         meanings=dict(item.meanings),
                         labels=list(item.labels),
                         notes=dict(item.notes),
+                        furigana_auto=item.furigana_auto,
                         lesson=lessons.get(item.lesson) if entry.kana and item.lesson else None,
                     )
                 )
@@ -765,6 +767,7 @@ class DeckRepository:
                 meanings=dict(word.meanings),
                 labels=list(word.labels),
                 notes=dict(word.notes),
+                furigana_auto=word.furigana_auto,
             )
         )
         await self._session.flush()

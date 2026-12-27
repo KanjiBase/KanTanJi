@@ -16,7 +16,9 @@ from app.repositories.word_proposal_repository import Waiting, WordProposalRepos
 from app.services import kanjibase_words, word_proposals
 from app.services.deck_catalog import DeckCatalog
 from app.services.deck_io import ParsedVocab
+from app.services import furigana_split
 from app.services.furigana import parse_tango, reading_of, surface_of
+from app.services.furigana_split import split_word
 from app.services.item_names import ItemNames
 from app.services.kana import contains_kanji
 from app.services.library_sync import LibrarySyncError
@@ -53,6 +55,7 @@ class WordService:
         own = _own_word(op)
         theirs = await self._kanjibase_word(op.kb_entity_id)
         word = _with_kanjibase(own, theirs, op.kb_choice, self._settings.library_primary_language)
+        split_word(word, furigana_split.reference())
         word_id = await self._catalog.add_word(
             str(op.deck_id), user.id, word, new_deck_title=op.new_deck_title
         )
@@ -112,6 +115,8 @@ class WordService:
             word.reading = checked.reading
             word.segments = checked.segments
             word.kb_entity_id = None
+        # Corrected or left as it is, the furigana is the learner's now.
+        word.furigana_auto = False
         before = dict(word.meanings or {})
         word.meanings = {**before, language: checked.imi}
         # The meaning shown where a language has none, unless it is another language's.
