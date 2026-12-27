@@ -50,8 +50,8 @@ export default function SavedSetups({ setups, library, onEdit }: Props) {
                 {count ? (
                   <Button
                     size="sm"
-                    label={t('today.start')}
-                    accessibilityLabel={`${t('today.start')}: ${one.name}`}
+                    label={t('practice.go')}
+                    accessibilityLabel={`${t('practice.go')}: ${one.name}`}
                     onPress={() => startPlan(one.setup)}
                   />
                 ) : null}

@@ -46,6 +46,7 @@ export default function PractiseScreen() {
         <View style={styles.tiles}>
           <PracticeTile
             testID="favourites"
+            tone="favourites"
             title={t('favourites.title')}
             hint={t('favourites.hint')}
             emptyReason={t('favourites.empty')}
@@ -64,6 +65,7 @@ export default function PractiseScreen() {
           {today.hasTricky ? (
             <PracticeTile
               testID="tricky"
+              tone="tricky"
               title={t('today.tricky')}
               hint={t('today.trickyHint')}
               choice={choiceOf('tricky')}
@@ -74,10 +76,10 @@ export default function PractiseScreen() {
             />
           ) : null}
           {today.hasNew ? (
-            <PracticeTile title={t('today.learnNew')} hint={t('today.learnNewHint')} onStart={() => startSet({ set: 'new', size: sizeOf('new') })} {...sized('new')} />
+            <PracticeTile tone="new" title={t('today.learnNew')} hint={t('today.learnNewHint')} onStart={() => startSet({ set: 'new', size: sizeOf('new') })} {...sized('new')} />
           ) : null}
           {today.hasDraw ? (
-            <PracticeTile title={t('today.draw')} hint={t('today.drawHint')} onStart={() => startSet({ set: 'draw', size: sizeOf('draw') })} {...sized('draw')} />
+            <PracticeTile tone="draw" title={t('today.draw')} hint={t('today.drawHint')} onStart={() => startSet({ set: 'draw', size: sizeOf('draw') })} {...sized('draw')} />
           ) : null}
         </View>
       ) : null}
@@ -102,5 +104,5 @@ export default function PractiseScreen() {
 
 const styles = StyleSheet.create({
   start: { alignItems: 'flex-start' },
-  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
 });

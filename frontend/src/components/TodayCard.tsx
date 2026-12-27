@@ -14,9 +14,6 @@ import { CountChip } from './CountPicker';
 import ExerciseChip from './ExerciseChip';
 import MemoryBars from './MemoryBars';
 
-/** How long one answer takes, about. */
-const MINUTES_EACH = 0.3;
-
 type Props = {
   practice: ReturnType<typeof useToday>;
   /** Show what is known, and how firmly, above the button. */
@@ -43,7 +40,6 @@ export default function TodayCard({ practice, memory = false }: Props) {
   return (
     <Card>
       <View style={styles.body} testID="today">
-        <Text accessibilityRole="header" style={[styles.title, { color: palette.text }]}>{t('today.title')}</Text>
         {today === null || (!today.hasDecks && status === 'syncing') ? (
           <ActivityIndicator color={palette.primary} />
         ) : !today.hasDecks ? (
@@ -56,18 +52,12 @@ export default function TodayCard({ practice, memory = false }: Props) {
                 <MemoryBars counts={today.levels} />
               </View>
             ) : null}
+            {/* Only what the button does not say already. */}
             {today.done ? (
-              <View>
-                <Text style={[styles.done, { color: palette.text }]}>{t('today.done')}</Text>
-                <Text style={text}>{t('today.doneBody')}</Text>
-              </View>
-            ) : (
-              <Text style={text}>
-                {today.hasToday
-                  ? t('today.body', { minutes: Math.max(1, Math.round(size * MINUTES_EACH)) })
-                  : t(choice.mode ? 'practice.nothingThisWay' : 'today.nothing')}
-              </Text>
-            )}
+              <Text style={[styles.done, { color: palette.text }]}>{t('today.done')}</Text>
+            ) : !today.hasToday ? (
+              <Text style={text}>{t(choice.mode ? 'practice.nothingThisWay' : 'today.nothing')}</Text>
+            ) : null}
             {wanted && !wanted.claimed ? (
               <Text style={text}>
                 {wanted.ready
@@ -83,7 +73,7 @@ export default function TodayCard({ practice, memory = false }: Props) {
               {today.hasToday ? (
                 <Button
                   variant={today.done ? 'secondary' : 'primary'}
-                  label={t(today.done ? 'today.more' : 'today.start')}
+                  label={t(today.done ? 'today.more' : 'today.startSet')}
                   onPress={start}
                 />
               ) : null}
@@ -118,7 +108,6 @@ function useWanted(version: number): Wish | null {
 
 const styles = StyleSheet.create({
   body: { gap: spacing.md },
-  title: { fontSize: 22, fontWeight: '800' },
   done: { fontSize: 17, fontWeight: '600' },
   text: { fontSize: 15, lineHeight: 22 },
   memory: { gap: spacing.xs },
