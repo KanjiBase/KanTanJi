@@ -7,6 +7,9 @@
 import { analyzeOffline } from '../src/offline/analyzer.ts';
 import { cleanText, findInDecks, isPassage, meaningToSend, ownDecks, surfaceOfTango, tangoOf, targetDecks, wordProblem, wordsOf } from '../src/lib/words.ts';
 import { offerText, takeTexts, textOfLink } from '../src/lib/incomingText.ts';
+import { readFileSync } from 'node:fs';
+
+import { parseRich, parseTango } from '../src/lib/furigana.ts';
 import { written, writtenWord } from '../src/lib/script.ts';
 import type { DeckDetail, DeckMeta } from '../src/types/index.ts';
 
@@ -114,7 +117,21 @@ console.log('--- decks that take words ---');
   same(text(written(word, 'kana', known)), 'たんじゅんな', 'in kana: no kanji left');
   same(written(word, 'learnt', new Set(['単', '純'])) === word, true, 'nothing to change, the same parts');
   same(text(written([{ text: '日本', ruby: null }], 'kana', known)), '日本', 'without furigana there is no kana to show');
+  const tale = [{ text: 'お', ruby: null }, { text: '伽噺', ruby: 'とぎばなし' }];
+  same(written(tale, 'kana', known), [{ text: 'おとぎばなし', ruby: null, spans: [{ text: 'お', standIn: false }, { text: 'とぎばなし', standIn: true }] }], 'kana joined into one word, so a line cannot break inside it, saying which stand in for kanji');
+  same(written(word, 'learnt', known).map((one) => one.ruby), ['たん', null], 'a known kanji keeps its furigana');
   same([writtenWord('単純', 'たんじゅん', 'learnt', known), writtenWord('単', 'たん', 'learnt', known), writtenWord('テレビ', 'てれび', 'kana', known)], ['たんじゅん', '単', 'テレビ'], 'a word as plain text: kanji only when every one is allowed');
+}
+
+console.log('--- furigana markup, as the server reads it (data/furigana-fixtures.json) ---');
+{
+  const fixtures = JSON.parse(readFileSync(new URL('../../data/furigana-fixtures.json', import.meta.url), 'utf8')) as {
+    tango: { markup: string; segments: { text: string; ruby: string | null }[] }[];
+  };
+  for (const { markup, segments } of fixtures.tango) same(parseTango(markup), segments, `reads ${markup || '(empty)'}`);
+  same(parseRich('škola, 学校<がっこう> v Tokiu'), [{ text: 'škola, ', ruby: null }, { text: '学校', ruby: 'がっこう' }, { text: ' v Tokiu', ruby: null }], 'a note with furigana in it');
+  same(parseRich('a <b> c, 漢<i>, <よみ>'), [{ text: 'a <b> c, 漢<i>, <よみ>', ruby: null }], 'but brackets that are not a reading after kanji stay as written');
+  same(parseRich('＜一日＞＜ついたち＞は'), [{ text: '一日', ruby: 'ついたち' }, { text: 'は', ruby: null }], 'and an explicit group is read');
 }
 
 console.log(failures === 0 ? '\nAll checks passed.' : `\n${failures} check(s) failed.`);

@@ -7,6 +7,7 @@ import Dialog from '../components/Dialog';
 import KanjiBaseLink from '../components/KanjiBaseLink';
 import PageBar from '../components/PageBar';
 import PageHeader from '../components/PageHeader';
+import RichText from '../components/RichText';
 import RowActions from '../components/RowActions';
 import RowsPage, { useRows } from '../components/RowsPage';
 import Screen from '../components/Screen';
@@ -107,7 +108,7 @@ function Shown({ deckId, lesson }: { deckId: string; lesson: string | null }) {
         {row ? (
           <>
             <Text style={[styles.reading, { color: palette.textMuted }]}>{row.reading}</Text>
-            <Text style={[styles.meaning, { color: palette.text }]}>{row.meaning || '—'}</Text>
+            <RichText text={row.meaning || '—'} size={20} weight="600" />
             {row.kanji ? (
               <Text style={[styles.reading, { color: palette.textMuted }]}>
                 {t(state.tab === 'kanji' ? 'rows.itsWords' : 'rows.underKanji', { kanji: row.kanji })}
@@ -128,5 +129,4 @@ function Shown({ deckId, lesson }: { deckId: string; lesson: string | null }) {
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   reading: { fontSize: 15, lineHeight: 22 },
-  meaning: { fontSize: 20, lineHeight: 28, fontWeight: '600' },
 });

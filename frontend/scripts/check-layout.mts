@@ -10,7 +10,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 
 import Yoga, { Direction, FlexDirection, Gutter, MeasureMode, Wrap } from 'yoga-layout';
 
-import { menuPlace, withKeyboard, wrappingText } from '../src/lib/layout.ts';
+import { headwordSize, menuPlace, withKeyboard, wrappingText } from '../src/lib/layout.ts';
 
 let failures = 0;
 function check(ok: boolean, label: string): void {
@@ -83,6 +83,11 @@ const squeezed = readdirSync(src, { recursive: true, encoding: 'utf8' })
       .map((style) => `${file}: ${style}`),
   );
 check(squeezed.length === 0, `no style has a flexBasis the phone ignores ${squeezed.join(' ')}`);
+
+console.log('--- a word shown on its own ---');
+check(headwordSize('学校', 300, 52) === 52, 'a short word at full size');
+check(headwordSize('おとぎばなし', 280, 52) === 46, 'a long one smaller, to fit on one line');
+check(headwordSize('アイスクリームショップ', 280, 52) === 26, 'but never under half');
 
 if (failures > 0) {
   console.log(`\n${failures} failed`);

@@ -58,20 +58,40 @@ function inKanji(text: string, script: Script, known: ReadonlySet<string>): bool
   return script === 'learnt' && Array.from(text).every((char) => !isKanji(char) || known.has(char));
 }
 
+/** A run of text without furigana, in parts: those in kana where the word is written in kanji are marked. */
+export type Span = { text: string; standIn: boolean };
+
+/** A part of a word as shown; a text without furigana may say which of it stands in for kanji. */
+export type ShownSegment = RubySegment & { spans?: Span[] };
+
 /**
  * A word as the script writes it: a part in kanji it does not allow is its
- * furigana instead, as plain kana. A part without furigana stays as it is, as
- * there is no reading to put in its place. The same array when nothing changes.
+ * furigana instead, as plain kana, joined with the plain text beside it, so
+ * that `お伽噺` in kana is one word (`おとぎばなし`) a line cannot break in two;
+ * `spans` keeps which kana stand in for kanji. A part without furigana stays as
+ * it is, as there is no reading to put in its place. The same array when
+ * nothing changes.
  */
-export function written(segments: RubySegment[], script: Script, known: ReadonlySet<string>): RubySegment[] {
+export function written(segments: RubySegment[], script: Script, known: ReadonlySet<string>): ShownSegment[] {
   if (script === 'kanji') return segments;
-  let changed = false;
-  const result = segments.map((segment) => {
-    if (!segment.ruby || inKanji(segment.text, script, known)) return segment;
-    changed = true;
-    return { text: segment.ruby, ruby: null };
-  });
-  return changed ? result : segments;
+  if (segments.every((segment) => !segment.ruby || inKanji(segment.text, script, known))) return segments;
+  const result: ShownSegment[] = [];
+  for (const segment of segments) {
+    const standIn = Boolean(segment.ruby) && !inKanji(segment.text, script, known);
+    if (segment.ruby && !standIn) {
+      result.push(segment);
+      continue;
+    }
+    const span: Span = { text: standIn ? segment.ruby! : segment.text, standIn };
+    const last = result[result.length - 1];
+    if (last?.spans) {
+      last.text += span.text;
+      last.spans.push(span);
+    } else {
+      result.push({ text: span.text, ruby: null, spans: [span] });
+    }
+  }
+  return result;
 }
 
 /** A word shown as plain text, where only its reading is at hand: in kanji, or else in kana whole. */

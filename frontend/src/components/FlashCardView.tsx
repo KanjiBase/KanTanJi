@@ -6,14 +6,16 @@ import { kanjiMeaning } from '../exercises/cards';
 import { useScript } from '../context/ScriptContext';
 import { useI18n } from '../i18n';
 import { kanjibaseKanjiUrl, kanjibaseWordUrl } from '../lib/kanjibase';
+import { headwordSize } from '../lib/layout';
 import { meaningOf } from '../lib/meaning';
 import { aboutWord } from '../lib/wordAbout';
 import type { FlashCard } from '../offline/cards';
 import { spacing, useTheme } from '../theme';
-import AboutWordCard from './AboutWordCard';
+import { WordDetails } from './AboutWordCard';
 import Card from './Card';
 import DrawingPad from './DrawingPad';
 import KanjiBaseLink from './KanjiBaseLink';
+import RichText from './RichText';
 import Ruby from './Ruby';
 import StarButton from './StarButton';
 
@@ -24,6 +26,7 @@ export default function FlashCardView({ card: { item, exercise, outline }, revea
   const { palette } = useTheme();
   const { t, meaningLanguage } = useI18n();
   const [showReading, setShowReading] = useState(false);
+  const [width, setWidth] = useState(0);
 
   const isWord = item.type === 'word';
   const meaning = isWord ? meaningOf(item.word, meaningLanguage) : kanjiMeaning(item.entry, meaningLanguage);
@@ -39,16 +42,17 @@ export default function FlashCardView({ card: { item, exercise, outline }, revea
   const hasRuby = segments.some((segment) => segment.ruby);
   const ask = exercise.drawn ? 'review.draw' : exercise.front === 'item' ? 'review.recallItem' : isWord ? 'review.recallWord' : 'review.recallKanji';
   const muted = { color: palette.textMuted };
+  const largest = isWord ? 52 : 84;
+  const size = width ? headwordSize(segments.map((segment) => segment.text).join(''), width, largest) : largest;
 
   return (
-    <>
-      <Card>
-        <View style={styles.face}>
+    <Card>
+        <View style={styles.face} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
           {/* Only once turned over: its name would give the answer away. */}
           {revealed ? (
             <View style={styles.link}>
               <StarButton item={refOf(item)} name={surface} />
-              {url ? <KanjiBaseLink url={url} label={t('kanjibase.open', { word: surface })} /> : null}
+              {url ? <KanjiBaseLink url={url} label={t('kanjibase.open', { name: surface })} /> : null}
             </View>
           ) : null}
           <Text style={[styles.ask, muted]}>{t(ask)}</Text>
@@ -65,7 +69,7 @@ export default function FlashCardView({ card: { item, exercise, outline }, revea
                 accessibilityHint={t('review.tapForReading')}
                 onPress={() => setShowReading((shown) => !shown)}
               >
-                <Ruby segments={segments} size={isWord ? 52 : 84} showRuby={revealed || showReading} selectable={revealed} reserveEmpty={hasRuby} asWritten />
+                <Ruby segments={segments} size={size} showRuby={revealed || showReading} selectable={revealed} reserveEmpty={hasRuby} asWritten wrap={false} />
               </Pressable>
             ) : (
               <Text style={styles.blank}>{' '}</Text>
@@ -73,7 +77,7 @@ export default function FlashCardView({ card: { item, exercise, outline }, revea
           </View>}
           {showsItem && hasRuby && !revealed ? <Text style={[styles.hint, muted]}>{t('review.tapForReading')}</Text> : null}
           {showsMeaning ? (
-            <Text testID="card-meaning" style={[styles.meaning, { color: palette.text }]}>{meaning}</Text>
+            <RichText testID="card-meaning" text={meaning} size={22} weight="600" align="center" />
           ) : null}
           {exercise.drawn ? (
             <DrawingPad character={surface} outline={outline ?? true} revealed={revealed} onDrawn={onDrawn} />
@@ -90,20 +94,24 @@ export default function FlashCardView({ card: { item, exercise, outline }, revea
               )}
             </View>
           ) : null}
+          {revealed && about ? (
+            <View style={[styles.details, { borderTopColor: palette.border }]}>
+              <WordDetails about={about} />
+            </View>
+          ) : null}
         </View>
-      </Card>
-      {revealed && about ? <AboutWordCard about={about} /> : null}
-    </>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
   face: { alignItems: 'center', gap: spacing.lg, minHeight: 280, paddingTop: spacing.lg },
-  link: { position: 'absolute', top: 0, right: 0, zIndex: 2, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  // Into the card's padding, clear of the word under them.
+  link: { position: 'absolute', top: -spacing.md, right: -spacing.md, zIndex: 2, flexDirection: 'row', alignItems: 'center', gap: 2 },
   ask: { fontSize: 14, textAlign: 'center' },
   blank: { fontSize: 52, lineHeight: 84 },
   hint: { fontSize: 13 },
-  meaning: { fontSize: 24, lineHeight: 32, fontWeight: '600', textAlign: 'center' },
   readings: { alignItems: 'center', gap: spacing.xs },
   reading: { fontSize: 17, lineHeight: 26, textAlign: 'center' },
+  details: { alignSelf: 'stretch', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing.md },
 });

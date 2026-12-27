@@ -43,3 +43,15 @@ export function menuPlace(
 export function wrappingText(basis: number): ViewStyle {
   return { flexGrow: 1, flexShrink: 0, flexBasis: basis, maxWidth: '100%' };
 }
+
+/**
+ * The font size of a word or kanji shown on its own, as on a flash card: as
+ * large as `largest`, smaller for a long word so it fits on one line of
+ * `width` points, never under half of `largest`. Japanese characters are about
+ * one em wide; furigana wider than its kanji is left to spill.
+ */
+export function headwordSize(text: string, width: number, largest: number): number {
+  const length = Math.max(1, Array.from(text).length);
+  const fitting = Math.floor(width / length);
+  return Math.max(Math.round(largest / 2), Math.min(largest, fitting));
+}

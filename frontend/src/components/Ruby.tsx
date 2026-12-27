@@ -1,7 +1,8 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, type TextStyle } from 'react-native';
 
 import { useScript } from '../context/ScriptContext';
+import type { ShownSegment } from '../lib/script';
 import { useTheme } from '../theme';
 import type { RubySegment } from '../types';
 
@@ -25,7 +26,16 @@ type Props = {
    * kanji is what is asked about, such as a word whose reading is the answer.
    */
   asWritten?: boolean;
+  /** Where wrapped lines start: centred under a word, at the left in a sentence. */
+  align?: 'center' | 'start';
+  /** Off for one word, which stays on one line rather than breaking between its parts. */
+  wrap?: boolean;
+  /** Weight of the word itself: bold for a word, regular in running text. */
+  weight?: TextStyle['fontWeight'];
 };
+
+/** Furigana size for a text size: small enough to sit close over its kanji. */
+export const rubySizeOf = (size: number): number => Math.max(9, Math.round(size * 0.3));
 
 /**
  * Renders a Japanese word with its furigana above the kanji, the way a textbook
@@ -42,15 +52,31 @@ export default function Ruby({
   selectable = true,
   reserveEmpty = true,
   asWritten = false,
+  align = 'center',
+  wrap = true,
+  weight = '600',
 }: Props) {
   const { palette } = useTheme();
   const { write } = useScript();
-  const shown = asWritten ? segments : write(segments);
-  const rubySize = Math.max(11, Math.round(size * 0.34));
+  const shown: ShownSegment[] = asWritten ? segments : write(segments);
+  const rubySize = rubySizeOf(size);
   const rubyLine = reserveEmpty || shown.some((segment) => segment.ruby);
+  // Line boxes add leading above a glyph; the furigana is pulled down into it.
+  const pull = -Math.round(size * 0.08);
+  const standIn: TextStyle = {
+    color: palette.textMuted,
+    textDecorationLine: 'underline',
+    textDecorationStyle: 'dotted',
+    textDecorationColor: palette.textMuted,
+  };
 
   return (
-    <View style={styles.row}>
+    <View
+      style={[
+        styles.row,
+        { flexWrap: wrap ? 'wrap' : 'nowrap', justifyContent: align === 'center' ? 'center' : 'flex-start' },
+      ]}
+    >
       {shown.map((segment, index) => (
         <View key={`${segment.text}-${index}`} style={styles.segment}>
           {rubyLine ? (
@@ -59,7 +85,8 @@ export default function Ruby({
               styles.ruby,
               {
                 fontSize: rubySize,
-                lineHeight: rubySize + 4,
+                lineHeight: Math.round(rubySize * 1.15),
+                marginBottom: pull,
                 color: palette.textMuted,
                 opacity: showRuby ? 1 : 0,
               },
@@ -75,14 +102,15 @@ export default function Ruby({
           </Text>
           ) : null}
           <Text
-            style={[
-              styles.base,
-              { fontSize: size, lineHeight: size * 1.2, color: color ?? palette.text },
-            ]}
+            style={{ fontSize: size, lineHeight: Math.round(size * 1.2), fontWeight: weight, color: color ?? palette.text }}
             selectable={selectable}
             testID="ruby-base"
           >
-            {segment.text}
+            {segment.spans?.some((span) => span.standIn)
+              ? segment.spans.map((span, at) => (
+                  <Text key={at} style={span.standIn ? standIn : undefined}>{span.text}</Text>
+                ))
+              : segment.text}
           </Text>
         </View>
       ))}
@@ -93,17 +121,12 @@ export default function Ruby({
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'flex-end',
-    justifyContent: 'center',
   },
   segment: {
     alignItems: 'center',
   },
   ruby: {
     fontWeight: '500',
-  },
-  base: {
-    fontWeight: '600',
   },
 });
