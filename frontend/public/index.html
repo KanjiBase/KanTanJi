@@ -46,8 +46,18 @@
       // service workers on https or on localhost, and the Metro dev server has
       // no sw.js to register — there it would only cache stale bundles.
       if ('serviceWorker' in navigator && window.isSecureContext && location.port !== '8081') {
+        // A new deploy's worker activates immediately (skipWaiting) and takes
+        // control of this page; reload once so the page runs the new bundle.
+        // Skipped on the very first install, when there was no old controller.
+        var hadController = !!navigator.serviceWorker.controller;
+        var reloading = false;
+        navigator.serviceWorker.addEventListener('controllerchange', function () {
+          if (!hadController || reloading) return;
+          reloading = true;
+          window.location.reload();
+        });
         window.addEventListener('load', function () {
-          navigator.serviceWorker.register('/sw.js').catch(function (error) {
+          navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(function (error) {
             console.warn('Offline support is unavailable:', error);
           });
         });
