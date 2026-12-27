@@ -33,7 +33,7 @@ import {
   withSavedKeys,
 } from '../src/lib/customLessons.ts';
 import { deckDraftFrom, draftsToDocument, otherLanguages } from '../src/lib/importDraft.ts';
-import { courseLanguages, coverageIn, lessonNameOf, titleOf } from '../src/lib/languages.ts';
+import { courseLanguages, coverageIn, coverageNote, lessonNameOf, titleOf } from '../src/lib/languages.ts';
 import type { DeckDetail, KanjiEntry, VocabItem } from '../src/types/index.ts';
 
 let failures = 0;
@@ -237,6 +237,13 @@ check(
   'coverage: a percentage, 0 for a language the course does not have, none for a personal deck',
 );
 check(courseLanguages([course, {}, course]).join() === 'cs,hr', "the languages on offer are the courses', each once");
+const say = (key: string, values: Record<string, string | number> = {}) => Object.keys(values).length ? `${key}:${Object.values(values).join('/')}` : key;
+check(
+  coverageNote(course, 'hr', say) === 'myDecks.coverage:language.hr/62' &&
+    coverageNote(course, 'cs', say) === null &&
+    coverageNote({}, 'hr', say) === null,
+  'a course says how much of it is missing in a language; a complete one and a personal deck say nothing',
+);
 
 if (failures) {
   console.log(`\n${failures} check(s) failed`);

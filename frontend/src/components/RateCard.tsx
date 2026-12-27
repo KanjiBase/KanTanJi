@@ -8,6 +8,8 @@ import type { Rating } from '../offline/fsrs';
 import { spacing, useTheme } from '../theme';
 import Button from './Button';
 import FlashCardView from './FlashCardView';
+import Screen from './Screen';
+import SessionFooter from './SessionFooter';
 
 const RATINGS = [
   { rating: 'again', labelKey: 'review.again' },
@@ -15,13 +17,14 @@ const RATINGS = [
   { rating: 'good', labelKey: 'review.good' },
 ] as const satisfies readonly { rating: Rating; labelKey: string }[];
 
-type Props = { card: FlashCard; onRate: (rating: Rating) => void };
+type Props = { card: FlashCard; onRate: (rating: Rating) => void; /** The session's bar, pinned above the card. */ bar: React.ReactNode };
 
 /**
- * One flash card, from its front to its rating, by touch or by keys. Give it a
- * `key` of the card's place, so the next one starts on its front.
+ * One flash card, from its front to its rating, by touch or by keys, as a whole
+ * page: the card scrolls, the buttons stay pinned under it. Give it a `key` of
+ * the card's place, so the next one starts on its front.
  */
-export default function RateCard({ card, onRate }: Props) {
+export default function RateCard({ card, onRate, bar }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
   const { isWide } = useResponsive();
@@ -48,28 +51,29 @@ export default function RateCard({ card, onRate }: Props) {
   }, []);
 
   const text = [styles.text, { color: palette.textMuted }];
-  return (
-    <>
-      <FlashCardView card={card} revealed={revealed} onDrawn={reveal} />
+  const footer = (
+    <SessionFooter>
       {revealed ? (
-        <View style={styles.answer}>
-          <View style={styles.ratings}>
-            {RATINGS.map(({ rating, labelKey }) => (
-              <Button key={rating} variant="secondary" style={styles.rating} label={t(labelKey)} onPress={() => onRate(rating)} />
-            ))}
-          </View>
-          <Text style={text}>{t('review.rateHint')}</Text>
+        <View style={styles.ratings}>
+          {RATINGS.map(({ rating, labelKey }) => (
+            <Button key={rating} variant="secondary" style={styles.rating} label={t(labelKey)} onPress={() => onRate(rating)} />
+          ))}
         </View>
       ) : (
         <Button label={t('review.showAnswer')} onPress={reveal} />
       )}
       {Platform.OS === 'web' && isWide ? <Text style={text}>{t('review.keys')}</Text> : null}
-    </>
+    </SessionFooter>
+  );
+  return (
+    <Screen header={bar} footer={footer}>
+      <FlashCardView card={card} revealed={revealed} onDrawn={reveal} />
+      {revealed ? <Text style={text}>{t('review.rateHint')}</Text> : null}
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  answer: { gap: spacing.md },
   ratings: { flexDirection: 'row', gap: spacing.sm },
   rating: { flex: 1, paddingHorizontal: spacing.sm },
   text: { fontSize: 14, lineHeight: 20, textAlign: 'center' },

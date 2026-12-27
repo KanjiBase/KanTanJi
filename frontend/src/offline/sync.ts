@@ -10,7 +10,7 @@ import type { GardenState } from '../types';
 import { GARDEN_KEY, pruneCurricula, pruneDecks, pruneMyStats } from './cache';
 import { localStore } from './db';
 import { focusedClass } from '../lib/focus';
-import { drawSet } from '../lib/today';
+import { drawableKanji, drawSet } from '../lib/today';
 import { readDeal } from './deal';
 import { pullFavourites } from './favourites';
 import { acknowledge, changesData, pending, type OutboxOp } from './outbox';
@@ -43,7 +43,7 @@ import { syncTurns, type SyncRequest } from './syncTurns';
  */
 
 const BATCH = 100;
-/** How many kanji ahead can be drawn offline. */
+/** How many kanji drawn before, from decks no longer being learned, can be drawn again offline. */
 const DRAW_AHEAD = 60;
 const LAST_SYNC_KEY = 'sync/lastSyncedAt';
 
@@ -167,8 +167,8 @@ async function pull(userId: string | null): Promise<void> {
     // After the push above, so it already counts the practice just handed in.
     refreshMyStats(focused?.id ?? null),
   ]);
-  const ahead = drawSet(await readDeal(focused, { userId, language: null, size: DRAW_AHEAD }));
-  await keepStrokes(ahead.map((card) => card.item.id));
+  const deal = await readDeal(focused, { userId, language: null, size: DRAW_AHEAD });
+  await keepStrokes([...drawableKanji(deal), ...drawSet(deal).map((card) => card.item.id)]);
   for (const room of classrooms) {
     try {
       await fetchCurriculum(room.id);

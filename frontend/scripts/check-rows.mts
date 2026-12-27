@@ -47,6 +47,7 @@ const ids = (...titles: string[]) => new Set(titles.map((title) => id(title)));
 console.log('rows');
 same(names(rows), '山 火山 川 それ あれ', 'one for each word, as the deck has them');
 same(['一<いち>年<ねん>生<せい>', '<火山><かざん>の', 'それ', '食<た>べる'].map((one) => [surfaceOfTango(one), readingOfTango(one)]), [['一年生', 'いちねんせい'], ['火山の', 'かざんの'], ['それ', 'それ'], ['食べる', 'たべる']], 'the word and its reading, out of the furigana');
+same(['防＜ふせ＞ぐ', '単＜たん＞純＜じゅん＞', '＜大人＞＜おとな＞', '関《かん》する'].map((one) => [surfaceOfTango(one), readingOfTango(one)]), [['防ぐ', 'ふせぐ'], ['単純', 'たんじゅん'], ['大人', 'おとな'], ['関する', 'かんする']], 'in full-width brackets too');
 same(rows.map((row) => row.part), ['2', '2', '10', '10', ''], 'a word with kanji is in the lesson of its kanji, one without in its own');
 same([rows[0].level, rows[0].lastAt, rows[1].level], [4, '2026-02-01T00:00:00Z', null], 'known as in the skill known best, practised when it last was');
 same(rows.map((row) => row.kanjibase), [true, false, false, false, false], 'which are KanjiBase’s');

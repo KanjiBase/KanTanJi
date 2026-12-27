@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { refOf } from '../src/exercises/items.ts';
 import { CARDS, exercisesFor } from '../src/exercises/registry.ts';
 import { nextHomework } from '../src/lib/homework.ts';
+import { knownKanji } from '../src/lib/script.ts';
 import { doneToday, drawSet, itemsSet, newSet, refsIn, reviewDone, sourcesOf, todaySet, trickySet, withOutlines, type Deal, type Picked } from '../src/lib/today.ts';
 import { itemLevels, levelCounts } from '../src/lib/memory.ts';
 import { partsOf } from '../src/lib/practiceSet.ts';
@@ -244,6 +245,14 @@ console.log('kanji to draw');
   check(list(drawSet(known)) === 'kanji:二', 'out of a deck that brings nothing new, what is known');
   const outlines = withOutlines(drawSet(deal(course, [drawn('一', 9, 7), drawn('二', 9, 6)], five)), scheduleOf([drawn('一', 9, 7), drawn('二', 9, 6)]));
   check(outlines.every((card) => card.outline === (card.item.id !== '一')), 'over its outline, until writing it holds for a week');
+  const meant = (kanji: string, stability: number): Known => ({ item: `kanji:${kanji}`, skill: 'meaning', daysAgo: 1, stability });
+  const states = [meant('一', 30), meant('二', 30), drawn('二', 1, 0.4), meant('三', 3), meant('四', 30), drawn('四', 1, 3)];
+  const memory = withOutlines(drawSet(deal(course, states, five)), scheduleOf(states));
+  const outlined = memory.filter((card) => card.outline).map((card) => card.item.id).join('');
+  check(
+    memory.some((card) => card.item.id === '一') && memory.every((card) => card.outline === !['一', '四'].includes(card.item.id)),
+    `a kanji known well otherwise is drawn from memory, unless its drawing slipped (${outlined})`,
+  );
   check([...todaySet(deal(course, [drawn('一', 9)])), ...trickySet(deal(course, [{ ...drawn('一', 9), lapses: 3 }]))].every((card) => !card.exercise.drawn), 'today never asks to draw');
 }
 
@@ -261,6 +270,13 @@ console.log('where cards come from');
   const under = { ...deal(one, [{ item: 'word:山', daysAgo: 9 }]), sources: sourcesOf(listed, [one, { ...two, is_owner: true }], { deck_ids: ['two'] }) };
   check(refs(todaySet(under)).includes('word:山'), 'an own deck under the class brings back what is known in it');
   check(!list(newSet({ ...under, schedule: deal(one, []).schedule })).includes('山'), 'but no new cards');
+  const started = {
+    ...room, public: true, current: [study('one', ['L3'])],
+    studies: [study('one', ['L3']), { ...study('one', ['L1', 'L2']), before_start: true }],
+  } as unknown as Classroom;
+  check(from(sourcesOf(started, [one, two], null)) === 'kanji:三 word:三', 'in a public class, nothing new from before where one starts');
+  const reviewed = { ...deal(one, [{ item: 'word:一', daysAgo: 9 }]), sources: sourcesOf(started, [one, two], null) };
+  check(refs(todaySet(reviewed)).includes('word:一'), 'but what is known there comes back');
   const own = sourcesOf(null, [one, two], null, { order: { deck_id: null }, active: { decks: [{ deck_id: 'two', lesson: null }] } });
   check(from(own) === 'kanji:山 word:山', 'without a class: new ones out of the decks being learned');
   const known = { ...deal(one, [{ item: 'word:一', daysAgo: 9 }]), sources: own };
@@ -274,6 +290,22 @@ console.log('where cards come from');
     homework('done', '2026-06-16T00:00:00Z', 1), homework('closed', '2026-06-01T00:00:00Z', 0), homework('elsewhere', '2026-06-16T00:00:00Z', 0, ['other'])];
   check(nextHomework(all, 'r', NOW)?.title === 'sooner', 'homework: the next one of the class that can still be done');
   check(nextHomework(all, null, NOW)?.title === 'elsewhere' && nextHomework([all[3], all[4]], 'r', NOW) === null, 'of any class outside one, or none');
+}
+
+console.log('kanji counted as known, for showing words in them');
+{
+  const lessons = [['一', '二'], ['三'], ['四'], ['五']];
+  const course = deckOf('course', lessons.map((kanji) => kanji.map((one) => ({ kanji: one, words: [{ surface: one }] }))));
+  course.lessons = (course.lessons ?? []).map((lesson, index) => ({ ...lesson, kanji: lessons[index] }));
+  const own = deckOf('own', [[{ kanji: '山', words: [{ surface: '山' }] }]]);
+  const looked = deckOf('looked', [[{ kanji: '川', words: [{ surface: '川' }] }]]);
+  const sources: Deal['sources'] = [
+    { deck: course, introduces: true, pool: { lessonKeys: ['L3'] }, skips: new Set(['一']) },
+    { deck: own, introduces: true },
+    { deck: looked, introduces: false },
+  ];
+  const known = [...knownKanji(sources, scheduleOf([{ item: 'kanji:海', daysAgo: 1 }, { item: 'word:x', daysAgo: 1 }]))].sort().join('');
+  check(known === [...'一二三四山海'].sort().join(''), `up to where each deck is studied, and what was met (${known})`);
 }
 
 console.log(failures ? `\n${failures} failure(s)` : '\nall schedule checks passed');

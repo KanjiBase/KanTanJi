@@ -14,6 +14,8 @@ type Props = {
    * view however far the page scrolls (the deck builder's save bar).
    */
   footer?: React.ReactNode;
+  /** A bar pinned to the top, outside the scrolling body (a session's progress). */
+  header?: React.ReactNode;
 };
 
 /** The column's widest for `wide` pages. */
@@ -23,7 +25,7 @@ export const WIDE_CONTENT_MAX_WIDTH = 1240;
  * Page shell: full-bleed background, scrollable body and a content column that
  * stays readable on a wide desktop window while filling a phone screen.
  */
-export default function Screen({ children, centerContent = false, wide = false, footer }: Props) {
+export default function Screen({ children, centerContent = false, wide = false, footer, header }: Props) {
   const { palette } = useTheme();
 
   const body = (
@@ -37,9 +39,10 @@ export default function Screen({ children, centerContent = false, wide = false, 
       </View>
     </ScrollView>
   );
-  if (!footer) return body;
+  if (!footer && !header) return body;
   return (
     <View style={[styles.framed, { backgroundColor: palette.background }]}>
+      {header}
       {body}
       {footer}
     </View>

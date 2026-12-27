@@ -1,29 +1,6 @@
 import type { AnswerResult, QuizMode, QuizSession, TestResult } from '../types';
 import { apiRequest } from './client';
 
-export type CreateSessionInput = {
-  deckId: string;
-  mode?: string;
-  questionCount?: number;
-  choiceCount?: number;
-};
-
-export function createSession(
-  { deckId, mode = 'tango_to_imi', questionCount = 10, choiceCount = 4 }: CreateSessionInput,
-  signal?: AbortSignal,
-): Promise<QuizSession> {
-  return apiRequest<QuizSession>('/quiz/sessions', {
-    method: 'POST',
-    signal,
-    body: {
-      deck_id: deckId,
-      mode,
-      question_count: questionCount,
-      choice_count: choiceCount,
-    },
-  });
-}
-
 export function fetchSession(sessionId: string, signal?: AbortSignal): Promise<QuizSession> {
   return apiRequest<QuizSession>(`/quiz/sessions/${encodeURIComponent(sessionId)}`, { signal });
 }

@@ -1668,6 +1668,7 @@ export const cs: Dictionary = {
   'myDecks.allLessons': 'Všechny balíčky ({count})',
   'myDecks.fewerLessons': 'Méně balíčků',
   'myDecks.known': 'umíte {percent} %',
+  'myDecks.coverage': '{language} přeloženo z {percent} %, zbytek se nezkouší',
   'myDecks.behind': 'Z jeho {kanji} kandži už máte za sebou {count}.',
   'myDecks.practise': 'Procvičovat',
   'myDecks.sortPractised': 'Naposledy procvičované',

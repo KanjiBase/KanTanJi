@@ -14,7 +14,7 @@ import {
 } from '../src/lib/deckUnits.ts';
 import { byName } from '../src/lib/naturalOrder.ts';
 import type { Schedule } from '../src/lib/schedule.ts';
-import { drawSet, newSet, sourcesOf, todaySet } from '../src/lib/today.ts';
+import { drawableKanji, drawSet, newSet, sourcesOf, todaySet } from '../src/lib/today.ts';
 import type { Classroom, DeckDetail, DeckMeta } from '../src/types/index.ts';
 
 let failures = 0;
@@ -128,6 +128,9 @@ console.log('new words come from the decks being learned');
   same(all(learning('四'), '一七山').filter((ref) => /[一七山]/.test(ref)).length, 6, 'what is known comes back from any deck');
   same(all(learning('四')).some((ref) => /[一二三]/.test(ref)), false, 'what is before the start is never new');
   same(drawSet(dealt(learning('四'))).map((card) => card.item.id).join(''), '四', 'nor to be drawn');
+  same(drawableKanji(dealt(learning('四'))).join(''), '三四', 'how every kanji of the deck being learned is written is kept, before its start too');
+  same(drawableKanji(dealt(learning('四', { decks: [part(2), whole('own')] }))).join(''), '三四山川', 'and of every other deck being learned');
+  same(drawableKanji(dealt({ order: null, active: null })).join(''), '', 'but not of decks only looked things up in');
 }
 
 console.log('a learner who comes from Anki in the middle of the order');

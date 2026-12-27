@@ -86,13 +86,19 @@ export function tangoOf(surface: string, reading: string): string {
     .join('');
 }
 
+/**
+ * The data writes furigana in half- and full-width brackets alike (`防＜ふせ＞ぐ`),
+ * as `backend/app/services/furigana.py` reads it: one kind from here on.
+ */
+const halfWidth = (tango: string): string => tango.replace(/[＜《]/g, '<').replace(/[＞》]/g, '>');
+
 /** Furigana markup without the furigana. */
 export const surfaceOfTango = (tango: string): string =>
-  tango.replace(/<([^<>]*)><[^<>]*>/g, '$1').replace(/<[^<>]*>/g, '').trim();
+  halfWidth(tango).replace(/<([^<>]*)><[^<>]*>/g, '$1').replace(/<[^<>]*>/g, '').trim();
 
 /** Furigana markup read out: the furigana in place of what it is over. */
 export const readingOfTango = (tango: string): string =>
-  tango.replace(/<[^<>]*><([^<>]*)>/g, '$1').replace(/[^<>]<([^<>]*)>/gu, '$1').trim();
+  halfWidth(tango).replace(/<[^<>]*><([^<>]*)>/g, '$1').replace(/[^<>]<([^<>]*)>/gu, '$1').trim();
 
 /** What keeps a word from being added. */
 export type WordProblem = 'word' | 'reading' | 'meaning' | null;

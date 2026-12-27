@@ -46,13 +46,15 @@ export default function SavedSetups({ setups, library, onEdit }: Props) {
                 </Text>
               </View>
               <View style={styles.row}>
-                <Button
-                  size="sm"
-                  label={t('today.start')}
-                  accessibilityLabel={`${t('today.start')}: ${one.name}`}
-                  disabled={count === 0}
-                  onPress={() => startPlan(one.setup)}
-                />
+                {/* Nothing to ask: the line above says so, and Edit is the way out. */}
+                {count ? (
+                  <Button
+                    size="sm"
+                    label={t('today.start')}
+                    accessibilityLabel={`${t('today.start')}: ${one.name}`}
+                    onPress={() => startPlan(one.setup)}
+                  />
+                ) : null}
                 <Button size="sm" variant="ghost" label={t('common.edit')} accessibilityLabel={`${t('common.edit')}: ${one.name}`} onPress={() => setManaging(one)} />
               </View>
             </View>

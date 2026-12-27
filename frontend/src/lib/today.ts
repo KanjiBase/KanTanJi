@@ -6,7 +6,7 @@ import type { FlashCard } from '../offline/cards';
 import { RETENTION, retrievability } from '../offline/fsrs';
 import { sample, type PoolOptions } from '../offline/generators';
 import { localDay } from '../offline/garden';
-import type { Classroom, DeckDetail, VocabItem } from '../types';
+import type { Classroom, ClassStudy, DeckDetail, VocabItem } from '../types';
 import { activeUnits, beforeStart, type Learning } from './deckUnits';
 import { classDecks, ownDecksUnder } from './focus';
 import { wordLesson } from './lessons';
@@ -34,6 +34,12 @@ const NEW_SHARE = 0.3;
 const RECALL_AFTER = 7;
 /** Days the writing of a kanji must hold before it is drawn from memory. */
 const FROM_MEMORY_AFTER = 7;
+/**
+ * Below this, in days, the last drawing of a kanji was forgotten ("Not yet"
+ * leaves a memory of under a day): its outline comes back, however well the
+ * kanji is known otherwise.
+ */
+const DRAWING_SLIPPED = 1;
 /** From this difficulty, 1 to 10, or once forgotten, a card is a tricky one. */
 const TRICKY = 7;
 
@@ -69,6 +75,15 @@ type Hand<E extends Exercise> = { waiting: Known<E>[]; ahead: Known<E>[]; fresh:
 const wordItem = (word: VocabItem): Item => ({ type: 'word', id: word.id, word });
 
 /** What an exercise can ask out of a deck; nothing when that is too little to make one. */
+/** The parts of its deck a class's study covers; one undefined pool is the whole deck. */
+function poolsOf(study: ClassStudy): Source['pool'][] {
+  const parts: Source['pool'][] = [
+    ...(study.lesson_keys?.length ? [{ lessonKeys: study.lesson_keys }] : []),
+    ...(study.characters?.length ? [{ characters: study.characters }] : []),
+  ];
+  return parts.length ? parts : [undefined];
+}
+
 function itemsOf(exercise: Exercise, deck: DeckDetail, pool: PoolOptions): Item[] {
   const items = exercise.selfGraded ? exercise.pool(deck, pool) : exercise.pool(deck, pool).map(wordItem);
   return items.length >= exercise.minWords ? items : [];
@@ -241,12 +256,36 @@ export function drawSet({ sources, schedule, language, size, now, utcOffsetMinut
   return hand.cards;
 }
 
-/** The cards that are drawn, each with its outline until writing it holds. */
+/**
+ * Every kanji of the decks being learned, which may be asked to be drawn
+ * before the next sync; other decks only bring back what was drawn already.
+ */
+export function drawableKanji({ sources, language }: Pick<Deal, 'sources' | 'language'>): string[] {
+  const kanji = sources
+    .filter((source) => source.introduces)
+    .flatMap(({ deck, pool }) => drawKanji.pool(deck, { ...pool, language }).map((item) => item.id));
+  return [...new Set(kanji)];
+}
+
+/**
+ * The cards that are drawn, each with its outline while the kanji is not known
+ * well: until writing it holds for a week, or, a kanji known that long in
+ * another way (its meaning, its readings), from the start, unless its last
+ * drawing slipped. The outline stays a tap away on the pad either way.
+ */
 export function withOutlines(cards: FlashCard[], { states }: Schedule): FlashCard[] {
-  const firm = new Set(
-    states.filter((state) => state.skill === drawKanji.skill && state.stability >= FROM_MEMORY_AFTER).map((state) => state.item),
-  );
-  return cards.map((card) => (card.exercise.drawn ? { ...card, outline: !firm.has(refOf(card.item)) } : card));
+  const writing = new Map<string, number>();
+  const otherwise = new Map<string, number>();
+  for (const state of states) {
+    const into = state.skill === drawKanji.skill ? writing : otherwise;
+    into.set(state.item, Math.max(into.get(state.item) ?? 0, state.stability));
+  }
+  const firm = (item: string) => {
+    const drawn = writing.get(item);
+    if (drawn !== undefined && drawn >= FROM_MEMORY_AFTER) return true;
+    return (otherwise.get(item) ?? 0) >= FROM_MEMORY_AFTER && (drawn === undefined || drawn >= DRAWING_SLIPPED);
+  };
+  return cards.map((card) => (card.exercise.drawn ? { ...card, outline: !firm(refOf(card.item)) } : card));
 }
 
 /** Every deck there is to look things up in, whatever is being studied for, and what decides that. */
@@ -355,7 +394,8 @@ export function reviewDone(
 /**
  * Where cards come from. In a class, what it has opened so far, beginning with
  * where it is now; the learner's own decks under it bring back what is known in
- * them, but no new cards, as they are not what it studies. Otherwise what is
+ * them, but no new cards, as they are not what it studies. Nor do the units
+ * before where they start in a public class: those are known already. Otherwise what is
  * known out of any deck, and new cards out of the decks the learner has active,
  * from the kanji they start with. Nothing new before they have been asked.
  *
@@ -370,17 +410,18 @@ export function sourcesOf(
   if (room) {
     const mine = ownDecksUnder(decks, room, own).map((deck): Source => ({ deck, introduces: false }));
     const now = (room.current ?? []).filter((study) => study.available);
-    const open = [...now, ...room.studies.filter((study) => study.available)].flatMap((study): Source[] => {
+    const studied = room.studies.filter((study) => study.available);
+    const known = studied.filter((study) => study.before_start).flatMap((study): Source[] => {
+      const deck = decks.find((one) => one.id === study.deck_id);
+      return deck ? poolsOf(study).map((pool) => ({ deck, pool, introduces: false })) : [];
+    });
+    const open = [...now, ...studied.filter((study) => !study.before_start)].flatMap((study): Source[] => {
       const deck = decks.find((one) => one.id === study.deck_id);
       if (!deck) return [];
       const startWith = now.filter((one) => one.deck_id === deck.id).flatMap((one) => one.lesson_keys ?? []);
-      const parts: Source['pool'][] = [
-        ...(study.lesson_keys?.length ? [{ lessonKeys: study.lesson_keys }] : []),
-        ...(study.characters?.length ? [{ characters: study.characters }] : []),
-      ];
-      return (parts.length ? parts : [undefined]).map((pool) => ({ deck, pool, introduces: true, startWith }));
+      return poolsOf(study).map((pool) => ({ deck, pool, introduces: true, startWith }));
     });
-    if (open.length) return [...open, ...mine];
+    if (open.length) return [...open, ...known, ...mine];
     return [...classDecks(decks, room).map((deck) => ({ deck, introduces: true })), ...mine];
   }
   const orderId = learning.order?.deck_id;

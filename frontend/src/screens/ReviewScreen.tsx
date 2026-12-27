@@ -6,9 +6,9 @@ import BambooBadge from '../components/Bamboo';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
-import ProgressBar from '../components/ProgressBar';
 import RateCard from '../components/RateCard';
 import Screen from '../components/Screen';
+import SessionBar from '../components/SessionBar';
 import { useAuth } from '../context/AuthContext';
 import { useGarden } from '../context/GardenContext';
 import { useCardSession, type CardSet } from '../hooks/useCardSession';
@@ -81,26 +81,12 @@ export default function ReviewScreen(set: CardSet) {
     );
   }
 
-  return (
-    <Screen>
-      <View style={styles.top}>
-        <Text style={text}>{t('review.position', { position: position + 1, total })}</Text>
-        <Button
-          size="sm"
-          variant="ghost"
-          label={t('review.stop')}
-          // With nothing rated there is nothing to say at the end of it.
-          onPress={position === 0 ? () => navigate('decks') : session.stop}
-        />
-      </View>
-      <ProgressBar value={position} total={total} />
-      <RateCard key={position} card={card} onRate={rate} />
-    </Screen>
-  );
+  // With nothing rated there is nothing to say at the end of it.
+  const bar = <SessionBar value={position} total={total} onClose={position === 0 ? () => navigate('decks') : session.stop} />;
+  return <RateCard key={position} card={card} onRate={rate} bar={bar} />;
 }
 
 const styles = StyleSheet.create({
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   message: { alignItems: 'center', gap: spacing.lg },
   heading: { fontSize: 26, fontWeight: '800', textAlign: 'center' },
   text: { fontSize: 14, lineHeight: 20, textAlign: 'center' },

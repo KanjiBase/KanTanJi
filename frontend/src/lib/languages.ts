@@ -28,6 +28,20 @@ export function coverageIn(deck: Pick<DeckMeta, 'coverage'>, language: string): 
 }
 
 /**
+ * What to say about a course missing meanings in a language, whose words are
+ * then not asked there; `null` for a complete course or a personal deck.
+ */
+export function coverageNote(
+  deck: Pick<DeckMeta, 'coverage'>,
+  language: string,
+  t: (key: TranslationKey, values?: Record<string, string | number>) => string,
+): string | null {
+  const percent = coverageIn(deck, language);
+  if (percent === null || percent >= 100) return null;
+  return t('myDecks.coverage', { language: languageName(language, t), percent });
+}
+
+/**
  * A deck's name in the meaning language. Names are labels, not something to
  * learn, so unlike a meaning a missing one falls back to the primary name.
  */

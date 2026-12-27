@@ -147,8 +147,9 @@ step. Practising with cards does count as activity.
 place, direction and shape, leniently. A stroke that is not it goes away; after two tries it is shown,
 and *Show me* writes the whole kanji. The faint outline is there until writing that kanji holds for a
 week. The comparison only helps along: the learner rates the card. The strokes are KanjiBase's
-reference data (hanzi-writer-data-ja, Arphic Public License; the licence is under *Settings*), and a
-sync downloads those of the next 60 kanji to draw.
+reference data (hanzi-writer-data-ja, Arphic Public License; the licence is under *Settings*). A
+sync downloads those of every kanji of the decks being learned, and of the next 60 to draw from
+other decks (`drawableKanji`, `drawSet`).
 
 **Any exercise.** Today, Tricky ones, Favourites and *Practise these* can be asked as flash cards or in
 any exercise the app grades. The set is picked by the same rules, for the skill that exercise trains;
@@ -504,7 +505,8 @@ becomes one library deck, with its **lessons as sections**:
   its notes and examples. A word of a deck of your own falls back to its own meaning. The rule is
   `VocabItem.meaning_in` and `meaningOf`, held together by `data/meaning-fixtures.json`. Course and
   lesson **names** are labels, so a missing one shows the primary name.
-- A course that is not complete in the chosen language says so with a badge ("Croatian 62 %"). With
+- A course that is not complete in the chosen language says so on the Decks page ("Croatian: 62 %
+  translated, the rest is not asked", `coverageNote` in `lib/languages.ts`). With
   too few words to practise, it cannot be started, and the page says why.
 - **A class has a language**, chosen when it is made and changed in its settings. New homework follows it
   (for several classes, each one's); for a class without one, or a course not kept in it, the language
@@ -834,7 +836,7 @@ student needs and syncs it.
 | The garden — buy, place, move, change the ground; it wilts and recovers on the device | Signing in for the first time |
 | The Reader, from the downloaded decks | Opening and buying chests, combining cards (the server rolls the draw), claiming cards from practice |
 | The card collection, as of the last sync — browse, search, filter | A class's, a student's and a test's statistics |
-| Every set on the Practise page, starring, and drawing kanji; the strokes of the next 60 kanji come with a sync | |
+| Every set on the Practise page, starring, and drawing kanji; the strokes of the decks being learned come with a sync | |
 | *My progress*, as of the last sync — every period, for all study and the class studied for; one deck once opened online | |
 | Your classes and their curricula, and entering another class | A unit that opened since the last sync |
 
@@ -1513,7 +1515,8 @@ export writes them back by name.
 
 `tango` carries furigana in two notations, both supported (and both half- and full-width brackets):
 base characters followed by their reading, or an explicit kanji group followed by its reading.
-`app/services/furigana.py` turns that into ruby segments.
+`app/services/furigana.py` turns that into ruby segments; on the device `surfaceOfTango` /
+`readingOfTango` (`lib/words.ts`) read the same markup, full-width brackets included.
 
 ---
 

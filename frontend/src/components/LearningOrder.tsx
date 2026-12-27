@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import { isLearned, kanjiIn, unitTitle, type Unit } from '../lib/deckUnits';
-import { titleOf } from '../lib/languages';
+import { coverageNote, titleOf } from '../lib/languages';
 import { wrappingText } from '../lib/layout';
 import { radius, spacing, useTheme } from '../theme';
 import type { Classroom, DeckDetail } from '../types';
@@ -48,6 +48,7 @@ export default function LearningOrder({ order, units, known, active, start, room
   const from = Math.max(0, Math.min(first - 1, units.length - few));
   const shown = all ? units : units.slice(from, from + few);
   const text = [styles.hint, { color: palette.textMuted }];
+  const coverage = coverageNote(order, meaningLanguage, t);
 
   return (
     <Card>
@@ -57,6 +58,7 @@ export default function LearningOrder({ order, units, known, active, start, room
           <Text style={[styles.title, { color: palette.text }]}>{titleOf(order, meaningLanguage)}</Text>
         </View>
         <Text style={text}>{hint}</Text>
+        {coverage ? <Text style={text}>{coverage}</Text> : null}
 
         {shown.map((unit) => {
           const title = unitTitle(unit, meaningLanguage);

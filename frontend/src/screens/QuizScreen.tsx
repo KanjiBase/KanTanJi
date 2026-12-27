@@ -14,8 +14,11 @@ import { releaseNote } from '../components/TestCards';
 import StarButton from '../components/StarButton';
 import TestReview from '../components/TestReview';
 import Screen from '../components/Screen';
+import SessionBar from '../components/SessionBar';
+import SessionFooter from '../components/SessionFooter';
 import { chestName } from '../api/garden';
 import { useAuth } from '../context/AuthContext';
+import { useScript } from '../context/ScriptContext';
 import { useGarden } from '../context/GardenContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
@@ -90,7 +93,8 @@ export default function QuizScreen({
   const { palette } = useTheme();
   const { t, language } = useI18n();
   const { navigate } = useNavigation();
-  const { isWide, isCompact } = useResponsive();
+  const { isCompact } = useResponsive();
+  const { write } = useScript();
   const { isAuthenticated } = useAuth();
   const { status: syncStatus, pendingCount, autoAllowed } = useSync();
   //-- The streak towards the next chest, this practice included once queued.
@@ -381,31 +385,12 @@ export default function QuizScreen({
   }
 
   /** Ends practice early, keeping what was answered. Homework and tests are whole. */
-  const stopButton =
-    isHomework || quiz.isTest ? null : (
-      <Button
-        size="sm"
-        variant="ghost"
-        label={t('review.stop')}
-        onPress={() => (quiz.canStop ? void quiz.stop() : navigate('decks'))}
-      />
-    );
+  const stop =
+    isHomework || quiz.isTest ? null : () => (quiz.canStop ? void quiz.stop() : navigate('decks'));
 
   if (quiz.card) {
-    return (
-      <Screen>
-        <View style={styles.progressBlock}>
-          <View style={styles.progressHeader}>
-            <Text style={[styles.muted, { color: palette.textMuted }]}>
-              {t('quiz.questionOf', { current: quiz.questionNumber, total: quiz.total })}
-            </Text>
-            {stopButton}
-          </View>
-          <ProgressBar value={quiz.questionNumber - 1} total={quiz.total} />
-        </View>
-        <RateCard key={quiz.questionNumber} card={quiz.card} onRate={quiz.rateCard} />
-      </Screen>
-    );
+    const bar = <SessionBar value={quiz.questionNumber - 1} total={quiz.total} onClose={stop} />;
+    return <RateCard key={quiz.questionNumber} card={quiz.card} onRate={quiz.rateCard} bar={bar} />;
   }
 
   const { result, isTest } = quiz;
@@ -436,8 +421,8 @@ export default function QuizScreen({
     furigana === null
       ? false
       : onOptions
-        ? question.options.some((option) => option.segments?.some((segment) => segment.ruby))
-        : question.prompt.segments.some((segment) => segment.ruby);
+        ? question.options.some((option) => option.segments && write(option.segments).some((segment) => segment.ruby))
+        : write(question.prompt.segments).some((segment) => segment.ruby);
   const tapAnywhere = (isCompact || Platform.OS !== 'web') && hasFurigana;
   const toggleRuby = onOptions
     ? () =>
@@ -496,21 +481,68 @@ export default function QuizScreen({
     : undefined;
   const sheets = section?.materials ?? [];
 
+  const bar = (
+    <SessionBar value={quiz.questionNumber - 1} total={quiz.total} onClose={stop}>
+      {comboPill}
+      <Text
+        accessibilityLabel={t('quiz.pointsScored', { score: formatScore(quiz.score) })}
+        style={[styles.points, { color: palette.textMuted }]}
+      >
+        {formatScore(quiz.score)}
+      </Text>
+    </SessionBar>
+  );
+
+  //-- Pinned under the page, so a long answer never pushes them out of reach.
+  const footer =
+    isTest && !answered ? (
+      <SessionFooter>
+        {/* Sitting a test: move between questions freely, hand in at the end. */}
+        <View style={styles.testNav}>
+          <Button
+            label={t('quiz.previous')}
+            variant="secondary"
+            onPress={() => quiz.goTo(quiz.questionNumber - 2)}
+            disabled={!quiz.canGoBack || quiz.isSubmitting}
+          />
+          <Text style={[styles.answeredCount, { color: palette.textMuted }]}>
+            {t('quiz.answeredCount', {
+              count: Object.keys(quiz.draft).length,
+              total: quiz.total,
+            })}
+          </Text>
+          {quiz.isLastQuestion ? (
+            <Button
+              label={t('quiz.handIn')}
+              onPress={() => setConfirmingSubmit(true)}
+              loading={quiz.isSubmitting}
+            />
+          ) : (
+            <Button
+              label={t('quiz.nextQuestion')}
+              onPress={quiz.next}
+              disabled={quiz.isSubmitting}
+            />
+          )}
+        </View>
+      </SessionFooter>
+    ) : answered ? (
+      <SessionFooter>
+        <Button
+          label={quiz.isLastQuestion ? t('quiz.seeResults') : t('quiz.nextQuestion')}
+          onPress={quiz.next}
+          fullWidth
+        />
+        {Platform.OS === 'web' && !isCompact ? (
+          <Text style={[styles.keyHint, { color: palette.textMuted }]}>
+            {t('quiz.spaceHint')}
+          </Text>
+        ) : null}
+      </SessionFooter>
+    ) : undefined;
+
   const page = (
     <>
-      <View style={styles.progressBlock}>
-        <View style={styles.progressHeader}>
-          <Text style={[styles.muted, { color: palette.textMuted }]}>
-            {t('quiz.questionOf', { current: quiz.questionNumber, total: quiz.total })}
-          </Text>
-          {comboPill}
-          <Text style={[styles.muted, { color: palette.textMuted }]}>
-            {t('quiz.pointsScored', { score: formatScore(quiz.score) })}
-          </Text>
-          {stopButton}
-        </View>
-        <ProgressBar value={quiz.questionNumber - 1} total={quiz.total} />
-      </View>
 
       {section && (section.title || sheets.length > 0) ? (
         <View style={styles.section}>
@@ -548,37 +580,6 @@ export default function QuizScreen({
         test={isTest ? { draft: quiz.draft[question.id] } : undefined}
       />
 
-      {/* Sitting a test: move between questions freely, hand in at the end. */}
-      {isTest && !answered ? (
-        <View style={styles.testNav}>
-          <Button
-            label={t('quiz.previous')}
-            variant="secondary"
-            onPress={() => quiz.goTo(quiz.questionNumber - 2)}
-            disabled={!quiz.canGoBack || quiz.isSubmitting}
-          />
-          <Text style={[styles.answeredCount, { color: palette.textMuted }]}>
-            {t('quiz.answeredCount', {
-              count: Object.keys(quiz.draft).length,
-              total: quiz.total,
-            })}
-          </Text>
-          {quiz.isLastQuestion ? (
-            <Button
-              label={t('quiz.handIn')}
-              onPress={() => setConfirmingSubmit(true)}
-              loading={quiz.isSubmitting}
-            />
-          ) : (
-            <Button
-              label={t('quiz.nextQuestion')}
-              onPress={quiz.next}
-              disabled={quiz.isSubmitting}
-            />
-          )}
-        </View>
-      ) : null}
-
       {answered ? (
         <View style={styles.feedback}>
           {view ? <view.Feedback question={question} result={result} /> : null}
@@ -613,16 +614,6 @@ export default function QuizScreen({
             </View>
           ) : null}
 
-          <Button
-            label={quiz.isLastQuestion ? t('quiz.seeResults') : t('quiz.nextQuestion')}
-            onPress={quiz.next}
-            fullWidth={!isWide}
-          />
-          {Platform.OS === 'web' && !isCompact ? (
-            <Text style={[styles.keyHint, { color: palette.textMuted }]}>
-              {t('quiz.spaceHint')}
-            </Text>
-          ) : null}
         </View>
       ) : null}
 
@@ -646,7 +637,7 @@ export default function QuizScreen({
   );
 
   return (
-    <Screen>
+    <Screen header={bar} footer={footer}>
       {tapAnywhere ? (
         <Pressable
           onPress={toggleRuby}
@@ -675,15 +666,7 @@ const styles = StyleSheet.create({
   },
   section: { gap: spacing.md },
   sectionTitle: { fontSize: 18, fontWeight: '700' },
-  progressBlock: {
-    gap: spacing.sm,
-  },
-  progressHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
+  points: { fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
   eyebrow: {
     fontSize: 13,
     fontWeight: '700',
@@ -698,7 +681,6 @@ const styles = StyleSheet.create({
   keyHint: {
     fontSize: 12,
     textAlign: 'center',
-    marginTop: -spacing.sm,
   },
   testNav: {
     flexDirection: 'row',

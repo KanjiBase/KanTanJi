@@ -47,7 +47,8 @@ export default function PractiseScreen() {
           <PracticeTile
             testID="favourites"
             title={t('favourites.title')}
-            hint={t(starred.length > 0 ? 'favourites.hint' : 'favourites.empty')}
+            hint={t('favourites.hint')}
+            emptyReason={t('favourites.empty')}
             choice={choiceOf('favourites')}
             onChoice={(choice) => setChoice('favourites', choice)}
             canStart={starred.length === 0 ? null : today.canFavourites}

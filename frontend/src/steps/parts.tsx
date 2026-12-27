@@ -92,12 +92,10 @@ function ExercisePart({ part, homework, desk }: PartProps) {
     <Line
       part={part}
       action={
-        <Start
-          part={part}
-          homework={homework}
-          disabled={words !== null && !words.canStart}
-          onPress={() => desk.practise(homework, part, chosen ?? undefined)}
-        />
+        // Nothing to ask in that language: the line below says why instead.
+        words !== null && !words.canStart ? undefined : (
+          <Start part={part} homework={homework} onPress={() => desk.practise(homework, part, chosen ?? undefined)} />
+        )
       }
     >
       <Standing part={part} desk={desk} />

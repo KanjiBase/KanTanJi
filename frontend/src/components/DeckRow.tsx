@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { ListedDeck } from '../hooks/useMyDecks';
 import { useI18n } from '../i18n';
-import { titleOf } from '../lib/languages';
+import { coverageNote, titleOf } from '../lib/languages';
 import { wrappingText } from '../lib/layout';
 import { spacing, useTheme } from '../theme';
 import Card from './Card';
@@ -30,6 +30,7 @@ export default function DeckRow({ deck, tags = [], behind = null, onOpen, picked
   const { t, meaningLanguage } = useI18n();
   const title = titleOf(deck, meaningLanguage);
   const percent = deck.progress ? Math.round(deck.progress.known * 100) : null;
+  const coverage = coverageNote(deck, meaningLanguage, t);
 
   return (
     <Card>
@@ -66,6 +67,7 @@ export default function DeckRow({ deck, tags = [], behind = null, onOpen, picked
             </View>
           )}
           {behind ? <Text style={[styles.muted, { color: palette.textMuted }]}>{behind}</Text> : null}
+          {coverage ? <Text style={[styles.muted, { color: palette.textMuted }]}>{coverage}</Text> : null}
         </View>
         {children ? <View style={styles.actions}>{children}</View> : null}
       </View>

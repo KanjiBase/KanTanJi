@@ -1671,6 +1671,7 @@ export const en = {
   'myDecks.allLessons': 'All {count} decks',
   'myDecks.fewerLessons': 'Fewer decks',
   'myDecks.known': '{percent} % known',
+  'myDecks.coverage': '{language}: {percent} % translated, the rest is not asked',
   'myDecks.behind': '{count} of its {kanji} kanji are behind you.',
   'myDecks.practise': 'Practise',
   'myDecks.sortPractised': 'Last practised',
