@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View, type TextStyle } from 'react-native';
 
+import { useFuriganaShown } from '../context/FuriganaContext';
 import { useScript } from '../context/ScriptContext';
 import type { ShownSegment } from '../lib/script';
 import { useTheme } from '../theme';
@@ -10,6 +11,7 @@ type Props = {
   segments: RubySegment[];
   /** Font size of the word itself; furigana scales with it. */
   size?: number;
+  /** Whether the furigana shows; by default as the `FuriganaArea` it is in says. */
   showRuby?: boolean;
   /** Colour of the word itself. Defaults to the text colour. */
   color?: string;
@@ -47,7 +49,7 @@ export const rubySizeOf = (size: number): number => Math.max(9, Math.round(size 
 export default function Ruby({
   segments,
   size = 44,
-  showRuby = true,
+  showRuby: shownHere,
   color,
   selectable = true,
   reserveEmpty = true,
@@ -58,6 +60,8 @@ export default function Ruby({
 }: Props) {
   const { palette } = useTheme();
   const { write } = useScript();
+  const area = useFuriganaShown();
+  const showRuby = shownHere ?? area.shown;
   const shown: ShownSegment[] = asWritten ? segments : write(segments);
   const rubySize = rubySizeOf(size);
   const rubyLine = reserveEmpty || shown.some((segment) => segment.ruby);

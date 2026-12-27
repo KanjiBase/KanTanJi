@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 
 import { useDeal } from '../hooks/useDeal';
 import { usePreference } from '../hooks/usePreference';
+import type { FuriganaChoice } from '../lib/preferences';
 import { DEFAULT_SCRIPT, knownKanji, written, writtenWord, type Script } from '../lib/script';
 import type { RubySegment } from '../types';
 import { useSync } from './SyncContext';
@@ -9,6 +10,9 @@ import { useSync } from './SyncContext';
 type ScriptValue = {
   script: Script;
   setScript: (script: Script) => void;
+  /** Whether furigana waits for a tap (`FuriganaArea`) or is always shown. */
+  furigana: FuriganaChoice;
+  setFurigana: (furigana: FuriganaChoice) => void;
   /** A word's parts as the script writes it. */
   write: (segments: RubySegment[]) => RubySegment[];
   /** A word as plain text, from its surface and reading. */
@@ -26,6 +30,7 @@ const ScriptContext = createContext<ScriptValue | null>(null);
 export function ScriptProvider({ children }: { children: React.ReactNode }) {
   const [chosen, save] = usePreference('script', { live: true });
   const script = chosen?.script ?? DEFAULT_SCRIPT;
+  const furigana = chosen?.furigana ?? 'tap';
   const read = useDeal();
   const { version } = useSync();
   const [order] = usePreference('order', { live: true });
@@ -47,15 +52,18 @@ export function ScriptProvider({ children }: { children: React.ReactNode }) {
 
   const shown: Script = script === 'learnt' && known === null ? 'kanji' : script;
   const set = useMemo(() => known ?? NONE, [known]);
-  const setScript = useCallback((next: Script) => save({ script: next }), [save]);
+  const setScript = useCallback((next: Script) => save({ script: next, furigana }), [save, furigana]);
+  const setFurigana = useCallback((next: FuriganaChoice) => save({ script, furigana: next }), [save, script]);
   const value = useMemo<ScriptValue>(
     () => ({
       script,
       setScript,
+      furigana,
+      setFurigana,
       write: (segments) => written(segments, shown, set),
       writeWord: (surface, reading) => writtenWord(surface, reading, shown, set),
     }),
-    [script, setScript, shown, set],
+    [script, setScript, furigana, setFurigana, shown, set],
   );
   return <ScriptContext.Provider value={value}>{children}</ScriptContext.Provider>;
 }
@@ -64,6 +72,8 @@ export function ScriptProvider({ children }: { children: React.ReactNode }) {
 const AS_WRITTEN: ScriptValue = {
   script: DEFAULT_SCRIPT,
   setScript: () => undefined,
+  furigana: 'always',
+  setFurigana: () => undefined,
   write: (segments) => segments,
   writeWord: (surface) => surface,
 };

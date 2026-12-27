@@ -20,7 +20,7 @@ type Props = {
  * A text from the data (a meaning, a note, a translation, a field of an
  * imported card): plain, or with its furigana over the kanji where it has any.
  */
-export default function RichText({ text, size = 15, color, weight = '400', align = 'start', showRuby = true, testID }: Props) {
+export default function RichText({ text, size = 15, color, weight = '400', align = 'start', showRuby, testID }: Props) {
   const { palette } = useTheme();
   const segments = useMemo(() => parseRich(text), [text]);
   if (!hasFurigana(segments)) {

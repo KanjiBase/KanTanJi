@@ -86,7 +86,18 @@ async def test_how_japanese_is_written_is_one_of_three(api, register):
     auth = await register("student")
     [kept, refused] = await _sync(api, auth, _set("script", {"script": "learnt"}), _set("script", {"script": "romaji"}))
     assert (kept["status"], refused["status"]) == ("applied", "rejected")
-    assert (await _stored(api, auth))["script"]["value"] == {"script": "learnt"}
+    assert (await _stored(api, auth))["script"]["value"] == {"script": "learnt", "furigana": "tap"}
+
+
+async def test_furigana_waits_for_a_tap_or_is_always_shown(api, register):
+    auth = await register("student")
+    [kept, refused] = await _sync(
+        api, auth,
+        _set("script", {"script": "kanji", "furigana": "always"}),
+        _set("script", {"script": "kanji", "furigana": "never"}),
+    )
+    assert (kept["status"], refused["status"]) == ("applied", "rejected")
+    assert (await _stored(api, auth))["script"]["value"] == {"script": "kanji", "furigana": "always"}
 
 
 async def test_each_set_remembers_its_exercise(api, register):

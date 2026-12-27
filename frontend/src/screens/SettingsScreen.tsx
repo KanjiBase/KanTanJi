@@ -19,6 +19,7 @@ import { useSync, type SyncPolicy, type SyncProblem } from '../context/SyncConte
 import { useMeaningLanguages } from '../hooks/useMeaningLanguages';
 import { LANGUAGES, useI18n, type Language, type MeaningPreference, type TranslationKey } from '../i18n';
 import { languageName, titleOf } from '../lib/languages';
+import type { FuriganaChoice } from '../lib/preferences';
 import { SCRIPTS, type Script } from '../lib/script';
 import { listSavedDecks, type SavedDeck } from '../offline/cache';
 import { localStore, requestPersistence, storageEstimate } from '../offline/db';
@@ -91,7 +92,7 @@ const SCRIPT_KEYS: Record<Script, TranslationKey> = {
 export default function SettingsScreen() {
   const { palette } = useTheme();
   const { t, language, setLanguage, meaningLanguage, meaningPreference, setMeaningPreference } = useI18n();
-  const { script, setScript } = useScript();
+  const { script, setScript, furigana, setFurigana } = useScript();
   const meaningLanguages = useMeaningLanguages();
   const { mode, setMode, themeName, setThemeName } = useAppTheme();
   const { user, setDisplayName, changePassword, deleteAccount } = useAuth();
@@ -239,6 +240,17 @@ export default function SettingsScreen() {
             choices={SCRIPTS.map((value) => ({ value, label: t(SCRIPT_KEYS[value]) }))}
           />
           <Text style={[styles.savedMeta, { color: palette.textMuted }]}>{t('settings.scriptHint')}</Text>
+
+          <Text style={[styles.subheading, { color: palette.textMuted }]}>{t('settings.furigana')}</Text>
+          <OptionRow<FuriganaChoice>
+            selected={furigana}
+            onSelect={setFurigana}
+            choices={[
+              { value: 'tap', label: t('settings.furiganaTap') },
+              { value: 'always', label: t('settings.furiganaAlways') },
+            ]}
+          />
+          <Text style={[styles.savedMeta, { color: palette.textMuted }]}>{t('settings.furiganaHint')}</Text>
         </View>
       </Card>
 

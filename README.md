@@ -500,6 +500,11 @@ becomes one library deck, with its **lessons as sections**:
   whose reading is typed, a kanji card, drawing) it is shown as written. Words shown through `Ruby`,
   the reader, the memory list and favourites follow it; editing tools (deck editor, the word lists
   of a class) show words as they are stored.
+  Kana standing in for a kanji is drawn lightly muted with a dotted underline, and joins the kana
+  beside it into one word, so a line never breaks inside it.
+- Settings → *Furigana on a card* (`furigana` in the same preference): **when I tap** (the default)
+  hides a flash card's furigana until a tap anywhere on it that is not a button, as an Anki card does
+  (`FuriganaArea`); turning the card hides it again. **Always shown** keeps it on.
 - Languages are **strict**: a course word without a meaning in the chosen language does not exist in
   it. It is not asked, not offered as an answer and not accepted from a device; the same goes for
   its notes and examples. A word of a deck of your own falls back to its own meaning. The rule is

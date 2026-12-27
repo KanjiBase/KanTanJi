@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useFuriganaShown } from '../context/FuriganaContext';
+
 import { refOf } from '../exercises/items';
 import { kanjiMeaning } from '../exercises/cards';
 import { useScript } from '../context/ScriptContext';
@@ -25,7 +27,7 @@ type Props = { card: FlashCard; revealed: boolean; /** What is drawn is whole. *
 export default function FlashCardView({ card: { item, exercise, outline }, revealed, onDrawn }: Props) {
   const { palette } = useTheme();
   const { t, meaningLanguage } = useI18n();
-  const [showReading, setShowReading] = useState(false);
+  const furigana = useFuriganaShown();
   const [width, setWidth] = useState(0);
 
   const isWord = item.type === 'word';
@@ -64,18 +66,18 @@ export default function FlashCardView({ card: { item, exercise, outline }, revea
           >
             {showsItem ? (
               <Pressable
-                disabled={revealed || !hasRuby}
-                accessibilityRole={revealed || !hasRuby ? undefined : 'button'}
+                disabled={!furigana.waits || !hasRuby}
+                accessibilityRole={furigana.waits && hasRuby ? 'button' : undefined}
                 accessibilityHint={t('review.tapForReading')}
-                onPress={() => setShowReading((shown) => !shown)}
+                onPress={furigana.toggle}
               >
-                <Ruby segments={segments} size={size} showRuby={revealed || showReading} selectable={revealed} reserveEmpty={hasRuby} asWritten wrap={false} />
+                <Ruby segments={segments} size={size} selectable={revealed} reserveEmpty={hasRuby} asWritten wrap={false} />
               </Pressable>
             ) : (
               <Text style={styles.blank}>{' '}</Text>
             )}
           </View>}
-          {showsItem && hasRuby && !revealed ? <Text style={[styles.hint, muted]}>{t('review.tapForReading')}</Text> : null}
+          {showsItem && hasRuby && furigana.waits && !furigana.shown ? <Text style={[styles.hint, muted]}>{t('review.tapForReading')}</Text> : null}
           {showsMeaning ? (
             <RichText testID="card-meaning" text={meaning} size={22} weight="600" align="center" />
           ) : null}

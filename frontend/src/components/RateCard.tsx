@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 
+import { FuriganaArea } from '../context/FuriganaContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import type { FlashCard } from '../offline/cards';
@@ -67,8 +68,11 @@ export default function RateCard({ card, onRate, bar }: Props) {
   );
   return (
     <Screen header={bar} footer={footer}>
-      <FlashCardView card={card} revealed={revealed} onDrawn={reveal} />
-      {revealed ? <Text style={text}>{t('review.rateHint')}</Text> : null}
+      {/* Turning the card hides its furigana again. */}
+      <FuriganaArea key={String(revealed)}>
+        <FlashCardView card={card} revealed={revealed} onDrawn={reveal} />
+        {revealed ? <Text style={text}>{t('review.rateHint')}</Text> : null}
+      </FuriganaArea>
     </Screen>
   );
 }

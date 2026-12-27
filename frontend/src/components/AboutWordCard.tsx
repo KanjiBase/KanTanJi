@@ -20,7 +20,7 @@ type DetailsProps = {
  * the label as a heading, the text under it. Anything from the data may carry
  * furigana markup.
  */
-export function WordDetails({ about, heading = false, showRuby = true }: DetailsProps) {
+export function WordDetails({ about, heading = false, showRuby }: DetailsProps) {
   const { palette } = useTheme();
   const { t } = useI18n();
   return (

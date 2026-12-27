@@ -133,9 +133,11 @@ class ActiveDecksChoice(BaseModel):
 
 
 class ScriptChoice(BaseModel):
-    """How Japanese is written on screen: always in kanji, in the kanji the learner knows, or in kana."""
+    """How Japanese is written on screen: always in kanji, in the kanji the learner knows, or in kana;
+    and whether furigana waits for a tap anywhere on the card (``tap``) or is always shown."""
 
     script: Literal["kanji", "learnt", "kana"]
+    furigana: Literal["tap", "always"] = "tap"
 
 
 class ClassDecksChoice(BaseModel):

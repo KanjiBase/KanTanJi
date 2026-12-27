@@ -83,7 +83,11 @@ export type OrderChoice = { deck_id: string | null; start?: string | null };
 export type ActiveDecksChoice = { decks: UnitRef[] };
 
 /** How Japanese is written on screen (`lib/script.ts`). */
-export type ScriptChoice = { script: Script };
+/** Furigana waits for a tap anywhere on a card, or is always shown. */
+export type FuriganaChoice = 'tap' | 'always';
+
+/** How Japanese is written on screen (`lib/script.ts`), and when furigana shows. */
+export type ScriptChoice = { script: Script; furigana?: FuriganaChoice };
 
 /** The learner's own decks they list under a class, for themselves alone. */
 export type ClassDecksChoice = { deck_ids: string[] };
