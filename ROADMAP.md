@@ -27,6 +27,9 @@ Each item is one line:
 - [ ] Improve the folder structure so it is obvious we host two apps `effort:S` `area:refactoring` `status:idea`
 - [x] **Guided classes** — a public class per course, self-paced through checkpoints, start chosen by the learner, warning when it follows another order `effort:L` `area:backend,frontend` `status:wip`
   - Still to do: placement test (adaptive probes per checkpoint, answers kept out of the schedule), admin editing in the app, Playwright flow.
+- [x] **Phone feedback (Dec 2026)** — card layout and furigana, tap-to-reveal, Anki fields as notes, word editing, writing practice, practice page and builder, offline noise, auto furigana, karuta and chests `effort:L` `area:frontend,backend` `status:review`
+  - Still to do: check on the phone in EN/CS, light/dark; tap-to-reveal in quizzes and the Reader; a "furigana guessed" filter on the deck page; rename the course "Pořadí: Japonský Školní Systém" in KanjiBase (the app already labels it as an order).
+- [ ] **Card game limits by server time** — karuta's paid rounds and the wanted card count days by the offset each request sends; key them to a stored offset or a rolling window. Bamboo changes should be one atomic update `effort:M` `area:backend` `status:idea`
 
 ## P2 — Next (medium importance)
 
