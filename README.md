@@ -764,6 +764,11 @@ Which field is the word, the reading and the meaning is guessed from what is in 
 changed on the page. Whole sentences and blank cards are counted and left out. A second file can supply
 the text of cards that are blank in the first.
 
+**Every other field** with text is kept as a note on the word (`notes`, in the deck's meaning language),
+labelled with the field's name, in the note type's order. Ruby and `漢字[かんじ]` become the app's furigana
+markup. A turned flash card shows them as Anki does, the name in bold and the text below, under the
+examples. A deck imported before this keeps none: import it again to have them.
+
 **For each deck** you take one of these:
 - **KanjiBase's deck**, suggested when an order has nearly all of its words: the progress is taken over, the order's
   decks become the ones you learn, and only words the order lacks make a small deck of yours;

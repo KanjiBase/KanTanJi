@@ -31,8 +31,18 @@ from app.repositories.deck_repository import DeckRepository
 from app.repositories.deck_words_repository import DeckWordsRepository, LibraryWord
 from app.repositories.schedule_repository import Imported, ScheduleRepository
 from app.services import kanjibase_words
-from app.services.anki_match import Dictionary, KanjiBaseWords, KnownWord, Match, Roles, guess_roles, match_note, skill_of
-from app.services.anki_package import Card, Deadline, Note, read_package
+from app.services.anki_match import (
+    Dictionary,
+    KanjiBaseWords,
+    KnownWord,
+    Match,
+    Roles,
+    field_markup,
+    guess_roles,
+    match_note,
+    skill_of,
+)
+from app.services.anki_package import Card, Deadline, Note, Text, read_package
 from app.services.deck_catalog import DeckCatalog
 from app.services.deck_io import KANA_SECTION, ParsedDeck, ParsedKanji, ParsedVocab
 from app.services.furigana import parse_tango
@@ -355,7 +365,7 @@ def _as_deck(found: list[Found], title: str, language: str) -> ParsedDeck:
         if one.match.state == "kanji":
             section(one.match.kanji)
             continue
-        word = _as_word(one.match, language)
+        word = _as_word(one.match, language, _fields_as_notes(one.note, one.roles))
         if word is None or (word.surface, to_hiragana(word.reading)) in seen:
             continue
         seen.add((word.surface, to_hiragana(word.reading)))
@@ -363,7 +373,18 @@ def _as_deck(found: list[Found], title: str, language: str) -> ParsedDeck:
     return ParsedDeck(slug="anki", title=title, entries=list(sections.values()))
 
 
-def _as_word(match: Match, language: str) -> ParsedVocab | None:
+def _fields_as_notes(note: Note, roles: Roles) -> list[dict[str, str | int]]:
+    """The fields of a note no part of the word took, in the note type's order:
+    each a note labelled with the field's name, its text in the app's markup."""
+    taken = {roles.word, roles.reading, roles.meaning}
+    texts = ((name, field_markup(note.fields.get(name, Text()))) for name in note.type.fields if name not in taken)
+    return [
+        {"label": name, "text": text, "format": "markup", "significance": place}
+        for place, (name, text) in enumerate((name, text) for name, text in texts if text.strip())
+    ]
+
+
+def _as_word(match: Match, language: str, notes: list[dict[str, str | int]]) -> ParsedVocab | None:
     known, own = match.known, match.own
     if match.state == "known" and known is not None:
         # The learner's meaning where KanjiBase has none in its language.
@@ -373,11 +394,12 @@ def _as_word(match: Match, language: str) -> ParsedVocab | None:
         return ParsedVocab(
             tango_raw=known.tango, surface=known.surface, reading=known.reading, imi=next(iter(meanings.values())),
             segments=[segment.model_dump() for segment in parse_tango(known.tango)], kb_entity_id=known.id,
-            meanings=meanings, labels=list(known.labels),
+            meanings=meanings, labels=list(known.labels), notes={language: notes} if notes else {},
         )
     if match.state in ("own", "unsure") and own is not None and own.reading and own.meaning:
         return ParsedVocab(
             tango_raw=own.tango, surface=own.surface, reading=own.reading, imi=own.meaning,
             segments=[segment.model_dump() for segment in parse_tango(own.tango)], meanings={language: own.meaning},
+            notes={language: notes} if notes else {},
         )
     return None

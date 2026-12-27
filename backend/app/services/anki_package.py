@@ -126,6 +126,8 @@ class Text:
     lines: tuple[str, ...] = ()
     #: With the readings of its ``<ruby>`` in the app's markup, ``食<た>べる``.
     marked: str = ""
+    #: ``marked``, line by line.
+    marked_lines: tuple[str, ...] = ()
 
     @property
     def flat(self) -> str:
@@ -351,7 +353,8 @@ class _FieldReader(HTMLParser):
         self._marked.append("\n")
 
     def text(self) -> Text:
-        return Text(lines=tuple(_lines("".join(self._plain))), marked=" ".join(_lines("".join(self._marked))))
+        marked = tuple(_lines("".join(self._marked)))
+        return Text(lines=tuple(_lines("".join(self._plain))), marked=" ".join(marked), marked_lines=marked)
 
 
 def _lines(text: str) -> Iterator[str]:

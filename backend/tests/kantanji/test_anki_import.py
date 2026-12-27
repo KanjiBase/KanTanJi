@@ -141,6 +141,21 @@ async def test_another_deck_becomes_ones_own_with_its_progress(api, register, vo
     assert (again["counts"]["recognised"], again["suggested"]) == (3, "progress")
 
 
+async def test_fields_no_part_of_the_word_took_are_kept_as_its_notes(api, register, volcano, tmp_path):
+    deck = Deck("Mine", ["Word", "Reading", "Meaning", "Example", "Remark", "Picture"], [
+        (None, ["学校", "がっこう", "school", "学校[がっこう]に 行[い]く<br>Jdu do školy.", "<b>Often</b> &amp; [sound:a.mp3]", "<img src='a.png'>"]),
+    ], [("{{Word}}", "{{Meaning}}")])
+    auth, file = await register("student"), write(tmp_path / "mine.apkg", [deck])
+    await _send(api, auth, "", file, decks={"Mine": {"action": "deck", "title": "Mine"}}, language="cs")
+
+    notes = (await _words(api, auth, "Mine"))["学校"]["notes"]
+    # In the note type's order, furigana in the app's markup, a field with no text left out.
+    assert [(note["label"], note["text"]) for note in notes["cs"]] == [
+        ("Example", "学校<がっこう>に行<い>く\nJdu do školy."),
+        ("Remark", "Often &"),
+    ]
+
+
 async def test_a_copy_of_kanjibases_deck_gives_way_to_it(api, register, course, volcano, tmp_path):
     from sqlalchemy import update
 

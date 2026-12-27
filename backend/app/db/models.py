@@ -394,7 +394,8 @@ class VocabItem(Base):
         JSONB, nullable=False, default=dict, server_default="{}"
     )
     labels: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
-    #: KanjiBase's notes per language, as ``Kanji.notes``.
+    #: Notes per language, as ``Kanji.notes``: KanjiBase's, or in a learner's
+    #: deck the fields of an Anki card that no other part of the word took.
     notes: Mapped[dict[str, list[dict]]] = mapped_column(
         JSONB, nullable=False, default=dict, server_default="{}"
     )

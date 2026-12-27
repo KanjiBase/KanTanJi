@@ -349,6 +349,12 @@ def _takes_reading(char: str) -> bool:
     return is_kanji(char) or char == "々"
 
 
+def field_markup(text: Text) -> str:
+    """A field as the app's markup, a line each: its ``<ruby>`` and Anki's
+    ``漢字[かんじ]`` as ``漢字<かんじ>``, the rest of its text as it was."""
+    return "\n".join(_ANKI_RUBY.sub(lambda match: _bracketed(match[1], match[2]), line) for line in text.marked_lines)
+
+
 def _from_anki(text: str) -> str:
     return _ANKI_RUBY.sub(lambda match: _bracketed(match[1], match[2]), text).replace(" ", "")
 

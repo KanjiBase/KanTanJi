@@ -611,6 +611,7 @@ class DeckRepository:
                         kb_entity_id=item.kb_entity_id,
                         meanings=dict(item.meanings),
                         labels=list(item.labels),
+                        notes=dict(item.notes),
                         lesson=lessons.get(item.lesson) if entry.kana and item.lesson else None,
                     )
                 )
@@ -763,6 +764,7 @@ class DeckRepository:
                 kb_entity_id=word.kb_entity_id,
                 meanings=dict(word.meanings),
                 labels=list(word.labels),
+                notes=dict(word.notes),
             )
         )
         await self._session.flush()
