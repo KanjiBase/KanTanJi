@@ -68,6 +68,7 @@ class TangoToReadingChoice(Exercise):
                     id=new_question_id(),
                     prompt=prompt,
                     answer_type="choice",
+                    prompt_kind="written",
                     options=options,
                     correct_option_id=correct_option_id,
                 )

@@ -91,8 +91,9 @@ class QuestionPublic(BaseModel):
                 meaning=question.prompt_meaning,
             )
         else:
-            # A reading exercise must not leak the reading it is asking for.
-            hide_reading = question.answer_type == "text"
+            # A reading exercise must not leak the reading it is asking for,
+            # whether it is typed or picked.
+            hide_reading = question.answer_type == "text" or question.prompt_kind == "written"
             prompt = QuestionPrompt(
                 vocab_id=item.id,
                 kanji=item.kanji,

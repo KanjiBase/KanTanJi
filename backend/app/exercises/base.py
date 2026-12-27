@@ -74,10 +74,11 @@ class GeneratedQuestion:
     id: str
     prompt: VocabItem
     answer_type: AnswerType = "choice"
-    #: What the learner is shown: the word (``word``), or only its meaning
-    #: (``meaning``, for meaning → word), in which case the word is the answer
-    #: and must stay hidden.
-    prompt_kind: Literal["word", "meaning"] = "word"
+    #: What the learner is shown: the word (``word``); the word as written
+    #: without its reading or furigana (``written``), when the reading is the
+    #: answer; or only its meaning (``meaning``, for meaning → word), in which
+    #: case the word is the answer and must stay hidden.
+    prompt_kind: Literal["word", "written", "meaning"] = "word"
     #: The meaning shown, for a ``meaning`` prompt.
     prompt_meaning: str | None = None
 

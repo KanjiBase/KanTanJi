@@ -13,6 +13,7 @@ from app.exercises.registry import DEFAULT_MODE, available_exercises, get_exerci
 from app.models.deck import Deck, KanjiEntry, Lesson, RubySegment, VocabItem
 from app.models.selection import WordSelection
 from app.models.sync import PracticeAnswer
+from app.schemas.quiz import QuestionPublic
 
 FIXTURES = json.loads(
     (Path(__file__).resolve().parents[3] / "data" / "exercise-fixtures.json").read_text(encoding="utf-8")
@@ -89,3 +90,19 @@ def test_an_answer_is_graded(case):
     assert grade.credit == case["credit"]
     if "compared" in case:
         assert grade.compared_with == case["compared"]
+
+
+@pytest.mark.parametrize(
+    "exercise",
+    [exercise for exercise in available_exercises() if exercise.expected_field == "reading" and not exercise.self_graded],
+    ids=lambda exercise: exercise.key,
+)
+def test_a_reading_asked_for_never_reaches_the_learner(exercise):
+    deck = fixture_deck()
+    context = GeneratorContext(question_count=100, choice_count=4, language="cs")
+    questions = exercise.generate(deck, context)
+    assert questions
+    for index, question in enumerate(questions):
+        prompt = QuestionPublic.from_question(question, index).prompt
+        assert prompt.reading == ""
+        assert all(segment.ruby is None for segment in prompt.segments)
