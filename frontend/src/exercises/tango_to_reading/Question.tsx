@@ -19,6 +19,7 @@ export function Feedback(props: FeedbackProps) {
   const line = [styles.line, { color: palette.textMuted }];
   return (
     <TypedFeedback {...props}>
+      {/* The right reading is in the diff above; only a word read in more ways says more. */}
       {result.readings && result.readings.length > 1 ? (
         // A word written the same as another (十分: じゅっぷん, じゅうぶん): the
         // reading the answer was compared with and what it means, then each
@@ -39,11 +40,7 @@ export function Feedback(props: FeedbackProps) {
             </Text>
           ))}
         </View>
-      ) : (
-        <Text style={line}>
-          {question.prompt.surface} — {result.expected_text}
-        </Text>
-      )}
+      ) : null}
     </TypedFeedback>
   );
 }

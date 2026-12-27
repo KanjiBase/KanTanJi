@@ -265,8 +265,8 @@ export const en = {
   'quiz.correctAnswer': 'Correct',
   'quiz.checkAnswer': 'Check answer',
   'quiz.typeHint':
-    'Type romaji (ichinensei) or kana; capitals give katakana (TEREBI → テレビ). For ん before a vowel use an apostrophe: kin’en.',
-  'quiz.typeIncomplete': 'Keep typing — “{value}” is not a full syllable yet.',
+    'Type romaji (ichinensei) or kana; capitals give katakana (TEREBI → テレビ). ん is n, or nn as with a Japanese keyboard (sennsei); before a vowel use an apostrophe: kin’en. A dashed border means letters still wait to become a syllable.',
+  'quiz.typeHelp': 'How to type the answer',
   'quiz.typePlaceholder': 'type the reading…',
   'quiz.handedIn': 'Handed in: {score} / {max} — {status}',
   'quiz.passed': 'passed',

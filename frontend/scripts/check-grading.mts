@@ -179,6 +179,15 @@ const ROMAJI: [string, boolean, string][] = [
   ['N', true, 'ン'],
   ['n', true, 'ん'],
   ['がっこう', true, 'がっこう'], // kana typed directly passes through
+  // n doubled to force ん, as with an IME: the second n is part of the same ん.
+  ['sennsei', true, 'せんせい'],
+  ['せんns', false, 'せんs'], // the box shows せんn after "senn", then "s" is typed
+  ['kinn', true, 'きん'],
+  ['きんn', false, 'きんn'], // could still be きんな
+  ['konnichiwa', true, 'こんにちわ'],
+  ['minna', true, 'みんな'],
+  ['konnnichiwa', true, 'こんにちわ'],
+  ["kin'en", true, 'きんえん'],
 ];
 console.log(`\n--- answer box: ${ROMAJI.length} romaji cases ---`);
 for (const [typed, final, want] of ROMAJI) {

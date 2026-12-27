@@ -262,8 +262,8 @@ export const cs: Dictionary = {
   'quiz.correctAnswer': 'Správně',
   'quiz.checkAnswer': 'Zkontrolovat',
   'quiz.typeHint':
-    'Pište romadži (ichinensei) nebo kanu; velká písmena dají katakanu (TEREBI → テレビ). Pro ん před samohláskou použijte apostrof: kin’en.',
-  'quiz.typeIncomplete': 'Pište dál — „{value}“ zatím není celá slabika.',
+    'Pište romadži (ichinensei) nebo kanu; velká písmena dají katakanu (TEREBI → テレビ). ん je n, nebo nn jako na japonské klávesnici (sennsei); před samohláskou použijte apostrof: kin’en. Čárkovaný okraj znamená, že písmena ještě čekají na celou slabiku.',
+  'quiz.typeHelp': 'Jak psát odpověď',
   'quiz.typePlaceholder': 'napište čtení…',
   'quiz.handedIn': 'Odevzdáno: {score} / {max} — {status}',
   'quiz.passed': 'splněno',

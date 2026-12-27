@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { useI18n } from '../i18n';
-import { radius, spacing, useTheme } from '../theme';
+import { radius, useTheme } from '../theme';
 import type { DiffCell } from '../types';
 
 type Props = {
@@ -10,91 +10,43 @@ type Props = {
   expectedText: string;
 };
 
+/** What was typed and the right reading, as one line of text for a screen reader. */
+const typedOf = (diff: DiffCell[]) => diff.map((cell) => cell.actual ?? '').join('');
+
 /**
- * Shows the typed reading with the wrong characters highlighted, and the
- * correct reading underneath with the characters that were missed picked out.
+ * The answer as one line: what was typed and right in plain text, what was
+ * typed wrong struck through in red, and what was missing or meant instead in
+ * green beside it, so the right reading reads straight off the green and
+ * plain characters.
  */
 export default function KanaDiff({ diff, expectedText }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
-
-  const typedCells = diff.filter((cell) => cell.actual !== null);
-  const expectedCells = diff.filter((cell) => cell.expected !== null);
+  const wrong = { color: palette.danger, backgroundColor: palette.dangerSoft, textDecorationLine: 'line-through' as const };
+  const missed = { color: palette.success, backgroundColor: palette.successSoft, fontWeight: '800' as const };
+  const cells = diff.length ? diff : [{ status: 'missing' as const, expected: expectedText, actual: null }];
 
   return (
-    <View style={styles.wrapper}>
-      <Row label={t('quiz.youTyped')}>
-        {typedCells.map((cell, index) => {
-          const wrong = cell.status !== 'match';
-          return (
-            <Text
-              key={`typed-${index}`}
-              style={[
-                styles.char,
-                {
-                  // Colour alone marks it — a crossed-out kana is harder to
-                  // read, and reading what you typed is the point here.
-                  color: wrong ? palette.danger : palette.text,
-                  backgroundColor: wrong ? palette.dangerSoft : 'transparent',
-                },
-              ]}
-            >
-              {cell.actual}
-            </Text>
-          );
-        })}
-      </Row>
-
-      <Row label={t('quiz.correctAnswer')}>
-        {expectedCells.map((cell, index) => {
-          const missed = cell.status !== 'match';
-          return (
-            <Text
-              key={`expected-${index}`}
-              style={[
-                styles.char,
-                {
-                  color: missed ? palette.success : palette.textMuted,
-                  backgroundColor: missed ? palette.successSoft : 'transparent',
-                  fontWeight: missed ? '800' : '600',
-                },
-              ]}
-            >
-              {cell.expected}
-            </Text>
-          );
-        })}
-        {expectedCells.length === 0 ? (
-          <Text style={[styles.char, { color: palette.success }]}>{expectedText}</Text>
-        ) : null}
-      </Row>
-    </View>
-  );
-}
-
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  const { palette } = useTheme();
-  return (
-    <View style={styles.row}>
-      <Text style={[styles.label, { color: palette.textMuted }]}>{label}</Text>
-      <View style={styles.chars}>{children}</View>
+    <View
+      style={styles.chars}
+      accessible
+      accessibilityLabel={`${t('quiz.youTyped')}: ${typedOf(diff) || '—'}. ${t('quiz.correctAnswer')}: ${expectedText}`}
+    >
+      {cells.map((cell, index) => (
+        <React.Fragment key={index}>
+          {cell.actual !== null ? (
+            <Text style={[styles.char, cell.status === 'match' ? { color: palette.text } : wrong]}>{cell.actual}</Text>
+          ) : null}
+          {cell.status !== 'match' && cell.expected !== null ? (
+            <Text style={[styles.char, missed]}>{cell.expected}</Text>
+          ) : null}
+        </React.Fragment>
+      ))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
-    gap: spacing.md,
-  },
-  row: {
-    gap: spacing.xs,
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
-  },
   chars: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -105,6 +57,6 @@ const styles = StyleSheet.create({
     lineHeight: 36,
     fontWeight: '600',
     borderRadius: radius.sm,
-    paddingHorizontal: 2,
+    paddingHorizontal: 1,
   },
 });
