@@ -1,5 +1,5 @@
 import type { VocabItem } from '../types';
-import { diffReadings, isKanji, toHiragana } from './kana';
+import { diffReadings, isKanji, isTypableReading, normaliseReading, optionalForms, toHiragana } from './kana';
 
 /**
  * How alike two words are, so the wrong options look like the right one.
@@ -236,6 +236,43 @@ export function pickDistractors(
         other.surface === item.surface || meaningsTooClose(meaning(other), meaning(item)),
     );
     if (!clashes) picked.push(item);
+  }
+  return picked;
+}
+
+/**
+ * The `count` readings in `pool` most easily mistaken for `prompt`'s: the
+ * nearest in sound first — one kana, a long vowel or a dakuten away (おばさん
+ * for おばあさん) — then those of the words most alike. Never one of `right`,
+ * every reading the word may be read as, and each reading once. Only readings
+ * a learner could type, shown with their optional part. `random = null` turns
+ * the jitter off, which the shared fixtures use.
+ */
+export function pickReadingDistractors(
+  prompt: VocabItem,
+  pool: VocabItem[],
+  count: number,
+  right: string[],
+  random: (() => number) | null = Math.random,
+  lessonOf: LessonOf = noLessons,
+): string[] {
+  const target = optionalForms(prompt.reading)[0];
+  const ranked = pool
+    .filter((item) => isTypableReading(item.reading))
+    .map((item) => ({
+      reading: item.reading,
+      distance: diffReadings(optionalForms(item.reading)[0], target).distance,
+      score: similarityScore(item, prompt, lessonOf) + (random ? random() * JITTER : 0),
+    }))
+    .sort((a, b) => a.distance - b.distance || b.score - a.score);
+  const taken = new Set(right.flatMap(optionalForms).map(normaliseReading));
+  const picked: string[] = [];
+  for (const { reading } of ranked) {
+    if (picked.length >= count) break;
+    const forms = optionalForms(reading).map(normaliseReading);
+    if (forms.some((form) => taken.has(form))) continue;
+    forms.forEach((form) => taken.add(form));
+    picked.push(optionalForms(reading)[0]);
   }
   return picked;
 }

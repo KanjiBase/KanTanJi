@@ -1,5 +1,5 @@
 {
- "_comment": "Shared cases for the distractor rule: backend/app/exercises/similarity.py and frontend/src/offline/similarity.ts must both reproduce them. Words are the sample course (kanjibase/data/samples/elementary-1-80.json, Czech meanings); 'picks' run pick_distractors over all of them with the jitter off. Regenerate from the Python side when the rule changes on purpose.",
+ "_comment": "Shared cases for the distractor rule: backend/app/exercises/similarity.py and frontend/src/offline/similarity.ts must both reproduce them. Words are the sample course (kanjibase/data/samples/elementary-1-80.json, Czech meanings); 'picks' run pick_distractors over all of them with the jitter off. Regenerate from the Python side when the rule changes on purpose. 'reading_picks' run pick_reading_distractors likewise: wrong readings, never one of 'right'.",
  "words": [
   {
    "id": "w0",
@@ -4512,6 +4512,69 @@
     "k2",
     "k3",
     "k7"
+   ]
+  }
+ ],
+ "reading_picks": [
+  {
+   "prompt": "w2",
+   "count": 3,
+   "right": [
+    "いちにち",
+    "ついたち"
+   ],
+   "expected": [
+    "いちがつ",
+    "どにち",
+    "いち"
+   ]
+  },
+  {
+   "prompt": "w8",
+   "count": 3,
+   "right": [
+    "いちねんせい"
+   ],
+   "expected": [
+    "にねんせい",
+    "せんせい",
+    "じんせい"
+   ]
+  },
+  {
+   "prompt": "w426",
+   "count": 3,
+   "right": [
+    "かようび"
+   ],
+   "expected": [
+    "どようび",
+    "すいようび",
+    "げつようび"
+   ]
+  },
+  {
+   "prompt": "w100",
+   "count": 3,
+   "right": [
+    "みぎて"
+   ],
+   "expected": [
+    "みぎ",
+    "きって",
+    "てあて"
+   ]
+  },
+  {
+   "prompt": "w200",
+   "count": 3,
+   "right": [
+    "がくせい"
+   ],
+   "expected": [
+    "もくせい",
+    "だいがくせい",
+    "せんせい"
    ]
   }
  ]

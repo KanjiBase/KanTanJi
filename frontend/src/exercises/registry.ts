@@ -6,12 +6,13 @@ import { imiToReading } from './imi_to_reading';
 import { imiToTango } from './imi_to_tango';
 import { tangoToImi } from './tango_to_imi';
 import { tangoToReading } from './tango_to_reading';
+import { tangoToReadingChoice } from './tango_to_reading_choice';
 
 /**
  * The exercises there are, in the order they are offered. Everything that
  * depends on the exercise asks here; how each looks is in `components.ts`.
  */
-const GRADED = [tangoToImi, tangoToReading, imiToTango, imiToReading] as const;
+const GRADED = [tangoToImi, tangoToReading, imiToTango, imiToReading, tangoToReadingChoice] as const;
 /** Those today's set is made of. Drawing is a set of its own: a mouse is a poor pen. */
 export const CARDS: readonly CardExercise[] = [cardMeaning, cardRecall];
 

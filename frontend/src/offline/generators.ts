@@ -191,6 +191,11 @@ type ChoiceInput = {
   meaning: (item: VocabItem) => string;
   optionOf: (item: VocabItem) => Omit<QuizOption, 'id'>;
   promptOf: (item: VocabItem) => QuizQuestion['prompt'];
+  /**
+   * The wrong options, when they are not other words' `optionOf`: picking a
+   * reading offers readings, never a second right one.
+   */
+  others?: (prompt: VocabItem, count: number, lessonOf: LessonOf) => Omit<QuizOption, 'id'>[];
 };
 
 /**
@@ -206,24 +211,21 @@ export function choiceQuestions({
   meaning,
   optionOf,
   promptOf,
+  others,
 }: ChoiceInput): GeneratedOffline {
   const lessonOf = lessonLookup(deck);
   const keys = new Map<string, AnswerKey>();
   const questions: QuizQuestion[] = [];
 
   for (const prompt of prompts) {
-    const picked = pickDistractors(
-      prompt,
-      words,
-      Math.max(1, choiceCount - 1),
-      meaning,
-      Math.random,
-      lessonOf,
-    );
-    if (picked.length === 0) continue;
+    const count = Math.max(1, choiceCount - 1);
+    const wrong = others
+      ? others(prompt, count, lessonOf)
+      : pickDistractors(prompt, words, count, meaning, Math.random, lessonOf).map(optionOf);
+    if (wrong.length === 0) continue;
 
     const correct: QuizOption = { id: newId(), ...optionOf(prompt) };
-    const options = shuffle([correct, ...picked.map((item) => ({ id: newId(), ...optionOf(item) }))]);
+    const options = shuffle([correct, ...wrong.map((option) => ({ id: newId(), ...option }))]);
 
     const id = newId();
     keys.set(id, {

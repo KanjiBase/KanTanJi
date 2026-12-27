@@ -25,7 +25,14 @@ import unicodedata
 from typing import Callable, Literal, TypeVar
 
 from app.models.deck import VocabItem
-from app.services.kana import diff_readings, is_kanji, to_hiragana
+from app.services.kana import (
+    diff_readings,
+    is_kanji,
+    is_typable_reading,
+    normalise_reading,
+    optional_forms,
+    to_hiragana,
+)
 
 WordType = Literal["verb", "i_adjective", "na_adjective", "noun"]
 Script = Literal["kanji", "katakana", "kana"]
@@ -249,4 +256,46 @@ def pick_distractors(
         ):
             continue
         picked.append(item)
+    return picked
+
+
+def pick_reading_distractors(
+    prompt: VocabItem,
+    pool: list[VocabItem],
+    count: int,
+    right: list[str],
+    rng: random.Random | None = None,
+    lesson_of: Callable[[VocabItem], str | None] = lambda _item: None,
+) -> list[str]:
+    """The ``count`` readings in ``pool`` most easily mistaken for ``prompt``'s.
+
+    The nearest in sound first -- one kana, a long vowel or a dakuten away
+    (おばさん for おばあさん) -- then those of the words most alike. Never one of
+    ``right``, every reading the word may be read as, and each reading once.
+    Only readings a learner could type, shown with their optional part.
+    ``rng=None`` turns the jitter off, which the shared fixtures use.
+    """
+    target = optional_forms(prompt.reading)[0]
+    ranked = sorted(
+        (
+            (
+                diff_readings(optional_forms(item.reading)[0], target)[0],
+                -(score(item, prompt, lesson_of) + (rng.random() * JITTER if rng else 0.0)),
+                item.reading,
+            )
+            for item in pool
+            if is_typable_reading(item.reading)
+        ),
+        key=lambda entry: entry[:2],
+    )
+    taken = {normalise_reading(form) for reading in right for form in optional_forms(reading)}
+    picked: list[str] = []
+    for _distance, _score, reading in ranked:
+        if len(picked) >= count:
+            break
+        forms = {normalise_reading(form) for form in optional_forms(reading)}
+        if forms & taken:
+            continue
+        taken |= forms
+        picked.append(optional_forms(reading)[0])
     return picked

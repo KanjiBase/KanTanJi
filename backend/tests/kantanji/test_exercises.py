@@ -82,7 +82,7 @@ def test_an_answer_is_graded(case):
     item = next(item for item in scope.pool if item.id == case["word"])
     chosen = case.get("chosen")
     answer = PracticeAnswer(
-        vocab_id=item.id, text=case.get("text"), chosen_meaning=chosen, chosen_word=chosen,
+        vocab_id=item.id, text=case.get("text", chosen), chosen_meaning=chosen, chosen_word=chosen,
         rating=case.get("rating"),
     )
     grade = get_exercise(case["mode"]).grade(item, answer, scope)

@@ -20,6 +20,7 @@ import { buildOfflineSession, finishedOperation, gradeOffline } from '../src/off
 import {
   meaningsTooClose,
   pickDistractors,
+  pickReadingDistractors,
   similarityScore,
   wordType,
 } from '../src/offline/similarity.ts';
@@ -101,6 +102,14 @@ function checkSharedFixtures(): void {
       JSON.stringify(got.map((item) => item.id)) === JSON.stringify(pick.expected),
       `${prompt.surface} -> ${got.map((item) => item.surface).join(', ')}`,
     );
+  }
+  type ReadingPick = { prompt: string; count: number; right: string[]; expected: string[] };
+  for (const pick of fixtures.reading_picks as ReadingPick[]) {
+    const prompt = byId.get(pick.prompt)!;
+    const got = pickReadingDistractors(prompt, items, pick.count, pick.right, null, (item) =>
+      lessonOf.get(item.id),
+    );
+    check(JSON.stringify(got) === JSON.stringify(pick.expected), `${prompt.surface} read -> ${got.join(', ')}`);
   }
   console.log('');
 }

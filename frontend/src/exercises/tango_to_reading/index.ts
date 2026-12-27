@@ -12,7 +12,7 @@ import { gradeTyped } from '../shared/grading';
  * punctuation, which would be unfair. A reading with an optional part, (お)みず,
  * is right with it and without.
  */
-function readingPool(deck: DeckDetail, pool: PoolOptions): VocabItem[] {
+export function readingPool(deck: DeckDetail, pool: PoolOptions): VocabItem[] {
   return deckVocab(deck, pool).filter(
     (item) => containsKanji(item.surface) && isTypableReading(item.reading),
   );

@@ -5,6 +5,7 @@
     { "key": "tango_to_reading", "skill": "reading", "answer_type": "text", "item_types": ["word"], "options": [], "offline": true, "homework": true, "self_graded": false },
     { "key": "imi_to_tango", "skill": "recall", "answer_type": "choice", "item_types": ["word"], "options": [], "offline": true, "homework": true, "self_graded": false },
     { "key": "imi_to_reading", "skill": "recall", "answer_type": "text", "item_types": ["word"], "options": ["require_kanji"], "offline": true, "homework": true, "self_graded": false },
+    { "key": "tango_to_reading_choice", "skill": "reading", "answer_type": "choice", "item_types": ["word"], "options": [], "offline": true, "homework": true, "self_graded": false },
     { "key": "card_meaning", "skill": "meaning", "answer_type": "card", "item_types": ["word", "kanji"], "options": [], "offline": true, "homework": false, "self_graded": true },
     { "key": "card_recall", "skill": "recall", "answer_type": "card", "item_types": ["word", "kanji"], "options": [], "offline": true, "homework": false, "self_graded": true },
     { "key": "draw_kanji", "skill": "writing", "answer_type": "card", "item_types": ["kanji"], "options": [], "offline": true, "homework": false, "self_graded": true }
@@ -59,6 +60,7 @@
     { "mode": "tango_to_reading", "language": "en", "words": ["school", "water", "minutes", "enough", "few", "eye", "sky"] },
     { "mode": "tango_to_imi", "language": "cs", "lesson_keys": ["L1"], "words": ["school", "water", "minutes", "tv"] },
     { "mode": "tango_to_reading", "language": "cs", "lesson_keys": ["L2"], "max_level": 0, "words": ["few", "eye", "mountain", "sky"] },
+    { "mode": "tango_to_reading_choice", "language": "cs", "words": ["school", "water", "minutes", "enough", "few", "eye", "mountain", "sky"] },
     { "mode": "imi_to_tango", "language": "cs", "max_level": 1, "labels": ["meishi"], "words": ["water", "eye"] },
     { "mode": "imi_to_reading", "language": "cs", "lesson_keys": ["L1"], "words": ["school", "water", "minutes", "tv"] },
     { "mode": "card_meaning", "language": "cs", "words": ["学", "目", "school", "water", "minutes", "enough", "few", "eye", "mountain", "czech", "pairs", "sky", "abit", "tv"] },
@@ -87,6 +89,10 @@
     { "mode": "tango_to_reading", "language": "cs", "word": "minutes", "text": "じゅうぶん", "credit": 1, "compared": "じゅうぶん", "why": "the reading of a word written the same" },
     { "mode": "tango_to_reading", "language": "cs", "word": "minutes", "lesson_keys": ["L1"], "text": "じゅうぶん", "credit": 1, "compared": "じゅうぶん", "why": "also when its lesson is not practised" },
     { "mode": "tango_to_reading", "language": "cs", "word": "eye", "text": "", "credit": 0, "why": "nothing typed is no answer, though one kana away" },
+    { "mode": "tango_to_reading_choice", "language": "cs", "word": "school", "chosen": "がっこう", "credit": 1 },
+    { "mode": "tango_to_reading_choice", "language": "cs", "word": "school", "chosen": "やま", "credit": 0 },
+    { "mode": "tango_to_reading_choice", "language": "cs", "word": "water", "chosen": "おみず", "credit": 1, "why": "shown with the optional part" },
+    { "mode": "tango_to_reading_choice", "language": "cs", "word": "eye", "chosen": "そら", "credit": 0 },
 
     { "mode": "imi_to_reading", "language": "cs", "word": "school", "text": "がっこう", "credit": 1, "compared": "がっこう" },
     { "mode": "imi_to_reading", "language": "cs", "word": "school", "text": "学校", "credit": 1, "compared": "学校", "why": "its kanji" },

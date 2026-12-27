@@ -11,8 +11,8 @@ const OPTION_BADGES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 
 type Props = QuestionProps & {
   task: string;
-  /** Whose furigana `rubyShown` is about. */
-  rubyOn: 'prompt' | 'options';
+  /** Whose furigana `rubyShown` is about; `null` when furigana would be the answer. */
+  rubyOn: 'prompt' | 'options' | null;
 };
 
 /** A prompt and options to pick from. */
