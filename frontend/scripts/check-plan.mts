@@ -80,6 +80,20 @@ console.log('out of which decks');
   same([words(cards(false)), words(cards(true))], [sorted('一二三四五'), sorted('二三四五')], 'only words that can be read by then');
 }
 
+console.log('by kind of word');
+{
+  const mine = { ...deckOf('mine', '山川'), kind: 'personal', is_owner: true } as DeckDetail;
+  const theirs = { ...deckOf('theirs', '花犬'), kind: 'personal', is_owner: false } as DeckDetail;
+  const where = { ...context, decks: [order, mine, theirs] };
+  const state = (item: string, stability: number) =>
+    ({ item, skill: 'meaning' as Skill, stability, difficulty: 5, reviews: 1, lapses: 0, last_reviewed_at: new Date(NOW - DAY).toISOString() });
+  const met: Schedule = { last_cards_at: null, states: [state('word:一', 10), state('word:山', 10), state('word:二', 1)] };
+  same(words(deal(setup({ decks: 'mine' }), EMPTY, where)), sorted('山川'), 'all my words: my own decks, not one shared with me');
+  same(words(deal(setup({ decks: 'kanjibase' }), EMPTY, where)), sorted('一二三四五六七八九十百千'), 'all KanjiBase words');
+  same(words(deal(setup({ decks: 'known' }), met, { ...where, schedule: met })), sorted('一山'), 'words I know: remembered two days or more, from both');
+  same(deal(setup({ decks: 'known' }), EMPTY, where), [], 'none known, nothing asked');
+}
+
 console.log('in a class');
 {
   const study = (fields: object) => ({ deck_id: 'order', title: '', lesson_keys: null, characters: null, available: true, ...fields });

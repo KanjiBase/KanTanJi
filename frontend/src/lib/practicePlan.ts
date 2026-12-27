@@ -6,6 +6,7 @@ import { shuffle, type PoolOptions } from '../offline/generators';
 import type { Classroom, DeckDetail, VocabItem } from '../types';
 import { activeUnits, type Learning } from './deckUnits';
 import { classStudies } from './focus';
+import { levelOf } from './memory';
 import type { PracticeChoice, PracticeSetup, UnitRef } from './preferences';
 import { daysSince, stateKey, type Schedule } from './schedule';
 import type { Picked } from './today';
@@ -50,10 +51,29 @@ export function setupToOpen(saved: (PracticeChoice & { mode?: string | null }) |
 
 /** One deck of a plan, each once, with the part of it in play. */
 export type PlanSource = { deck: DeckDetail; pool: Pick<PoolOptions, 'lessonKeys' | 'characters'> };
-export type PlanContext = { decks: DeckDetail[]; room: Classroom | null; learning: Learning };
+export type PlanContext = { decks: DeckDetail[]; room: Classroom | null; learning: Learning; schedule?: Schedule };
+
+/** Words picked by what they are rather than by deck: known ones, all one's own, all of KanjiBase's. */
+export type DeckFilter = 'known' | 'mine' | 'kanjibase';
+export const DECK_FILTERS: readonly DeckFilter[] = ['known', 'mine', 'kanjibase'];
+export const isDeckFilter = (decks: PracticeSetup['decks']): decks is DeckFilter =>
+  typeof decks === 'string' && (DECK_FILTERS as readonly string[]).includes(decks);
+
+/** The decks a filter looks in, whole: a built deck only repeats words of these. */
+function filtered(filter: DeckFilter, decks: DeckDetail[]): PlanSource[] {
+  const mine = (deck: DeckDetail) => deck.kind === 'personal' && deck.is_owner;
+  const theirs = (deck: DeckDetail) => deck.kind === 'library';
+  const wanted = filter === 'mine' ? mine : filter === 'kanjibase' ? theirs : (deck: DeckDetail) => mine(deck) || theirs(deck);
+  return decks.filter(wanted).map((deck) => ({ deck, pool: {} }));
+}
+
+/** What the learner knows: met, and remembered for two days or more (`lib/memory.ts`, step 1). */
+const knownItems = (schedule: Schedule | undefined): Set<string> =>
+  new Set((schedule?.states ?? []).filter((state) => levelOf(state.stability) >= 1).map((state) => state.item));
 
 /** The decks chosen, as they are now. A part of a deck and the whole of it are the whole. */
 export function sourcesOfPlan({ decks: chosen }: Pick<PracticeSetup, 'decks'>, { decks, room, learning }: PlanContext): PlanSource[] {
+  if (isDeckFilter(chosen)) return filtered(chosen, decks);
   if (chosen === 'class') {
     const studies = room ? (room.current?.length ? room.current : classStudies(room)) : [];
     const sources = new Map<string, PlanSource>();
@@ -91,6 +111,7 @@ type Askable = { deckId: string; item: Item; exercises: Exercise[] };
 /** Every word and kanji the setup can ask, each once, with the exercises that can ask it. */
 export function askable(setup: PracticeSetup, context: PlanContext, language: string | null): Askable[] {
   const found = new Map<string, Askable>();
+  const known = setup.decks === 'known' ? knownItems(context.schedule) : null;
   for (const { deck, pool } of sourcesOfPlan(setup, context).slice(0, MAX_DECKS)) {
     const own = new Map<string, Askable>();
     for (const exercise of exercisesOf(setup)) {
@@ -101,7 +122,7 @@ export function askable(setup: PracticeSetup, context: PlanContext, language: st
       if (items.length < exercise.minWords) continue;
       for (const item of items) {
         const ref = refOf(item);
-        if (found.has(ref)) continue;
+        if (found.has(ref) || (known && !known.has(ref))) continue;
         const one = own.get(ref) ?? { deckId: deck.id, item, exercises: [] };
         one.exercises.push(exercise);
         own.set(ref, one);

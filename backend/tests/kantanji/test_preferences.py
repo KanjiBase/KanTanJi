@@ -110,6 +110,19 @@ async def test_each_set_remembers_its_exercise(api, register):
     assert {name: value for name, value in stored.items() if value} == {"review": {**typed, "size": None}}
 
 
+async def test_a_practice_takes_a_kind_of_word_instead_of_decks(api, register):
+    auth = await register("student")
+    results = await _sync(
+        api, auth,
+        *(
+            _set("practice:all", {"setup": {"exercises": ["card_meaning"], "decks": kind}}, at=NOW + timedelta(seconds=place))
+            for place, kind in enumerate(("known", "mine", "kanjibase", "everything"))
+        ),
+    )
+    assert [one["status"] for one in results] == ["applied", "applied", "applied", "rejected"]
+    assert (await _stored(api, auth))["practice:all"]["value"]["setup"]["decks"] == "kanjibase"
+
+
 async def test_each_key_is_its_own_choice(api, register):
     auth, other = await register("student"), await register("student")
     room = str(uuid.uuid4())

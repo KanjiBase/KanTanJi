@@ -16,8 +16,12 @@ export type UnitRef = { deck_id: string; lesson: string | null };
 /** A practice put together by hand (`practicePlan.ts`). */
 export type PracticeSetup = {
   exercises: string[];
-  /** The decks being learned, or what the class is at, as they are when it starts; or these. */
-  decks: 'active' | 'class' | UnitRef[];
+  /**
+   * The decks being learned, or what the class is at, as they are when it
+   * starts; or these. Or, instead of decks, a kind of word (`DeckFilter`):
+   * those already known, all of the learner's own decks, or all of KanjiBase's.
+   */
+  decks: 'active' | 'class' | 'known' | 'mine' | 'kanjibase' | UnitRef[];
   /** Only words with one of these tags. */
   labels?: string[];
   /** Only words whose every kanji the deck has taught by then. */

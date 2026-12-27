@@ -48,7 +48,8 @@ class PracticeSetup(BaseModel):
 
     exercises: list[Annotated[str, Field(max_length=32)]] = Field(min_length=1, max_length=20)
     #: The decks being learned, or what the class is at, as they are when it starts; or these.
-    decks: Literal["active", "class"] | Annotated[list[DeckPart], Field(max_length=200)]
+    #: Or a kind of word instead of decks: those known, all of one's own, all of KanjiBase's.
+    decks: Literal["active", "class", "known", "mine", "kanjibase"] | Annotated[list[DeckPart], Field(max_length=200)]
     labels: list[Annotated[str, Field(max_length=128)]] = Field(default_factory=list, max_length=100)
     #: Only words whose every kanji the deck has taught by then.
     readable: bool = False

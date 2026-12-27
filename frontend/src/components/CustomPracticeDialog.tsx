@@ -12,7 +12,19 @@ import { useI18n, type TranslationKey } from '../i18n';
 import { spanOf } from '../lib/characters';
 import { unitsOf, unitTitle } from '../lib/deckUnits';
 import { languageName, titleOf } from '../lib/languages';
-import { askable, classCovers, exercisesOf, mostQuestions, setupToOpen, sourcesOfPlan, toggleExercise, type PlanContext } from '../lib/practicePlan';
+import {
+  askable,
+  classCovers,
+  DECK_FILTERS,
+  exercisesOf,
+  isDeckFilter,
+  mostQuestions,
+  setupToOpen,
+  sourcesOfPlan,
+  toggleExercise,
+  type DeckFilter,
+  type PlanContext,
+} from '../lib/practicePlan';
 import type { PracticeSetup, SavedSetup, UnitRef } from '../lib/preferences';
 import { countTags } from '../lib/tags';
 import type { Deal, Library } from '../lib/today';
@@ -28,13 +40,22 @@ import OptionRow from './OptionRow';
 import TagPicker from './TagPicker';
 import TextField from './TextField';
 
-const STEPS = ['exercises', 'decks', 'narrow', 'count'] as const;
+const STEPS = ['exercises', 'what', 'count'] as const;
 type Step = (typeof STEPS)[number];
 const STEP_TITLES: Record<Step, TranslationKey> = {
   exercises: 'practice.stepExercises',
-  decks: 'practice.stepDecks',
-  narrow: 'practice.stepNarrow',
+  what: 'practice.stepWhat',
   count: 'practice.stepCount',
+};
+const FILTER_TITLES: Record<DeckFilter, TranslationKey> = {
+  known: 'practice.filterKnown',
+  mine: 'practice.filterMine',
+  kanjibase: 'practice.filterKanjiBase',
+};
+const FILTER_HINTS: Record<DeckFilter, TranslationKey> = {
+  known: 'practice.filterKnownHint',
+  mine: 'practice.filterMineHint',
+  kanjibase: 'practice.filterKanjiBaseHint',
 };
 
 type Props = {
@@ -123,9 +144,10 @@ function Wizard({ onClose, editing, library, start, onUsed }: WizardProps) {
     if (!editing) onUsed(next);
   };
 
-  const context: PlanContext = { decks, room, learning };
+  const { schedule } = library;
+  const context: PlanContext = { decks, room, learning, schedule };
   const sources = useMemo(() => sourcesOfPlan(setup, { decks, room, learning }), [setup, decks, room, learning]);
-  const items = useMemo(() => askable(setup, context, meaningLanguage), [setup, decks, room, learning, meaningLanguage]); // eslint-disable-line react-hooks/exhaustive-deps
+  const items = useMemo(() => askable(setup, context, meaningLanguage), [setup, decks, room, learning, schedule, meaningLanguage]); // eslint-disable-line react-hooks/exhaustive-deps
   const most = mostQuestions(setup, items);
   const tags = useMemo(
     () => countTags(sources.flatMap(({ deck, pool }) => deckVocab(deck, { ...pool, maxLevel: setup.readable ? 0 : undefined, language: meaningLanguage }))),
@@ -137,6 +159,7 @@ function Wizard({ onClose, editing, library, start, onUsed }: WizardProps) {
   const deckNames = useMemo(() => {
     if (setup.decks === 'active') return t('practice.activeDecks');
     if (setup.decks === 'class') return t('practice.whereClassIs');
+    if (isDeckFilter(setup.decks)) return t(FILTER_TITLES[setup.decks]);
     const titles = setup.decks.flatMap((ref) => {
       const deck = decks.find((one) => one.id === ref.deck_id);
       const unit = deck && ref.lesson !== null ? unitsOf(deck, deck.id).find((one) => one.ref.lesson === ref.lesson) : undefined;
@@ -160,6 +183,7 @@ function Wizard({ onClose, editing, library, start, onUsed }: WizardProps) {
   }, [decks, room, learning, meaningLanguage]);
 
   const ready = most > 0;
+  const byFilter = isDeckFilter(setup.decks);
   const go = () => {
     onUsed(setup);
     onClose();
@@ -219,7 +243,31 @@ function Wizard({ onClose, editing, library, start, onUsed }: WizardProps) {
         </>
       ) : null}
 
-      {step === 'decks' ? (
+      {step === 'what' ? (
+        <OptionRow<'decks' | 'filter'>
+          size="sm"
+          selected={byFilter ? 'filter' : 'decks'}
+          onSelect={(value) => change({ decks: value === 'filter' ? 'known' : room ? 'class' : 'active' })}
+          choices={[
+            { value: 'decks', label: t('practice.fromDecks') },
+            { value: 'filter', label: t('practice.byFilter') },
+          ]}
+        />
+      ) : null}
+
+      {step === 'what' && isDeckFilter(setup.decks) ? (
+        <>
+          <OptionRow<DeckFilter>
+            size="sm"
+            selected={setup.decks}
+            onSelect={(value) => change({ decks: value })}
+            choices={DECK_FILTERS.map((value) => ({ value, label: t(FILTER_TITLES[value]) }))}
+          />
+          <Text style={text}>{t(FILTER_HINTS[setup.decks])}</Text>
+        </>
+      ) : null}
+
+      {step === 'what' && !byFilter ? (
         decks.length === 0 ? (
           <Banner>{t(room ? 'practice.classHasNoDecks' : isOnline ? 'home.noDecks' : 'practice.offlineOnlySaved')}</Banner>
         ) : (
@@ -237,7 +285,7 @@ function Wizard({ onClose, editing, library, start, onUsed }: WizardProps) {
         )
       ) : null}
 
-      {step === 'narrow' ? (
+      {step === 'what' ? (
         <>
           <OptionRow<'all' | 'readable'>
             size="sm"
@@ -251,7 +299,7 @@ function Wizard({ onClose, editing, library, start, onUsed }: WizardProps) {
           <Text style={text}>{t(setup.readable ? 'practice.wordsReadableHint' : 'practice.wordsAllHint')}</Text>
         </>
       ) : null}
-      {step === 'narrow' ? (
+      {step === 'what' ? (
         tags.length > 0 || setup.labels?.length ? (
           <>
             <Text style={text}>{t(setup.labels?.length ? 'tags.someHint' : 'tags.anyHint')}</Text>
