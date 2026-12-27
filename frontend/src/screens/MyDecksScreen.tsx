@@ -211,11 +211,12 @@ export default function MyDecksScreen() {
       <PageHeader
         title={t('nav.myDecks')}
         subtitle={t('myDecks.subtitle')}
+        inline
         action={
           isAuthenticated ? (
-            <Button label={t('myDecks.add')} onPress={() => setAdding(true)} />
+            <Button size="sm" label={`+ ${t('myDecks.add')}`} accessibilityLabel={t('myDecks.add')} onPress={() => setAdding(true)} />
           ) : (
-            <Button label={t('nav.signIn')} onPress={() => navigate('login', { redirectTo: 'myDecks' })} />
+            <Button size="sm" label={t('nav.signIn')} onPress={() => navigate('login', { redirectTo: 'myDecks' })} />
           )
         }
       />
