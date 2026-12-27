@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { refOf } from '../exercises/items';
 import { kanjiMeaning } from '../exercises/cards';
+import { useScript } from '../context/ScriptContext';
 import { useI18n } from '../i18n';
 import { kanjibaseKanjiUrl, kanjibaseWordUrl } from '../lib/kanjibase';
 import { meaningOf } from '../lib/meaning';
@@ -26,7 +27,8 @@ export default function FlashCardView({ card: { item, exercise, outline }, revea
 
   const isWord = item.type === 'word';
   const meaning = isWord ? meaningOf(item.word, meaningLanguage) : kanjiMeaning(item.entry, meaningLanguage);
-  const segments = isWord ? item.word.segments : [{ text: item.entry.kanji, ruby: null }];
+  const { write } = useScript();
+  const segments = isWord ? write(item.word.segments) : [{ text: item.entry.kanji, ruby: null }];
   const surface = isWord ? item.word.surface : item.entry.kanji;
   const about = aboutWord(isWord ? item.word : item.entry, meaningLanguage);
   const url = isWord
@@ -63,7 +65,7 @@ export default function FlashCardView({ card: { item, exercise, outline }, revea
                 accessibilityHint={t('review.tapForReading')}
                 onPress={() => setShowReading((shown) => !shown)}
               >
-                <Ruby segments={segments} size={isWord ? 52 : 84} showRuby={revealed || showReading} selectable={revealed} reserveEmpty={hasRuby} />
+                <Ruby segments={segments} size={isWord ? 52 : 84} showRuby={revealed || showReading} selectable={revealed} reserveEmpty={hasRuby} asWritten />
               </Pressable>
             ) : (
               <Text style={styles.blank}>{' '}</Text>

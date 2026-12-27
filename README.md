@@ -490,6 +490,15 @@ becomes one library deck, with its **lessons as sections**:
   Settings → *Meanings shown in* picks one: by default the app's own, but any language the courses
   have will do, whether or not the interface is translated into it. Practice is graded in the
   language it was shown in.
+- Settings → *Japanese words are written* (preference `script`, the same on every device): **always
+  in kanji** (the default), **in the kanji I know**, or **in kana only**. "Known" is everything up to
+  where the learner studies in each deck (before their start, what they learned, the decks they are
+  learning now, a class's opened units) and any kanji met in practice (`lib/script.ts`,
+  `ScriptContext`). A part of a word in a kanji not allowed is shown as its furigana, in kana; only
+  the display changes, never what is asked or graded. Where the kanji is what is asked about (a word
+  whose reading is typed, a kanji card, drawing) it is shown as written. Words shown through `Ruby`,
+  the reader, the memory list and favourites follow it; editing tools (deck editor, the word lists
+  of a class) show words as they are stored.
 - Languages are **strict**: a course word without a meaning in the chosen language does not exist in
   it. It is not asked, not offered as an answer and not accepted from a device; the same goes for
   its notes and examples. A word of a deck of your own falls back to its own meaning. The rule is

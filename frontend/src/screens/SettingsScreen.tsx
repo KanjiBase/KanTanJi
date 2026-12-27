@@ -14,10 +14,12 @@ import { strokesLicence } from '../api/strokes';
 import { useAuth } from '../context/AuthContext';
 import { useNavigation } from '../navigation/NavigationContext';
 import { useNetwork } from '../context/NetworkContext';
+import { useScript } from '../context/ScriptContext';
 import { useSync, type SyncPolicy, type SyncProblem } from '../context/SyncContext';
 import { useMeaningLanguages } from '../hooks/useMeaningLanguages';
 import { LANGUAGES, useI18n, type Language, type MeaningPreference, type TranslationKey } from '../i18n';
 import { languageName, titleOf } from '../lib/languages';
+import { SCRIPTS, type Script } from '../lib/script';
 import { listSavedDecks, type SavedDeck } from '../offline/cache';
 import { localStore, requestPersistence, storageEstimate } from '../offline/db';
 import { totalBytes } from '../offline/storage';
@@ -79,9 +81,17 @@ type StorageInfo = {
   persisted: boolean | null;
 };
 
+/** What each way of writing Japanese is called. */
+const SCRIPT_KEYS: Record<Script, TranslationKey> = {
+  kanji: 'settings.scriptKanji',
+  learnt: 'settings.scriptLearnt',
+  kana: 'settings.scriptKana',
+};
+
 export default function SettingsScreen() {
   const { palette } = useTheme();
   const { t, language, setLanguage, meaningLanguage, meaningPreference, setMeaningPreference } = useI18n();
+  const { script, setScript } = useScript();
   const meaningLanguages = useMeaningLanguages();
   const { mode, setMode, themeName, setThemeName } = useAppTheme();
   const { user, setDisplayName, changePassword, deleteAccount } = useAuth();
@@ -221,6 +231,14 @@ export default function SettingsScreen() {
           <Text style={[styles.savedMeta, { color: palette.textMuted }]}>
             {t('settings.meaningHint')}
           </Text>
+
+          <Text style={[styles.subheading, { color: palette.textMuted }]}>{t('settings.script')}</Text>
+          <OptionRow<Script>
+            selected={script}
+            onSelect={setScript}
+            choices={SCRIPTS.map((value) => ({ value, label: t(SCRIPT_KEYS[value]) }))}
+          />
+          <Text style={[styles.savedMeta, { color: palette.textMuted }]}>{t('settings.scriptHint')}</Text>
         </View>
       </Card>
 

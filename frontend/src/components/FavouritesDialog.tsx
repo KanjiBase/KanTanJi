@@ -3,8 +3,9 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { useFavourites } from '../context/FavouritesContext';
 import { useDeal } from '../hooks/useDeal';
+import { useScript } from '../context/ScriptContext';
 import { useI18n } from '../i18n';
-import { itemNames, type ItemName } from '../lib/itemNames';
+import { itemNames, nameShown, type ItemName } from '../lib/itemNames';
 import { DEFAULT_SIZE } from '../lib/today';
 import { spacing, useTheme } from '../theme';
 import Banner from './Banner';
@@ -17,6 +18,7 @@ import TextField from './TextField';
 export default function FavouritesDialog({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const { palette } = useTheme();
   const { t, meaningLanguage } = useI18n();
+  const { writeWord } = useScript();
   const { starred } = useFavourites();
   const read = useDeal();
   const [names, setNames] = useState<Map<string, ItemName> | null>(null);
@@ -74,7 +76,9 @@ export default function FavouritesDialog({ visible, onClose }: { visible: boolea
               autoCorrect={false}
             />
           ) : null}
-          {shown.map(({ item, text, reading, meaning }) => (
+          {shown.map(({ item, text: asWritten, reading, meaning }) => {
+            const text = nameShown(item, { text: asWritten, reading, meaning }, writeWord);
+            return (
             <View key={item} style={[styles.row, { borderColor: palette.border }]}>
               <View style={styles.text}>
                 <Text style={[styles.word, { color: palette.text }]}>
@@ -85,7 +89,8 @@ export default function FavouritesDialog({ visible, onClose }: { visible: boolea
               </View>
               <StarButton item={item} name={text} />
             </View>
-          ))}
+            );
+          })}
           {needle && shown.length === 0 ? <Banner>{t('favourites.noMatch')}</Banner> : null}
           {elsewhere > 0 ? <Banner>{t('favourites.elsewhere', { count: elsewhere })}</Banner> : null}
         </>

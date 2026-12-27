@@ -7,6 +7,7 @@
 import { analyzeOffline } from '../src/offline/analyzer.ts';
 import { cleanText, findInDecks, isPassage, meaningToSend, ownDecks, surfaceOfTango, tangoOf, targetDecks, wordProblem, wordsOf } from '../src/lib/words.ts';
 import { offerText, takeTexts, textOfLink } from '../src/lib/incomingText.ts';
+import { written, writtenWord } from '../src/lib/script.ts';
 import type { DeckDetail, DeckMeta } from '../src/types/index.ts';
 
 let failures = 0;
@@ -101,6 +102,19 @@ console.log('--- decks that take words ---');
     { id: 'mine', title: 'mine', isNew: false }, { id: 'new', title: 'My words', isNew: true },
   ], 'and one waiting to be made, once');
   same(targetDecks([...all, deck('new', 'personal', true)], queued).map((one) => one.isNew), [false, false], 'until it is there');
+}
+
+{
+  // How words are written for the learner: kanji, the kanji they know, or kana.
+  const word = [{ text: '単', ruby: 'たん' }, { text: '純', ruby: 'じゅん' }, { text: 'な', ruby: null }];
+  const known = new Set(['単']);
+  const text = (segments: { text: string }[]) => segments.map((one) => one.text).join('');
+  same(written(word, 'kanji', known), word, 'always in kanji: as it is');
+  same(text(written(word, 'learnt', known)), '単じゅんな', 'in the kanji known: the others in kana');
+  same(text(written(word, 'kana', known)), 'たんじゅんな', 'in kana: no kanji left');
+  same(written(word, 'learnt', new Set(['単', '純'])) === word, true, 'nothing to change, the same parts');
+  same(text(written([{ text: '日本', ruby: null }], 'kana', known)), '日本', 'without furigana there is no kana to show');
+  same([writtenWord('単純', 'たんじゅん', 'learnt', known), writtenWord('単', 'たん', 'learnt', known), writtenWord('テレビ', 'てれび', 'kana', known)], ['たんじゅん', '単', 'テレビ'], 'a word as plain text: kanji only when every one is allowed');
 }
 
 console.log(failures === 0 ? '\nAll checks passed.' : `\n${failures} check(s) failed.`);

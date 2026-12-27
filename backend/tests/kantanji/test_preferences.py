@@ -82,6 +82,13 @@ async def test_the_learning_order_its_start_and_the_active_decks_are_remembered(
     assert (stored["order"]["value"], stored["activeDecks"]["value"]) == (order, active)
 
 
+async def test_how_japanese_is_written_is_one_of_three(api, register):
+    auth = await register("student")
+    [kept, refused] = await _sync(api, auth, _set("script", {"script": "learnt"}), _set("script", {"script": "romaji"}))
+    assert (kept["status"], refused["status"]) == ("applied", "rejected")
+    assert (await _stored(api, auth))["script"]["value"] == {"script": "learnt"}
+
+
 async def test_each_set_remembers_its_exercise(api, register):
     auth = await register("student")
     typed = {"mode": "imi_to_reading", "options": {"require_kanji": True}}

@@ -132,13 +132,19 @@ class ActiveDecksChoice(BaseModel):
     decks: list[DeckPart] = Field(max_length=200)
 
 
+class ScriptChoice(BaseModel):
+    """How Japanese is written on screen: always in kanji, in the kanji the learner knows, or in kana."""
+
+    script: Literal["kanji", "learnt", "kana"]
+
+
 class ClassDecksChoice(BaseModel):
     deck_ids: list[DeckId] = Field(max_length=50)
 
 
 _GLOBAL: dict[str, type[BaseModel]] = {
     "focus": FocusChoice, "today": TodayChoice, "bundles": BundlesChoice, "words": WordsChoice,
-    "order": OrderChoice, "activeDecks": ActiveDecksChoice, "setups": SetupsChoice,
+    "order": OrderChoice, "activeDecks": ActiveDecksChoice, "setups": SetupsChoice, "script": ScriptChoice,
 }
 _PER_SCOPE: dict[str, type[BaseModel]] = {
     "practice": PracticeChoice, "progress": ProgressChoice, "classDecks": ClassDecksChoice,

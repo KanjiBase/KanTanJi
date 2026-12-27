@@ -1170,6 +1170,11 @@ export const cs: Dictionary = {
   'language.en': 'anglicky',
   'language.hr': 'chorvatsky',
   'settings.meaningLanguage': 'Významy zobrazovat v jazyce',
+  'settings.script': 'Japonská slova psát',
+  'settings.scriptKanji': 'Vždy v kandži',
+  'settings.scriptLearnt': 'V kandži, která znám',
+  'settings.scriptKana': 'Jen v kaně',
+  'settings.scriptHint': 'V kandži, která znám: slovo ukáže kandži, jakmile k němu ve studiu dojdete, a místo ostatních kanu. Jen v kaně: ve slovech žádná kandži. Kde je kandži samo tím, na co se ptáme, třeba při čtení slova, ukáže se vždy.',
   'settings.meaningAuto': 'Stejně jako aplikace',
   'settings.meaningHint':
     'Jazyk, ve kterém se zobrazují a zkoušejí významy slov. Zvolte ho, chcete-li se učit s českými významy v anglické aplikaci, nebo naopak.',

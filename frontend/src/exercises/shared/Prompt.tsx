@@ -31,7 +31,8 @@ export default function Prompt({ task, question, showRuby = false, children }: P
           </Text>
         ) : (
           <View style={styles.word}>
-            <Ruby segments={segments} size={isWide ? 52 : 40} showRuby={showRuby} reserveEmpty={false} />
+            {/* A word whose answer is typed is asked for its reading: in kana, there would be nothing to ask. */}
+            <Ruby segments={segments} size={isWide ? 52 : 40} showRuby={showRuby} reserveEmpty={false} asWritten={question.answer_type === 'text'} />
           </View>
         )}
         {children}

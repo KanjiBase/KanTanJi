@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { useScript } from '../context/ScriptContext';
 import { useTheme } from '../theme';
 import type { RubySegment } from '../types';
 
@@ -19,6 +20,11 @@ type Props = {
    * on its own.
    */
   reserveEmpty?: boolean;
+  /**
+   * In kanji whatever the learner chose to see (`lib/script.ts`): where the
+   * kanji is what is asked about, such as a word whose reading is the answer.
+   */
+  asWritten?: boolean;
 };
 
 /**
@@ -35,14 +41,17 @@ export default function Ruby({
   color,
   selectable = true,
   reserveEmpty = true,
+  asWritten = false,
 }: Props) {
   const { palette } = useTheme();
+  const { write } = useScript();
+  const shown = asWritten ? segments : write(segments);
   const rubySize = Math.max(11, Math.round(size * 0.34));
-  const rubyLine = reserveEmpty || segments.some((segment) => segment.ruby);
+  const rubyLine = reserveEmpty || shown.some((segment) => segment.ruby);
 
   return (
     <View style={styles.row}>
-      {segments.map((segment, index) => (
+      {shown.map((segment, index) => (
         <View key={`${segment.text}-${index}`} style={styles.segment}>
           {rubyLine ? (
           <Text

@@ -1172,6 +1172,11 @@ export const en = {
   'language.en': 'English',
   'language.hr': 'Croatian',
   'settings.meaningLanguage': 'Meanings shown in',
+  'settings.script': 'Japanese words are written',
+  'settings.scriptKanji': 'Always in kanji',
+  'settings.scriptLearnt': 'In the kanji I know',
+  'settings.scriptKana': 'In kana only',
+  'settings.scriptHint': 'In the kanji I know: a word shows a kanji once your study has reached it, and kana in place of the rest. In kana only: no kanji in words at all. Where a kanji is itself what is asked about, such as reading a word, it is always shown.',
   'settings.meaningAuto': 'Same as the app',
   'settings.meaningHint':
     'The language word meanings are shown and asked in. Choose one to learn with Czech meanings in an English app, or the other way round.',

@@ -67,7 +67,9 @@ Anki tags):
 - Unknown kanji inside an otherwise readable word or sentence get furigana. Don't drop the whole item.
 
 **Today:** `partial` — KanTanJi computes the tiers and splits Anki packs into base + advanced. The
-app's reader greys out kanji not in the library, but doesn't know the learner's progress yet.
+learner can choose how words are written: always in kanji (the default), in the kanji they know (up
+to where they study, and any met in practice) with kana for the rest, or in kana only. Where a kanji
+is itself what is asked, it is shown as written. Filtering words by the tiers is not tied to it yet.
 
 ## 3. Furigana is a tool for self-testing, not something to lean on `core`
 

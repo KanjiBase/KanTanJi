@@ -4,8 +4,9 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useSync } from '../../context/SyncContext';
 import type { Skill } from '../../exercises/base';
 import { useDeal } from '../../hooks/useDeal';
+import { useScript } from '../../context/ScriptContext';
 import { useI18n } from '../../i18n';
-import { itemNames } from '../../lib/itemNames';
+import { itemNames, nameShown } from '../../lib/itemNames';
 import { itemLevels, levelCounts, type Level } from '../../lib/memory';
 import { DEFAULT_SIZE, refsIn, type Deal, type Library } from '../../lib/today';
 import { spacing, useTheme } from '../../theme';
@@ -25,6 +26,7 @@ type Shown = Skill | 'all';
 export default function ScheduleTab({ deckId }: { deckId: string | null }) {
   const { palette } = useTheme();
   const { t, meaningLanguage } = useI18n();
+  const { writeWord } = useScript();
   const { version } = useSync();
   const read = useDeal();
   const [deal, setDeal] = useState<(Deal & Library) | null>(null);
@@ -78,18 +80,19 @@ export default function ScheduleTab({ deckId }: { deckId: string | null }) {
             {at.slice(0, LISTED).map((item) => {
               const name = names.get(item);
               if (!name) return null;
+              const text = nameShown(item, name, writeWord);
               return (
                 <View key={item} style={[styles.row, { borderColor: palette.border }]}>
                   <View style={styles.text}>
                     <Text style={[styles.word, { color: palette.text }]}>
-                      {name.text}
-                      {name.reading && name.reading !== name.text ? (
+                      {text}
+                      {name.reading && name.reading !== text ? (
                         <Text style={{ color: palette.textMuted, fontSize: 14, fontWeight: '400' }}> 【{name.reading}】</Text>
                       ) : null}
                     </Text>
                     <Text style={hint} numberOfLines={2}>{name.meaning}</Text>
                   </View>
-                  <StarButton item={item} name={name.text} />
+                  <StarButton item={item} name={text} />
                 </View>
               );
             })}

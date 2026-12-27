@@ -11,6 +11,7 @@ import { FavouritesProvider } from './src/context/FavouritesContext';
 import { FocusProvider } from './src/context/FocusContext';
 import { GardenProvider } from './src/context/GardenContext';
 import { NetworkProvider, useNetwork } from './src/context/NetworkContext';
+import { ScriptProvider } from './src/context/ScriptContext';
 import { SyncProvider } from './src/context/SyncContext';
 import { useIncomingText } from './src/hooks/useIncomingText';
 import { useResponsive } from './src/hooks/useResponsive';
@@ -91,9 +92,11 @@ export default function App() {
                 <GardenProvider>
                   <FocusProvider>
                     <FavouritesProvider>
-                      <NavigationProvider>
-                        <AppShell />
-                      </NavigationProvider>
+                      <ScriptProvider>
+                        <NavigationProvider>
+                          <AppShell />
+                        </NavigationProvider>
+                      </ScriptProvider>
                     </FavouritesProvider>
                   </FocusProvider>
                 </GardenProvider>

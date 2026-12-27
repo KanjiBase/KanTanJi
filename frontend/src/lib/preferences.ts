@@ -1,5 +1,6 @@
 import { REQUIRE_KANJI } from '../exercises/imi_to_reading';
 import type { ExerciseOptions } from '../exercises/base';
+import type { Script } from './script';
 
 /**
  * What an account chose in the app, the same on every device. The shapes are
@@ -81,13 +82,16 @@ export type OrderChoice = { deck_id: string | null; start?: string | null };
 /** The decks new words come from. */
 export type ActiveDecksChoice = { decks: UnitRef[] };
 
+/** How Japanese is written on screen (`lib/script.ts`). */
+export type ScriptChoice = { script: Script };
+
 /** The learner's own decks they list under a class, for themselves alone. */
 export type ClassDecksChoice = { deck_ids: string[] };
 
 /** For one class, or for all of the learner's study. */
 export type Scope = 'all' | (string & {});
 
-export type PreferenceKey = 'focus' | 'today' | 'bundles' | 'words' | 'order' | 'activeDecks' | 'setups' | `practice:${Scope}` | `progress:${Scope}` | `classDecks:${string}`;
+export type PreferenceKey = 'focus' | 'today' | 'bundles' | 'words' | 'order' | 'activeDecks' | 'setups' | 'script' | `practice:${Scope}` | `progress:${Scope}` | `classDecks:${string}`;
 
 export type PreferenceValue<K extends PreferenceKey> = K extends 'focus'
   ? FocusChoice
@@ -103,6 +107,8 @@ export type PreferenceValue<K extends PreferenceKey> = K extends 'focus'
         ? ActiveDecksChoice
         : K extends 'setups'
         ? SetupsChoice
+        : K extends 'script'
+        ? ScriptChoice
         : K extends `classDecks:${string}`
           ? ClassDecksChoice
           : K extends `practice:${string}`

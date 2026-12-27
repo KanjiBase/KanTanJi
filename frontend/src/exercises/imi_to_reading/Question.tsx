@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import Ruby from '../../components/Ruby';
+import { useScript } from '../../context/ScriptContext';
 import { useI18n } from '../../i18n';
 import { spacing, useTheme } from '../../theme';
 import TypedFeedback from '../shared/TypedFeedback';
@@ -29,11 +30,13 @@ export function Feedback(props: FeedbackProps) {
   // has kanji — also when the answer was the kanji spelling, so the line above
   // shows just 水 — and otherwise when it differs from that line (a synonym
   // was compared with).
-  const showWord = word && (word.segments.some((segment) => segment.ruby) || word.surface !== result.expected_text);
+  const { write } = useScript();
+  const shown = word ? write(word.segments) : null;
+  const showWord = shown && (shown.some((segment) => segment.ruby) || shown.map((segment) => segment.text).join('') !== result.expected_text);
   return (
     <TypedFeedback {...props}>
       <View style={styles.word}>
-        {showWord ? <Ruby segments={word.segments} size={28} reserveEmpty={false} /> : null}
+        {showWord ? <Ruby segments={shown} size={28} reserveEmpty={false} asWritten /> : null}
         <Text style={[styles.line, { color: palette.textMuted }]}>{question.prompt.meaning}</Text>
       </View>
     </TypedFeedback>
