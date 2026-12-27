@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.models.classroom import (
     AnswerType,
@@ -12,6 +12,7 @@ from app.models.classroom import (
     Classroom,
     ClassroomDetail,
     PassRule,
+    PublicClass,
     ResultsShown,
 )
 from app.schemas.curriculum import Character, PlanRequest, StepInput
@@ -22,6 +23,24 @@ from app.schemas.curriculum import Character, PlanRequest, StepInput
 # --------------------------------------------------------------------------
 class ClassroomListResponse(BaseModel):
     classrooms: list[Classroom]
+
+
+class PublicClassListResponse(BaseModel):
+    classrooms: list[PublicClass]
+
+
+class StartRequest(BaseModel):
+    #: The unit to start at; ``None``: the first.
+    unit_id: str | None = Field(default=None, max_length=64)
+    #: Or the kanji to start from: the first unit about it. A student does not
+    #: know the kanji of the units that have not opened to them.
+    character: Character | None = None
+
+    @model_validator(mode="after")
+    def _one(self) -> StartRequest:
+        if self.unit_id and self.character:
+            raise ValueError("Say the unit or the kanji, not both.")
+        return self
 
 
 class OrderingInput(BaseModel):

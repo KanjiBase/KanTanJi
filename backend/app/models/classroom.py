@@ -79,6 +79,9 @@ class ClassStudy(BaseModel):
     characters: list[str] | None = None
     #: False for a course that has left the catalogue: no longer in deck lists.
     available: bool = True
+    #: Of units before the one the learner starts at: known already, so only
+    #: brought back, never taught as new.
+    before_start: bool = False
 
 
 class Ordering(BaseModel):
@@ -118,12 +121,29 @@ class Classroom(BaseModel):
     next_opening_at: datetime | None = None
     #: Public ids of the decks shared with this class.
     deck_ids: list[str] = []
+    #: Made from a course for anyone, gone through at one's own pace
+    #: (``app.services.public_classes``). Who is in it is told to nobody.
+    public: bool = False
+    #: In a public class, for a learner in it: the unit they start at.
+    start_unit_id: str | None = None
     created_at: datetime
 
 
 class ClassroomDetail(Classroom):
     #: Only ever sent to the teacher who owns the class; empty for its students.
     members: list[ClassroomMember] = []
+
+
+class PublicClass(BaseModel):
+    """A public class as it is offered to anyone."""
+
+    id: str
+    name: str
+    ordering: Ordering | None = None
+    unit_count: int = 0
+    member_count: int = 0
+    #: Whether the one asking is in it.
+    joined: bool = False
 
 
 # --------------------------------------------------------------------------

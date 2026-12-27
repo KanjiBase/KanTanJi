@@ -5,6 +5,7 @@
     python -m app.cli export <deck> [-o f]   write a deck back out as JSON
     python -m app.cli decks                  list what is in the database
     python -m app.cli seed-stats             made-up practice for the statistics (development)
+    python -m app.cli seed-learners          learners at each point of a guided class (development)
     python -m app.cli seed-word-labels       labels for the sample course in KanjiBase (development)
     python -m app.cli seed-word-tags         tags for KanjiBase, borrowed from kantanji.eu (development)
 """
@@ -25,6 +26,7 @@ from app.db import models
 from app.db.seed import seed_all
 from app.db.seed_labels import SeedError, seed_word_labels
 from app.db.seed_tags import DEFAULT_SOURCE, seed_word_tags
+from app.db.seed_learners import seed_learners
 from app.db.seed_stats import seed_stats
 from app.db.session import dispose_engine, session_scope
 from app.repositories.deck_repository import DeckRepository
@@ -173,6 +175,19 @@ async def _list_users(args: argparse.Namespace) -> int:
     return 0
 
 
+async def _seed_learners(args: argparse.Namespace) -> int:
+    try:
+        async with session_scope() as session:
+            result = await seed_learners(session, get_settings())
+    except RuntimeError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(f"In {result['classroom']!r}: {', '.join(result['learners'])}")
+    if result["skipped"]:
+        print(f"Not made, as the library has one course: {', '.join(result['skipped'])}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="app.cli", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -186,6 +201,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="six weeks of made-up practice for a demo class, to show the statistics (development only)",
     )
     demo.set_defaults(handler=_seed_stats)
+
+    learners = sub.add_parser(
+        "seed-learners",
+        help="demo learners at each point of a guided class, the demo student's password (development only)",
+    )
+    learners.set_defaults(handler=_seed_learners)
 
     labels = sub.add_parser(
         "seed-word-labels",

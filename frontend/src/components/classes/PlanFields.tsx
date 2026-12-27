@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
 import { previewPlan, type PlannedUnit, type PlanRequest } from '../../api/teaching';
-import { CLASS_EXERCISES } from '../../exercises/registry';
+import { CLASS_EXERCISES, DEFAULT_CLASS_EXERCISES } from '../../exercises/registry';
 import { useI18n } from '../../i18n';
 import { spanOf } from '../../lib/characters';
 import { dayWhen, deviceTimeZone, parseWhen, weekdayNames } from '../../lib/when';
@@ -32,7 +32,7 @@ export type PlanDraft = {
 
 export const NEW_PLAN: PlanDraft = {
   pace: null, size: '', opening: 'at', first_at: '', weekdays: [],
-  exercises: ['tango_to_imi', 'tango_to_reading'], readable: true, homework: null, test: null, test_every: '',
+  exercises: [...DEFAULT_CLASS_EXERCISES], readable: true, homework: null, test: null, test_every: '',
 };
 
 type Range = ReturnType<typeof useOrdering>;

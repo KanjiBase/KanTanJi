@@ -435,6 +435,8 @@ export type ClassStudy = {
   characters?: string[] | null;
   /** False for a course that has left the catalogue. */
   available: boolean;
+  /** Of units before the one the learner starts at in a public class: known, so only brought back. */
+  before_start?: boolean;
 };
 
 /** The deck whose order of kanji a class follows. */
@@ -467,7 +469,22 @@ export type Classroom = {
   unit_count?: number;
   /** The decks shared with it. */
   deck_ids: string[];
+  /** Made from a course for anyone to join, gone through at one's own pace; who is in it is told to nobody. */
+  public?: boolean;
+  /** In a public class: the unit this learner starts at (null: its first). */
+  start_unit_id?: string | null;
   created_at: string;
+};
+
+/** A public class as it is offered to anyone. */
+export type PublicClass = {
+  id: string;
+  name: string;
+  ordering: Ordering | null;
+  unit_count: number;
+  member_count: number;
+  /** Whether you are in it. */
+  joined: boolean;
 };
 
 export type UnitOpening = 'now' | 'at' | 'later';
@@ -574,6 +591,8 @@ export type Step = Waiting & {
   left?: string[] | null;
   /** Of questions or a test in homework. */
   question_count?: number | null;
+  /** A later unit waits for it: done, it opens the next part of the plan. */
+  checkpoint?: boolean;
 };
 
 /** A step of homework or of a test. */
@@ -606,6 +625,8 @@ export type ClassUnit = Waiting & {
   opens_at: string | null;
   is_open: boolean;
   is_current: boolean;
+  /** A student's: before the unit they start at, so known without doing it. */
+  before_start?: boolean;
   /** A teacher's: students who have done all of it. Null while nothing in it can be done. */
   finished_count?: number | null;
   /** The kanji it is about; null when that was not said, or it has not opened. */

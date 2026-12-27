@@ -45,6 +45,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy import false as sa_false
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
@@ -423,6 +424,10 @@ class Classroom(Base, TimestampMixin):
     """A group of students taught by one teacher."""
 
     __tablename__ = "classrooms"
+    __table_args__ = (
+        # One public class to a course.
+        Index("uq_classrooms_public_ordering", "ordering_id", unique=True, postgresql_where=text("public")),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     teacher_id: Mapped[uuid.UUID] = mapped_column(
@@ -443,6 +448,9 @@ class Classroom(Base, TimestampMixin):
     )
     first_character: Mapped[str | None] = mapped_column(String(2))
     last_character: Mapped[str | None] = mapped_column(String(2))
+    #: Made from a course for anyone to join without a code, and gone through
+    #: at each learner's own pace (``app.services.public_classes``).
+    public: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=sa_false())
 
     teacher: Mapped[User] = relationship(back_populates="classrooms_taught")
     ordering: Mapped["Deck | None"] = relationship()
@@ -462,6 +470,10 @@ class ClassroomMember(Base):
     )
     joined_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    #: In a public class: the unit they start at. Those before it count as done.
+    start_unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("class_units.id", ondelete="SET NULL")
     )
 
     classroom: Mapped[Classroom] = relationship(back_populates="members")
@@ -508,6 +520,9 @@ class ClassUnit(Base):
     #: The kanji it is about, in the order they are taught; null = not said.
     #: New steps start from them, and they tell what is planned already.
     characters: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
+    #: Of a public class: the lesson of its course it was made from, which a
+    #: later sync makes it again from. Null for a unit somebody added.
+    lesson_key: Mapped[str | None] = mapped_column(String(64))
 
     steps: Mapped[list["Step"]] = relationship(
         back_populates="unit", cascade="all, delete-orphan", order_by="Step.position"
@@ -581,6 +596,9 @@ class Step(Base):
 
     #: Not before this, however long its unit has been open; null = with it.
     opens_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: Made from the course by the sync of a public class, which may make it
+    #: again; one somebody added or changed is theirs and stays.
+    generated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=sa_false())
 
     conditions: Mapped[list["UnlockCondition"]] = relationship(
         cascade="all, delete-orphan", foreign_keys="UnlockCondition.step_id"

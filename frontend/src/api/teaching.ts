@@ -18,6 +18,7 @@ import type {
   StepSettings,
   UnitOpening,
   PassRule,
+  PublicClass,
 } from '../types';
 import { upgradedHomework } from '../lib/homework';
 import { apiRequest } from './client';
@@ -54,6 +55,23 @@ export function joinClassroom(joinCode: string): Promise<Classroom> {
     method: 'POST',
     body: { join_code: joinCode },
   });
+}
+
+/** The class of each course, for anyone to join without a code. */
+export async function listPublicClasses(signal?: AbortSignal): Promise<PublicClass[]> {
+  return (await apiRequest<{ classrooms: PublicClass[] }>('/classrooms/public', { signal })).classrooms;
+}
+
+export function enrolInPublicClass(id: string): Promise<Classroom> {
+  return apiRequest<Classroom>(`/classrooms/${encodeURIComponent(id)}/enrol`, { method: 'POST' });
+}
+
+/**
+ * Where you start in a public class; the units before count as known. A unit, or
+ * the kanji to start from (the first unit about it); neither is its first unit.
+ */
+export function setClassStart(id: string, start: { unit_id?: string | null; character?: string }): Promise<Classroom> {
+  return apiRequest<Classroom>(`/classrooms/${encodeURIComponent(id)}/start`, { method: 'PUT', body: start });
 }
 
 export type ClassroomPatch = {

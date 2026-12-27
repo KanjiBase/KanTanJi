@@ -41,6 +41,7 @@ from app.schemas.curriculum import (
 )
 from app.services.assessment_error import AssessmentError
 from app.services.class_plan import PlanError, PlannedUnit, characters_between, planned_units, unplanned
+from app.services.curator import acts_for
 from app.services.curriculum_dates import move_days, time_zone
 from app.services.unit_access import UnitAccess
 from app.services.test_questions import MAX_QUESTIONS
@@ -90,13 +91,16 @@ class CurriculumService:
         and what is in it once it opens."""
         room = await self._classrooms.get(classroom_id)
         user_id = uuid.UUID(user.id)
-        if room is None or not (
-            room.teacher_id == user_id or await self._classrooms.is_member(room.id, user_id)
-        ):
+        runs = room is not None and acts_for(room.teacher_id, user)
+        if room is None or not (runs or await self._classrooms.is_member(room.id, user_id)):
             raise CurriculumError("Class was not found.")
-        return await self._read(room.id, user, for_teacher=room.teacher_id == user_id)
+        return await self._read(room.id, user, for_teacher=runs, furthest=room.public)
 
-    async def _read(self, classroom_id: uuid.UUID, user: User, *, for_teacher: bool) -> Curriculum:
+    async def _read(
+        self, classroom_id: uuid.UUID, user: User, *, for_teacher: bool, furthest: bool = False
+    ) -> Curriculum:
+        """``furthest``: a student is at the last unit open to them, in a class
+        whose units open one after another as each is done."""
         now = datetime.now(timezone.utc)
         units = await self._curricula.units(classroom_id)
         learners = await self._classrooms.student_ids(classroom_id) if for_teacher else [uuid.UUID(user.id)]
@@ -108,8 +112,11 @@ class CurriculumService:
         # A teacher sees how the plan stands by its dates; whom the conditions
         # hold back differs from student to student.
         reached = dated if for_teacher else opened(units, now, conditions.met_by(learners[0]))
-        at = current_unit([unit for unit in units if unit.id in reached.units], now)
+        open_units = [unit for unit in units if unit.id in reached.units]
+        at = (open_units or [None])[-1] if furthest and not for_teacher else current_unit(open_units, now)
         by_id = {part.id: part for unit in units for part in (unit, *unit.steps)}
+        gates = {one.needs_step_id for unit in units for one in unit.conditions if one.needs_step_id}
+        skipped = set() if for_teacher else conditions.skipped(learners[0])
 
         def finished_count(unit: models.ClassUnit) -> int | None:
             parts = [progress[step.id] for step in unit.steps if step.id in progress]
@@ -133,7 +140,7 @@ class CurriculumService:
             }
 
         def shown(step: models.Step) -> Step:
-            waiting = waits(step, step.id in dated.steps)
+            waiting = {**waits(step, step.id in dated.steps), "checkpoint": step.id in gates}
             if for_teacher:
                 return step_shown(step, is_open=step.id in reached.steps, **waiting)
             if step.id not in reached.steps:
@@ -150,6 +157,7 @@ class CurriculumService:
                     opens_at=unit.opens_at,
                     is_open=unit.id in reached.units,
                     is_current=unit is at,
+                    before_start=unit.id in skipped,
                     finished_count=finished_count(unit) if for_teacher else None,
                     characters=unit.characters if for_teacher or unit.id in reached.units else None,
                     items=[shown(step) for step in unit.steps]
@@ -222,7 +230,10 @@ class CurriculumService:
         step = await self._step(room, step_id)
         if payload.kind != step.kind:
             raise CurriculumError("A step cannot turn into another kind.")
-        await self._curricula.change_step(step, await self._checked(room, payload, keeps=step.deck_id))
+        # Changed by hand, it is no longer the sync's to make again.
+        await self._curricula.change_step(
+            step, {**await self._checked(room, payload, keeps=step.deck_id), "generated": False}
+        )
         await self._wait_for(room, step, payload.after)
         return await self._changed(room, teacher)
 
@@ -459,7 +470,7 @@ class CurriculumService:
     # -- checks ------------------------------------------------------------
     async def _owned(self, classroom_id: str, teacher: User) -> models.Classroom:
         room = await self._classrooms.get(classroom_id)
-        if room is None or str(room.teacher_id) != teacher.id:
+        if room is None or not acts_for(room.teacher_id, teacher):
             raise CurriculumError("Class was not found.")
         return room
 

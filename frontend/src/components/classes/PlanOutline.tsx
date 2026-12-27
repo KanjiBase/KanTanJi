@@ -79,7 +79,10 @@ export function UnitSection({ unit, order, names, students, expanded, onToggle, 
   const { palette } = useTheme();
   const { t, language } = useI18n();
   const parts = partsDone(unit);
-  const finished = students === undefined && parts !== null && parts.done === parts.total;
+  const known = Boolean(unit.before_start);
+  const finished = students === undefined && !known && parts !== null && parts.done === parts.total;
+  //-- Where a student is, what opens the rest of the plan to them.
+  const gate = students === undefined && unit.is_current ? unit.items.find((step) => step.checkpoint && !isDone(step)) : undefined;
   const when =
     unit.opening === 'at' && unit.opens_at
       ? t(unit.is_open || isPast(unit.opens_at) ? (unit.is_open ? 'curriculum.opened' : 'curriculum.opensOnSync') : 'curriculum.opens', {
@@ -99,9 +102,10 @@ export function UnitSection({ unit, order, names, students, expanded, onToggle, 
       ? students > 0 && unit.finished_count != null
         ? t('curriculum.finishedBy', { count: unit.finished_count, total: students })
         : null
-      : parts && !finished
+      : parts && !finished && !known
         ? t('curriculum.partsDone', parts)
         : null,
+    gate ? t('curriculum.passCheckpoint') : null,
   ].filter(Boolean);
   const label = expanded ? t('curriculum.hide') : t('curriculum.show');
   const canOpen = React.Children.count(children) > 0;
@@ -126,6 +130,7 @@ export function UnitSection({ unit, order, names, students, expanded, onToggle, 
             <Text style={[styles.unitTitle, { color: unit.is_open ? palette.text : palette.textMuted }]}>{unit.title}</Text>
             {unit.is_current ? <Badge tone="primary" label={t('curriculum.now')} /> : null}
             {finished ? <Badge tone="success" label={t('curriculum.done')} /> : null}
+            {known ? <Badge tone="muted" label={t('curriculum.beforeStart')} /> : null}
             {meta.map((line) => (
               <Text key={line} style={[styles.meta, { color: palette.textMuted }]}>
                 {line}
@@ -188,6 +193,7 @@ export function StepRow({ step, lessons, names, onPress, action, menu, children 
       />
       <View style={styles.stepText}>
         <Text style={[styles.name, { color: locked && !onPress ? palette.textMuted : palette.text }]}>{name}</Text>
+        {step.checkpoint ? <Badge tone="primary" label={t('curriculum.checkpoint')} /> : null}
         {meta.map((line) => (
           <Text key={line} style={[styles.meta, { color: palette.textMuted }]}>
             {line}

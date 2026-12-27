@@ -25,6 +25,8 @@ Each item is one line:
 - [ ] **Improve home page** — first page cluttered after login, clearer dashboard with customizable content, CTA `effort:M` `area:frontend,design` `status:idea`
 - [ ] Bring into the app kana trainings with visual hints (but check the author rights first!) `effort:M` `area:frontend,backend` `status:idea`
 - [ ] Improve the folder structure so it is obvious we host two apps `effort:S` `area:refactoring` `status:idea`
+- [x] **Guided classes** — a public class per course, self-paced through checkpoints, start chosen by the learner, warning when it follows another order `effort:L` `area:backend,frontend` `status:wip`
+  - Still to do: placement test (adaptive probes per checkpoint, answers kept out of the schedule), admin editing in the app, Playwright flow.
 
 ## P2 — Next (medium importance)
 

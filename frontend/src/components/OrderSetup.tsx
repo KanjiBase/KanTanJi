@@ -1,13 +1,18 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { ApiError } from '../api/client';
+import * as teaching from '../api/teaching';
+import { useFocus } from '../context/FocusContext';
+import { useNetwork } from '../context/NetworkContext';
 import { useI18n } from '../i18n';
 import { beforeStart, kanjiIn, kanjiOf, startUnit, suggestedStart, unitsOf, unitTitle } from '../lib/deckUnits';
 import { titleOf } from '../lib/languages';
 import type { ActiveDecksChoice, OrderChoice } from '../lib/preferences';
 import type { Schedule } from '../lib/schedule';
 import { radius, spacing, useTheme } from '../theme';
-import type { DeckDetail } from '../types';
+import type { DeckDetail, PublicClass } from '../types';
+import Banner from './Banner';
 import Button from './Button';
 import Checkbox from './Checkbox';
 import Dialog from './Dialog';
@@ -48,8 +53,27 @@ function Steps({ decks, schedule, onClose, onDecide }: Omit<Props, 'visible'>) {
   const [shownDeck, setShownDeck] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
   const [own, setOwn] = useState<string[]>([]);
+  const { isOnline } = useNetwork();
+  const { setFocus, refresh } = useFocus();
+  //-- The course's guided class, offered to follow from the start.
+  const [guided, setGuided] = useState<PublicClass | null>(null);
+  const [follow, setFollow] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
 
   const order = decks.find((deck) => deck.id === chosen) ?? null;
+  const orderId = order?.kind === 'library' ? order.id : null;
+  useEffect(() => {
+    setGuided(null);
+    if (!orderId || !isOnline) return;
+    const controller = new AbortController();
+    // Without the list there is simply nothing to offer; the order is chosen all the same.
+    teaching
+      .listPublicClasses(controller.signal)
+      .then((offered) => setGuided(offered.find((room) => room.ordering?.deck_id === orderId) ?? null))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [orderId, isOnline]);
   const units = useMemo(() => (order ? unitsOf(order, order.id) : []), [order]);
   const shown = units.find((unit) => unit.key === shownDeck) ?? (order ? startUnit(order, start) : null);
   const before = order ? beforeStart(order, start).size : 0;
@@ -59,7 +83,22 @@ function Steps({ decks, schedule, onClose, onDecide }: Omit<Props, 'visible'>) {
     setShownDeck(null);
     setStep('start');
   };
-  const finish = () => {
+  const finish = async () => {
+    if (order && guided && follow) {
+      setBusy(true);
+      setFailed(null);
+      try {
+        if (!guided.joined) await teaching.enrolInPublicClass(guided.id);
+        await teaching.setClassStart(guided.id, start ? { character: start } : {});
+        await refresh();
+        setFocus(guided.id);
+      } catch (err) {
+        setFailed(err instanceof ApiError ? err.message : t('common.unknownError'));
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
     if (order) {
       const first = startUnit(order, start);
       onDecide({ deck_id: order.id, start }, { decks: first ? [first.ref] : [] });
@@ -168,6 +207,21 @@ function Steps({ decks, schedule, onClose, onDecide }: Omit<Props, 'visible'>) {
           <Text style={[styles.summary, { color: palette.text }]}>
             {before > 0 ? t('order.before', { kanji: start ?? '', count: before }) : t('order.fromBeginning')}
           </Text>
+          {guided ? (
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityLabel={t('order.followGuided')}
+              aria-checked={follow}
+              onPress={() => setFollow(!follow)}
+              style={styles.check}
+            >
+              <Checkbox state={follow ? 'checked' : 'unchecked'} />
+              <View style={styles.follow}>
+                <Text style={[styles.checkText, { color: palette.text }]}>{t('order.followGuided')}</Text>
+                <Text style={hint}>{t('order.followGuidedHint')}</Text>
+              </View>
+            </Pressable>
+          ) : null}
         </>
       ) : (
         <>
@@ -190,9 +244,10 @@ function Steps({ decks, schedule, onClose, onDecide }: Omit<Props, 'visible'>) {
           })}
         </>
       )}
+      {failed ? <Banner tone="error">{failed}</Banner> : null}
       <View style={styles.footer}>
-        <Button variant="secondary" label={t('common.back')} onPress={() => setStep('order')} />
-        <Button label={t('order.start')} onPress={finish} />
+        <Button variant="secondary" label={t('common.back')} disabled={busy} onPress={() => setStep('order')} />
+        <Button label={t('order.start')} loading={busy} onPress={() => void finish()} />
       </View>
     </>
   );
@@ -210,5 +265,6 @@ const styles = StyleSheet.create({
   kanjiText: { fontSize: 22 },
   check: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xs },
   checkText: { fontSize: 15, flexShrink: 1 },
+  follow: { flexShrink: 1, gap: 2 },
   footer: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.sm },
 });

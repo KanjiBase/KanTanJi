@@ -23,6 +23,8 @@ export const CLASS_EXERCISES = EXERCISES.filter((exercise) => exercise.offline &
 
 /** What homework and links from before there was a choice of exercise mean. */
 export const DEFAULT_MODE: string = tangoToImi.key;
+/** What a new class plan practises until the teacher says otherwise. */
+export const DEFAULT_CLASS_EXERCISES: readonly string[] = [tangoToImi.key, tangoToReading.key];
 
 /** `undefined` for a test, and for an exercise newer than this app. */
 export function getExercise(mode: string): Exercise | undefined {

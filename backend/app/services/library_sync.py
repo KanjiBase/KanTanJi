@@ -37,6 +37,9 @@ from sqlalchemy import text
 from app.core.config import Settings
 from app.db.session import session_scope
 from app.repositories.library_repository import CourseResult, LibraryRepository
+from app.services.assessment_error import AssessmentError
+from app.services.class_plan import PlanError
+from app.services.public_classes import PublicClasses
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +167,8 @@ class SyncSummary:
     courses: list[dict[str, Any]] = field(default_factory=list)
     unchanged: list[str] = field(default_factory=list)
     archived: list[str] = field(default_factory=list)
+    #: Public classes that could not be made, and why.
+    public_classes_failed: list[str] = field(default_factory=list)
     error: str | None = None
 
 
@@ -216,6 +221,7 @@ class LibrarySync:
                 summary.skipped = "Another sync is running."
                 return
             library = LibraryRepository(session)
+            public = PublicClasses.of(session)
             published = {entry["id"]: entry for entry in catalog.get("collections", [])}
 
             for collection_id, entry in published.items():
@@ -223,10 +229,12 @@ class LibrarySync:
                 have = None if force or deck is None or deck.archived_at else deck.kb_revision_id
                 if have is not None and have == summary.revision_id:
                     summary.unchanged.append(entry.get("name", collection_id))
+                    await self._public_class(session, public, deck, summary, only_missing=True)
                     continue
                 document = await client.course(collection_id, revision_id=have)
                 if document is None:
                     summary.unchanged.append(entry.get("name", collection_id))
+                    await self._public_class(session, public, deck, summary, only_missing=True)
                     continue
                 # One savepoint per course: a malformed course is reported and
                 # skipped, and the others still sync.
@@ -239,8 +247,11 @@ class LibrarySync:
                     result = CourseResult(title=entry.get("name", collection_id), notes=[f"skipped: {exc}"])
                     logger.exception("Could not apply course %s", collection_id)
                 summary.courses.append(asdict(result))
+                if deck := await library.by_collection(collection_id):
+                    await self._public_class(session, public, deck, summary, only_missing=False)
 
             summary.archived = await library.archive_missing(set(published))
+            await public.close_gone()
 
         logger.info(
             "Library synced from KanjiBase revision %s (release %s): %d course(s) updated, %d unchanged, %d archived",
@@ -250,6 +261,22 @@ class LibrarySync:
             len(summary.unchanged),
             len(summary.archived),
         )
+
+
+    @staticmethod
+    async def _public_class(session, public: PublicClasses, deck, summary: SyncSummary, *, only_missing: bool) -> None:
+        """In a savepoint of its own: the course is synced whether or not its
+        class can be made, and the reason is reported."""
+        if deck is None or deck.archived_at is not None:
+            return
+        if only_missing and await public.has_class(deck):
+            return
+        try:
+            async with session.begin_nested():
+                await public.sync(deck)
+        except (AssessmentError, PlanError) as exc:
+            summary.public_classes_failed.append(f"{deck.title}: {exc}")
+            logger.exception("Could not make the public class of %s", deck.title)
 
 
 async def _try_lock(session) -> bool:

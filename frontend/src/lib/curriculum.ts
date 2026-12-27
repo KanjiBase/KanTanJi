@@ -2,6 +2,7 @@ import type { ConditionInput, PlanRequest, StepInput, UnitInput } from '../api/t
 import type { About, StepDraft, StepKind } from '../steps/base';
 import type { TranslationKey } from '../i18n';
 import type { Classroom, ClassUnit, Condition, Curriculum, Step, StepSettings, UnitOpening } from '../types';
+import { DEFAULT_CLASS_EXERCISES } from '../exercises/registry';
 import { deviceTimeZone, inputWhen, parseWhen } from './when';
 
 /** A unit while its teacher edits it; `opens_at` as it is typed. */
@@ -127,7 +128,7 @@ export function nextUnit(room: Classroom, units: ClassUnit[], unplanned: string[
     first_at: latest === undefined ? null : new Date(latest + (gap || 7 * 86_400_000)).toISOString(),
     weekdays: [],
     time_zone: deviceTimeZone(),
-    exercises: last ? steps.map((step) => step.settings.mode ?? null) : ['tango_to_imi', 'tango_to_reading'],
+    exercises: last ? steps.map((step) => step.settings.mode ?? null) : [...DEFAULT_CLASS_EXERCISES],
     readable: last ? steps.some((step) => step.settings.readable_to) : true,
     homework: last ? prefixOf(last, 'homework') : null,
     limit: 1,

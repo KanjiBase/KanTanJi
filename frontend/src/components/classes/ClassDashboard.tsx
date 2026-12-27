@@ -89,9 +89,11 @@ export default function ClassDashboard({ classrooms, onCopy }: Props) {
                 <TaskCard.Meta tone="primary">{t('classes.now', { title: room.unit_title })}</TaskCard.Meta>
               ) : null}
               <TaskCard.Meta>
-                {teacher
-                  ? t('classes.members', { count: room.member_count })
-                  : t('classes.taughtBy', { name: room.teacher_name })}
+                {room.public
+                  ? t('public.guided')
+                  : teacher
+                    ? t('classes.members', { count: room.member_count })
+                    : t('classes.taughtBy', { name: room.teacher_name })}
               </TaskCard.Meta>
             </TaskCard>
           );

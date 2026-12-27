@@ -21,11 +21,22 @@ def conditions_in(units: Iterable[models.ClassUnit]) -> list[models.UnlockCondit
 
 
 class Conditions:
-    """Which conditions of these units a learner has met."""
+    """Which conditions of these units a learner has met. What waits for a unit
+    before the one they start at waits for nothing (``skipped``)."""
 
-    def __init__(self, units: Sequence[models.ClassUnit], progress: dict[uuid.UUID, StepProgress]) -> None:
+    def __init__(
+        self,
+        units: Sequence[models.ClassUnit],
+        progress: dict[uuid.UUID, StepProgress],
+        skipped: dict[uuid.UUID, set[uuid.UUID]] | None = None,
+    ) -> None:
         self._units = {unit.id: unit for unit in units}
+        self._unit_of = {step.id: unit.id for unit in units for step in unit.steps}
         self._progress = progress
+        self._skipped = skipped or {}
+
+    def skipped(self, learner: uuid.UUID) -> set[uuid.UUID]:
+        return self._skipped.get(learner, set())
 
     def needed(self, condition: models.UnlockCondition) -> list[uuid.UUID]:
         if condition.needs_step_id:
@@ -35,6 +46,9 @@ class Conditions:
 
     def met(self, condition: models.UnlockCondition, learner: uuid.UUID) -> bool:
         """What nobody can do, such as an exercise whose deck is gone, holds nobody back."""
+        unit = condition.needs_unit_id or self._unit_of.get(condition.needs_step_id)
+        if unit in self.skipped(learner):
+            return True
         parts = [self._progress[step] for step in self.needed(condition) if step in self._progress]
         return all(part.handed_in(learner) if condition.handed_in else part.finished(learner) for part in parts)
 
@@ -56,7 +70,26 @@ class UnitAccess:
         unknown = Conditions(units, {})
         needed = {step for condition in conditions_in(units) for step in unknown.needed(condition)}
         steps = [step for unit in units for step in unit.steps if step.id in needed]
-        return Conditions(units, await self._progress.of(steps, learners, viewer) if steps else {})
+        return Conditions(
+            units, await self._progress.of(steps, learners, viewer) if steps else {}, await self._skipped(units, learners)
+        )
+
+    async def _skipped(
+        self, units: Sequence[models.ClassUnit], learners: list[uuid.UUID]
+    ) -> dict[uuid.UUID, set[uuid.UUID]]:
+        """Per learner, the units before the one they start at, of each class."""
+        by_class: dict[uuid.UUID, list[models.ClassUnit]] = {}
+        for unit in units:
+            by_class.setdefault(unit.classroom_id, []).append(unit)
+        starts = await self._classrooms.starts(list(by_class), learners) if by_class else {}
+        position = {unit.id: unit.position for unit in units}
+        skipped: dict[uuid.UUID, set[uuid.UUID]] = {}
+        for (classroom_id, learner), start in starts.items():
+            if start in position:
+                skipped.setdefault(learner, set()).update(
+                    unit.id for unit in by_class[classroom_id] if unit.position < position[start]
+                )
+        return skipped
 
     async def of(self, classroom_ids: Iterable[uuid.UUID], student: User) -> Opened:
         """What has opened to a student of these classes."""
@@ -69,7 +102,9 @@ class UnitAccess:
         units = [unit for of_class in by_class.values() for unit in of_class]
         learner = uuid.UUID(student.id)
         conditions = await self.conditions(units, [learner], student)
-        return units, opened(units, datetime.now(timezone.utc), conditions.met_by(learner))
+        reached = opened(units, datetime.now(timezone.utc), conditions.met_by(learner))
+        reached.skipped = conditions.skipped(learner) & reached.units
+        return units, reached
 
     async def member_of(self, rooms: Iterable[models.Classroom], user: User) -> set[uuid.UUID]:
         """Which of these classes the user is in."""

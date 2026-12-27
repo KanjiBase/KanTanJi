@@ -363,6 +363,45 @@ The answer key never reaches a student. They get the questions with `expected_te
 the extra answers and `is_correct` stripped out. After handing in, they see only the answer they were
 compared with, never a pattern.
 
+#### Guided classes (public classes)
+
+**Every course of the library has a guided class**, open to anyone without a teacher or a code. The
+library sync makes it (`app/services/public_classes.py`): one unit to each lesson of the course, each with
+three exercises (word → meaning, word → reading, meaning → word) and a **checkpoint**, homework of the first
+two exercises, ten questions each, passed at 80 % on average. A unit opens to a learner once they pass the
+checkpoint of the one before, so there are no dates: everyone goes at their own pace, and the class is at
+the last unit open to them.
+
+- **Joining:** the Classes page lists the guided classes under your own, the one of your learning order
+  first (`GET /classrooms/public`, `POST /classrooms/{id}/enrol`). Joining one that follows another order
+  says first what that means: while you are in it, new kanji come from its course; what you know stays
+  known; your own order comes back when you leave it. The same note stays at the top of any class whose
+  order differs from yours.
+- **Where you start:** right after joining, and later from the class page, you pick the unit you start at
+  (`PUT /classrooms/{id}/start`, with a unit or with the kanji to start from). Units before it count as
+  known: they open without their checkpoints, are marked so in the plan, and only come back in reviews,
+  never as new cards.
+- **From the first choice of an order:** after picking a course and the kanji to start from, a learner is
+  offered to follow its guided class; it is joined and entered, starting at the unit of that kanji.
+- **In the plan** a checkpoint is marked as one (any step a later unit waits for), and the unit you are at
+  says to pass it to open the next one.
+- **Nobody is told who is in a guided class**, not even an admin: only how many learners it has. Its join
+  code is never sent, and its class statistics are refused.
+- **Who owns it:** a system account, the *curator*, which nobody can sign in as (its password hash matches
+  nothing). **Admins act for it**: they can add units and steps to a guided class with the usual routes.
+  What they add, and a generated step they change, is theirs: the next sync keeps it as it is, and units an
+  admin added stay after the lesson they were placed behind. Generated units and steps follow the course:
+  a lesson's new name or kanji reach its unit, and a lesson the course drops takes its unit and checkpoint
+  with it.
+- **A course leaving the library** closes its guided class: its learners keep it, nobody new can join.
+- **Demo learners** (`python -m app.cli seed-learners`, development only, refused where
+  `KANTANJI_SEED_DEMO_USER` is off), all with the demo student's password: `learner_new` (has chosen
+  nothing), `learner_order` (follows the first course alone), `learner_guided` (at the first unit of its
+  guided class), `learner_passed` (passed two checkpoints), `learner_placed` (starts at the fourth unit) and
+  `learner_other` (follows the second course but has entered the first one's class). Running it again puts
+  them back there.
+- Not yet: a placement test to find where to start, and admin editing in the app (only through the API).
+
 ### Statistics
 
 Every answer the server grades is recorded: practice synced from a device, homework, and each
@@ -1393,6 +1432,7 @@ python -m app.cli users                   # list accounts and roles
 python -m app.cli set-role <user> admin   # the only way to make an administrator
 python -m app.cli rebuild-schedule        # work out everybody's schedule from their answers again
 python -m app.cli seed-stats              # a demo class with six weeks of practice (development)
+python -m app.cli seed-learners           # demo learners at each point of a guided class (development)
 python -m app.cli seed-word-labels        # the sample course's word labels into KanjiBase (development)
 python -m app.cli seed-word-tags          # tags for KanjiBase, borrowed from kantanji.eu (development)
 ```

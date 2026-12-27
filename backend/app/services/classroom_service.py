@@ -8,10 +8,11 @@ import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
-from app.models.classroom import Classroom, ClassroomDetail
+from app.models.classroom import Classroom, ClassroomDetail, PublicClass
 from app.models.user import User
 from app.repositories.classroom_repository import ClassroomRepository, as_uuid, generate_join_code
 from app.repositories.deck_repository import DeckRepository
+from app.services.curator import acts_for
 from app.services.unit_access import UnitAccess
 
 logger = logging.getLogger(__name__)
@@ -39,7 +40,7 @@ class ClassroomService:
     # -- access ----------------------------------------------------------
     async def _owned(self, classroom_id: str, teacher: User) -> models.Classroom:
         classroom = await self._classrooms.get(classroom_id)
-        if classroom is None or str(classroom.teacher_id) != teacher.id:
+        if classroom is None or not acts_for(classroom.teacher_id, teacher):
             # Someone else's class is indistinguishable from a missing one.
             raise ClassroomError("Class was not found.")
         return classroom
@@ -49,8 +50,7 @@ class ClassroomService:
         classroom = await self._classrooms.get(classroom_id)
         if classroom is None:
             raise ClassroomError("Class was not found.")
-        is_teacher = str(classroom.teacher_id) == user.id
-        if is_teacher:
+        if acts_for(classroom.teacher_id, user):
             return classroom, True
         student_id = as_uuid(user.id)
         if student_id and await self._classrooms.is_member(classroom.id, student_id):
@@ -75,7 +75,10 @@ class ClassroomService:
         return [
             *await self._classrooms.to_domain(taught, include_code=True),
             *await self._classrooms.to_domain(
-                joined, include_code=False, access=await self._access.of([room.id for room in joined], user)
+                joined,
+                include_code=False,
+                access=await self._access.of([room.id for room in joined], user),
+                viewer=user_id,
             ),
         ]
 
@@ -85,7 +88,28 @@ class ClassroomService:
     async def detail(self, classroom_id: str, user: User) -> ClassroomDetail:
         classroom, is_teacher = await self._visible(classroom_id, user)
         access = None if is_teacher else await self._access.of([classroom.id], user)
-        return await self._classrooms.to_detail(classroom, for_teacher=is_teacher, access=access)
+        return await self._classrooms.to_detail(
+            classroom, for_teacher=is_teacher, access=access, viewer=None if is_teacher else as_uuid(user.id)
+        )
+
+    async def public(self, user: User) -> list[PublicClass]:
+        """The public classes anyone can join, and whether this user has."""
+        rooms = await self._classrooms.public()
+        counts = await self._classrooms.counts([room.id for room in rooms])
+        units = await self._classrooms.units([room.id for room in rooms], reread=False)
+        joined = set(await self._classrooms.member_classroom_ids(uuid.UUID(user.id)))
+        orderings = await self._classrooms.orderings(rooms)
+        return [
+            PublicClass(
+                id=str(room.id),
+                name=room.name,
+                ordering=orderings.get(room.ordering_id),
+                unit_count=len(units[room.id]),
+                member_count=counts[room.id][0],
+                joined=room.id in joined,
+            )
+            for room in rooms
+        ]
 
     # -- teacher actions -------------------------------------------------
     async def create(
@@ -156,7 +180,56 @@ class ClassroomService:
             raise ClassroomError("You are already in this class.")
 
         [result] = await self._classrooms.to_domain(
-            [classroom], include_code=False, access=await self._access.of([classroom.id], student)
+            [classroom], include_code=False, access=await self._access.of([classroom.id], student), viewer=student_id
+        )
+        return result
+
+    async def enrol(self, student: User, classroom_id: str) -> Classroom:
+        """Join a public class, which needs no code."""
+        classroom = await self._classrooms.get(classroom_id)
+        if classroom is None or not classroom.public:
+            raise ClassroomError("Class was not found.")
+        if classroom.archived:
+            raise ClassroomError("That class is no longer taking students.")
+        student_id = uuid.UUID(student.id)
+        if not await self._classrooms.add_member(classroom, student_id):
+            raise ClassroomError("You are already in this class.")
+        [result] = await self._classrooms.to_domain(
+            [classroom], include_code=False, access=await self._access.of([classroom.id], student), viewer=student_id
+        )
+        return result
+
+    async def set_start(
+        self, classroom_id: str, student: User, unit_id: str | None, *, character: str | None = None
+    ) -> Classroom:
+        """Where a learner starts in a public class: what is before it counts
+        as done. ``None``: from its first unit. ``character``: from the first
+        unit about that kanji."""
+        classroom = await self._classrooms.get(classroom_id)
+        student_id = uuid.UUID(student.id)
+        if classroom is None or not await self._classrooms.is_member(classroom.id, student_id):
+            raise ClassroomError("Class was not found.")
+        if not classroom.public:
+            raise ClassroomError("Only in a public class does each learner choose where to start.")
+        start = None
+        if unit_id is not None or character is not None:
+            units = (await self._classrooms.units([classroom.id], reread=False))[classroom.id]
+            found = next(
+                (
+                    unit
+                    for unit in units
+                    if (str(unit.id) == unit_id if unit_id else character in (unit.characters or ()))
+                ),
+                None,
+            )
+            if found is None:
+                raise ClassroomError(
+                    "That unit is not in this class." if unit_id else f"No unit of this class is about {character}."
+                )
+            start = None if found is units[0] else found.id
+        await self._classrooms.set_start(classroom.id, student_id, start)
+        [result] = await self._classrooms.to_domain(
+            [classroom], include_code=False, access=await self._access.of([classroom.id], student), viewer=student_id
         )
         return result
 

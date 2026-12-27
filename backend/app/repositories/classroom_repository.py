@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.db import models
-from app.models.classroom import Classroom, ClassroomDetail, ClassroomMember, ClassStudy, Ordering
+from app.models.classroom import Classroom, ClassroomDetail, ClassroomMember, ClassStudy, Ordering, PublicClass
 from app.models.curriculum import Opened, current_unit, merged_parts, next_opening, opened
 from app.models.selection import WordSelection
 from app.repositories.deck_repository import public_id
@@ -89,6 +89,63 @@ class ClassroomRepository:
         )
         return list(await self._session.scalars(stmt))
 
+    async def public_for(self, deck_id: uuid.UUID) -> models.Classroom | None:
+        """The public class of a course, archived or not."""
+        stmt = select(models.Classroom).where(models.Classroom.public, models.Classroom.ordering_id == deck_id)
+        return await self._session.scalar(stmt)
+
+    async def public(self) -> list[models.Classroom]:
+        """The public classes anyone can join, by name."""
+        stmt = (
+            select(models.Classroom)
+            .where(models.Classroom.public, ~models.Classroom.archived)
+            .options(selectinload(models.Classroom.teacher))
+            .order_by(models.Classroom.name)
+        )
+        return list(await self._session.scalars(stmt))
+
+    async def archive_public_without_course(self) -> list[str]:
+        """Close the public classes whose course has left the library; their
+        members keep them, but nobody new joins."""
+        stmt = (
+            select(models.Classroom)
+            .outerjoin(models.Deck, models.Deck.id == models.Classroom.ordering_id)
+            .where(
+                models.Classroom.public,
+                ~models.Classroom.archived,
+                (models.Deck.id.is_(None)) | (models.Deck.archived_at.is_not(None)),
+            )
+        )
+        closed = list(await self._session.scalars(stmt))
+        for room in closed:
+            room.archived = True
+        await self._session.flush()
+        return [room.name for room in closed]
+
+    async def starts(
+        self, classroom_ids: list[uuid.UUID], learners: list[uuid.UUID]
+    ) -> dict[tuple[uuid.UUID, uuid.UUID], uuid.UUID]:
+        """The unit each learner starts at, by (class, learner), where they said one."""
+        members = models.ClassroomMember
+        rows = await self._session.execute(
+            select(members.classroom_id, members.student_id, members.start_unit_id).where(
+                members.classroom_id.in_(classroom_ids),
+                members.student_id.in_(learners),
+                members.start_unit_id.is_not(None),
+            )
+        )
+        return {(classroom_id, learner): start for classroom_id, learner, start in rows}
+
+    async def set_start(self, classroom_id: uuid.UUID, student_id: uuid.UUID, unit_id: uuid.UUID | None) -> bool:
+        """False when they are not in the class."""
+        members = models.ClassroomMember
+        member = await self._session.get(members, (classroom_id, student_id))
+        if member is None:
+            return False
+        member.start_unit_id = unit_id
+        await self._session.flush()
+        return True
+
     async def member_classroom_ids(self, student_id: uuid.UUID) -> list[uuid.UUID]:
         stmt = select(models.ClassroomMember.classroom_id).where(
             models.ClassroomMember.student_id == student_id
@@ -106,6 +163,7 @@ class ClassroomRepository:
         ordering_id: uuid.UUID | None = None,
         first_character: str | None = None,
         last_character: str | None = None,
+        public: bool = False,
     ) -> models.Classroom:
         # Codes are short, so a collision is unlikely but not impossible.
         for _ in range(10):
@@ -123,6 +181,7 @@ class ClassroomRepository:
             ordering_id=ordering_id,
             first_character=first_character,
             last_character=last_character,
+            public=public,
             join_code=code,
             members=[],
         )
@@ -296,15 +355,19 @@ class ClassroomRepository:
         *,
         include_code: bool,
         access: Opened | None = None,
+        viewer: uuid.UUID | None = None,
     ) -> list[Classroom]:
         """``access``: the units and steps open to the student it is for;
-        without it, a teacher's view, by the dates alone."""
+        without it, a teacher's view, by the dates alone. ``viewer``: who that
+        student is, for where they start in a public class."""
         ids = [classroom.id for classroom in classrooms]
         counts = await self.counts(ids)
         units = await self.units(ids)
         now = datetime.now(timezone.utc)
         shared = await self.shared_deck_ids(ids)
-        orderings = await self._orderings(classrooms)
+        orderings = await self.orderings(classrooms)
+        public = [classroom.id for classroom in classrooms if classroom.public]
+        starts = await self.starts(public, [viewer]) if viewer and public else {}
         return [
             Classroom(
                 id=str(classroom.id),
@@ -312,8 +375,9 @@ class ClassroomRepository:
                 description=classroom.description,
                 teacher_id=str(classroom.teacher_id),
                 teacher_name=classroom.teacher.display_name if classroom.teacher else "",
-                # The join code is a secret: anybody holding it can enrol.
-                join_code=classroom.join_code if include_code else None,
+                # The join code is a secret: anybody holding it can enrol. A
+                # public class needs none.
+                join_code=classroom.join_code if include_code and not classroom.public else None,
                 archived=classroom.archived,
                 meaning_language=classroom.meaning_language,
                 ordering=orderings.get(classroom.ordering_id),
@@ -321,14 +385,18 @@ class ClassroomRepository:
                 last_character=classroom.last_character,
                 member_count=counts[classroom.id][0],
                 assignment_count=counts[classroom.id][1],
-                **_progress(units[classroom.id], now, access or opened(units[classroom.id], now)),
+                **_progress(
+                    units[classroom.id], now, access or opened(units[classroom.id], now), furthest=classroom.public
+                ),
                 deck_ids=shared[classroom.id],
+                public=classroom.public,
+                start_unit_id=str(start) if (start := starts.get((classroom.id, viewer))) else None,
                 created_at=classroom.created_at,
             )
             for classroom in classrooms
         ]
 
-    async def _orderings(self, classrooms: list[models.Classroom]) -> dict[uuid.UUID, Ordering]:
+    async def orderings(self, classrooms: list[models.Classroom]) -> dict[uuid.UUID, Ordering]:
         ids = {classroom.ordering_id for classroom in classrooms} - {None}
         decks = await self._session.scalars(select(models.Deck).where(models.Deck.id.in_(ids))) if ids else []
         return {
@@ -342,8 +410,10 @@ class ClassroomRepository:
         *,
         for_teacher: bool,
         access: Opened | None = None,
+        viewer: uuid.UUID | None = None,
     ) -> ClassroomDetail:
-        """The join code and who is in the class are for its teacher alone."""
+        """The join code and who is in the class are for its teacher alone, and
+        who is in a public class is told to nobody."""
         members = [
             ClassroomMember(
                 student_id=str(member.student_id),
@@ -352,19 +422,26 @@ class ClassroomRepository:
                 joined_at=member.joined_at,
             )
             for member in sorted(classroom.members, key=lambda m: m.joined_at)
-            if for_teacher
+            if for_teacher and not classroom.public
         ]
-        [base] = await self.to_domain([classroom], include_code=for_teacher, access=access)
+        [base] = await self.to_domain([classroom], include_code=for_teacher, access=access, viewer=viewer)
         return ClassroomDetail(**base.model_dump(), members=members)
 
 
-def _progress(units: list[models.ClassUnit], now: datetime, access: Opened) -> dict:
-    """How far a class is into its curriculum."""
+def _progress(units: list[models.ClassUnit], now: datetime, access: Opened, *, furthest: bool = False) -> dict:
+    """How far a class is into its curriculum. ``furthest``: a learner is at
+    the last unit open to them, as in a class without dates whose units open
+    one after another; otherwise where the dates say."""
     reached = [unit for unit in units if unit.id in access.units]
-    teaching = [unit for unit in reached if _taught(unit, access)]
-    at, taught = current_unit(reached, now), current_unit(teaching, now)
+    ahead = [unit for unit in reached if unit.id not in access.skipped]
+    teaching = [unit for unit in ahead if _taught(unit, access)]
+    if furthest:
+        at, taught = (ahead or [None])[-1], (teaching or [None])[-1]
+    else:
+        at, taught = current_unit(reached, now), current_unit(teaching, now)
+    known = [unit for unit in reached if unit.id in access.skipped]
     return {
-        "studies": _studies(reached, access),
+        "studies": [*_studies(ahead, access), *_studies(known, access, before_start=True)],
         "current": _studies([taught] if taught else [], access),
         "unit_count": len(units),
         "unit_title": at.title if at else None,
@@ -378,7 +455,7 @@ def _taught(unit: models.ClassUnit, access: Opened) -> list[models.Step]:
     return [step for step in unit.steps if step.deck and step.id in access.steps]
 
 
-def _studies(units: list[models.ClassUnit], access: Opened) -> list[ClassStudy]:
+def _studies(units: list[models.ClassUnit], access: Opened, *, before_start: bool = False) -> list[ClassStudy]:
     """The decks these units teach, each once with all their parts of it."""
     parts: dict[uuid.UUID, list[models.Step]] = {}
     for unit in units:
@@ -396,6 +473,7 @@ def _studies(units: list[models.ClassUnit], access: Opened) -> list[ClassStudy]:
                 lesson_keys=lessons,
                 characters=characters,
                 available=deck.archived_at is None,
+                before_start=before_start,
             )
         )
     return studies

@@ -18,6 +18,8 @@ from app.schemas.classroom import (
     ClassroomListResponse,
     CreateClassroomRequest,
     JoinClassroomRequest,
+    PublicClassListResponse,
+    StartRequest,
     UpdateClassroomRequest,
 )
 from app.schemas.copy_class import CopyClassRequest, CopyPlan, CopyPreviewRequest
@@ -84,6 +86,41 @@ async def join_classroom(
 ) -> Classroom:
     try:
         classroom = await classrooms.join(user, payload.join_code)
+    except ClassroomError as exc:
+        raise _failed(exc) from exc
+    await session.commit()
+    return classroom
+
+
+@router.get("/public", response_model=PublicClassListResponse)
+async def list_public_classes(classrooms: ClassroomServiceDep, user: CurrentUserDep) -> PublicClassListResponse:
+    """The class of each course, for anyone to join without a code."""
+    return PublicClassListResponse(classrooms=await classrooms.public(user))
+
+
+@router.post("/{classroom_id}/enrol", response_model=Classroom)
+async def enrol_in_public_class(
+    classroom_id: str, classrooms: ClassroomServiceDep, session: SessionDep, user: CurrentUserDep
+) -> Classroom:
+    try:
+        classroom = await classrooms.enrol(user, classroom_id)
+    except ClassroomError as exc:
+        raise _failed(exc) from exc
+    await session.commit()
+    return classroom
+
+
+@router.put("/{classroom_id}/start", response_model=Classroom)
+async def set_start(
+    classroom_id: str,
+    payload: StartRequest,
+    classrooms: ClassroomServiceDep,
+    session: SessionDep,
+    user: CurrentUserDep,
+) -> Classroom:
+    """Where you start in a public class; the units before count as done."""
+    try:
+        classroom = await classrooms.set_start(classroom_id, user, payload.unit_id, character=payload.character)
     except ClassroomError as exc:
         raise _failed(exc) from exc
     await session.commit()

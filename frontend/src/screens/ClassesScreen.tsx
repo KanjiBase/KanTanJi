@@ -6,11 +6,13 @@ import * as teaching from '../api/teaching';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import ClassDashboard from '../components/classes/ClassDashboard';
+import ClassStart from '../components/classes/ClassStart';
 import CreateClass from '../components/classes/CreateClass';
 import CopyClassDialog from '../components/classes/CopyClassDialog';
 import ClassSettings from '../components/classes/ClassSettings';
 import CurriculumTab from '../components/classes/CurriculumTab';
 import FilesTab from '../components/classes/FilesTab';
+import PublicClasses from '../components/classes/PublicClasses';
 import StudentsTab from '../components/classes/StudentsTab';
 import WorkTab from '../components/classes/WorkTab';
 import Dialog from '../components/Dialog';
@@ -23,7 +25,9 @@ import TextField from '../components/TextField';
 import { useAuth } from '../context/AuthContext';
 import { useFocus } from '../context/FocusContext';
 import { useNetwork } from '../context/NetworkContext';
+import { useLearning } from '../hooks/useLearning';
 import { useI18n, type TranslationKey } from '../i18n';
+import { titleOf } from '../lib/languages';
 import { DEFAULT_FILTER } from '../lib/statsFilter';
 import { useNavigation } from '../navigation/NavigationContext';
 import type { ClassTab } from '../navigation/routes';
@@ -53,8 +57,9 @@ type Props = { tab?: ClassTab; all?: boolean };
  */
 export default function ClassesScreen({ tab, all = false }: Props) {
   const { palette } = useTheme();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { navigate, replace, confirmLeave } = useNavigation();
+  const { learning } = useLearning();
   const { user } = useAuth();
   const { isOnline } = useNetwork();
   const { classrooms, focused: entered, setFocus, refresh } = useFocus();
@@ -92,6 +97,14 @@ export default function ClassesScreen({ tab, all = false }: Props) {
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [copying, setCopying] = useState<Classroom | null>(null);
+  //-- Just joined a public class: where to start is asked first.
+  const [askStart, setAskStart] = useState(false);
+  //-- A class that follows another order than the learner's own supplies the new kanji while it is entered.
+  const ownOrder = learning?.order?.deck_id ?? null;
+  const otherOrder =
+    focused && !ownsClass && focused.ordering && ownOrder && focused.ordering.deck_id !== ownOrder
+      ? titleOf(focused.ordering, language)
+      : null;
 
   /** Turn to a class just made or joined. */
   const turnTo = async (room: Classroom, message: string) => {
@@ -139,9 +152,11 @@ export default function ClassesScreen({ tab, all = false }: Props) {
           </Text>
           {focused.archived ? <Badge tone="warning" label={t('classes.archived')} /> : null}
           <Text style={[styles.meta, { color: palette.textMuted }]}>
-            {ownsClass
-              ? t('classes.members', { count: focused.member_count })
-              : t('classes.taughtBy', { name: focused.teacher_name })}
+            {focused.public
+              ? t('public.guided')
+              : ownsClass
+                ? t('classes.members', { count: focused.member_count })
+                : t('classes.taughtBy', { name: focused.teacher_name })}
           </Text>
         </View>
       ) : (
@@ -181,6 +196,10 @@ export default function ClassesScreen({ tab, all = false }: Props) {
       )}
 
       {notice ? <Banner tone="success">{notice}</Banner> : null}
+      {otherOrder ? <Banner>{t('public.classOrderBanner', { course: otherOrder })}</Banner> : null}
+      {focused?.public && !ownsClass ? (
+        <ClassStart room={focused} asking={askStart} onChanged={refresh} onClosed={() => setAskStart(false)} />
+      ) : null}
       {creating && !focused ? (
         <CreateClass
           own={(classrooms ?? []).filter((room) => teachesClass(user, room))}
@@ -200,6 +219,20 @@ export default function ClassesScreen({ tab, all = false }: Props) {
           ) : null}
           {focused === null && classrooms?.length ? (
             <ClassDashboard classrooms={classrooms} onCopy={setCopying} />
+          ) : null}
+          {focused === null ? (
+            <PublicClasses
+              onEnrolled={(room) => {
+                setAskStart(true);
+                void turnTo(room, t('classes.joined', { name: room.name }));
+              }}
+              onEnter={(id) =>
+                confirmLeave(() => {
+                  setFocus(id);
+                  replace('classes');
+                })
+              }
+            />
           ) : null}
           {focused ? (
             <>

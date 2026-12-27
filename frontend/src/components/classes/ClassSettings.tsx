@@ -160,7 +160,9 @@ export default function ClassSettings({ room, teacher, onChanged, onCopy }: Prop
       ) : (
         <>
           {room.description ? <Text style={[styles.text, { color: palette.text }]}>{room.description}</Text> : null}
-          <Text style={[styles.text, { color: palette.textMuted }]}>{t('stats.studentNotice')}</Text>
+          <Text style={[styles.text, { color: palette.textMuted }]}>
+            {room.public ? t('public.privacyNotice') : t('stats.studentNotice')}
+          </Text>
         </>
       )}
 

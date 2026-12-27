@@ -67,3 +67,20 @@ class UserRepository:
         self._session.add(record)
         await self._session.flush()
         return record
+
+    async def ensure_system_user(self, user_id: uuid.UUID, username: str, display_name: str, password_hash: str) -> None:
+        """Make a system account unless it exists. A learner may have taken its
+        username first; it then takes one with its id in it."""
+        if await self._session.get(models.User, user_id) is not None:
+            return
+        taken = await self.get_by_username(username) is not None
+        self._session.add(
+            models.User(
+                id=user_id,
+                username=f"{username[:23]} {user_id.hex[:8]}" if taken else username,
+                display_name=display_name,
+                password_hash=password_hash,
+                role=models.UserRole.teacher,
+            )
+        )
+        await self._session.flush()

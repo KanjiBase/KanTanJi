@@ -77,6 +77,8 @@ class Step(BaseModel):
     total: int | None = None
     #: For a student, of an exercise: the words still to get right.
     left: list[str] | None = None
+    #: A later unit waits for it: done, it opens the next part of the plan.
+    checkpoint: bool = False
 
 
 class ClassUnit(BaseModel):
@@ -90,6 +92,8 @@ class ClassUnit(BaseModel):
     held_count: int | None = None
     #: The unit the class is at (``current_unit``).
     is_current: bool = False
+    #: For a student: before the unit they start at, so known without doing it.
+    before_start: bool = False
     #: For a teacher: how many students have done all of it. None until it
     #: opens, and when nothing in it can be done.
     finished_count: int | None = None
@@ -133,6 +137,8 @@ class Opened:
 
     units: set[uuid.UUID] = field(default_factory=set)
     steps: set[uuid.UUID] = field(default_factory=set)
+    #: Of those units, the ones before where they start: done, without doing them.
+    skipped: set[uuid.UUID] = field(default_factory=set)
 
 
 def opened(units: Iterable[Any], moment: datetime, met: Callable[[Any], bool] = lambda condition: True) -> Opened:

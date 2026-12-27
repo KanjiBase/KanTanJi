@@ -21,8 +21,10 @@ What it proves, in order:
   course built from KanjiBase's latest data equals the ``app.json`` KanjiBase
   serves; a merge reaches the app without a release, in place; and a sync with
   nothing new merged downloads nothing big;
+* every course gets a public class, one unit to each lesson, owned by the
+  curator; an unchanged release keeps it as it is;
 * a course taken off the catalogue is archived: gone from the list, still
-  resolvable for the custom decks built from it;
+  resolvable for the custom decks built from it; its public class closes;
 * the old way into the library, an admin JSON import, is refused.
 """
 
@@ -57,6 +59,7 @@ from app.db import models  # noqa: E402
 from app.db.session import dispose_engine, session_scope  # noqa: E402
 from app.main import create_app as create_mobile_app  # noqa: E402
 from app.repositories.library_repository import word_row_id  # noqa: E402
+from app.services.curator import CURATOR_ID  # noqa: E402
 from app.services.kanjibase_latest import LatestKanjiBaseClient  # noqa: E402
 from app.services.library_sync import KanjiBaseClient, LibrarySync  # noqa: E402
 from common import db as common_db  # noqa: E402
@@ -210,6 +213,24 @@ async def main() -> None:
         again = await sync()
         assert again.courses == [] and again.unchanged, again
         ok("an unchanged release does nothing")
+
+        async def public_class() -> tuple[models.Classroom, list[models.ClassUnit]]:
+            async with session_scope() as session:
+                room = await session.scalar(
+                    select(models.Classroom)
+                    .join(models.Deck, models.Deck.id == models.Classroom.ordering_id)
+                    .where(models.Classroom.public, models.Deck.slug == slug)
+                )
+                units = list(await session.scalars(
+                    select(models.ClassUnit).where(models.ClassUnit.classroom_id == room.id).order_by(models.ClassUnit.position)
+                )) if room else []
+                return room, units
+
+        room, units = await public_class()
+        assert room is not None and room.teacher_id == CURATOR_ID and not room.archived, room
+        assert [unit.lesson_key for unit in units] == ["1", "2"], units
+        assert not again.public_classes_failed, again
+        ok("the course has a public class: a unit to each lesson, owned by the curator")
 
         # ------------------------------- lessons and languages in practice --
         print("\n--- practising lessons, in either language ---")
@@ -547,6 +568,9 @@ async def main() -> None:
         assert (await api.get(f"/decks/{slug}")).status_code == 200, "but it still resolves"
         assert (await api.get(f"/decks/{custom_id}", headers=auth)).status_code == 200
         ok("archived: off the list, still resolvable, custom deck intact")
+        room, _ = await public_class()
+        assert room.archived, "nobody new joins the class of a course that is gone"
+        ok("its public class is closed to newcomers")
 
         # ----------------------------------------- the old way is closed --
         refused = await api.post(
@@ -562,6 +586,10 @@ async def main() -> None:
         # Library decks are visible to everyone — never leave one behind.
         if course_id is not None:
             async with session_scope() as session:
+                decks = select(models.Deck.id).where(models.Deck.kb_collection_id == course_id)
+                await session.execute(
+                    delete(models.Classroom).where(models.Classroom.public, models.Classroom.ordering_id.in_(decks))
+                )
                 await session.execute(delete(models.Deck).where(models.Deck.kb_collection_id == course_id))
         await kb.aclose()
         await latest_kb.aclose()
