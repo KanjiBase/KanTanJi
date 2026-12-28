@@ -175,3 +175,13 @@ async def test_a_game_dated_in_the_past_counts_on_the_day_it_arrives(api, regist
     shifted = game(deck, [right(deck, "花"), right(deck, "水")], completed_at=east)
     paid = [(await sync(api, auth, operation))["bamboo_awarded"] for operation in (old, shifted)]
     assert paid == [35, 5]
+
+
+async def test_a_game_may_ask_a_missed_word_again(api, register, course):
+    auth, deck = await register("student"), await course(LESSONS)
+    missed = {"vocab_id": deck["words"]["山"], "chosen_meaning": "voda", "options": 4}
+    result = await sync(api, auth, game(deck, [missed, right(deck, "山")]))
+    assert result["status"] == "applied", result
+    practice = game(deck, [missed, right(deck, "山")])
+    del practice["game"]
+    assert (await sync(api, auth, practice))["status"] == "rejected"

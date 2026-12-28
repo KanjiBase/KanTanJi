@@ -381,7 +381,10 @@ class SyncService:
             scope = scopes[deck_id, mode]
             item = _asked(answer, exercise, scope)
             # Once per exercise: by its row, and whatever the deck by its item.
-            if (mode, item.id) in rows or items.setdefault((mode, ref_of(item)), deck_id) != deck_id:
+            # Not in a game, where a missed word comes back on purpose; what a
+            # game pays is bounded by the day's game bamboo instead.
+            repeated = (mode, item.id) in rows or items.setdefault((mode, ref_of(item)), deck_id) != deck_id
+            if repeated and not op.game:
                 raise Rejected("This practice asked the same word twice, so it was not counted.")
             rows.add((mode, item.id))
             graded.append(
