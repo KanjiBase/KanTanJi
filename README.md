@@ -956,6 +956,29 @@ Tests from before this keep showing answers straight away if they have no deadli
 on closing if they have one. A refused save is shown at the top of the editor and again next to
 the Save button.
 
+### Games
+
+Games talk to KanTanJi only through the **game API** (`docs/ext-api.md`), so a game written for it
+runs inside the app or outside it (Unity, a web page, a script) without changes on the server.
+
+- **Inside the app** a game plays on the device (`frontend/src/games/api/local.ts`): offline, with
+  no token, from the decks the device holds. A finished session goes into the outbox as a
+  `practice.finished` with `game`, and the server grades it again.
+- **Outside the app** a game calls `/api/ext/v1` with a **personal token** (Settings → *Apps and
+  tokens*, made with your password, shown once, revocable; changing the password revokes them all).
+  A token opens that API only, never `/api/v1`.
+- **The game decides nothing that counts.** It asks for a question about an item in a skill and a
+  form; the question is made by the exercise that asks that, the key stays with the server (or the
+  device's engine), and an answer counts for what its form proves (`app/exercises/evidence.py`,
+  `data/evidence-fixtures.json`): a choice of four or more fully, of three half, of two only in the
+  statistics, paid flat. A session names its items only, never their words.
+- **Pay:** as practice (combo and mistakes), up to `KANTANJI_GAME_BAMBOO_PER_DAY` for all games
+  together per UTC day; past it, playing still teaches. Game answers are recorded with
+  `source = "game"` and move the schedule; My progress shows them apart from accuracy.
+- **Tower defence** (More → *Tower defence*, `src/games/tower/`, Skia and Reanimated): words walk a
+  path; the archer brings one down for its reading, the mage for its meaning; a miss comes back in
+  the next wave. In a browser Skia loads CanvasKit (about 8 MB) when the game first opens.
+
 ### The garden
 
 Every point pays **10 bamboo** (so a half point pays 5). Spend it in the shop on plants, water,
@@ -1648,6 +1671,12 @@ All endpoints live under `/api/v1`. Authentication is `Authorization: Bearer <JW
 | GET | `/stats/tests/{id}` | teacher | A test of yours, question by question, with the common wrong answers |
 | GET | `/admin/library` | admin | What the library follows, and the KanjiBase revision each library deck was synced from |
 | POST | `/admin/library/sync?force=` | admin | Sync the library from KanjiBase now, instead of waiting for the next poll |
+| GET | `/tokens` | ✔ | Your personal tokens for outside apps (never their keys) |
+| POST | `/tokens` | ✔ | Make one (`{name, app, scopes, days, password}`); the key is in this reply only |
+| DELETE | `/tokens/{id}` | ✔ | Revoke one |
+
+Games and outside apps have their own API under `/api/ext/v1`, opened by a personal token or the
+app's sign-in, with CORS open to any page and a rate limit per token: see `docs/ext-api.md`.
 
 The answer key never ships with a question: choice questions hide which option is right, and reading
 questions send neither the reading nor the furigana. Both are revealed only in the response to an
@@ -1763,6 +1792,9 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
 | `KANTANJI_MISS_PENALTY_MAX` | `15` | The most one wrong answer costs; equal to the penalty makes it flat |
 | `KANTANJI_CARD_BAMBOO` | `5` | Bamboo for one flash card, whatever the rating |
 | `KANTANJI_CARDS_PAID_PER_DAY` | `20` | Flash cards of a day that are paid |
+| `KANTANJI_GAME_BAMBOO_PER_DAY` | `150` | Bamboo all games together may pay in a UTC day |
+| `KANTANJI_GAME_SESSION_MINUTES` | `120` | How long a game session on the external API lasts |
+| `KANTANJI_EXT_REQUESTS_PER_MINUTE` | `240` | External API requests per token (or account) a minute, counted in process |
 | `KANTANJI_GARDEN_MAX_ITEMS` | `120` | Items one garden scene may hold (there is no grid) |
 | `KANTANJI_GARDEN_IDLE_HOURS` | `48` | Hours without a finished practice before the garden starts to suffer |
 | `KANTANJI_GARDEN_RECOVERY_SESSIONS` | `3` | Finished practices that bring a neglected garden back |
@@ -1990,7 +2022,7 @@ python -m pytest
 ```
 
 ```bash
-# The device side. check:grading, check:exercises, check:garden, check:garden-images, check:builder, check:tags, check:selection, check:focus, check:words, check:decks, check:plan, check:rows, check:payout, check:schedule, check:strokes, check:layout and check:errors need nothing; the rest need the stack up.
+# The device side. check:grading, check:exercises, check:garden, check:garden-images, check:builder, check:tags, check:selection, check:focus, check:words, check:decks, check:plan, check:rows, check:payout, check:evidence, check:queue, check:game-api, check:tower, check:schedule, check:strokes, check:layout and check:errors need nothing; the rest need the stack up.
 cd frontend
 npm run check:offline      # all below but check:pwa
 npm run check:grading      # TS grading, and meanings per language, vs the shared fixtures
@@ -2008,7 +2040,11 @@ npm run check:plan         # custom practice: which decks, exercises and how man
 npm run check:rows         # a deck's words and kanji as rows: sorting, finding, changing many at once
 npm run check:words        # a selected text on its way into a deck: its words, furigana, KanjiBase match, the decks offered
 npm run check:focus        # the class studied for, its decks, lessons and kanji, editing its plan, keeping and handing in choices, syncs taking turns
-npm run check:payout       # the combo and the penalties vs data/practice-payout-fixtures.json
+npm run check:payout       # the combo and the penalties vs data/practice-payout-fixtures.json, and what a game pays
+npm run check:evidence     # what an answer counts for by the form of its question, vs data/evidence-fixtures.json
+npm run check:queue        # which items a game session is dealt, vs data/queue-fixtures.json
+npm run check:game-api     # the game API on the device: what a game sees, grading, what is handed in
+npm run check:tower        # tower defence's rules: waves, lives, missed words coming back
 npm run check:schedule     # FSRS vs data/schedule-fixtures.json, and which cards a set is made of
 npm run check:strokes      # which drawn lines are taken for a stroke, vs data/stroke-fixtures.json
 npm run check:layout       # room for the phone's bars and keyboard, and wrapping, in the phone's layout engine

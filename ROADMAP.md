@@ -29,7 +29,7 @@ Each item is one line:
   - Still to do: placement test (adaptive probes per checkpoint, answers kept out of the schedule), admin editing in the app, Playwright flow.
 - [x] **Phone feedback (Dec 2026)** — card layout and furigana, tap-to-reveal, Anki fields as notes, word editing, writing practice, practice page and builder, offline noise, auto furigana, karuta and chests `effort:L` `area:frontend,backend` `status:review`
   - Still to do: check on the phone in EN/CS, light/dark; tap-to-reveal in quizzes and the Reader; a "furigana guessed" filter on the deck page; rename the course "Pořadí: Japonský Školní Systém" in KanjiBase (the app already labels it as an order).
-- [ ] **Card game limits by server time** — karuta's paid rounds and the wanted card count days by the offset each request sends; key them to a stored offset or a rolling window. Bamboo changes should be one atomic update `effort:M` `area:backend` `status:idea`
+- [ ] **Card game limits by server time** — karuta's paid rounds and the wanted card count days by the offset each request sends; key them to a stored offset or a rolling window (games already count by the UTC day they arrive). Bamboo changes are serialised by the garden lock since 2026-12-28 `effort:M` `area:backend` `status:idea`
 
 ## P2 — Next (medium importance)
 
@@ -43,13 +43,18 @@ Each item is one line:
 ## P3 — Later (nice to have)
 
 - [ ] **MCP** — MCP server over app data (kanji, vocabulary, progress) for AI assistants `effort:M` `area:backend` `status:idea`
-- [ ] **New game** — another game mode for practice `effort:L` `area:frontend` `status:idea`
+- [ ] **RPG game** — the second game of the games plan, on the game API `effort:L` `area:frontend` `status:idea`
 
 ## Someday / Maybe
 
 <!-- Park unclear ideas here. -->
 
+- [ ] **WaniKani-compatible API trial (plan H)** — a read-only subset over our data for one client (Tsurukame) to see if it is worth it; the external API's tokens and item references leave room for it `effort:M` `area:backend` `status:idea`
+
 ## In progress
+
+- [x] **New game** — tower defence on the game API (`/api/ext/v1` with personal tokens, or on the device offline), the evidence rule, the game deal and payout (2026-12-28) `effort:L` `area:frontend,backend` `status:wip`
+  - Still to do: perf gate on an older Android phone (30 enemies at ≥30 fps), EN/CS light/dark pass, the shield break weakening enemies of the same kanji, flash-card ratings as a game form.
 
 - [ ] **Bot protection** — rate limiting, captcha / honeypot on sign-up and forms `effort:M` `area:backend` `status:planned`
 - [ ] **Multilanguage support** — ensure app supports more languages and has a way of synchronizing; the app now syncs and uses every KanjiBase language, suggesting translations from the app is left `effort:M` `area:backend,frontend` `status:wip`
