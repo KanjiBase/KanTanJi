@@ -11,6 +11,7 @@ import AddWordScreen from '../screens/AddWordScreen';
 import AnkiImportScreen from '../screens/AnkiImportScreen';
 import CardCollectionScreen from '../screens/CardCollectionScreen';
 import KarutaScreen from '../screens/KarutaScreen';
+import TowerScreen from '../screens/TowerScreen';
 import ClassesScreen from '../screens/ClassesScreen';
 import DeckBuilderScreen from '../screens/DeckBuilderScreen';
 import DeckEditorScreen from '../screens/DeckEditorScreen';
@@ -91,6 +92,8 @@ export type RouteParamList = {
   cards: undefined;
   /** Karuta with your own cards. */
   karuta: undefined;
+  /** Tower defence, played on the game API. */
+  tower: undefined;
   /**
    * Your classes: the plan, homework and tests, settings and, for the teacher,
    * the students and their progress. It opens on the class that was entered (`FocusContext`);
@@ -165,6 +168,8 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
   cards: { component: CardCollectionScreen, requiresAuth: true },
   // A round is paid by the server when it ends.
   karuta: { component: KarutaScreen, requiresAuth: true, requiresOnline: true },
+  // On the device: offline, and a guest may play (and learns, unpaid).
+  tower: { component: TowerScreen },
   // Worked out on the server from every graded answer. Your own (no params)
   // opens offline on the copy the last sync saved; a student's and a test's
   // need the server.
@@ -246,6 +251,7 @@ const MENU_GROUPS: MenuGroup[] = [
     items: [
       { route: 'garden', labelKey: 'nav.garden' },
       { route: 'cards', labelKey: 'nav.cards' },
+      { route: 'tower', labelKey: 'nav.tower' },
       { route: 'settings', labelKey: 'nav.settings' },
     ],
   },
