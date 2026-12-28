@@ -159,3 +159,22 @@ export function sessionPayout(credits: number[], rules: PayoutRules): SessionPay
   }
   return { perAnswer, bestCombo, ...settle(perAnswer) };
 }
+
+/**
+ * What a game session pays, and whether the day's limit cut it. `answers` are
+ * `[counts, flat]` in the order given (`exercises/shared/evidence.ts`): flat
+ * ones pay `flat` each and stay out of the combo, the rest pay as practice
+ * does, all within `perDay` after `before` paid by games earlier that day.
+ * The server's `game_payout`; both are held to the same fixtures.
+ */
+export function gamePayout(
+  answers: readonly (readonly [number, boolean])[],
+  rules: PayoutRules,
+  { flat, before, perDay }: { flat: number; before: number; perDay: number },
+): { paid: number; capped: boolean } {
+  const earned =
+    sessionPayout(answers.filter(([, isFlat]) => !isFlat).map(([counts]) => counts), rules).net +
+    flat * answers.filter(([, isFlat]) => isFlat).length;
+  const paid = Math.min(earned, Math.max(0, perDay - before));
+  return { paid, capped: paid < earned };
+}

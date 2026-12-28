@@ -51,6 +51,18 @@ class _Known:
     standing: Standing
 
 
+def _recall(state: ItemState, now: datetime) -> float:
+    days = max(0.0, (now - state.last_reviewed_at).total_seconds()) / 86400
+    return retrievability(Memory(state.stability, state.difficulty), days)
+
+
+def standing_of(states: Sequence[ItemState], now: datetime) -> Standing:
+    """How an item stands, from its states in the skills that matter; none: new."""
+    if not states:
+        return "new"
+    return _standing(states, min(_recall(state, now) for state in states))
+
+
 def _local_day(at: datetime, offset_minutes: int) -> str:
     return (at + timedelta(minutes=offset_minutes)).date().isoformat()
 
@@ -111,13 +123,7 @@ def deal(
                 fresh.append((candidate.new_order, place, candidate.item))
             continue
         relevant = [state for state in own if state.skill in skills] or own
-        recall = min(
-            retrievability(
-                Memory(state.stability, state.difficulty),
-                max(0.0, (now - state.last_reviewed_at).total_seconds()) / 86400,
-            )
-            for state in relevant
-        )
+        recall = min(_recall(state, now) for state in relevant)
         entry = _Known(candidate.item, recall, _standing(relevant, recall))
         if any(_local_day(state.last_reviewed_at, offset_minutes) == today for state in own):
             answered_today.append(entry)

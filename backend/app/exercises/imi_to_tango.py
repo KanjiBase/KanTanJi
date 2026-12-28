@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar
 
 from app.exercises.base import (
+    pick_prompts,
     FULL_CREDIT,
     AnswerType,
     Exercise,
@@ -31,6 +32,7 @@ class ImiToTango(Exercise):
     label: ClassVar[str] = "Meaning → word"
     description: ClassVar[str] = "Read the meaning and choose the word that says it."
     answer_type: ClassVar[AnswerType] = "choice"
+    choice_field = "chosen_word"
     skill = "recall"
     expected_field = "word"
 
@@ -51,7 +53,7 @@ class ImiToTango(Exercise):
             return item.meaning_in(language)
 
         lesson_of = lesson_lookup(deck)
-        prompts = rng.sample(pool, k=min(context.question_count, len(pool)))
+        prompts = pick_prompts(pool, context)
 
         questions: list[GeneratedQuestion] = []
         for prompt in prompts:

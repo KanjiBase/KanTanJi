@@ -148,3 +148,18 @@ def session_payout(credits: Sequence[float], rules: PayoutRules) -> SessionPayou
         payout.best_combo = max(payout.best_combo, paid.combo)
     payout.net, payout.lost_to_mistakes = settle(payout.per_answer)
     return payout
+
+
+def game_payout(
+    answers: Sequence[tuple[float, bool]], rules: PayoutRules, *, flat: int, before: int, per_day: int
+) -> tuple[int, bool]:
+    """What a game session pays, and whether the day's limit cut it.
+
+    ``answers`` are ``(counts, flat)`` in the order given (``app.exercises.evidence``):
+    flat ones (a pick between two) pay ``flat`` each and stay out of the combo,
+    the rest pay as practice does. All games together pay at most ``per_day``
+    a day; ``before`` is what they paid earlier that day."""
+    earned = session_payout([counts for counts, is_flat in answers if not is_flat], rules).net
+    earned += flat * sum(1 for _, is_flat in answers if is_flat)
+    paid = min(earned, max(0, per_day - before))
+    return paid, paid < earned

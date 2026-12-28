@@ -13,7 +13,7 @@
 import { readFileSync } from 'node:fs';
 
 import { cardsCompleteDay, DEFAULT_RULES } from '../src/offline/garden.ts';
-import { cardsPayout, payoutRules, sessionPayout, step, type PayoutRules } from '../src/offline/payout.ts';
+import { cardsPayout, gamePayout, payoutRules, sessionPayout, step, type PayoutRules } from '../src/offline/payout.ts';
 
 let failures = 0;
 function check(ok: boolean, label: string): void {
@@ -46,6 +46,8 @@ const fixtures = JSON.parse(
   cases: Case[];
   card_rules: { card_bamboo: number; cards_paid_per_day: number; enough_for_the_day: number };
   cards: { name: string; before: number; count: number; pays: number; completes_day: boolean }[];
+  game_rules: { flat: number; per_day: number };
+  games: { name: string; answers: [number, boolean][]; before: number; pays: number; capped: boolean }[];
 };
 
 const toRules = (raw: RawRules): PayoutRules => ({
@@ -88,6 +90,16 @@ check(
     DEFAULT_RULES.cards_paid_per_day === fixtures.card_rules.cards_paid_per_day,
   'the device pays them like the server',
 );
+
+console.log('games');
+for (const { name, answers, before, pays, capped } of fixtures.games) {
+  const got = gamePayout(answers, toRules(fixtures.rules), {
+    flat: fixtures.game_rules.flat,
+    before,
+    perDay: fixtures.game_rules.per_day,
+  });
+  check(got.paid === pays && got.capped === capped, `${name}: ${got.paid}${got.capped ? ' (capped)' : ''}`);
+}
 
 console.log('the device\'s defaults');
 check(

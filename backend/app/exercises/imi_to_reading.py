@@ -21,6 +21,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Callable, ClassVar
 
 from app.exercises.base import (
+    pick_prompts,
     FULL_CREDIT,
     AnswerType,
     Exercise,
@@ -120,7 +121,7 @@ class ImiToReading(Exercise):
         def meaning(item: VocabItem) -> str:
             return item.meaning_in(language)
 
-        prompts = context.rng.sample(pool, k=min(context.question_count, len(pool)))
+        prompts = pick_prompts(pool, context)
         return [
             GeneratedQuestion(
                 id=new_question_id(),

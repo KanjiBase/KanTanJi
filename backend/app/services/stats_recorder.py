@@ -47,6 +47,8 @@ class GradedAnswer:
     exercise: Exercise
     #: What it was graded against.
     scope: GradeScope
+    #: ``False``: too weak to tell what is known (``app.exercises.evidence``).
+    moves_schedule: bool = True
 
 
 class StatsRecorder:
@@ -63,14 +65,18 @@ class StatsRecorder:
         graded: list[GradedAnswer],
         answered_at: datetime,
         assignment_id: uuid.UUID | None,
+        app: str | None = None,
     ) -> None:
+        """``app``: the game it was played in (``source = "game"``)."""
         for entry in graded:
             item = entry.item
             given, classified = entry.exercise.classify(item, entry.answer, entry.grade, entry.scope)
             self._add(
                 user_id=user_id,
                 answered_at=answered_at,
-                source="homework" if assignment_id else "practice",
+                source="homework" if assignment_id else "game" if app else "practice",
+                app=app,
+                moves_schedule=entry.moves_schedule,
                 attempt_id=attempt_id,
                 deck_id=entry.scope.deck.db_id,
                 assignment_id=assignment_id,
@@ -83,7 +89,8 @@ class StatsRecorder:
             )
         await self._session.flush()
         await self._schedules.answered(
-            user_id, ((str(ref_of(entry.item)), entry.exercise.skill) for entry in graded)
+            user_id,
+            ((str(ref_of(entry.item)), entry.exercise.skill) for entry in graded if entry.moves_schedule),
         )
 
     # -- sessions graded on the server -----------------------------------------
@@ -163,6 +170,8 @@ class StatsRecorder:
         is_test: bool = False,
         answer: str | None = None,
         extra_kanji: str = "",
+        app: str | None = None,
+        moves_schedule: bool = True,
     ) -> None:
         exercise = get_exercise(mode)
         self._session.add(
@@ -170,6 +179,8 @@ class StatsRecorder:
                 user_id=user_id,
                 answered_at=answered_at,
                 source=source,
+                app=app,
+                moves_schedule=moves_schedule,
                 attempt_id=attempt_id,
                 deck_id=deck_id,
                 assignment_id=assignment_id,

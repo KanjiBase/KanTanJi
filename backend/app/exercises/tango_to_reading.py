@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, ClassVar
 
 from app.exercises.base import (
+    pick_prompts,
     AnswerType,
     Exercise,
     GeneratedQuestion,
@@ -49,7 +50,7 @@ class TangoToReading(Exercise):
             return []
 
         language = context.language
-        prompts = context.rng.sample(pool, k=min(context.question_count, len(pool)))
+        prompts = pick_prompts(pool, context)
         questions: list[GeneratedQuestion] = []
         for prompt in prompts:
             # Only the word is shown, so a word written the same as another

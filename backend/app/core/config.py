@@ -128,6 +128,15 @@ class Settings(BaseSettings):
     #: Finished practice sessions needed to bring a neglected garden back.
     garden_recovery_sessions: int = 3
 
+    # --- games (the external API, ``/api/ext``) ------------------------------
+    #: Bamboo all games together may pay a learner in a day; past it, playing
+    #: still teaches but pays nothing.
+    game_bamboo_per_day: int = 150
+    #: How long a game session can be played and finished.
+    game_session_minutes: int = 120
+    #: Requests one token (or signed-in account) may make a minute.
+    ext_requests_per_minute: int = 240
+
     # --- streak chests -----------------------------------------------------
     #: Days of practice in a row that earn a chest (and again every as many).
     streak_days: int = 7

@@ -58,7 +58,7 @@ class ScheduleRepository:
         in the program they came from, in the order they were given."""
         event, review = models.AnswerEvent, models.ImportedReview
         given = select(event.item, event.skill, event.answered_at, event.credit, event.id).where(
-            event.user_id == user_id, event.item.is_not(None), event.skill.is_not(None)
+            event.user_id == user_id, event.item.is_not(None), event.skill.is_not(None), event.moves_schedule
         )
         imported = select(review.item, review.skill, review.reviewed_at, review.credit, review.review_id).where(
             review.user_id == user_id

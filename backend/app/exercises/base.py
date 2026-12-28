@@ -146,6 +146,9 @@ class GeneratorContext:
     language: str | None = None
     #: The exercise's own switches (``Exercise.options``) that are on.
     options: Mapping[str, bool] = field(default_factory=dict)
+    #: Ask about these words (their rows), in this order, rather than a random
+    #: draw: a game asks about the item it needs. Ones not in the pool are skipped.
+    prompts: Sequence[str] | None = None
 
 
 @dataclass(frozen=True)
@@ -204,6 +207,9 @@ class Exercise(ABC):
     offline: ClassVar[bool] = True
     #: Whether a teacher may set it.
     homework: ClassVar[bool] = True
+    #: A choice exercise: the field of ``PracticeAnswer`` the picked option's
+    #: text goes in, as the device sends it.
+    choice_field: ClassVar[Literal["chosen_meaning", "chosen_word", "text"] | None] = None
     #: Whether the learner marks it themselves. Such an answer moves the
     #: schedule and nothing that says how good somebody is: no accuracy, no
     #: collectible card, no step of a class.
@@ -225,6 +231,14 @@ class Exercise(ABC):
         self, item: Item, answer: PracticeAnswer, grade: Grade, scope: GradeScope
     ) -> tuple[str, Classified]:
         """What was given, as text, and what kind of mistake it was."""
+
+
+def pick_prompts(pool: Sequence[VocabItem], context: GeneratorContext) -> list[VocabItem]:
+    """The words to ask about: those named in ``context.prompts``, or a random draw."""
+    if context.prompts is not None:
+        by_id = {item.id: item for item in pool}
+        return [by_id[wanted] for wanted in dict.fromkeys(context.prompts) if wanted in by_id]
+    return context.rng.sample(list(pool), k=min(context.question_count, len(pool)))
 
 
 def same_meaning_key(value: str) -> str:

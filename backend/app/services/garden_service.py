@@ -43,7 +43,7 @@ from app.models.garden import (
 from app.repositories.garden_repository import GardenRepository
 from app.services.chest_catalogue import ChestType, cached_chests, practice_chest
 from app.services.garden_catalogue import cached_drop_rates
-from app.services.practice_payout import PayoutRules, cards_payout
+from app.services.practice_payout import PayoutRules, cards_payout, game_payout
 
 logger = logging.getLogger(__name__)
 
@@ -394,6 +394,23 @@ class GardenService:
             outcome.streak = await self.record_streak(user_id, day=day, score=enough, max_score=enough)
             outcome.chest = await self.award_practice_chest(user_id, score=enough, max_score=enough)
         return outcome
+
+    async def pay_game(self, user_id: str, answers: list[tuple[float, bool]], *, day: date) -> tuple[int, bool]:
+        """Pay a game session on the learner's ``day`` (``game_payout``): what it
+        paid, and whether today's game bamboo cut it."""
+        owner = uuid.UUID(user_id)
+        await self._gardens.lock_owner(owner)
+        record = await self._gardens.practice_day(owner, day)
+        before = record.game_bamboo or 0
+        paid, capped = game_payout(
+            answers, self.payout_rules(), flat=self._settings.card_bamboo, before=before,
+            per_day=self._settings.game_bamboo_per_day,
+        )
+        record.game_bamboo = before + paid
+        await self._gardens.flush()
+        if paid:
+            await self.apply_bamboo(user_id, paid)
+        return paid, capped
 
     # -- the practice chest ------------------------------------------------
     def practice_chest(self) -> ChestType | None:

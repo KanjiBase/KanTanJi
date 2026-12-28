@@ -237,5 +237,10 @@ class GardenRepository:
             stmt = stmt.limit(limit)
         return list(await self._session.scalars(stmt))
 
+    async def lock_owner(self, user_id: uuid.UUID) -> None:
+        """Holds the account's row until the transaction ends: its daily
+        counters are then read and raised by one request at a time."""
+        await self._session.execute(select(models.User.id).where(models.User.id == user_id).with_for_update())
+
     async def flush(self) -> None:
         await self._session.flush()

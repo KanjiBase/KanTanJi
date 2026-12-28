@@ -1084,6 +1084,8 @@ class PracticeDay(Base):
     cards: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     #: Karuta rounds finished, which are paid up to a number a day (``app.services.karuta``).
     karuta: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    #: Bamboo games paid, up to ``game_bamboo_per_day`` (``app.services.game_service``).
+    game_bamboo: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
 
 class ChestDrop(Base):
@@ -1295,6 +1297,29 @@ class FavouriteItem(Base):
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class GameSession(Base):
+    """A game's session on the external API: the items dealt, the questions
+    asked with their answer keys, and the answers. Paid once, when finished."""
+
+    __tablename__ = "game_sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    token_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("personal_tokens.id", ondelete="SET NULL")
+    )
+    app: Mapped[str] = mapped_column(String(32), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: ``app.models.game.GameState``; never sent as it is, it holds the keys.
+    state: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    #: What finishing paid and changed, sent again to a repeated finish.
+    result: Mapped[dict | None] = mapped_column(JSONB)
+
+
 class PersonalToken(Base):
     """A key an outside app (a game, a script) acts for its owner with, on the
     external API only. Only a hash of the key is kept; it is shown once."""
@@ -1344,8 +1369,10 @@ class AnswerEvent(Base):
     #: When it was answered: for synced practice, the device's time clamped the
     #: way the sync clamps it; for a test, when the paper was handed in.
     answered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    #: ``practice``, ``homework`` or ``test``.
+    #: ``practice``, ``homework``, ``test`` or ``game``.
     source: Mapped[str] = mapped_column(String(16), nullable=False)
+    #: Which game, for ``source = "game"``.
+    app: Mapped[str | None] = mapped_column(String(32))
     #: Groups the answers of one session: the sync operation's id, or a fresh
     #: id per handed-in test.
     attempt_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
@@ -1374,6 +1401,11 @@ class AnswerEvent(Base):
     #: Whether the learner marked it themselves.
     self_graded: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=sa_false()
+    )
+    #: ``False``: too weak to tell what is known (a pick between two,
+    #: ``app.exercises.evidence``); kept for the statistics, left out of the schedule.
+    moves_schedule: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
     )
     #: The word (a test: the question's prompt), its reading and its meaning
     #: (a test: the model answer, and the note under the prompt).
