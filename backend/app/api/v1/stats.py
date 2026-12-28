@@ -33,7 +33,7 @@ def _filters(
     lesson: str | None = Query(None, max_length=64, description="Only this lesson of the deck."),
     mode: str | None = Query(None, max_length=32, description="Only answers in this exercise."),
     skill: Skill | None = Query(None, description="Only answers that trained this skill."),
-    source: Literal["practice", "homework", "test"] | None = Query(None, description="Only answers given there."),
+    source: Literal["practice", "homework", "test", "game"] | None = Query(None, description="Only answers given there."),
     tag: list[Annotated[str, StringConstraints(max_length=128)]] = Query(
         [], max_length=20, description="Only the deck's or the class's words with these tags."
     ),

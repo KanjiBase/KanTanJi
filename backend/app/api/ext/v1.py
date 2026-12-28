@@ -104,4 +104,6 @@ async def finish(session_id: str, caller: PracticeCaller, games: GameServiceDep,
     except GameError as exc:
         raise _failed(exc) from exc
     await session.commit()
+    if "progress:read" not in caller.scopes:
+        result.balances = []
     return result

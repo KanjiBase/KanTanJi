@@ -62,6 +62,7 @@ export const DEFAULT_RULES: GardenRules = {
   miss_penalty_max: 15,
   card_bamboo: 5,
   cards_paid_per_day: 20,
+  game_bamboo_per_day: 150,
   // Unknown until the server says: chests.json is not copied to the device.
   practice_chest: null,
 };

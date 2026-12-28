@@ -19,8 +19,8 @@ Every request sends `Authorization: Bearer <token>`, one of:
 
 | Scope | Allows |
 | --- | --- |
-| `practice` | `GET /decks`, game sessions |
-| `progress:read` | `GET /wallet` |
+| `practice` | `GET /decks`, game sessions (with how each item stands, which playing needs) |
+| `progress:read` | `GET /wallet`, and the balance in a finished session's reply |
 
 `GET /me` and `GET /currencies` need only a valid token. Any web page may call this API (CORS `*`,
 no cookies); `/api/v1` keeps its own origin list.
@@ -47,7 +47,7 @@ no cookies); `/api/v1` keeps its own origin list.
 POST /sessions
 {"deck_ids": ["genki-1"], "lesson_keys": ["L3"], "size": 10,
  "skills": ["meaning", "reading"], "forms": ["choice"], "mix": "mixed",
- "language": "cs", "utc_offset_minutes": 60, "app": "tower"}
+ "language": "cs", "app": "tower"}
 ```
 
 `app` is used only with the app's own sign-in; a personal token names its own. `mix`: `mixed`
@@ -62,7 +62,7 @@ POST /sessions
 Items carry no word, reading or meaning: any of them is the answer to some question. `standing` is
 `new`, `learning`, `known`, `faded` or `often_missed`. There is never a count of what is waiting
 (PRINCIPLES.md, 9). A session lasts `KANTANJI_GAME_SESSION_MINUTES` (120); an account has at most
-10 open.
+10 open and may start 200 a day.
 
 ### Questions
 
@@ -123,8 +123,9 @@ POST /sessions/{id}/finish
 ```
 
 Pays the answers as practice does (combo and mistakes, `practice_payout.py`), choices of two flat
-(`KANTANJI_CARD_BAMBOO` each). All games together pay at most `KANTANJI_GAME_BAMBOO_PER_DAY` (150)
-on the player's day; past it `capped` is true and playing still teaches. Every answer is recorded
+(`KANTANJI_CARD_BAMBOO` each). All games together, here and on the device, pay at most
+`KANTANJI_GAME_BAMBOO_PER_DAY` (150) a UTC day (not the player's: an offset the caller picks
+could spread one day over two); past it `capped` is true and playing still teaches. Every answer is recorded
 (`answer_events.source = "game"`, `app`) and moves the schedule. Finishing again returns the same
 result; an expired session cannot be finished and pays nothing.
 

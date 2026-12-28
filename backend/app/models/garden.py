@@ -104,6 +104,8 @@ class StreakDay(BaseModel):
     qualifying: int = 0
     #: Flash cards rated.
     cards: int = 0
+    #: Bamboo games paid. Counted by the UTC day, which this row is then for.
+    game_bamboo: int = 0
 
 
 class StreakOutcome(BaseModel):
@@ -182,6 +184,8 @@ class GardenRules(BaseModel):
     #: A flash card pays this whatever its rating, for so many cards a day.
     card_bamboo: int = 0
     cards_paid_per_day: int = 0
+    #: All games together pay at most this a UTC day (``GardenService.pay_game``).
+    game_bamboo_per_day: int = 150
     #: The chest each finished practice gives, so the device can say so
     #: before the practice has synced. ``None`` when no chest is given.
     practice_chest: PracticeChest | None = None

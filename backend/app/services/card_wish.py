@@ -131,6 +131,8 @@ class CardWishes:
                 event.mode != TEST_MODE,
                 event.credit >= FULL_CREDIT,
                 ~event.self_graded,
+                # A pick between two proves nothing (app.exercises.evidence).
+                event.moves_schedule,
             )
         )
 

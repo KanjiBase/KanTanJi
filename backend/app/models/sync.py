@@ -62,6 +62,9 @@ class PracticeAnswer(BaseModel):
     chosen_word: str | None = Field(default=None, max_length=100)
     #: Flash cards: how well the learner says they knew it.
     rating: Rating | None = None
+    #: A game's choice: how many options it offered, which decides what a right
+    #: pick counts for (``app.exercises.evidence``). Read only for ``game``.
+    options: int | None = Field(default=None, ge=2, le=8)
 
 
 class PracticeDeck(WordSelection):
@@ -87,6 +90,9 @@ class PracticeFinished(_Operation, WordSelection):
     options: dict[str, bool] = Field(default_factory=dict, max_length=20)
     #: Set when the session was an attempt at a piece of homework.
     assignment_id: str | None = None
+    #: The game it was played in, on the device (``frontend/src/games``): paid
+    #: and recorded as games are, not as practice.
+    game: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")
     #: The part of it. Left out by clients from before there were parts, whose
     #: homework has one.
     step_id: str | None = None

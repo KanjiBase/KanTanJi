@@ -83,6 +83,14 @@ class Totals(BaseModel):
     streak: int | None = None
 
 
+class GameStat(BaseModel):
+    """Answers given in one game, which count in no accuracy unless games are
+    what the report is about."""
+
+    app: str
+    answers: int
+
+
 class CardsStat(BaseModel):
     """Flash cards, which count in no accuracy: the learner marks them."""
 
@@ -207,6 +215,7 @@ class StatsReport(BaseModel):
     thresholds: Thresholds
     totals: Totals
     cards: CardsStat = CardsStat()
+    games: list[GameStat] = []
     #: ``day`` or ``week``.
     bucket: Literal["day", "week"]
     series: list[SeriesPoint]

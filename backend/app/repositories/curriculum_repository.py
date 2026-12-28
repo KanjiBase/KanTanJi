@@ -35,6 +35,8 @@ class CurriculumRepository:
             select(event.user_id, event.item, event.mode)
             .where(
                 event.user_id.in_(learners), event.credit >= 1, ~event.self_graded,
+                # A pick between two proves nothing (app.exercises.evidence).
+                event.moves_schedule,
                 event.item == any_(literal(sorted(words), ARRAY(Text)))
             )
             .distinct()

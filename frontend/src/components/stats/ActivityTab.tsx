@@ -23,7 +23,7 @@ function modeName(mode: string, t: (key: TranslationKey) => string): string {
 export default function ActivityTab({ report, isClass }: { report: StatsReport; isClass: boolean }) {
   const { palette } = useTheme();
   const { t, language } = useI18n();
-  const { totals, thresholds, cards } = report;
+  const { totals, thresholds, cards, games } = report;
   const title = [styles.title, { color: palette.text }];
 
   const tiles: Tile[] = [
@@ -86,6 +86,20 @@ export default function ActivityTab({ report, isClass }: { report: StatsReport; 
             <Text style={[styles.hint, { color: palette.textMuted }]}>
               {t(cards.good !== null ? 'stats.cardsHintMine' : 'stats.cardsHint')}
             </Text>
+          </View>
+        </Card>
+      ) : null}
+
+      {games?.length ? (
+        <Card>
+          <View style={styles.block} testID="game-answers">
+            <Text style={title}>{t('stats.gamesTitle')}</Text>
+            {games.map((game) => (
+              <Text key={game.app} style={[styles.modeName, { color: palette.text }]}>
+                {t('stats.gameAnswers', { app: game.app, count: game.answers })}
+              </Text>
+            ))}
+            <Text style={[styles.hint, { color: palette.textMuted }]}>{t('stats.gamesHint')}</Text>
           </View>
         </Card>
       ) : null}

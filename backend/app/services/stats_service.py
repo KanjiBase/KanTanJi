@@ -40,6 +40,7 @@ from app.models.user import User
 from app.repositories.classroom_repository import ClassroomRepository, as_uuid
 from app.schemas.stats import (
     CardsStat,
+    GameStat,
     Confusion,
     KanjiStat,
     LessonStat,
@@ -207,12 +208,18 @@ class _Scope:
 #: The answers in scope, as CTEs every query starts from. ``ev`` is what the
 #: app graded, which says how good somebody is; ``every`` has the flash cards
 #: learners marked themselves too, and says only whether they practised.
+#: ``aside`` marks what says nothing of how good somebody is: flash cards, a
+#: pick between two, and games, which are shown apart (a game is played for
+#: fun, often fast) unless games are what was asked for.
 _EVENTS = """
 WITH scope AS (
     SELECT * FROM unnest(CAST(:uids AS uuid[]), CAST(:sinces AS timestamptz[])) AS s(uid, since)
 ),
 every AS (
-    SELECT e.* FROM answer_events e
+    SELECT e.*,
+           (e.self_graded OR NOT e.moves_schedule
+            OR (e.source = 'game' AND CAST(:source AS text) IS DISTINCT FROM 'game')) AS aside
+    FROM answer_events e
     JOIN scope ON e.user_id = scope.uid AND e.answered_at >= scope.since
     WHERE (NOT CAST(:deck_filter AS boolean)
            OR e.kanji && CAST(:deck_kanji AS text[])
@@ -223,7 +230,7 @@ every AS (
       AND (CAST(:source AS text) IS NULL OR e.source = :source)
       AND (NOT CAST(:tag_filter AS boolean) OR e.item = ANY(CAST(:tag_items AS text[])))
 ),
-ev AS (SELECT * FROM every WHERE NOT self_graded)
+ev AS (SELECT * FROM every WHERE NOT aside)
 """
 #: Limits an unnested kanji ``k`` to the chosen deck's.
 _IN_DECK = "(NOT CAST(:deck_filter AS boolean) OR k = ANY(CAST(:deck_kanji AS text[])))"
@@ -466,6 +473,7 @@ class StatsService:
             thresholds=THRESHOLDS,
             totals=totals,
             cards=await self._cards(params, split=subject.kind == "me"),
+            games=await self._games(params),
             bucket=bucket,
             series=await self._series(params, bucket, scope.window_start),
             modes=await self._modes(params),
@@ -486,11 +494,11 @@ class StatsService:
         row = (
             await self._rows(
                 f"""
-                SELECT count(*) FILTER (WHERE NOT self_graded) AS n,
-                       avg(credit) FILTER (WHERE NOT self_graded) AS accuracy,
+                SELECT count(*) FILTER (WHERE NOT aside) AS n,
+                       avg(credit) FILTER (WHERE NOT aside) AS accuracy,
                        count(DISTINCT date_trunc('day', answered_at AT TIME ZONE 'UTC')) AS days,
                        count(DISTINCT attempt_id) AS sessions,
-                       count(DISTINCT coalesce(kb_entity_id, word)) FILTER (WHERE {_WORDS_ONLY} AND NOT self_graded) AS words
+                       count(DISTINCT coalesce(kb_entity_id, word)) FILTER (WHERE {_WORDS_ONLY} AND NOT aside) AS words
                 FROM every
                 """,
                 params,
@@ -525,6 +533,13 @@ class StatsService:
         )
         ratings = {"again": row.again, "hard": row.hard, "good": row.good} if split else {}
         return CardsStat(seen=row.n, **ratings)
+
+    async def _games(self, params: dict) -> list[GameStat]:
+        rows = await self._rows(
+            "SELECT app, count(*) AS n FROM every WHERE source = 'game' GROUP BY app ORDER BY n DESC, app",
+            params,
+        )
+        return [GameStat(app=row.app or "", answers=row.n) for row in rows]
 
     async def _streak(self, scope: _Scope) -> int:
         """Days in a row with at least one answer, up to today or yesterday."""
@@ -774,14 +789,14 @@ class StatsService:
         rows = await self._rows(
             """
             SELECT user_id,
-                   count(*) FILTER (WHERE NOT self_graded AND answered_at >= :window) AS n,
-                   avg(credit) FILTER (WHERE NOT self_graded AND answered_at >= :window) AS accuracy,
+                   count(*) FILTER (WHERE NOT aside AND answered_at >= :window) AS n,
+                   avg(credit) FILTER (WHERE NOT aside AND answered_at >= :window) AS accuracy,
                    count(DISTINCT date_trunc('day', answered_at AT TIME ZONE 'UTC'))
                        FILTER (WHERE answered_at >= :window) AS days,
-                   avg(credit) FILTER (WHERE NOT self_graded AND answered_at >= :recent) AS recent,
-                   count(*) FILTER (WHERE NOT self_graded AND answered_at >= :recent) AS recent_n,
-                   avg(credit) FILTER (WHERE NOT self_graded AND answered_at >= :previous AND answered_at < :recent) AS before,
-                   count(*) FILTER (WHERE NOT self_graded AND answered_at >= :previous
+                   avg(credit) FILTER (WHERE NOT aside AND answered_at >= :recent) AS recent,
+                   count(*) FILTER (WHERE NOT aside AND answered_at >= :recent) AS recent_n,
+                   avg(credit) FILTER (WHERE NOT aside AND answered_at >= :previous AND answered_at < :recent) AS before,
+                   count(*) FILTER (WHERE NOT aside AND answered_at >= :previous
                                     AND answered_at < :recent) AS before_n
             FROM every GROUP BY user_id
             """,

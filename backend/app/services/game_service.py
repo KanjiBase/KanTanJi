@@ -54,6 +54,8 @@ from app.services.stats_recorder import GradedAnswer, StatsRecorder
 BAMBOO = "bamboo"
 #: Open sessions one account may have; it bounds what one account can store.
 MAX_OPEN_SESSIONS = 10
+#: Sessions one account may start in a day: kept a week, they bound what it can store.
+MAX_SESSIONS_A_DAY = 200
 #: Questions a session may ask, per item dealt: a missed one comes back a few times.
 QUESTIONS_PER_ITEM = 6
 #: Finished or expired sessions are kept this long, then dropped.
@@ -110,9 +112,12 @@ class GameService:
         self, user: User, request: SessionStart, *, app: str, token_id: str | None, now: datetime | None = None
     ) -> SessionStarted:
         now = now or datetime.now(timezone.utc)
+        await self._sessions.lock_owner(user.id)
         await self._sessions.delete_ended_before(user.id, now - KEEP_ENDED)
         if await self._sessions.count_open(user.id, now) >= MAX_OPEN_SESSIONS:
             raise GameError("Too many game sessions are open. Finish one first.", 429)
+        if await self._sessions.count_started_since(user.id, now - timedelta(days=1)) >= MAX_SESSIONS_A_DAY:
+            raise GameError("That is enough game sessions for today.", 429)
         exercises = [
             exercise
             for skill in dict.fromkeys(request.skills)
@@ -142,11 +147,10 @@ class GameService:
         states = (await self._schedules.of(uuid.UUID(user.id))).states
         dealt = deal(
             candidates, states, skills=request.skills, size=request.size, now=now,
-            offset_minutes=request.utc_offset_minutes, mix=request.mix,
+            mix=request.mix,
         )
         state = GameState(
             language=request.language,
-            utc_offset_minutes=request.utc_offset_minutes,
             skills=list(dict.fromkeys(request.skills)),
             forms=list(dict.fromkeys(request.forms)),
             mix=request.mix,
@@ -271,7 +275,9 @@ class GameService:
                 )
             )
 
-        day = (now + timedelta(minutes=state.utc_offset_minutes)).date()
+        # The UTC day, not the player's: an offset the caller chooses could
+        # spread one day's game bamboo over two.
+        day = now.date()
         paid, capped = await self._garden.pay_game(
             user.id, [(q.answer.counts, q.answer.flat) for q in answered if q.answer is not None], day=day
         )

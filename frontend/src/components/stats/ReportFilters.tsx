@@ -22,7 +22,7 @@ const WINDOWS: { value: StatsWindow; key: TranslationKey }[] = [
   { value: 0, key: 'stats.windowAll' },
 ];
 const SKILLS = ['meaning', 'reading', 'recall', 'writing'] as const;
-const SOURCES = ['practice', 'homework', 'test'] as const;
+const SOURCES = ['practice', 'homework', 'test', 'game'] as const;
 
 export const SKILL_KEYS: Record<(typeof SKILLS)[number], TranslationKey> = {
   meaning: 'stats.skill.meaning',
@@ -34,6 +34,7 @@ const SOURCE_KEYS: Record<(typeof SOURCES)[number], TranslationKey> = {
   practice: 'stats.source.practice',
   homework: 'stats.source.homework',
   test: 'stats.source.test',
+  game: 'stats.source.game',
 };
 
 type Props = {

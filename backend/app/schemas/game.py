@@ -61,8 +61,6 @@ class SessionStart(BaseModel):
     forms: list[GameForm] = Field(default=["choice"], min_length=1, max_length=2)
     mix: Mix = "mixed"
     language: str | None = Field(default=None, max_length=8)
-    #: The player's offset from UTC: which day the bamboo is counted on.
-    utc_offset_minutes: int = Field(default=0, ge=-14 * 60, le=14 * 60)
 
 
 class SessionItem(BaseModel):

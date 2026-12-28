@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 
 from pydantic import TypeAdapter, ValidationError
@@ -36,6 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.db import models
 from app.exercises.base import Exercise, GeneratorContext, GradeScope
+from app.exercises.evidence import weigh
 from app.exercises.items import Item, ItemRef, names, ref_of
 from app.exercises.registry import get_exercise
 from app.models.deck import Deck
@@ -220,6 +222,8 @@ class SyncService:
         # The streak counts the learner's own day: the device says how far
         # from UTC it was, and an older client that does not say gets UTC.
         day = (completed_at + timedelta(minutes=op.utc_offset_minutes or 0)).date()
+        if op.game:
+            return await self._game(user, op, graded, completed_at, day)
         if graded[0].exercise.self_graded:
             return await self._cards(user, op, graded, completed_at, day)
         credits = [entry.grade.credit for entry in graded]
@@ -289,6 +293,50 @@ class SyncService:
         return OperationResult(
             op_id=str(op.op_id), kind=op.kind, status="applied", bamboo_awarded=outcome.awarded,
             streak=outcome.streak, chest_awarded=outcome.chest,
+        )
+
+    async def _game(
+        self, user: User, op: PracticeFinished, graded: list[GradedAnswer], completed_at: datetime, day: date
+    ) -> OperationResult:
+        """A game played on the device: each answer counts for what the form it
+        was asked in proves, and it is paid within the day's game bamboo, as on
+        the external API (``GameService``)."""
+        if op.assignment_id:
+            raise Rejected("A game cannot be handed in as homework.")
+        weighed: list[GradedAnswer] = []
+        answers: list[tuple[float, bool]] = []
+        for entry in graded:
+            exercise, options = entry.exercise, entry.answer.options
+            if exercise.self_graded:
+                raise Rejected("Games are not played with flash cards yet, so this was not counted.")
+            if exercise.answer_type == "choice":
+                # No more options than the deck has words to offer.
+                if options is None or options > len(entry.scope.pool):
+                    raise Rejected("A game's choice must say how many options it offered.")
+                evidence = weigh("choice", entry.grade.credit, options)
+            else:
+                if options is not None:
+                    raise Rejected("A typed answer has no options.")
+                evidence = weigh("typed", entry.grade.credit)
+            answers.append((evidence.counts, evidence.self_graded))
+            weighed.append(
+                replace(
+                    entry,
+                    grade=replace(entry.grade, credit=evidence.counts),
+                    moves_schedule=evidence.schedules,
+                )
+            )
+        # The UTC day, as on the external API: the device's offset could
+        # otherwise spread one day's game bamboo over two.
+        paid, _ = await self._garden.pay_game(user.id, answers, day=completed_at.date())
+        await self._garden.record_practice(user.id, at=completed_at)
+        await self._stats.practice(
+            user_id=uuid.UUID(user.id), attempt_id=op.op_id, graded=weighed, answered_at=completed_at,
+            assignment_id=None, app=op.game,
+        )
+        return OperationResult(
+            op_id=str(op.op_id), kind=op.kind, status="applied", bamboo_awarded=paid,
+            score=float(sum(counts for counts, _ in answers)), max_score=float(len(answers)),
         )
 
     async def _grade(self, user: User, op: PracticeFinished) -> list[GradedAnswer]:

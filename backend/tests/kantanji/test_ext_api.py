@@ -260,7 +260,10 @@ async def test_a_personal_token_does_what_its_scopes_allow(api, ext, register, c
     assert (await ext.get("/wallet", headers=as_player)).status_code == 403
     me = (await ext.get("/me", headers=as_player)).json()
     assert me["app"] == "tower" and me["scopes"] == ["practice"]
-    await start(ext, as_player, deck, app="something-else")
+    played = await start(ext, as_player, deck, app="something-else")
+    finished = (await ext.post(f"/sessions/{played['session_id']}/finish", headers=as_player)).json()
+    # The wallet is progress:read's to see.
+    assert finished["balances"] == [] and finished["rewards"][0]["currency"] == "bamboo"
 
     await api.delete(f"/tokens/{player['token']['id']}", headers=auth)
     assert (await ext.get("/me", headers=as_player)).status_code == 401

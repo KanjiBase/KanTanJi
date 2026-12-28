@@ -73,6 +73,8 @@ class PracticeCards:
                 models.AnswerEvent.mode != TEST_MODE,
                 models.AnswerEvent.credit >= FULL_CREDIT,
                 ~models.AnswerEvent.self_graded,
+                # A pick between two proves nothing (app.exercises.evidence).
+                models.AnswerEvent.moves_schedule,
             )
             .subquery()
         )

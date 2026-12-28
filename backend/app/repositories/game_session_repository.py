@@ -73,6 +73,22 @@ class GameSessionRepository:
         row.finished_at, row.result = at, result
         await self._session.flush()
 
+    async def lock_owner(self, user_id: str) -> None:
+        """Holds the account's row until the transaction ends, so two requests
+        cannot both count the sessions and both start one past the limit."""
+        await self._session.execute(
+            select(models.User.id).where(models.User.id == uuid.UUID(user_id)).with_for_update()
+        )
+
+    async def count_started_since(self, user_id: str, since: datetime) -> int:
+        row = models.GameSession
+        return int(
+            await self._session.scalar(
+                select(func.count()).select_from(row).where(row.user_id == uuid.UUID(user_id), row.created_at >= since)
+            )
+            or 0
+        )
+
     async def count_open(self, user_id: str, now: datetime) -> int:
         row = models.GameSession
         return int(

@@ -56,7 +56,6 @@ class IssuedQuestion(BaseModel):
 
 class GameState(BaseModel):
     language: str | None
-    utc_offset_minutes: int
     skills: list[GameSkill]
     forms: list[GameForm]
     mix: Mix

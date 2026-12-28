@@ -951,6 +951,8 @@ export type GardenRules = {
   /** A flash card pays this whatever its rating, for so many cards a day. */
   card_bamboo: number;
   cards_paid_per_day: number;
+  /** All games together pay at most this a UTC day. Missing on an old copy. */
+  game_bamboo_per_day?: number;
   /**
    * The chest each finished practice gives (`data/chests.json`, `for_practice`),
    * so the results can say so before the practice has synced. Null or missing:
@@ -983,6 +985,8 @@ export type StreakDay = {
   qualifying: number;
   /** Flash cards rated. Missing on an old copy. */
   cards?: number;
+  /** Bamboo games paid; such a row is for a UTC day. Missing on an old copy. */
+  game_bamboo?: number;
 };
 
 export type GardenState = {
@@ -1132,6 +1136,8 @@ export type StatsReport = {
   totals: StatsTotals;
   /** Flash cards, in no accuracy; how they were marked is in your own report only. */
   cards?: { seen: number; again: number | null; hard: number | null; good: number | null };
+  /** Answers given in games, by game; in no accuracy unless the report is about games. */
+  games?: { app: string; answers: number }[];
   bucket: 'day' | 'week';
   series: SeriesPoint[];
   modes: ModeStat[];

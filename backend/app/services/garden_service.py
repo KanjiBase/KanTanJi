@@ -295,6 +295,7 @@ class GardenService:
             miss_penalty_max=self._settings.miss_penalty_max,
             card_bamboo=self._settings.card_bamboo,
             cards_paid_per_day=self._settings.cards_paid_per_day,
+            game_bamboo_per_day=self._settings.game_bamboo_per_day,
             practice_chest=self._practice_chest_rule(),
         )
 
@@ -482,7 +483,10 @@ class GardenService:
             row,
             self.care_for(row),
             [
-                StreakDay(day=day.day, perfect=day.perfect, qualifying=day.qualifying, cards=day.cards)
+                StreakDay(
+                    day=day.day, perfect=day.perfect, qualifying=day.qualifying, cards=day.cards,
+                    game_bamboo=day.game_bamboo,
+                )
                 for day in reversed(days)
             ],
         )
