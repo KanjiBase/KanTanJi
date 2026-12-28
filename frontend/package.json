@@ -71,6 +71,7 @@
     "check:schedule": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-schedule.mts",
     "check:evidence": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-evidence.mts",
     "check:queue": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-queue.mts",
+    "check:game-api": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-game-api.mts",
     "check:memory": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-memory.mts",
     "check:karuta": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-karuta.mts",
     "check:strokes": "node --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-strokes.mts",
@@ -79,7 +80,7 @@
     "check:pwa": "node scripts/check-pwa.cjs",
     "garden:images": "node scripts/garden-images.mjs",
     "check:garden-images": "node scripts/garden-images.mjs --check",
-    "check:offline": "npm run check:grading && npm run check:exercises && npm run check:quiz && npm run check:analyzer && npm run check:garden && npm run check:garden-images && npm run check:sync && npm run check:builder && npm run check:tags && npm run check:selection && npm run check:focus && npm run check:words && npm run check:decks && npm run check:plan && npm run check:rows && npm run check:payout && npm run check:evidence && npm run check:queue && npm run check:schedule && npm run check:memory && npm run check:karuta && npm run check:strokes && npm run check:layout && npm run check:errors",
+    "check:offline": "npm run check:grading && npm run check:exercises && npm run check:quiz && npm run check:analyzer && npm run check:garden && npm run check:garden-images && npm run check:sync && npm run check:builder && npm run check:tags && npm run check:selection && npm run check:focus && npm run check:words && npm run check:decks && npm run check:plan && npm run check:rows && npm run check:payout && npm run check:evidence && npm run check:queue && npm run check:game-api && npm run check:schedule && npm run check:memory && npm run check:karuta && npm run check:strokes && npm run check:layout && npm run check:errors",
     "art:preview": "node scripts/render-art.cjs",
     "icons": "node scripts/make-icons.cjs"
   },
