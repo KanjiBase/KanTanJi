@@ -92,7 +92,10 @@ class PersonalTokens:
 
     async def revoke_all(self, user: User) -> None:
         """When the password changes: whoever made a token with the old one
-        (or with a session it opened) loses it too."""
+        (or with a session it opened) loses it too. Under the account's row
+        lock, as a token is made, so one being made at the same moment either
+        sees the new password or is deleted here."""
+        await self._tokens.lock_owner(user.id)
         await self._tokens.delete_all(user.id)
 
     async def holder(self, secret: str) -> TokenHolder | None:
