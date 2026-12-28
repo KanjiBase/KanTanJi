@@ -61,9 +61,6 @@ class PersonalTokens:
         self, user: User, *, password: str, name: str, app: str, scopes: list[Scope], days: int | None
     ) -> tuple[PersonalToken, str]:
         """The token and its key, which is never shown again."""
-        record = await self._users.get_by_id(user.id)
-        if record is None or not verify_password(password, record.password_hash):
-            raise PersonalTokenRefused("That is not your current password.")
         name = name.strip()
         if not 1 <= len(name) <= 80:
             raise PersonalTokenError("Give the token a name of 1 to 80 characters.")
@@ -74,7 +71,9 @@ class PersonalTokens:
             raise PersonalTokenError("A token needs at least one permission.")
         if days is not None and not 1 <= days <= MAX_DAYS:
             raise PersonalTokenError(f"A token lasts 1 to {MAX_DAYS} days, or until revoked.")
-        await self._tokens.lock_owner(user.id)
+        password_hash = await self._tokens.lock_owner(user.id)
+        if password_hash is None or not verify_password(password, password_hash):
+            raise PersonalTokenRefused("That is not your current password.")
         if await self._tokens.count(user.id) >= MAX_TOKENS:
             raise PersonalTokenError("This account has too many tokens. Revoke one first.")
         secret = PREFIX + secrets.token_urlsafe(32)

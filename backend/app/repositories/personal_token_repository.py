@@ -30,11 +30,16 @@ class PersonalTokenRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def lock_owner(self, user_id: str) -> None:
-        """Holds the account's row until the transaction ends, so two requests
-        cannot both count the tokens and both add one past the limit."""
-        await self._session.execute(
-            select(models.User.id).where(models.User.id == uuid.UUID(user_id)).with_for_update()
+    async def lock_owner(self, user_id: str) -> str | None:
+        """Holds the account's row until the transaction ends and returns its
+        password hash as it is now. Two token requests then cannot both count
+        and both add one past the limit, and a password change (which writes
+        the row) cannot slip between checking the password and adding a token."""
+        return await self._session.scalar(
+            select(models.User.password_hash)
+            .where(models.User.id == uuid.UUID(user_id))
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
 
     async def add(
