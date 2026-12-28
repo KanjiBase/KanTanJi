@@ -25,6 +25,7 @@ from app.repositories.deck_repository import DeckRepository
 from app.repositories.deck_words_repository import DeckWordsRepository
 from app.repositories.garden_repository import GardenRepository
 from app.repositories.favourite_repository import FavouriteRepository
+from app.repositories.personal_token_repository import PersonalTokenRepository
 from app.repositories.preference_repository import PreferenceRepository
 from app.repositories.quiz_session_repository import QuizSessionRepository
 from app.repositories.schedule_repository import ScheduleRepository
@@ -49,6 +50,7 @@ from app.services.chest_service import ChestService
 from app.services.garden_service import GardenService
 from app.services.homework_results import HomeworkResults
 from app.services.favourite_service import FavouriteService
+from app.services.personal_tokens import PersonalTokens
 from app.services.preference_service import PreferenceService
 from app.services.quiz_service import QuizService
 from app.services.schedule_service import ScheduleService
@@ -347,6 +349,13 @@ def get_favourite_service(session: SessionDep) -> FavouriteService:
 
 
 FavouriteServiceDep = Annotated[FavouriteService, Depends(get_favourite_service)]
+
+
+def get_personal_tokens(session: SessionDep, users: UserRepositoryDep) -> PersonalTokens:
+    return PersonalTokens(PersonalTokenRepository(session), users)
+
+
+PersonalTokensDep = Annotated[PersonalTokens, Depends(get_personal_tokens)]
 
 
 def get_item_names(session: SessionDep, schedules: ScheduleServiceDep) -> ItemNames:
