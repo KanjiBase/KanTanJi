@@ -112,3 +112,24 @@ async def test_an_account_holds_a_bounded_number_of_tokens(api, register):
 
 async def test_guests_have_no_tokens(api):
     assert (await api.get("/tokens")).status_code == 401
+
+
+async def test_a_new_password_revokes_every_token(api, register):
+    owner = await register("student")
+    secret = (await api.post("/tokens", json=GAME, headers=owner)).json()["secret"]
+    changed = await api.post(
+        "/auth/password", json={"current_password": "password123", "new_password": "password456"}, headers=owner
+    )
+    assert changed.status_code == 200, changed.text
+    assert await holder(secret) is None
+    fresh = {"Authorization": f"Bearer {changed.json()['access_token']}"}
+    assert (await api.get("/tokens", headers=fresh)).json()["tokens"] == []
+
+
+async def test_tokens_made_at_once_still_stop_at_the_limit(api, register):
+    import asyncio
+
+    owner = await register("student")
+    made = await asyncio.gather(*(api.post("/tokens", json=GAME, headers=owner) for _ in range(MAX_TOKENS + 5)))
+    assert sum(response.status_code == 201 for response in made) == MAX_TOKENS
+    assert len((await api.get("/tokens", headers=owner)).json()["tokens"]) == MAX_TOKENS

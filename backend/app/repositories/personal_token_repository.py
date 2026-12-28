@@ -6,7 +6,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
@@ -17,7 +17,6 @@ from app.models.personal_token import PersonalToken
 class StoredToken:
     token: PersonalToken
     user_id: str
-    revoked_at: datetime | None
 
 
 def _to_domain(row: models.PersonalToken) -> PersonalToken:
@@ -31,6 +30,13 @@ class PersonalTokenRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
+    async def lock_owner(self, user_id: str) -> None:
+        """Holds the account's row until the transaction ends, so two requests
+        cannot both count the tokens and both add one past the limit."""
+        await self._session.execute(
+            select(models.User.id).where(models.User.id == uuid.UUID(user_id)).with_for_update()
+        )
+
     async def add(
         self, user_id: str, *, name: str, app: str, token_hash: str, scopes: list[str], expires_at: datetime | None
     ) -> PersonalToken:
@@ -42,43 +48,36 @@ class PersonalTokenRepository:
         await self._session.flush()
         return _to_domain(row)
 
-    async def list_unrevoked(self, user_id: str) -> list[PersonalToken]:
+    async def list(self, user_id: str) -> list[PersonalToken]:
         row = models.PersonalToken
         rows = await self._session.scalars(
-            select(row)
-            .where(row.user_id == uuid.UUID(user_id), row.revoked_at.is_(None))
-            .order_by(row.created_at.desc())
+            select(row).where(row.user_id == uuid.UUID(user_id)).order_by(row.created_at.desc())
         )
         return [_to_domain(found) for found in rows]
 
-    async def count_unrevoked(self, user_id: str) -> int:
+    async def count(self, user_id: str) -> int:
         row = models.PersonalToken
         return int(
-            await self._session.scalar(
-                select(func.count())
-                .select_from(row)
-                .where(row.user_id == uuid.UUID(user_id), row.revoked_at.is_(None))
-            )
+            await self._session.scalar(select(func.count()).select_from(row).where(row.user_id == uuid.UUID(user_id)))
             or 0
         )
 
-    async def revoke(self, user_id: str, token_id: uuid.UUID, at: datetime) -> bool:
-        """``False`` when the account has no such token still in force."""
+    async def delete(self, user_id: str, token_id: uuid.UUID) -> bool:
+        """``False`` when the account has no such token."""
         row = models.PersonalToken
-        result = await self._session.execute(
-            update(row)
-            .where(row.id == token_id, row.user_id == uuid.UUID(user_id), row.revoked_at.is_(None))
-            .values(revoked_at=at)
-        )
+        result = await self._session.execute(delete(row).where(row.id == token_id, row.user_id == uuid.UUID(user_id)))
         return bool(result.rowcount)
+
+    async def delete_all(self, user_id: str) -> None:
+        await self._session.execute(
+            delete(models.PersonalToken).where(models.PersonalToken.user_id == uuid.UUID(user_id))
+        )
 
     async def by_hash(self, token_hash: str) -> StoredToken | None:
         found = await self._session.scalar(
             select(models.PersonalToken).where(models.PersonalToken.token_hash == token_hash)
         )
-        if found is None:
-            return None
-        return StoredToken(_to_domain(found), str(found.user_id), found.revoked_at)
+        return StoredToken(_to_domain(found), str(found.user_id)) if found else None
 
     async def mark_used(self, token_id: str, at: datetime) -> None:
         await self._session.execute(

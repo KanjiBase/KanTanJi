@@ -49,7 +49,7 @@ class PersonalTokens:
         self._users = users
 
     async def list(self, user: User) -> list[PersonalToken]:
-        return await self._tokens.list_unrevoked(user.id)
+        return await self._tokens.list(user.id)
 
     async def create(
         self, user: User, *, name: str, app: str, scopes: list[Scope], days: int | None
@@ -65,7 +65,8 @@ class PersonalTokens:
             raise PersonalTokenError("A token needs at least one permission.")
         if days is not None and not 1 <= days <= MAX_DAYS:
             raise PersonalTokenError(f"A token lasts 1 to {MAX_DAYS} days, or until revoked.")
-        if await self._tokens.count_unrevoked(user.id) >= MAX_TOKENS:
+        await self._tokens.lock_owner(user.id)
+        if await self._tokens.count(user.id) >= MAX_TOKENS:
             raise PersonalTokenError("This account has too many tokens. Revoke one first.")
         secret = PREFIX + secrets.token_urlsafe(32)
         expires_at = datetime.now(timezone.utc) + timedelta(days=days) if days is not None else None
@@ -79,15 +80,20 @@ class PersonalTokens:
             parsed = uuid.UUID(token_id)
         except ValueError:
             return False
-        return await self._tokens.revoke(user.id, parsed, datetime.now(timezone.utc))
+        return await self._tokens.delete(user.id, parsed)
+
+    async def revoke_all(self, user: User) -> None:
+        """When the password changes: whoever made a token with the old one
+        (or with a session it opened) loses it too."""
+        await self._tokens.delete_all(user.id)
 
     async def holder(self, secret: str) -> TokenHolder | None:
-        """Who a key acts for; ``None`` for a key unknown, revoked or expired."""
+        """Who a key acts for; ``None`` for a key unknown (or revoked) or expired."""
         if not secret.startswith(PREFIX):
             return None
         stored = await self._tokens.by_hash(hash_token(secret))
         now = datetime.now(timezone.utc)
-        if stored is None or stored.revoked_at is not None:
+        if stored is None:
             return None
         token = stored.token
         if token.expires_at is not None and token.expires_at <= now:
