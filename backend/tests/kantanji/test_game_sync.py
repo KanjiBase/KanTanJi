@@ -164,3 +164,14 @@ async def test_the_operation_a_device_game_hands_in_is_accepted(api, register, c
     result = await sync(api, auth, operation)
     assert result["status"] == "applied", result
     assert result["bamboo_awarded"] == 20
+
+
+async def test_a_game_dated_in_the_past_counts_on_the_day_it_arrives(api, register, course, settings_env):
+    settings_env(game_bamboo_per_day=40)
+    auth, deck = await register("student"), await course(LESSONS)
+    yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    east = (datetime.now(timezone(timedelta(hours=14))) + timedelta(seconds=1)).isoformat()
+    old = game(deck, [right(deck, "山"), right(deck, "川"), right(deck, "木")], completed_at=yesterday)
+    shifted = game(deck, [right(deck, "花"), right(deck, "水")], completed_at=east)
+    paid = [(await sync(api, auth, operation))["bamboo_awarded"] for operation in (old, shifted)]
+    assert paid == [35, 5]

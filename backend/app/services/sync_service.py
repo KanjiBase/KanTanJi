@@ -114,6 +114,10 @@ class SyncService:
     async def apply(self, user: User, operations: list[dict]) -> list[OperationResult]:
         """Apply each operation in the order the device recorded it."""
         user_id = uuid.UUID(user.id)
+        # Locked for the whole request, outside the operations' savepoints: a
+        # rejected operation rolls its savepoint back, and a lock taken inside
+        # it would go with it while the garden stayed loaded.
+        await self._garden.lock(user.id)
         return [await self._apply_one(user, user_id, raw) for raw in operations]
 
     async def _apply_one(self, user: User, user_id: uuid.UUID, raw: dict) -> OperationResult:
@@ -326,9 +330,10 @@ class SyncService:
                     moves_schedule=evidence.schedules,
                 )
             )
-        # The UTC day, as on the external API: the device's offset could
-        # otherwise spread one day's game bamboo over two.
-        paid, _ = await self._garden.pay_game(user.id, answers, day=completed_at.date())
+        # Counted on the day it arrives, in UTC, as on the external API: a
+        # device could otherwise date a game onto another day (its offset, or
+        # a day in the past) whose game bamboo is still unspent.
+        paid, _ = await self._garden.pay_game(user.id, answers, day=datetime.now(timezone.utc).date())
         await self._garden.record_practice(user.id, at=completed_at)
         await self._stats.practice(
             user_id=uuid.UUID(user.id), attempt_id=op.op_id, graded=weighed, answered_at=completed_at,
@@ -455,5 +460,5 @@ def _asked(answer: PracticeAnswer, exercise: Exercise, scope: GradeScope) -> Ite
 
 
 def _as_utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 

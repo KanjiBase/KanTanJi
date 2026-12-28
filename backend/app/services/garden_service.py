@@ -396,6 +396,10 @@ class GardenService:
             outcome.chest = await self.award_practice_chest(user_id, score=enough, max_score=enough)
         return outcome
 
+    async def lock(self, user_id: str) -> None:
+        """Lock the account and its garden, if it has one, until the transaction ends."""
+        await self._gardens.get(user_id)
+
     async def pay_game(self, user_id: str, answers: list[tuple[float, bool]], *, day: date) -> tuple[int, bool]:
         """Pay a game session on the learner's ``day`` (``game_payout``): what it
         paid, and whether today's game bamboo cut it."""

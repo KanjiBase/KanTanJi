@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime, timezone
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.util import identity_key
 from sqlalchemy.orm import selectinload
@@ -75,7 +75,9 @@ class GardenRepository:
         # Loaded already in this transaction, and locked then: the copy here
         # may hold changes not yet written, which reading afresh would lose.
         loaded = self._session.identity_map.get(identity_key(models.Garden, parsed))
-        if loaded is not None:
+        # Expired: a savepoint it was changed in was rolled back, and the lock
+        # taken inside it with it; read it again, under a new lock.
+        if loaded is not None and not inspect(loaded).expired_attributes:
             return loaded
         await self.lock_owner(parsed)
         stmt = (
