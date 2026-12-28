@@ -139,11 +139,13 @@ def deal(
     hand = _Hand()
     if mix == "new":
         hand.add(new, new_places)
+    start = len(hand.dealt)
     # One place is for the most faded, or it would wait for ever behind the rest.
-    hand.add(faded, faded_places - 1)
-    hand.add(reversed(faded), faded_places)
+    hand.add(faded, start + faded_places - 1)
+    hand.add(reversed(faded), start + faded_places)
     hand.add(holding, len(hand.dealt) + rest - faded_places)
-    hand.add(new, len(hand.dealt) + new_places)
+    if mix != "new":
+        hand.add(new, len(hand.dealt) + new_places)
     for more in (holding, faded, new, again):
         hand.add(more, size)
     return hand.dealt

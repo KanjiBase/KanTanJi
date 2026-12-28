@@ -1,0 +1,80 @@
+{
+ "_comment": "Which items a game session is dealt (backend/app/services/practice_queue.py, frontend/src/lib/queue.ts). Expected hands are worked out by hand: faded best remembered first with one place for the most faded, then known closest to fading first, then new in their order, then the rest; today's answers last. 'mixed' is about 60 % faded, 30 % known, 10 % new.",
+ "now": "2026-06-10T12:00:00Z",
+ "states": [
+  {"item": "near", "skill": "meaning", "stability": 10, "difficulty": 5, "last_reviewed_at": "2026-05-29T12:00:00Z", "reviews": 3, "lapses": 0},
+  {"item": "mid", "skill": "meaning", "stability": 5, "difficulty": 5, "last_reviewed_at": "2026-05-21T12:00:00Z", "reviews": 3, "lapses": 0},
+  {"item": "tricky", "skill": "meaning", "stability": 2, "difficulty": 8, "last_reviewed_at": "2026-05-31T12:00:00Z", "reviews": 5, "lapses": 1},
+  {"item": "far", "skill": "meaning", "stability": 1, "difficulty": 5, "last_reviewed_at": "2026-05-11T12:00:00Z", "reviews": 1, "lapses": 0},
+  {"item": "solid", "skill": "meaning", "stability": 100, "difficulty": 3, "last_reviewed_at": "2026-06-08T12:00:00Z", "reviews": 6, "lapses": 0},
+  {"item": "learning", "skill": "meaning", "stability": 3, "difficulty": 5, "last_reviewed_at": "2026-06-09T11:00:00Z", "reviews": 2, "lapses": 0},
+  {"item": "holding", "skill": "meaning", "stability": 50, "difficulty": 4, "last_reviewed_at": "2026-05-11T12:00:00Z", "reviews": 5, "lapses": 0},
+  {"item": "today", "skill": "meaning", "stability": 1, "difficulty": 5, "last_reviewed_at": "2026-06-10T08:00:00Z", "reviews": 1, "lapses": 0},
+  {"item": "late", "skill": "meaning", "stability": 30, "difficulty": 5, "last_reviewed_at": "2026-06-09T23:30:00Z", "reviews": 2, "lapses": 0},
+  {"item": "late", "skill": "reading", "stability": 1, "difficulty": 5, "last_reviewed_at": "2026-05-11T12:00:00Z", "reviews": 1, "lapses": 0},
+  {"item": "read-only", "skill": "reading", "stability": 100, "difficulty": 3, "last_reviewed_at": "2026-06-08T12:00:00Z", "reviews": 4, "lapses": 0}
+ ],
+ "cases": [
+  {
+   "name": "a mixed hand: faded first, then known, a little new, nothing from today",
+   "candidates": [
+    {"item": "far"}, {"item": "solid"}, {"item": "today"}, {"item": "mid"}, {"item": "n1", "new_order": 2},
+    {"item": "learning"}, {"item": "near"}, {"item": "n2", "new_order": 1}, {"item": "tricky"}, {"item": "holding"},
+    {"item": "n3", "new_order": 3}
+   ],
+   "skills": ["meaning"], "size": 10, "mix": "mixed", "offset": 0,
+   "dealt": [
+    ["near", "faded"], ["mid", "faded"], ["tricky", "often_missed"], ["far", "faded"], ["holding", "known"],
+    ["learning", "learning"], ["solid", "known"], ["n2", "new"], ["n1", "new"], ["n3", "new"]
+   ]
+  },
+  {
+   "name": "a short review: the most faded keeps its place, no new",
+   "candidates": [
+    {"item": "far"}, {"item": "solid"}, {"item": "mid"}, {"item": "near"}, {"item": "holding"}, {"item": "n1", "new_order": 1}
+   ],
+   "skills": ["meaning"], "size": 4, "mix": "review", "offset": 0,
+   "dealt": [["near", "faded"], ["mid", "faded"], ["far", "faded"], ["holding", "known"]]
+  },
+  {
+   "name": "new first when new is asked for, then the rest as usual",
+   "candidates": [
+    {"item": "far"}, {"item": "holding"}, {"item": "n1", "new_order": 2}, {"item": "n2", "new_order": 1}, {"item": "n3", "new_order": 3}
+   ],
+   "skills": ["meaning"], "size": 4, "mix": "new", "offset": 0,
+   "dealt": [["n2", "new"], ["n1", "new"], ["far", "faded"], ["holding", "known"]]
+  },
+  {
+   "name": "nothing studied yet: only what may be new, in its order",
+   "candidates": [
+    {"item": "n3", "new_order": 3}, {"item": "elsewhere"}, {"item": "n1", "new_order": 1}, {"item": "n2", "new_order": 2}
+   ],
+   "skills": ["meaning"], "size": 5, "mix": "mixed", "offset": 0,
+   "dealt": [["n1", "new"], ["n2", "new"], ["n3", "new"]]
+  },
+  {
+   "name": "judged by the skill asked about; answered last night is not today",
+   "candidates": [{"item": "solid"}, {"item": "late"}],
+   "skills": ["reading"], "size": 1, "mix": "review", "offset": 0,
+   "dealt": [["late", "faded"]]
+  },
+  {
+   "name": "answered after midnight where the learner is: today, so it waits",
+   "candidates": [{"item": "solid"}, {"item": "late"}],
+   "skills": ["reading"], "size": 1, "mix": "review", "offset": 60,
+   "dealt": [["solid", "known"]]
+  },
+  {
+   "name": "today's come only when nothing else is left",
+   "candidates": [{"item": "today"}, {"item": "solid"}],
+   "skills": ["meaning"], "size": 3, "mix": "mixed", "offset": 0,
+   "dealt": [["solid", "known"], ["today", "learning"]]
+  },
+  {
+   "name": "never asked in the skill: judged by the others",
+   "candidates": [{"item": "read-only"}],
+   "skills": ["meaning"], "size": 2, "mix": "mixed", "offset": 0,
+   "dealt": [["read-only", "known"]]
+  }
+ ]
+}
