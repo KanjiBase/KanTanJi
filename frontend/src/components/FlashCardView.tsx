@@ -75,7 +75,6 @@ export default function FlashCardView({ card: { item, exercise, outline }, revea
               <Text style={styles.blank}>{' '}</Text>
             )}
           </View>}
-          {showsItem && hasRuby && furigana.waits && !furigana.shown ? <Text style={[styles.hint, muted]}>{t('review.tapForReading')}</Text> : null}
           {showsMeaning ? (
             <RichText testID="card-meaning" text={meaning} size={22} weight="600" align="center" />
           ) : null}
@@ -111,7 +110,6 @@ const styles = StyleSheet.create({
   link: { position: 'absolute', top: -spacing.md, right: -spacing.md, zIndex: 2, flexDirection: 'row', alignItems: 'center', gap: 2 },
   ask: { fontSize: 14, textAlign: 'center' },
   blank: { fontSize: 52, lineHeight: 84 },
-  hint: { fontSize: 13 },
   readings: { alignItems: 'center', gap: spacing.xs },
   reading: { fontSize: 17, lineHeight: 26, textAlign: 'center' },
   details: { alignSelf: 'stretch', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing.md },

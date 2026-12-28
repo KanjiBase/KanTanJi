@@ -432,20 +432,12 @@ export default function QuizScreen({
     : () => setShowRuby((current) => !current);
   const rubyShown = onOptions ? showChoiceRuby : showRuby;
   const toggleLabel = onOptions
-    ? tapAnywhere
-      ? rubyShown
-        ? t('quiz.tapToHideChoiceFurigana')
-        : t('quiz.tapToShowChoiceFurigana')
-      : rubyShown
-        ? t('quiz.hideChoiceFurigana')
-        : t('quiz.showChoiceFurigana')
-    : tapAnywhere
-      ? rubyShown
-        ? t('quiz.tapToHideFurigana')
-        : t('quiz.tapToShowFurigana')
-      : rubyShown
-        ? t('quiz.hideFurigana')
-        : t('quiz.showFurigana');
+    ? rubyShown
+      ? t('quiz.hideChoiceFurigana')
+      : t('quiz.showChoiceFurigana')
+    : rubyShown
+      ? t('quiz.hideFurigana')
+      : t('quiz.showFurigana');
 
   // The combo, from two right answers in a row — signed-in practice only, as
   // it is about bamboo. While a mistake that broke one is on screen, that
@@ -569,9 +561,11 @@ export default function QuizScreen({
         options={plan?.options ?? options ?? {}}
         submitting={quiz.isSubmitting}
         rubyShown={rubyShown}
+        // Where the whole screen is the toggle, no link shows, so a tap moves
+        // nothing; a screen reader still reaches it.
         rubyToggle={
           hasFurigana ? (
-            <Pressable onPress={toggleRuby} accessibilityRole="button">
+            <Pressable onPress={toggleRuby} accessibilityRole="button" accessibilityLabel={toggleLabel} style={tapAnywhere ? styles.unseen : undefined}>
               <Text style={[styles.toggle, { color: palette.primary }]}>{toggleLabel}</Text>
             </Pressable>
           ) : null
@@ -637,29 +631,16 @@ export default function QuizScreen({
   );
 
   return (
-    <Screen header={bar} footer={footer}>
-      {tapAnywhere ? (
-        <Pressable
-          onPress={toggleRuby}
-          // Not announced as one giant button; the visible link stays the
-          // accessible way to toggle.
-          accessible={false}
-          style={styles.tapArea}
-        >
-          {page}
-        </Pressable>
-      ) : (
-        page
-      )}
+    <Screen header={bar} footer={footer} onTapAnywhere={tapAnywhere ? toggleRuby : undefined}>
+      {page}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  unseen: { position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden' },
   paper: { gap: spacing.md },
   paperTitle: { fontSize: 20, fontWeight: '700' },
-  // Stands in for the page column, so the sections keep their spacing.
-  tapArea: { gap: spacing.xl },
   centered: {
     alignItems: 'center',
     gap: spacing.lg,

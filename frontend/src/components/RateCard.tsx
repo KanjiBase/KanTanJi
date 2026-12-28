@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 
-import { FuriganaArea } from '../context/FuriganaContext';
+import { FuriganaArea, FuriganaScreen } from '../context/FuriganaContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useI18n } from '../i18n';
 import type { FlashCard } from '../offline/cards';
@@ -9,7 +9,6 @@ import type { Rating } from '../offline/fsrs';
 import { spacing, useTheme } from '../theme';
 import Button from './Button';
 import FlashCardView from './FlashCardView';
-import Screen from './Screen';
 import SessionFooter from './SessionFooter';
 
 const RATINGS = [
@@ -67,13 +66,13 @@ export default function RateCard({ card, onRate, bar }: Props) {
     </SessionFooter>
   );
   return (
-    <Screen header={bar} footer={footer}>
-      {/* Turning the card hides its furigana again. */}
-      <FuriganaArea key={String(revealed)}>
+    // Turning the card hides its furigana again.
+    <FuriganaArea resetOn={revealed}>
+      <FuriganaScreen header={bar} footer={footer}>
         <FlashCardView card={card} revealed={revealed} onDrawn={reveal} />
         {revealed ? <Text style={text}>{t('review.rateHint')}</Text> : null}
-      </FuriganaArea>
-    </Screen>
+      </FuriganaScreen>
+    </FuriganaArea>
   );
 }
 

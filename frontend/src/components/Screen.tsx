@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { CONTENT_MAX_WIDTH, spacing, useTheme } from '../theme';
 
@@ -16,6 +16,11 @@ type Props = {
   footer?: React.ReactNode;
   /** A bar pinned to the top, outside the scrolling body (a session's progress). */
   header?: React.ReactNode;
+  /**
+   * A tap anywhere on the page, bars included, that no button, link or pad
+   * inside takes (the innermost pressable wins).
+   */
+  onTapAnywhere?: () => void;
 };
 
 /** The column's widest for `wide` pages. */
@@ -25,7 +30,7 @@ export const WIDE_CONTENT_MAX_WIDTH = 1240;
  * Page shell: full-bleed background, scrollable body and a content column that
  * stays readable on a wide desktop window while filling a phone screen.
  */
-export default function Screen({ children, centerContent = false, wide = false, footer, header }: Props) {
+export default function Screen({ children, centerContent = false, wide = false, footer, header, onTapAnywhere }: Props) {
   const { palette } = useTheme();
 
   const body = (
@@ -39,13 +44,24 @@ export default function Screen({ children, centerContent = false, wide = false, 
       </View>
     </ScrollView>
   );
-  if (!footer && !header) return body;
+  if (!footer && !header && !onTapAnywhere) return body;
+  const framed = [styles.framed, { backgroundColor: palette.background }];
+  if (!onTapAnywhere) {
+    return (
+      <View style={framed}>
+        {header}
+        {body}
+        {footer}
+      </View>
+    );
+  }
   return (
-    <View style={[styles.framed, { backgroundColor: palette.background }]}>
+    // Not announced as one giant button: what it toggles has its own control.
+    <Pressable style={framed} onPress={onTapAnywhere} accessible={false}>
       {header}
       {body}
       {footer}
-    </View>
+    </Pressable>
   );
 }
 

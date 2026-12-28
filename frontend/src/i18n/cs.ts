@@ -233,8 +233,6 @@ export const cs: Dictionary = {
   'quiz.whatReading': 'Jak se toto slovo čte?',
   'quiz.showChoiceFurigana': 'Zobrazit furiganu u možností',
   'quiz.hideChoiceFurigana': 'Skrýt furiganu u možností',
-  'quiz.tapToShowChoiceFurigana': 'Klepněte kamkoli pro zobrazení furigany u možností',
-  'quiz.tapToHideChoiceFurigana': 'Klepněte kamkoli pro skrytí furigany u možností',
   'quiz.spaceHint': 'nebo stiskněte mezerník',
   'quiz.chooseAnswer': 'Vyberte odpověď',
   'quiz.typeAnswer': 'Napište odpověď',
@@ -1178,7 +1176,7 @@ export const cs: Dictionary = {
   'settings.furigana': 'Furigana na kartičce',
   'settings.furiganaTap': 'Po klepnutí',
   'settings.furiganaAlways': 'Vždy vidět',
-  'settings.furiganaHint': 'Po klepnutí: kartička skryje furiganu, dokud na ni kamkoli neklepnete, takže nejdřív čtete kandži. Klepnutí na tlačítko dělá to své.',
+  'settings.furiganaHint': 'Po klepnutí: kartička skryje furiganu, dokud kamkoli na obrazovku neklepnete, takže nejdřív čtete kandži. Klepnutí na tlačítko dělá to své.',
   'settings.scriptHint': 'V kandži, která znám: slovo ukáže kandži, jakmile k němu ve studiu dojdete, a místo ostatních kanu. Jen v kaně: ve slovech žádná kandži. Kde je kandži samo tím, na co se ptáme, třeba při čtení slova, ukáže se vždy.',
   'settings.meaningAuto': 'Stejně jako aplikace',
   'settings.meaningHint':
@@ -1196,8 +1194,6 @@ export const cs: Dictionary = {
   'settings.deleteConfirm': 'Smazat můj účet',
 
   // --- small UI changes ---
-  'quiz.tapToShowFurigana': 'Klepněte kamkoli pro zobrazení furigany',
-  'quiz.tapToHideFurigana': 'Klepněte kamkoli pro skrytí furigany',
   'reader.exampleHint': 'Vyzkoušet příklad: vloží ukázkový text a rozebere ho',
 
   'stats.myTitle': 'Můj pokrok',

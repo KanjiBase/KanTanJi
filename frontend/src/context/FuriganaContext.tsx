@@ -1,7 +1,6 @@
 import React, { createContext, useContext, useMemo, useState } from 'react';
-import { Pressable, StyleSheet } from 'react-native';
 
-import { spacing } from '../theme';
+import Screen from '../components/Screen';
 import { useScript } from './ScriptContext';
 
 type Area = {
@@ -9,40 +8,37 @@ type Area = {
   shown: boolean;
   /** Whether it waits for a tap (Settings); false: always shown. */
   waits: boolean;
-  /** Shows or hides it, for a control a screen reader can reach. */
+  /** Shows or hides it. */
   toggle: () => void;
 };
 
 const AreaContext = createContext<Area | null>(null);
 
 /**
- * A part of the screen whose furigana waits for a tap anywhere on it, as an
- * Anki card shows it, so the learner reads before leaning on it. A tap on a
- * button, a link or a drawing pad is theirs; any other tap shows or hides the
- * furigana. With furigana always shown (Settings), it does nothing.
- * Give it a `key` to hide the furigana again, such as when a card turns.
+ * A screen whose furigana waits for a tap, as an Anki card shows it, so the
+ * learner reads before leaning on it. With furigana always shown (Settings),
+ * it is always shown. A new `resetOn` (a card turned over) hides it again.
  */
-export function FuriganaArea({ children }: { children: React.ReactNode }) {
+export function FuriganaArea({ resetOn, children }: { resetOn: unknown; children: React.ReactNode }) {
   const { furigana } = useScript();
   const waits = furigana === 'tap';
-  const [tapped, setTapped] = useState(false);
+  // Kept with what it was tapped for, so a new card starts hidden on its very first frame.
+  const [tappedFor, setTappedFor] = useState<{ on: unknown } | null>(null);
+  const tapped = tappedFor !== null && tappedFor.on === resetOn;
   const value = useMemo<Area>(
-    () => ({ shown: !waits || tapped, waits, toggle: () => setTapped((now) => !now) }),
-    [waits, tapped],
+    () => ({ shown: !waits || tapped, waits, toggle: () => setTappedFor(tapped ? null : { on: resetOn }) }),
+    [waits, tapped, resetOn],
   );
-  return (
-    <AreaContext.Provider value={value}>
-      <Pressable
-        style={styles.area}
-        disabled={!waits}
-        onPress={value.toggle}
-        // The furigana is also read out by a screen reader, so the area itself is no control.
-        accessible={false}
-      >
-        {children}
-      </Pressable>
-    </AreaContext.Provider>
-  );
+  return <AreaContext.Provider value={value}>{children}</AreaContext.Provider>;
+}
+
+/**
+ * The page of a `FuriganaArea`: a tap anywhere on it that is not a button's,
+ * a link's or a drawing pad's shows or hides the furigana.
+ */
+export function FuriganaScreen(props: Omit<React.ComponentProps<typeof Screen>, 'onTapAnywhere'>) {
+  const area = useFuriganaShown();
+  return <Screen {...props} onTapAnywhere={area.waits ? area.toggle : undefined} />;
 }
 
 const ALWAYS: Area = { shown: true, waits: false, toggle: () => undefined };
@@ -51,7 +47,3 @@ const ALWAYS: Area = { shown: true, waits: false, toggle: () => undefined };
 export function useFuriganaShown(): Area {
   return useContext(AreaContext) ?? ALWAYS;
 }
-
-const styles = StyleSheet.create({
-  area: { alignSelf: 'stretch', gap: spacing.lg },
-});

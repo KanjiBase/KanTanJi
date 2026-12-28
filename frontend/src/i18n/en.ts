@@ -236,8 +236,6 @@ export const en = {
   'quiz.writeReading': 'Write the reading in hiragana',
   'quiz.showChoiceFurigana': 'Show furigana on the choices',
   'quiz.hideChoiceFurigana': 'Hide furigana on the choices',
-  'quiz.tapToShowChoiceFurigana': 'Tap anywhere to show furigana on the choices',
-  'quiz.tapToHideChoiceFurigana': 'Tap anywhere to hide furigana on the choices',
   'quiz.spaceHint': 'or press Space',
   'quiz.chooseAnswer': 'Choose the answer',
   'quiz.typeAnswer': 'Type your answer',
@@ -1180,7 +1178,7 @@ export const en = {
   'settings.furigana': 'Furigana on a card',
   'settings.furiganaTap': 'When I tap',
   'settings.furiganaAlways': 'Always shown',
-  'settings.furiganaHint': 'When I tap: a flash card hides its furigana until you tap anywhere on it, so you read the kanji first. Tapping a button does its own thing.',
+  'settings.furiganaHint': 'When I tap: a flash card hides its furigana until you tap anywhere on the screen, so you read the kanji first. Tapping a button does its own thing.',
   'settings.scriptHint': 'In the kanji I know: a word shows a kanji once your study has reached it, and kana in place of the rest. In kana only: no kanji in words at all. Where a kanji is itself what is asked about, such as reading a word, it is always shown.',
   'settings.meaningAuto': 'Same as the app',
   'settings.meaningHint':
@@ -1198,8 +1196,6 @@ export const en = {
   'settings.deleteConfirm': 'Delete my account',
 
   // --- small UI changes ---
-  'quiz.tapToShowFurigana': 'Tap anywhere to show furigana',
-  'quiz.tapToHideFurigana': 'Tap anywhere to hide furigana',
   'reader.exampleHint': 'Try an example: fills in a sample text and analyses it',
 
   'stats.myTitle': 'My progress',
