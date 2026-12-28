@@ -1195,6 +1195,7 @@ export const en = {
   'tokens.createConfirm': 'Create',
   'tokens.name': 'App',
   'tokens.namePlaceholder': 'e.g. Tower game',
+  'tokens.password': 'Your password',
   'tokens.access': 'It may',
   'tokens.accessAll': 'Practise and see progress',
   'tokens.accessPractice': 'Practise',

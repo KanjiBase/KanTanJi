@@ -10,6 +10,9 @@ class PersonalTokenListResponse(BaseModel):
 
 
 class PersonalTokenCreate(BaseModel):
+    #: Asked even though the request is signed in: a session picked up by
+    #: someone else must not be enough to mint a key that outlives it.
+    password: str = Field(max_length=200)
     name: str = Field(max_length=200)
     app: str = Field(max_length=200)
     scopes: list[Scope] = Field(max_length=10)

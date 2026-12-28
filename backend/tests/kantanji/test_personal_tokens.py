@@ -14,7 +14,9 @@ from app.repositories.personal_token_repository import PersonalTokenRepository
 from app.repositories.user_repository import UserRepository
 from app.services.personal_tokens import MAX_TOKENS, PersonalTokens
 
-GAME = {"name": "Tower on my laptop", "app": "tower", "scopes": ["practice", "progress:read"]}
+GAME = {
+    "name": "Tower on my laptop", "app": "tower", "scopes": ["practice", "progress:read"], "password": "password123"
+}
 
 
 async def holder(secret: str):
@@ -133,3 +135,19 @@ async def test_tokens_made_at_once_still_stop_at_the_limit(api, register):
     made = await asyncio.gather(*(api.post("/tokens", json=GAME, headers=owner) for _ in range(MAX_TOKENS + 5)))
     assert sum(response.status_code == 201 for response in made) == MAX_TOKENS
     assert len((await api.get("/tokens", headers=owner)).json()["tokens"]) == MAX_TOKENS
+
+
+async def test_making_a_token_takes_the_password(api, register):
+    owner = await register("student")
+    response = await api.post("/tokens", json={**GAME, "password": "not-mine"}, headers=owner)
+    assert response.status_code == 403
+    assert (await api.get("/tokens", headers=owner)).json()["tokens"] == []
+
+
+async def test_a_session_from_before_the_new_password_mints_no_token(api, register):
+    stolen = await register("student")
+    changed = await api.post(
+        "/auth/password", json={"current_password": "password123", "new_password": "password456"}, headers=stolen
+    )
+    assert changed.status_code == 200
+    assert (await api.post("/tokens", json=GAME, headers=stolen)).status_code == 403

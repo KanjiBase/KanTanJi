@@ -1193,6 +1193,7 @@ export const cs: Dictionary = {
   'tokens.createConfirm': 'Vytvořit',
   'tokens.name': 'Aplikace',
   'tokens.namePlaceholder': 'např. Věžová hra',
+  'tokens.password': 'Vaše heslo',
   'tokens.access': 'Smí',
   'tokens.accessAll': 'Procvičovat a vidět pokrok',
   'tokens.accessPractice': 'Procvičovat',

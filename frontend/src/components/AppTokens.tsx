@@ -51,6 +51,7 @@ export default function AppTokens() {
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
   const [access, setAccess] = useState<Access>('all');
   const [lasting, setLasting] = useState<Lasting>('90');
   const [busy, setBusy] = useState(false);
@@ -79,6 +80,7 @@ export default function AppTokens() {
     setBusy(true);
     try {
       const made = await createToken({
+        password,
         name: name.trim(),
         app: appSlug(name) || 'app',
         scopes: ACCESS[access].scopes,
@@ -140,6 +142,7 @@ export default function AppTokens() {
           onPress={() => {
             setError(null);
             setName('');
+            setPassword('');
             setAccess('all');
             setLasting('90');
             setCreating(true);
@@ -160,7 +163,7 @@ export default function AppTokens() {
               onPress={create}
               loading={busy}
               online
-              disabled={!name.trim()}
+              disabled={!name.trim() || !password}
               style={styles.dialogAction}
             />
           </>
@@ -174,6 +177,14 @@ export default function AppTokens() {
           placeholder={t('tokens.namePlaceholder')}
           editable={!busy}
           maxLength={80}
+        />
+        <TextField
+          label={t('tokens.password')}
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry
+          autoCapitalize="none"
+          editable={!busy}
         />
         <Text style={[styles.subheading, { color: palette.textMuted }]}>{t('tokens.access')}</Text>
         <OptionRow<Access>

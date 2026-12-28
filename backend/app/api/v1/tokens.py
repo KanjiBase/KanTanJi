@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Response, status
 
 from app.api.deps import CurrentUserDep, PersonalTokensDep, SessionDep
 from app.schemas.personal_token import PersonalTokenCreate, PersonalTokenCreated, PersonalTokenListResponse
-from app.services.personal_tokens import PersonalTokenError
+from app.services.personal_tokens import PersonalTokenError, PersonalTokenRefused
 
 router = APIRouter(prefix="/tokens", tags=["tokens"])
 
@@ -25,8 +25,10 @@ async def create_token(
 ) -> PersonalTokenCreated:
     try:
         token, secret = await tokens.create(
-            user, name=payload.name, app=payload.app, scopes=payload.scopes, days=payload.days
+            user, password=payload.password, name=payload.name, app=payload.app, scopes=payload.scopes, days=payload.days
         )
+    except PersonalTokenRefused as exc:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except PersonalTokenError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     await session.commit()

@@ -13,6 +13,8 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+from common.security import verify_password
+
 from app.models.personal_token import SCOPES, PersonalToken, Scope
 from app.models.user import User
 from app.repositories.personal_token_repository import PersonalTokenRepository
@@ -29,6 +31,10 @@ USE_GRANULARITY = timedelta(minutes=5)
 
 class PersonalTokenError(Exception):
     """A token that cannot be made."""
+
+
+class PersonalTokenRefused(PersonalTokenError):
+    """Not the account's owner asking."""
 
 
 @dataclass(frozen=True)
@@ -52,9 +58,12 @@ class PersonalTokens:
         return await self._tokens.list(user.id)
 
     async def create(
-        self, user: User, *, name: str, app: str, scopes: list[Scope], days: int | None
+        self, user: User, *, password: str, name: str, app: str, scopes: list[Scope], days: int | None
     ) -> tuple[PersonalToken, str]:
         """The token and its key, which is never shown again."""
+        record = await self._users.get_by_id(user.id)
+        if record is None or not verify_password(password, record.password_hash):
+            raise PersonalTokenRefused("That is not your current password.")
         name = name.strip()
         if not 1 <= len(name) <= 80:
             raise PersonalTokenError("Give the token a name of 1 to 80 characters.")

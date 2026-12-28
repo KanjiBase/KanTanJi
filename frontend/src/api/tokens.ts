@@ -14,7 +14,8 @@ export type PersonalToken = {
   last_used_at: string | null;
 };
 
-export type NewToken = { name: string; app: string; scopes: TokenScope[]; days: number | null };
+/** `password`: the account's own, asked again before a key is made. */
+export type NewToken = { password: string; name: string; app: string; scopes: TokenScope[]; days: number | null };
 
 export async function listTokens(): Promise<PersonalToken[]> {
   return (await apiRequest<{ tokens: PersonalToken[] }>('/tokens')).tokens;
