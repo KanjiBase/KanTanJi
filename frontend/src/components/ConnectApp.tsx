@@ -21,26 +21,35 @@ import {
   connectCodeInLink,
   connectProblem,
   formatCodeInput,
+  isCodeGone,
   normalizeUserCode,
+  withCodeInQuery,
+  withoutCode,
+  type Address,
   type ConnectStep,
 } from './connectCode';
 import { scopeLabel } from './tokenScopes';
 
-/** The code in the page's address, on the web; it outlives signing in, which rewrites the hash. */
+const onWeb = Platform.OS === 'web' && typeof window !== 'undefined';
+
+function rewriteAddress(address: Address | null): void {
+  if (address) window.history.replaceState(null, '', `${window.location.pathname}${address.search}${address.hash}`);
+}
+
+/**
+ * The code in the page's address, on the web. One in the hash is moved into
+ * the query first, because signing in rewrites the hash and the query
+ * outlives it.
+ */
 export function codeInAddress(): string | null {
-  if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
+  if (!onWeb) return null;
+  rewriteAddress(withCodeInQuery({ search: window.location.search, hash: window.location.hash }));
   return connectCodeInLink(window.location.search, window.location.hash);
 }
 
-/** Once the request is answered, a reload must not offer the spent code again. */
+/** Once the request is answered, gone or put aside, a reload must not offer the code again. */
 function forgetCodeInAddress(): void {
-  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-  const params = new URLSearchParams(window.location.search);
-  if (!params.has('connect')) return;
-  params.delete('connect');
-  const search = params.toString();
-  const hash = window.location.hash.replace(/\?.*$/, '');
-  window.history.replaceState(null, '', `${window.location.pathname}${search ? `?${search}` : ''}${hash}`);
+  if (onWeb) rewriteAddress(withoutCode({ search: window.location.search, hash: window.location.hash }));
 }
 
 type Props = {
@@ -96,6 +105,7 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
         setPassword('');
         setDialogError(null);
       } catch (err) {
+        if (err instanceof ApiError && isCodeGone(connectProblem('lookup', err.status))) forgetCodeInAddress();
         setError(explain('lookup', err));
       } finally {
         setLooking(false);
@@ -114,7 +124,10 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
     void lookUp(initialCode);
   }, [initialCode, isOnline, lookUp]);
 
-  const close = () => setPending(null);
+  const close = () => {
+    setPending(null);
+    forgetCodeInAddress();
+  };
 
   const decide = async (choice: 'approve' | 'deny') => {
     if (!pending) return;
@@ -132,8 +145,9 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
     } catch (err) {
       const message = explain(choice, err);
       // A code that is gone cannot be answered any more: back to the field, with why.
-      if (err instanceof ApiError && (err.status === 404 || err.status === 410)) {
+      if (err instanceof ApiError && isCodeGone(connectProblem(choice, err.status))) {
         setPending(null);
+        forgetCodeInAddress();
         setError(message);
       } else {
         setDialogError(message);

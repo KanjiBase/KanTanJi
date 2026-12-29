@@ -44,6 +44,42 @@ export function connectCodeInLink(search: string, hash: string): string | null {
   return raw ? formatCodeInput(raw) : null;
 }
 
+/** The parts of the page's address a link's code can sit in. */
+export type Address = { search: string; hash: string };
+
+/**
+ * The address with a code from the hash (`#/settings?connect=…`) moved into
+ * the query, or null when the hash holds none. Signing in rewrites the hash;
+ * the query outlives it.
+ */
+export function withCodeInQuery({ search, hash }: Address): Address | null {
+  const at = hash.indexOf('?');
+  if (at < 0) return null;
+  const inHash = new URLSearchParams(hash.slice(at));
+  const raw = inHash.get('connect');
+  if (raw === null) return null;
+  inHash.delete('connect');
+  const query = new URLSearchParams(search);
+  if (!query.has('connect')) query.set('connect', raw);
+  return { search: joinQuery(query), hash: hash.slice(0, at) + joinQuery(inHash) };
+}
+
+/** The address with no code left in it, or null when it holds none. */
+export function withoutCode({ search, hash }: Address): Address | null {
+  const at = hash.indexOf('?');
+  const query = new URLSearchParams(search);
+  const inHash = new URLSearchParams(at < 0 ? '' : hash.slice(at));
+  if (!query.has('connect') && !inHash.has('connect')) return null;
+  query.delete('connect');
+  inHash.delete('connect');
+  return { search: joinQuery(query), hash: (at < 0 ? hash : hash.slice(0, at)) + joinQuery(inHash) };
+}
+
+function joinQuery(params: URLSearchParams): string {
+  const text = params.toString();
+  return text ? `?${text}` : '';
+}
+
 /** Which step of connecting failed: looking the code up, or saying yes or no to it. */
 export type ConnectStep = 'lookup' | 'approve' | 'deny';
 
@@ -60,4 +96,9 @@ export function connectProblem(step: ConnectStep, status: number): ConnectProble
   // Approving checks the password as `POST /tokens` does: a wrong one is 403.
   if (step === 'approve' && status === 403) return 'wrongPassword';
   return null;
+}
+
+/** Whether a refusal means no one can ever answer the code again. */
+export function isCodeGone(problem: ConnectProblem | null): boolean {
+  return problem === 'unknownCode' || problem === 'expired';
 }

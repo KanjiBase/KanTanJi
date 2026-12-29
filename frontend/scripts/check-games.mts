@@ -16,7 +16,10 @@ import {
   connectCodeInLink,
   connectProblem,
   formatCodeInput,
+  isCodeGone,
   normalizeUserCode,
+  withCodeInQuery,
+  withoutCode,
 } from '../src/components/connectCode.ts';
 import { SCOPE_KEYS, scopesLabel } from '../src/components/tokenScopes.ts';
 import type { TranslationKey } from '../src/i18n/index.tsx';
@@ -62,6 +65,35 @@ same(connectCodeInLink('', '#/settings?connect=kq7mx4pd'), 'KQ7M-X4PD', 'in the 
 same(connectCodeInLink('?utm_source=x&connect=KQ7M-X4PD', '#/settings'), 'KQ7M-X4PD', 'beside other parameters');
 same(connectCodeInLink('', '#/settings'), null, 'none');
 same(connectCodeInLink('?connect=', '#/settings'), null, 'an empty one');
+
+console.log('the code survives signing in');
+const moved = (search: string, hash: string) => {
+  const address = withCodeInQuery({ search, hash });
+  return address ? `${address.search}${address.hash}` : null;
+};
+same(moved('', '#/settings?connect=KQ7M-X4PD'), '?connect=KQ7M-X4PD#/settings', 'from the hash into the query');
+same(moved('?utm_source=x', '#/settings?connect=KQ7M-X4PD&tab=apps'), '?utm_source=x&connect=KQ7M-X4PD#/settings?tab=apps', 'beside other parameters on both sides');
+same(moved('?connect=AAAA-BBBB', '#/settings?connect=KQ7M-X4PD'), '?connect=AAAA-BBBB#/settings', 'the query\'s own code wins, as connectCodeInLink reads it');
+same(moved('?connect=KQ7M-X4PD', '#/settings'), null, 'already in the query: nothing to move');
+same(moved('', '#/settings'), null, 'no code at all');
+{
+  // Signing in replaces the hash with #/login and then #/settings, keeping the query.
+  const address = withCodeInQuery({ search: '', hash: '#/settings?connect=kq7mx4pd' });
+  same(address && connectCodeInLink(address.search, '#/settings'), 'KQ7M-X4PD', 'and is still read once the hash is rewritten');
+}
+
+console.log('a code that is answered or gone leaves the address');
+const cleared = (search: string, hash: string) => {
+  const address = withoutCode({ search, hash });
+  return address ? `${address.search}${address.hash}` : null;
+};
+same(cleared('?connect=KQ7M-X4PD', '#/settings'), '#/settings', 'from the query');
+same(cleared('', '#/settings?connect=KQ7M-X4PD'), '#/settings', 'from the hash');
+same(cleared('?utm_source=x&connect=KQ7M-X4PD', '#/settings?tab=apps'), '?utm_source=x#/settings?tab=apps', 'other parameters stay');
+same(cleared('?utm_source=x', '#/settings'), null, 'nothing to clear');
+check(isCodeGone(connectProblem('lookup', 404)) && isCodeGone(connectProblem('lookup', 410)), 'an unknown or spent code at lookup is gone');
+check(isCodeGone(connectProblem('approve', 410)) && isCodeGone(connectProblem('deny', 404)), 'and so it is in the dialog');
+check(!isCodeGone(connectProblem('approve', 403)) && !isCodeGone(connectProblem('lookup', 500)), 'a wrong password or a server error is not');
 
 console.log('what a refusal tells the learner');
 same(connectProblem('lookup', 404), 'unknownCode', 'looking up an unknown code');
