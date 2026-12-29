@@ -81,6 +81,10 @@ class Svg:
         self._n = 0
 
     k = 1.0  # current scale, so scaled parts keep the same outline width on screen
+    # A sprite meant for the dissolve shader leaves out the ground shadow and the glows: they
+    # are not matter, and a soft gradient breaking up into blots reads as a smudge.
+    shadows = True
+    glows = True
 
     @contextmanager
     def at(self, x: float, y: float, s: float = 1.0, rot: float = 0.0, flip: bool = False,
@@ -165,12 +169,16 @@ class Svg:
         )
 
     def shadow(self, cx: float, cy: float, rx: float, ry: float, opacity: float = 0.22) -> None:
+        if not self.shadows:
+            return
         self.body.append(
             f'<ellipse cx="{f(cx)}" cy="{f(cy)}" rx="{f(rx)}" ry="{f(ry)}" fill="{INDIGO}" '
             f'opacity="{f(opacity)}"/>'
         )
 
     def glow(self, cx: float, cy: float, r: float, color: str, opacity: float = 0.6) -> None:
+        if not self.glows:
+            return
         gid = self.uid("g")
         self.defs.append(
             f'<radialGradient id="{gid}"><stop offset="0" stop-color="{color}" stop-opacity="{f(opacity)}"/>'
