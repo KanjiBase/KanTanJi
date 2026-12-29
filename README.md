@@ -975,9 +975,8 @@ runs inside the app or outside it (Unity, a web page, a script) without changes 
 - **Pay:** as practice (combo and mistakes), up to `KANTANJI_GAME_BAMBOO_PER_DAY` for all games
   together per UTC day; past it, playing still teaches. Game answers are recorded with
   `source = "game"` and move the schedule; My progress shows them apart from accuracy.
-- **Tower defence** (More → *Tower defence*, `src/games/tower/`, Skia and Reanimated): words walk a
-  path; the archer brings one down for its reading, the mage for its meaning; a miss comes back in
-  the next wave. In a browser Skia loads CanvasKit (about 8 MB) when the game first opens.
+- **Yashiro** (`games/yashiro/`, Godot, in progress): a tower defence on the external API, where
+  every action asks its own task. Its design is in [games/yashiro/DESIGN.md](games/yashiro/DESIGN.md).
 
 ### The garden
 
@@ -2022,7 +2021,7 @@ python -m pytest
 ```
 
 ```bash
-# The device side. check:grading, check:exercises, check:garden, check:garden-images, check:builder, check:tags, check:selection, check:focus, check:words, check:decks, check:plan, check:rows, check:payout, check:evidence, check:queue, check:game-api, check:tower, check:schedule, check:strokes, check:layout and check:errors need nothing; the rest need the stack up.
+# The device side. check:grading, check:exercises, check:garden, check:garden-images, check:builder, check:tags, check:selection, check:focus, check:words, check:decks, check:plan, check:rows, check:payout, check:evidence, check:queue, check:game-api, check:schedule, check:strokes, check:layout and check:errors need nothing; the rest need the stack up.
 cd frontend
 npm run check:offline      # all below but check:pwa
 npm run check:grading      # TS grading, and meanings per language, vs the shared fixtures
@@ -2044,7 +2043,6 @@ npm run check:payout       # the combo and the penalties vs data/practice-payout
 npm run check:evidence     # what an answer counts for by the form of its question, vs data/evidence-fixtures.json
 npm run check:queue        # which items a game session is dealt, vs data/queue-fixtures.json
 npm run check:game-api     # the game API on the device: what a game sees, grading, what is handed in
-npm run check:tower        # tower defence's rules: waves, lives, missed words coming back
 npm run check:schedule     # FSRS vs data/schedule-fixtures.json, and which cards a set is made of
 npm run check:strokes      # which drawn lines are taken for a stroke, vs data/stroke-fixtures.json
 npm run check:layout       # room for the phone's bars and keyboard, and wrapping, in the phone's layout engine

@@ -54,7 +54,7 @@ Each item is one line:
 ## In progress
 
 - [x] **New game** — tower defence on the game API (`/api/ext/v1` with personal tokens, or on the device offline), the evidence rule, the game deal and payout (2026-12-28) `effort:L` `area:frontend,backend` `status:wip`
-  - Still to do: perf gate on an older Android phone (30 enemies at ≥30 fps), EN/CS light/dark pass, the shield break weakening enemies of the same kanji, flash-card ratings as a game form.
+  - The Skia prototype was dropped (too plain, one enemy = one question). Its replacement is **Yashiro**, a Godot tower defence on the same API: design in `games/yashiro/DESIGN.md`. Still to do: device-code sign-in, the shrine shop (bamboo), saves, the game itself, web and Android builds, flash-card ratings as a game form.
 
 - [ ] **Bot protection** — rate limiting, captcha / honeypot on sign-up and forms `effort:M` `area:backend` `status:planned`
 - [ ] **Multilanguage support** — ensure app supports more languages and has a way of synchronizing; the app now syncs and uses every KanjiBase language, suggesting translations from the app is left `effort:M` `area:backend,frontend` `status:wip`

@@ -5,8 +5,6 @@ node_modules/
 
 # Expo
 .expo/
-# Copied from node_modules by scripts/copy-canvaskit.mjs
-public/canvaskit.wasm
 dist/
 web-build/
 expo-env.d.ts

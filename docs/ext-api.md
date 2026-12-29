@@ -47,7 +47,7 @@ no cookies); `/api/v1` keeps its own origin list.
 POST /sessions
 {"deck_ids": ["genki-1"], "lesson_keys": ["L3"], "size": 10,
  "skills": ["meaning", "reading"], "forms": ["choice"], "mix": "mixed",
- "language": "cs", "app": "tower"}
+ "language": "cs", "app": "yashiro"}
 ```
 
 `app` is used only with the app's own sign-in; a personal token names its own. `mix`: `mixed`

@@ -28,15 +28,6 @@ module.exports = {
   navigateFallbackDenylist: [/^\/api\//, /^\/db(\/|$)/],
   ignoreURLParametersMatching: [/^utm_/, /^fbclid$/],
   cleanupOutdatedCaches: true,
-  // CanvasKit (about 8 MB), which only the games draw with: fetched the first
-  // time a game opens rather than with the app, then kept for playing offline.
-  runtimeCaching: [
-    {
-      urlPattern: /\/canvaskit\.wasm$/,
-      handler: 'CacheFirst',
-      options: { cacheName: 'canvaskit', expiration: { maxEntries: 2 } },
-    },
-  ],
   skipWaiting: true,
   clientsClaim: true,
 };
