@@ -9,6 +9,9 @@ const LINES: int = 12
 const BURSTS_PER_KIND: int = 6
 const PARTICLE_KINDS: PackedStringArray = ["hit", "shatter", "ink", "lightning", "frost", "fire", "stun", "heal", "gold"]
 const FLIGHT_SECONDS: Dictionary = {"arrow": 0.16, "talisman": 0.3, "bell": 0.34, "light": 0.2, "lightning": 0.08}
+const THREAD_SECONDS: float = 1.1
+const MISS_SECONDS: float = 0.7
+const MISS_DIRS: Array[Vector2] = [Vector2(1, 1), Vector2(1, -1)]
 
 ## Where a yokai is drawn now (uid → board position), or null when gone. Set by the battle.
 var locate: Callable
@@ -37,6 +40,8 @@ var _textures: Dictionary = {}
 var _mark_on: bool = false
 var _mark_at: Vector2 = Vector2.ZERO
 var _mark_time: float = 0.0
+var _miss_at: Vector2 = Vector2.ZERO
+var _miss_left: float = 0.0
 
 
 func _ready() -> void:
@@ -133,7 +138,7 @@ func burst(kind: String, at: Vector2, tint: Color = Color.WHITE) -> void:
 
 ## The kanji of a broken shield flies out of the burst.
 func glyph(text: String, at: Vector2) -> void:
-	var l: Label = _take_label(text, at + Vector2(0, -30), 1.0, -120.0)
+	var l: Label = _take_label(text, at + Vector2(0, -80), 1.0, -150.0)
 	l.add_theme_font_override(&"font", Assets.font(&"brush"))
 	l.add_theme_font_size_override(&"font_size", 120)
 	l.add_theme_color_override(&"font_color", UiTheme.INK)
@@ -150,14 +155,23 @@ func number(text: String, at: Vector2, color: Color, size: int = 30) -> void:
 	l.scale = Vector2.ONE
 
 
-## The glowing thread of a kanji link between two yokai.
-func thread(from: Vector2, to: Vector2) -> void:
-	var line: Line2D = _take_line(0.7)
+## The glowing thread of a kanji link between two yokai, with the kanji they share flashing at
+## its top (when it is known).
+func thread(from: Vector2, to: Vector2, glyph_text: String = "") -> void:
+	var line: Line2D = _take_line(THREAD_SECONDS)
 	line.default_color = UiTheme.GOLD
-	line.width = 6.0
+	line.width = 8.0
+	var lift: float = clampf(from.distance_to(to) * 0.25, 40.0, 140.0)
 	for k: int in 6:
 		var t: float = k / 5.0
-		line.set_point_position(k, from.lerp(to, t) + Vector2(0, -sin(t * PI) * 40.0))
+		line.set_point_position(k, from.lerp(to, t) + Vector2(0, -sin(t * PI) * lift))
+	if glyph_text != "":
+		var l: Label = _take_label(glyph_text, from.lerp(to, 0.5) + Vector2(0, -lift - 30.0), THREAD_SECONDS, -30.0)
+		l.add_theme_font_override(&"font", Assets.font(&"brush"))
+		l.add_theme_font_size_override(&"font_size", 84)
+		l.add_theme_color_override(&"font_color", UiTheme.GOLD)
+		l.add_theme_color_override(&"font_outline_color", UiTheme.INK)
+		l.scale = Vector2(0.5, 0.5)
 
 
 func bolt(from: Vector2, to: Vector2) -> void:
@@ -172,6 +186,13 @@ func bolt(from: Vector2, to: Vector2) -> void:
 	burst("lightning", to)
 
 
+## A brush-red cross over what a wrong answer was about, drawn for MISS_SECONDS.
+func miss(at: Vector2) -> void:
+	_miss_at = at
+	_miss_left = MISS_SECONDS
+	queue_redraw()
+
+
 ## A pulsing ring on what the open question is about, so the player sees the target under the panel.
 func mark(on: bool, at: Vector2 = Vector2.ZERO) -> void:
 	if on or _mark_on:
@@ -181,6 +202,14 @@ func mark(on: bool, at: Vector2 = Vector2.ZERO) -> void:
 
 
 func _draw() -> void:
+	if _miss_left > 0.0:
+		var k: float = _miss_left / MISS_SECONDS
+		var r: float = 34.0 + 22.0 * (1.0 - k)
+		var c := Color(UiTheme.VERMILION, minf(1.0, k * 2.0))
+		var ink := Color(UiTheme.INK, c.a)
+		for d: Vector2 in MISS_DIRS:
+			draw_line(_miss_at - d * r, _miss_at + d * r, ink, 18.0)
+			draw_line(_miss_at - d * r, _miss_at + d * r, c, 11.0)
 	if not _mark_on:
 		return
 	var r: float = 70.0 + 6.0 * sin(_mark_time * 8.0)
@@ -193,6 +222,9 @@ func _draw() -> void:
 
 func _process(delta: float) -> void:
 	_mark_time += delta
+	if _miss_left > 0.0:
+		_miss_left = maxf(0.0, _miss_left - delta)
+		queue_redraw()
 	for i: int in PROJECTILES:
 		if _shot_t[i] < 0.0:
 			continue

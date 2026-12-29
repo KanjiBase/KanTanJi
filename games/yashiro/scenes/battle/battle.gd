@@ -11,7 +11,14 @@ const END_DELAY: float = 2.4
 const YOKAI_POOL: int = 24
 const TAP_YOKAI_RADIUS: float = 78.0
 const TAP_PAD_RADIUS: float = 96.0
-const FLIGHT_SECONDS: float = 0.34
+## The flying answer: seconds per 1000 screen px, within these bounds.
+const FLIGHT_SPEED: float = 0.42
+const FLIGHT_MIN: float = 0.28
+const FLIGHT_MAX: float = 0.5
+const FLIGHTS: int = 3
+## Each flying answer drags this many fading copies of itself behind it.
+const GHOSTS: int = 2
+const GHOST_LAG: float = 0.045
 ## The board is drawn at most this size and below the HUD's strip, so yokai on a path along the
 ## top edge stay clear of the HUD; it is centred in what is left of the screen.
 const BOARD_MAX_SCALE: float = 0.9
@@ -53,10 +60,17 @@ var _since_right: float = INF
 var _ended: bool = false
 var _end_left: float = 0.0
 var _glyphs: Dictionary = {}
+## Each word's surface as the server showed it in a solution, item → surface (for link kanji).
+var _surfaces: Dictionary = {}
+## Where the spirit of the next `spirit` event comes from (a broken shield, a kill), or INF.
+var _spirit_from: Vector2 = Vector2.INF
 var _missed: Dictionary = {}
 var _hints: Dictionary = {}
 var _answers: Dictionary = {"right": 0, "wrong": 0}
 var _flights: Array[Label] = []
+var _ghosts: Array[Label] = []
+var _flight_from: PackedVector2Array = PackedVector2Array()
+var _flight_req: Array[Dictionary] = []
 var _flash: ColorRect
 var _tips_done: Dictionary = {}
 var _leave_armed: float = 0.0
@@ -128,14 +142,19 @@ func _ready() -> void:
 	_flash.color = Color(1.0, 0.97, 0.85, 0.0)
 	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.add_child(_flash)
-	for i: int in 3:
+	for i: int in FLIGHTS * (GHOSTS + 1):
 		var l := UiTheme.label("", 64, UiTheme.GOLD, 12)
 		l.visible = false
 		l.size = Vector2(420, 80)
 		l.pivot_offset = l.size / 2.0
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		overlay.add_child(l)
-		_flights.append(l)
+		if i < FLIGHTS:
+			_flights.append(l)
+		else:
+			_ghosts.append(l)
+	_flight_from.resize(FLIGHTS)
+	_flight_req.resize(FLIGHTS)
 	_leave = UiTheme.button(tr("battle.leave"), 26)
 	UiTheme.secondary_button(_leave)
 	_leave.pressed.connect(_on_leave)
@@ -268,8 +287,13 @@ func _on_event(e: Dictionary) -> void:
 			var b: YokaiView = _views.get(int(e["uid"]))
 			if b != null:
 				if a != null:
-					effects.thread(a, b.centre())
+					effects.thread(a, b.centre(), _link_glyph(int(e["by_uid"]), str(e["family"])))
 				effects.burst("frost", b.centre())
+				sounds.play(&"sfx.chime", -6.0, 1.5)
+		"spirit":
+			if int(e["delta"]) > 0 and _spirit_from != Vector2.INF:
+				effects.number("+%d 霊" % int(e["delta"]), _spirit_from + Vector2(0, -70), UiTheme.GOLD, 40)
+			_spirit_from = Vector2.INF
 		"killed":
 			_killed(int(e["uid"]), int(e["spirit"]))
 		"leaked":
@@ -379,6 +403,7 @@ func _shield_broken(uid: int, layers_left: int) -> void:
 	if y != null and y.gold:
 		effects.burst("gold", at)
 	sounds.play(&"sfx.shatter")
+	_spirit_from = at
 	_hit_stop = HIT_STOP_SECONDS
 	if layers_left > 0:
 		effects.number(tr("battle.layer_left") % layers_left, at + Vector2(0, -90), UiTheme.FROST, 30)
@@ -401,7 +426,7 @@ func _killed(uid: int, spirit: int) -> void:
 	view.die()
 	effects.burst("ink", view.centre())
 	if spirit > 0:
-		effects.number("+%d 霊" % spirit, view.centre() + Vector2(0, -60), UiTheme.GOLD, 34)
+		_spirit_from = view.centre()
 	sounds.play(&"sfx.death", -4.0)
 
 
@@ -566,6 +591,8 @@ func _on_question_requested(item: String) -> void:
 func _on_answered(req: Dictionary, right: bool, from: Vector2, text: String, solution: Dictionary) -> void:
 	actions.settle(req, right)
 	var item: String = str(req["task"]["item"])
+	if str(solution.get("surface", "")) != "":
+		_surfaces[item] = str(solution["surface"])
 	if right:
 		_answers["right"] = int(_answers["right"]) + 1
 		_since_right = 0.0
@@ -579,33 +606,105 @@ func _on_answered(req: Dictionary, right: bool, from: Vector2, text: String, sol
 		sounds.play(&"sfx.chime")
 		_missed[item] = {"item": item, "surface": solution.get("surface", ""), "reading": solution.get("reading", ""),
 			"meaning": solution.get("meaning", "")}
+		_missed_here(req)
 
 
-## The answer becomes the shot: the chosen text flies from its button to the target, and the
-## command happens when it lands.
+## The answer becomes the shot: the chosen text leaps off its button and arcs onto the target
+## (following it as it walks), trailing fading copies of itself; the command happens when it lands.
 func _fly(text: String, from: Vector2, req: Dictionary) -> void:
-	var l: Label = _flights[0]
-	for f: Label in _flights:
-		if not f.visible:
-			l = f
+	var slot: int = 0
+	for i: int in FLIGHTS:
+		if not _flights[i].visible:
+			slot = i
 			break
-	l.text = text
-	l.visible = true
-	l.scale = Vector2.ONE
-	l.modulate = Color.WHITE
-	l.position = from - l.size / 2.0
-	var to: Vector2 = to_screen(_target_of(req))
-	var tw := l.create_tween()
-	tw.tween_property(l, ^"scale", Vector2(1.3, 1.3), FLIGHT_SECONDS * 0.3)
-	tw.parallel().tween_property(l, ^"position", to - l.size / 2.0, FLIGHT_SECONDS).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_callback(func() -> void:
-		l.visible = false
-		_land(req))
+	_flight_from[slot] = from
+	_flight_req[slot] = req
+	for k: int in GHOSTS + 1:
+		var l: Label = _flight_label(slot, k)
+		l.text = text
+		l.visible = true
+		l.modulate = Color(1, 1, 1, 1.0 if k == 0 else 0.35 / k)
+		l.position = from - l.size / 2.0
+		l.scale = Vector2.ONE
+	var seconds: float = clampf(from.distance_to(to_screen(_target_of(req))) / 1000.0 * FLIGHT_SPEED, FLIGHT_MIN, FLIGHT_MAX)
+	var tw := create_tween()
+	tw.tween_method(_flight_step.bind(slot), 0.0, 1.0 + GHOST_LAG * GHOSTS, seconds * (1.0 + GHOST_LAG * GHOSTS))
+	tw.tween_callback(_flight_done.bind(slot))
+
+
+func _flight_label(slot: int, k: int) -> Label:
+	return _flights[slot] if k == 0 else _ghosts[slot * GHOSTS + k - 1]
+
+
+## Where the flight is at time t (0..1 the answer itself; the copies lag behind it).
+func _flight_step(t: float, slot: int) -> void:
+	var from: Vector2 = _flight_from[slot]
+	var to: Vector2 = to_screen(_target_of(_flight_req[slot]))
+	var lift: Vector2 = Vector2(0, -clampf(from.distance_to(to) * 0.35, 80.0, 320.0))
+	var control: Vector2 = from.lerp(to, 0.5) + lift
+	for k: int in GHOSTS + 1:
+		var l: Label = _flight_label(slot, k)
+		var u: float = clampf(t - GHOST_LAG * k, 0.0, 1.0)
+		var eased: float = u * u * (3.0 - 2.0 * u)
+		var p: Vector2 = from.lerp(control, eased).lerp(control.lerp(to, eased), eased)
+		l.position = p - l.size / 2.0
+		# A quick leap off the button, then smaller as it closes in, like a thrown shot.
+		l.scale = Vector2.ONE * (1.0 + 0.45 * sin(minf(u * 3.0, 1.0) * PI * 0.5) - 0.35 * u) * (1.0 - 0.12 * k)
+		if k == 0 and u >= 1.0 and l.visible:
+			l.visible = false
+			_land(_flight_req[slot])
+
+
+func _flight_done(slot: int) -> void:
+	for k: int in GHOSTS + 1:
+		_flight_label(slot, k).visible = false
+
+
+## What a miss costs, shown where it happened: the yokai shudders and its word will return, the
+## pad or tower rests, or the charge waits.
+func _missed_here(req: Dictionary) -> void:
+	var at: Vector2 = _target_of(req)
+	effects.burst("ink", at, UiTheme.VERMILION)
+	effects.miss(at)
+	match StringName(req["action"]):
+		&"break", &"boss":
+			var view: YokaiView = _views.get(int(req["context"].get("yokai_uid", 0)))
+			if view != null:
+				view.shudder()
+			hud.toast(tr("battle.missed_break"))
+		&"build", &"upgrade":
+			hud.toast(tr("battle.missed_cooldown") % ceili(Rules.current.num("wrong_cooldown")))
+		&"cast":
+			hud.toast(tr("battle.missed_cast"))
+
+
+## The kanji two linked words share, when the source word's surface is known.
+func _link_glyph(source_uid: int, family: String) -> String:
+	var source: Yokai = run.find_yokai(source_uid)
+	if source == null or not _surfaces.has(source.item):
+		return ""
+	var info: ItemInfo = run.item_info(source.item)
+	return shared_kanji(str(_surfaces[source.item]), info.families if info != null else PackedStringArray(), family)
+
+
+## The kanji of `surface` that `family` stands for, or "" when it cannot be told. Families are one
+## id per distinct kanji of the word, in the order the kanji appear (docs/ext-api.md "Traits").
+static func shared_kanji(surface: String, families: PackedStringArray, family: String) -> String:
+	var index: int = families.find(family)
+	if index < 0:
+		return ""
+	var kanji := PackedStringArray()
+	for ch: String in surface:
+		var code: int = ch.unicode_at(0)
+		if code >= 0x4E00 and code <= 0x9FFF and not kanji.has(ch):
+			kanji.append(ch)
+	return kanji[index] if kanji.size() == families.size() else ""
 
 
 func _land(req: Dictionary) -> void:
 	var reason: String = actions.apply(req)
 	effects.burst("hit", _target_of(req), UiTheme.GOLD)
+	effects.burst("gold", _target_of(req))
 	if reason != "":
 		hud.toast(tr("reason." + reason))
 

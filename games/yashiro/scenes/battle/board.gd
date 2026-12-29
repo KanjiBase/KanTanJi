@@ -167,8 +167,8 @@ func _night(map: Dictionary) -> void:
 		var light := PointLight2D.new()
 		light.texture = point
 		light.color = LANTERN_COLOR
-		light.energy = 1.3
-		light.texture_scale = 1.6
+		light.energy = 1.5
+		light.texture_scale = 2.6
 		light.position = at
 		add_child(light)
 		var halo := Sprite2D.new()

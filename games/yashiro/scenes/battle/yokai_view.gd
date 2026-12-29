@@ -12,6 +12,7 @@ const DEATH_SECONDS: float = 0.55
 const LEAK_SECONDS: float = 0.25
 const HURT_SECONDS: float = 0.15
 const FLASH_SECONDS: float = 0.09
+const SHUDDER_SECONDS: float = 0.35
 ## Rings drawn at most; more layers than this still count, the innermost ring stands for them.
 const MAX_RINGS: int = 4
 ## Each ring inside the last is this much smaller (ARCHITECTURE.md "Assets", shields).
@@ -48,6 +49,7 @@ var _hurt_left: float = 0.0
 var _death_left: float = 0.0
 var _death_total: float = DEATH_SECONDS
 var _spin: float = 0.0
+var _shudder_left: float = 0.0
 var _scale: float = SMALL_SCALE
 
 
@@ -129,6 +131,9 @@ func setup(y: Yokai) -> void:
 	_death_left = 0.0
 	_flash_left = 0.0
 	_hurt_left = 0.0
+	_shudder_left = 0.0
+	_body.position = Vector2.ZERO
+	_still.position = Vector2.ZERO
 	sync(y)
 
 
@@ -207,6 +212,11 @@ func flash() -> void:
 	_body.visible = false
 
 
+## A wrong answer about this yokai: it shakes its shield off the blow.
+func shudder() -> void:
+	_shudder_left = SHUDDER_SECONDS
+
+
 func die() -> void:
 	dying = true
 	_death_left = DEATH_SECONDS
@@ -244,6 +254,13 @@ func advance(delta: float) -> bool:
 		if _hurt_left <= 0.0 and not dying:
 			_still.visible = false
 			_body.visible = true
+	if _shudder_left > 0.0:
+		_shudder_left = maxf(0.0, _shudder_left - delta)
+		var dx: float = sin(_shudder_left * 70.0) * 8.0 * (_shudder_left / SHUDDER_SECONDS)
+		_body.position.x = dx
+		_still.position.x = dx
+		for ring: Sprite2D in _rings:
+			ring.position.x = dx
 	if _held and not dying:
 		_spin += delta * 5.0
 		queue_redraw()

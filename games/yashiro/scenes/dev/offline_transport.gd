@@ -37,7 +37,7 @@ func _init(rng_seed: int = 7, path: String = SAMPLE_PATH) -> void:
 		var w: Dictionary = raw
 		var fams := PackedStringArray()
 		for ch: String in str(w["surface"]):
-			if _is_kanji(ch):
+			if _is_kanji(ch) and not fams.has(families.get(ch, "")):
 				if not families.has(ch):
 					families[ch] = "k%d" % (families.size() + 1)
 				fams.append(families[ch])

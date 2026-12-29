@@ -302,14 +302,26 @@ func _card(kind: StringName, gold: bool, layers: int, count: int) -> Control:
 		glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		inner.add_child(glow)
 	inner.add_child(pic)
-	for i: int in mini(layers, MAX_RINGS_ON_CARD):
-		var ring := TextureRect.new()
-		ring.texture = _shield_texture
-		ring.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		ring.size = Vector2(30, 30)
-		ring.position = Vector2(2 + i * 22, 2)
-		ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		inner.add_child(ring)
+	if layers > 0:
+		# The pale shield art vanishes on washi, so the layers sit on an indigo tab.
+		var tab := Panel.new()
+		var box := StyleBoxFlat.new()
+		box.bg_color = UiTheme.INDIGO
+		box.set_corner_radius_all(14)
+		tab.add_theme_stylebox_override(&"panel", box)
+		var shown: int = mini(layers, MAX_RINGS_ON_CARD)
+		tab.size = Vector2(14 + shown * 28 + 14, 42)
+		tab.position = Vector2(-4, -6)
+		tab.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inner.add_child(tab)
+		for i: int in shown:
+			var ring := TextureRect.new()
+			ring.texture = _shield_texture
+			ring.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			ring.size = Vector2(38, 38)
+			ring.position = Vector2(4 + i * 28, 2)
+			ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			tab.add_child(ring)
 	if count > 1:
 		var many := UiTheme.label("×%d" % count, 30, UiTheme.VERMILION, 6)
 		many.add_theme_color_override(&"font_outline_color", UiTheme.WASHI)
