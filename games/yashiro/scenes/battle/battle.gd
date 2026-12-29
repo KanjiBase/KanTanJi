@@ -212,10 +212,9 @@ func _draw_state(delta: float) -> void:
 	for pad_id: String in _pads:
 		var pv: PadView = _pads[pad_id]
 		var t: Tower = run.tower_on(pad_id)
-		var key: String = str(t.uid) if t != null else ""
-		var cool: float = actions.cooldown_left("build", pad_id)
-		if t != null and not t.ruined:
-			cool = actions.cooldown_left("upgrade", key)
+		var cool: float = 0.0
+		if not actions.cooldowns.is_empty():
+			cool = actions.cooldown_left("upgrade", str(t.uid)) if t != null and not t.ruined else actions.cooldown_left("build", pad_id)
 		pv.sync(t, cool)
 		pv.show_hint(hints and t == null)
 		pv.advance(delta)

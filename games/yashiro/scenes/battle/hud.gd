@@ -24,6 +24,8 @@ var _lives_value: int = -1
 var _combo_value: float = -1.0
 var _pop_spirit: float = 0.0
 var _pop_lives: float = 0.0
+var _shown_phase: StringName = &""
+var _shown_wave: int = -1
 
 
 func _ready() -> void:
@@ -128,14 +130,14 @@ func sync(run: Run, combo_left: float) -> void:
 		_combo.add_theme_color_override(&"font_color", UiTheme.GOLD if run.combo >= 2.0 else UiTheme.WASHI)
 	_combo_bar.value = combo_left
 	_combo_bar.visible = run.combo > 1.0
+	if run.phase != _shown_phase or run.wave != _shown_wave:
+		_shown_phase = run.phase
+		_shown_wave = run.wave
+		_wave.text = tr("hud.prepare" if run.phase == &"prepare" else "hud.wave") % [run.wave, run.waves_total]
+		_countdown.visible = run.phase == &"prepare"
+		_cards_box.visible = run.phase == &"prepare" and _cards.get_child_count() > 0
 	if run.phase == &"prepare":
-		_wave.text = tr("hud.prepare") % [run.wave, run.waves_total]
-		_countdown.visible = true
 		_countdown.value = clampf(run.prepare_left / maxf(1.0, Rules.current.num("prepare_seconds")), 0.0, 1.0)
-	else:
-		_wave.text = tr("hud.wave") % [run.wave, run.waves_total]
-		_countdown.visible = false
-	_cards_box.visible = run.phase == &"prepare" and _cards.get_child_count() > 0
 
 
 func _process(delta: float) -> void:
