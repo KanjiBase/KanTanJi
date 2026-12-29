@@ -75,7 +75,7 @@ func test_upgrade_cost_comes_from_the_tier_and_branch() -> void:
 	assert_eq(r.upgrade_cost(t.uid), 70)
 	r.spirit = 1000
 	r.upgrade(t.uid)
-	assert_eq(r.upgrade_cost(t.uid, "a"), 120)
+	assert_eq(r.upgrade_cost(t.uid, "a"), 140, "tier 3 costs twice tier 2")
 
 
 func test_a_clubbed_tower_falls_to_ruins() -> void:
@@ -85,12 +85,16 @@ func test_a_clubbed_tower_falls_to_ruins() -> void:
 	t.hp = 10.0
 	var oni: Yokai = F.place(r, "word:hashiru", &"oni", 2, 1000.0)
 	oni.speed = 0.0
-	var events: Array[Dictionary] = F.steps(r, 0.2)
+	var events: Array[Dictionary] = F.steps(r, _club_windup() + 0.2)
 	assert_true(t.ruined)
 	var destroyed: Dictionary = F.of_type(events, "tower_destroyed")[0]
 	assert_eq(int(destroyed["tower_uid"]), t.uid)
 	assert_eq(str(destroyed["saved_by"]), "")
 	assert_eq(int(r.stats["towers_lost"]), 1)
+
+
+func _club_windup() -> float:
+	return float(Rules.current.kind(&"oni")["traits"]["club"]["windup"])
 
 
 func test_ruins_do_not_fire() -> void:
@@ -106,7 +110,7 @@ func test_rebuilding_ruins_costs_half_and_keeps_tier_1_only() -> void:
 	var r: Run = F.run()
 	var t: Tower = F.tower(r, "p1", "archer", 2)
 	t.ruined = true
-	assert_eq(r.build_cost("p1", "archer"), 25)
+	assert_eq(r.build_cost("archer", false, "p1"), 25)
 	var before: int = r.spirit
 	assert_eq(r.build("p1", "archer"), "")
 	assert_eq(before - r.spirit, 25)
@@ -127,13 +131,14 @@ func test_the_yakuyoke_charm_burns_up_instead_of_the_tower() -> void:
 	t.hp = 10.0
 	var oni: Yokai = F.place(r, "word:hashiru", &"oni", 2, 1000.0)
 	oni.speed = 0.0
-	var events: Array[Dictionary] = F.steps(r, 0.2)
+	var events: Array[Dictionary] = F.steps(r, _club_windup() + 0.2)
 	assert_false(t.ruined)
 	assert_eq(t.hp, t.max_hp)
 	assert_eq(str(F.of_type(events, "tower_destroyed")[0]["saved_by"]), "charm.omamori.yakuyoke")
 	assert_false(t.charms.has("charm.omamori.yakuyoke"))
 	t.hp = 10.0
-	F.steps(r, 3.6)
+	var club: Dictionary = Rules.current.kind(&"oni")["traits"]["club"]
+	F.steps(r, float(club["interval"]) + float(club["windup"]) + 0.2)
 	assert_true(t.ruined, "the second destruction is final")
 
 
@@ -366,7 +371,8 @@ func test_onusa_reveals_hidden_yokai_and_hurts_spirits_double() -> void:
 	F.tower(r, "p2", "miko", 3, "a")
 	var wisp: Yokai = F.place(r, "word:taberu", &"hitodama", 0, 1000.0)
 	r._fire(archer, wisp)
-	assert_almost_eq(wisp.max_hp - wisp.hp, 9.0 * 1.25 * 2.0, 0.001, "revealed, aura, spirit bonus")
+	var physical: float = 1.0 - float(Rules.current.kind(&"hitodama")["resist"]["physical"])
+	assert_almost_eq(wisp.max_hp - wisp.hp, 9.0 * 1.25 * 2.0 * physical, 0.001, "revealed, aura, spirit bonus, resist")
 
 
 func _hit_of(events: Array[Dictionary], uid: int) -> Dictionary:
@@ -412,8 +418,8 @@ func test_a_tsuchigumo_that_leaks_releases_its_webs() -> void:
 
 func test_without_a_question_building_and_upgrading_cost_double() -> void:
 	var r: Run = F.run()
-	var cost: int = r.build_cost("p1", "archer")
-	assert_eq(r.build_cost("p1", "archer", true), cost * 2)
+	var cost: int = r.build_cost("archer")
+	assert_eq(r.build_cost("archer", true), cost * 2)
 	r.spirit = cost * 2 - 1
 	assert_eq(r.can("build", "p1:archer", true), "no_spirit")
 	assert_eq(r.build("p1", "archer", true), "no_spirit")

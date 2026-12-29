@@ -35,8 +35,7 @@ static func run(loadout: Loadout = null, map: Dictionary = {}, rules: Rules = nu
 
 ## Into wave 1 with nothing spawned, so a test places exactly the yokai it needs.
 static func empty_wave(r: Run) -> void:
-	while r.phase == &"prepare":
-		r.step()
+	r.start_wave()
 	r._queue.clear()
 	r.yokai.clear()
 
@@ -72,10 +71,13 @@ static func of_type(events: Array[Dictionary], type: String) -> Array[Dictionary
 	return out
 
 
-## A tower placed without paying, for rule tests that are not about the economy.
+## A tower placed without paying, also mid-wave, for rule tests that are not about the economy
+## or the Prepare rule.
 static func tower(r: Run, pad_id: String, tower_id: String, tier: int = 1, branch: String = "") -> Tower:
 	var spirit: int = r.spirit
+	var phase: StringName = r.phase
 	r.spirit = 100000
+	r.phase = &"prepare"
 	var reason: String = r.build(pad_id, tower_id)
 	if reason != "":
 		push_error("fixture build failed: " + reason)
@@ -87,5 +89,6 @@ static func tower(r: Run, pad_id: String, tower_id: String, tier: int = 1, branc
 			push_error("fixture upgrade failed: " + reason)
 			return null
 	r.spirit = spirit
+	r.phase = phase
 	return t
 

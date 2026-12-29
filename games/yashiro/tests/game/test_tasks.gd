@@ -192,3 +192,14 @@ func test_scouting_never_takes_the_questions_a_shield_needs() -> void:
 	asked["word:yama"] = int(asked["word:yama"]) - 1
 	assert_eq(str(Tasks.for_action(&"build", r, {}, asked)["item"]), "word:yama", "one to spare")
 
+
+func test_repairing_asks_the_meaning_of_a_word_from_the_next_wave() -> void:
+	var r: Run = _run()
+	var t: Tower = F.tower(r, "p1", "archer")
+	t.hp = 10.0
+	var q: Dictionary = Tasks.for_action(&"repair", r, {"tower_uid": t.uid}, {})
+	assert_eq(_task(q), "meaning/choice")
+	assert_true(r.scouting_words().has(str(q["item"])))
+	t.ruined = true
+	assert_eq(Tasks.for_action(&"repair", r, {"tower_uid": t.uid}, {}), {}, "ruins are rebuilt, not repaired")
+

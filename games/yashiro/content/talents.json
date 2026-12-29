@@ -3,6 +3,6 @@
   "sacred_ground": {"ranks": 3, "per_rank": {"lives": 1}},
   "quick_mind": {"ranks": 3, "per_rank": {"charge": 0.1}},
   "kanji_resonance": {"ranks": 3, "per_rank": {}},
-  "long_dawn": {"ranks": 3, "per_rank": {"prepare_seconds": 3}},
+  "long_dawn": {"ranks": 3, "per_rank": {"focus_regen": 0.5}},
   "shrine_keeper": {"ranks": 1, "per_rank": {"charm_slots": 1}}
 }

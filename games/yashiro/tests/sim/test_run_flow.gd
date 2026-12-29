@@ -4,30 +4,32 @@ extends GutTest
 const F := preload("res://tests/sim/fixture.gd")
 
 
-func test_a_run_opens_with_a_10_second_prepare_for_wave_1() -> void:
+func test_prepare_waits_for_the_player_to_start_the_wave() -> void:
 	var r: Run = F.run()
 	assert_eq(r.phase, &"prepare")
 	assert_eq(r.wave, 1)
 	var first: Array[Dictionary] = r.step()
 	var prep: Dictionary = F.of_type(first, "wave_prepare")[0]
 	assert_eq(int(prep["wave"]), 1)
-	assert_eq(float(prep["seconds"]), 10.0)
 	assert_false((prep["preview"] as Array).is_empty(), "the wave's yokai are shown as cards")
-	var events: Array[Dictionary] = F.steps(r, 9.8)
-	assert_eq(r.phase, &"prepare")
-	events = F.steps(r, 0.3)
+	F.steps(r, 120.0)
+	assert_eq(r.phase, &"prepare", "Prepare has no timer")
+	assert_eq(r.start_wave(), "")
 	assert_eq(r.phase, &"wave")
-	assert_eq(F.of_type(events, "wave_start").size(), 1)
+	assert_eq(F.of_type(r.step(), "wave_start").size(), 1)
+	assert_eq(r.start_wave(), "not_prepare")
 
 
-func test_long_dawn_adds_3_seconds_of_prepare_a_rank() -> void:
+func test_long_dawn_makes_focus_come_back_half_a_second_sooner_a_rank() -> void:
 	var l: Loadout = Loadout.from_owned({"talent.long_dawn.1": 1, "talent.long_dawn.2": 1})
-	assert_eq(F.run(l).prepare_left, 16.0)
+	var r: Run = F.run(l)
+	r.focus = 0.0
+	assert_almost_eq(r.focus_ready_in(), Rules.current.num("focus_regen_seconds") - 1.0, 0.001)
 
 
 func test_no_enemies_come_during_prepare() -> void:
 	var r: Run = F.run()
-	var events: Array[Dictionary] = F.steps(r, 9.5)
+	var events: Array[Dictionary] = F.steps(r, 60.0)
 	assert_eq(F.of_type(events, "spawn").size(), 0)
 
 
@@ -93,7 +95,8 @@ func test_kills_pay_spirit_times_the_combo_and_fortune() -> void:
 	var y: Yokai = F.place(r, "word:yama", &"kappa", 0, 100.0, 1.0)
 	var before: int = r.spirit
 	r._damage(y, 5.0, null, false)
-	assert_eq(r.spirit - before, int(roundf(8 * 1.5 * 1.5)))
+	var kill: float = float(Rules.current.kind(&"kappa")["kill_spirit"])
+	assert_eq(r.spirit - before, int(roundf(kill * 1.5 * 1.5)))
 
 
 func test_a_leak_costs_lives_and_the_run_is_lost_at_zero() -> void:

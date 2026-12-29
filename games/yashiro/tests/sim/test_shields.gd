@@ -37,9 +37,20 @@ func test_breaking_takes_one_layer_and_pays_spirit() -> void:
 	var before: int = r.spirit
 	assert_eq(r.break_shield(y.uid), "")
 	assert_eq(y.shield_layers, 1)
-	assert_eq(r.spirit - before, 10)
-	var events: Array[Dictionary] = r.step()
-	assert_eq(F.of_type(events, "shield_broken")[0]["layers_left"], 1)
+	assert_eq(r.spirit - before, _break_spirit())
+	var broken: Dictionary = F.of_type(r.step(), "shield_broken")[0]
+	assert_eq(broken["layers_left"], 1)
+	assert_eq(int(broken["spirit"]), _break_spirit(), "the event names the spirit, to show it at the yokai")
+
+
+func _break_spirit() -> int:
+	return int(Rules.current.kind(&"kappa")["break_spirit"])
+
+
+func test_a_shield_pays_more_than_the_kill() -> void:
+	for kind: String in ["kappa", "tengu", "kitsune", "nopperabo", "yurei", "karakasa"]:
+		var spec: Dictionary = Rules.current.kind(StringName(kind))
+		assert_gt(int(spec["break_spirit"]), int(spec["kill_spirit"]), kind)
 
 
 func test_breaking_without_a_shield_is_refused() -> void:
@@ -56,7 +67,7 @@ func test_a_gold_faded_yokai_pays_double_for_its_shield() -> void:
 	y.gold = true
 	var before: int = r.spirit
 	r.break_shield(y.uid)
-	assert_eq(r.spirit - before, 20)
+	assert_eq(r.spirit - before, _break_spirit() * 2)
 
 
 func test_the_combo_multiplies_shield_spirit() -> void:
@@ -69,7 +80,7 @@ func test_the_combo_multiplies_shield_spirit() -> void:
 	var y: Yokai = F.place(r, "word:yama", &"kappa", 1, 100.0)
 	var before: int = r.spirit
 	r.break_shield(y.uid)
-	assert_eq(r.spirit - before, 20)
+	assert_eq(r.spirit - before, _break_spirit() * 2)
 
 
 func test_breaking_a_word_cracks_every_yokai_sharing_a_kanji() -> void:
@@ -131,6 +142,7 @@ func test_a_missed_word_leads_the_next_wave_with_one_more_layer() -> void:
 	assert_eq(r.scouting_words()[0], "word:yama", "the next wave's scouting starts with it")
 	while r.phase != &"prepare":
 		r.step()
+	r.start_wave()
 	var spawned: Array[Yokai] = []
 	while spawned.is_empty():
 		for e: Dictionary in r.step():
@@ -193,9 +205,10 @@ func test_a_wave_is_composed_within_the_question_budget() -> void:
 	for n: int in Tasks.MAX_PER_ITEM:
 		r.asked_about(word)
 	F.empty_wave(r)
-	var prep: Array[Dictionary] = []
+	var prep: Array = []
 	while prep.is_empty():
-		prep = F.of_type(r.step(), "wave_prepare")
-	for card: Dictionary in prep[0]["preview"]:
-		if str(card["item"]) == word:
-			assert_eq(int(card["layers"]), 0, "a word with no questions left comes unshielded")
+		prep = F.of_type(r.step(), "wave_prepare").filter(func(e: Dictionary) -> bool: return int(e["wave"]) == 2)
+	var cards: Array = (prep[0]["preview"] as Array).filter(func(c: Dictionary) -> bool: return str(c["item"]) == word)
+	assert_false(cards.is_empty(), "the word is in wave 2")
+	for card: Dictionary in cards:
+		assert_eq(int(card["layers"]), 0, "a word with no questions left comes unshielded")

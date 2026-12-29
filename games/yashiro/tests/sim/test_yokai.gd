@@ -53,7 +53,8 @@ func test_a_word_level_sets_health() -> void:
 	var rng := RandomNumberGenerator.new()
 	var hp_low: float = float(Spawner.compose(1, ["a"], [], low, Rules.current, F.straight_map(), rng)[0]["hp"])
 	var hp_high: float = float(Spawner.compose(1, ["a"], [], high, Rules.current, F.straight_map(), rng)[0]["hp"])
-	assert_eq(hp_high - hp_low, 4.0 * float(Rules.current.kind(&"kappa")["hp_per_level"]))
+	var scale: float = float(Rules.current.wave(1)["hp_scale"])
+	assert_almost_eq(hp_high - hp_low, 4.0 * float(Rules.current.kind(&"kappa")["hp_per_level"]) * scale, 0.001)
 
 
 func test_waves_4_and_8_promote_the_weakest_word_to_an_oni() -> void:
@@ -109,8 +110,7 @@ func test_two_path_maps_send_yokai_down_both() -> void:
 func test_the_wave_plan_is_fixed_at_the_start_and_scouted_ahead() -> void:
 	var r: Run = F.run()
 	assert_eq(r.scouting_words(), r.planned_words(1), "while preparing, the coming wave")
-	while r.phase == &"prepare":
-		r.step()
+	r.start_wave()
 	assert_eq(r.scouting_words(), r.planned_words(2), "during a wave, the next one")
 	for w: int in range(1, 9):
 		assert_eq(r.planned_words(w).size(), mini(int(Rules.current.wave(w)["words"]), F.words().size()))

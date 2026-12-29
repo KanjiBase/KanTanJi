@@ -10,6 +10,10 @@ var branch: String = ""
 var hp: float = 1.0
 var max_hp: float = 1.0
 var charge: float = 0.0
+## Seconds before the ability can charge again after a cast.
+var cooldown_left: float = 0.0
+## &"physical" or &"spirit", from towers.json.
+var damage_type: StringName = &"physical"
 var charms: PackedStringArray = PackedStringArray()
 var ruined: bool = false
 ## uid of the tsuchigumo whose web slows this tower, 0 when free.

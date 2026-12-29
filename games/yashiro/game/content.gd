@@ -8,21 +8,31 @@ const SCREEN: Vector2 = Vector2(1920, 1080)
 ## Pads stay off the HUD strip along the bottom of the screen (120 px) with room for their art.
 const PAD_MAX_Y: float = 900.0
 const TOWER_IDS: PackedStringArray = ["archer", "onmyoji", "monk", "miko"]
-const KINDS: PackedStringArray = ["kappa", "tengu", "kitsune", "hitodama", "nopperabo", "oni", "kamaitachi", "tsuchigumo"]
+const KINDS: PackedStringArray = [
+	"kappa", "tengu", "kitsune", "hitodama", "nopperabo", "oni", "kamaitachi", "tsuchigumo",
+	"yurei", "rokurokubi", "karakasa", "nurikabe", "jorogumo", "kumo",
+]
+const BOSS_KINDS: PackedStringArray = ["oni", "tsuchigumo", "jorogumo"]
+## Kinds a wave's special slots may turn a word into (not bosses, not wordless spiderlings).
+const SPECIAL_KINDS: PackedStringArray = ["yurei", "rokurokubi", "karakasa", "nurikabe", "kamaitachi"]
+const DAMAGE_TYPES: PackedStringArray = ["physical", "spirit"]
 const CHARM_IDS: PackedStringArray = [
 	"charm.omamori.yakuyoke", "charm.omamori.hissho", "charm.omamori.gakugyo", "charm.ofuda",
-	"charm.shimenawa", "charm.morijio", "charm.omiki",
+	"charm.shimenawa", "charm.morijio", "charm.omiki", "charm.suzu", "charm.kaeshi_fuda",
+	"charm.kitsune_men",
 ]
 const TALENT_IDS: PackedStringArray = ["deep_well", "sacred_ground", "quick_mind", "kanji_resonance", "long_dawn", "shrine_keeper"]
-const CHARM_PLACES: PackedStringArray = ["tower", "shrine", "yokai", "path", "pad"]
+const CHARM_PLACES: PackedStringArray = ["tower", "shrine", "yokai", "path", "pad", "wave"]
 const ABILITY_EFFECTS: PackedStringArray = ["push", "bind_area", "bind_leading", "sun"]
 ## The (skill, form) pairs the server can ask (docs/ext-api.md "Questions").
 const TASKS: Array[String] = ["meaning/choice", "reading/choice", "reading/typed", "recall/choice", "recall/typed"]
 const RULE_KEYS: PackedStringArray = [
-	"start_spirit", "start_lives", "prepare_seconds", "shield_cut", "combo_steps", "combo_window",
+	"start_spirit", "start_lives", "shield_cut", "combo_steps", "combo_window",
 	"link_crack", "stars", "wave_clear_spirit", "missed_extra_layers", "rebuild_cost_factor",
-	"answer_charge", "passive_charge", "gold_break_mult", "ward_regrow_seconds", "swift_speed",
-	"night_hidden_damage", "splitting", "wrong_cooldown", "no_question_cost_mult",
+	"repair_cost_factor", "answer_charge", "passive_charge", "gold_break_mult", "ward_regrow_seconds",
+	"swift_speed", "night_hidden_damage", "splitting", "wrong_cooldown", "no_question_cost_mult",
+	"focus_max", "focus_regen_seconds", "focus_combo_regen_seconds", "focus_combo_at",
+	"call_bonus_base", "call_bonus_per_wave",
 ]
 const WAVE_COUNT: int = 8
 
@@ -120,19 +130,35 @@ static func validate(r: Rules, all_maps: Dictionary, catalogue_ids: PackedString
 	for key: String in ["saisen", "omikuji", "ema"]:
 		if not r.rituals.has(key):
 			e.append("rituals.json: missing '%s'" % key)
-	if r.waves.size() != WAVE_COUNT:
-		e.append("waves.json: needs %d waves, has %d" % [WAVE_COUNT, r.waves.size()])
-	for i: int in r.waves.size():
-		var w: Dictionary = r.waves[i]
-		for key: String in ["words", "spacing", "hp_scale"]:
-			if not w.has(key):
-				e.append("waves.json: wave %d misses '%s'" % [i + 1, key])
-		for m: String in w.get("modifiers", {}):
-			if not m in ["warded", "swift", "splitting"]:
-				e.append("waves.json: wave %d has unknown modifier '%s'" % [i + 1, m])
+	_check_waves(e, "waves.json", r.waves)
 	for id: String in all_maps:
 		_check_map(e, id, all_maps[id], all_maps, r)
 	return e
+
+
+static func _check_waves(e: PackedStringArray, where: String, waves: Array) -> void:
+	if waves.size() != WAVE_COUNT:
+		e.append("%s: needs %d waves, has %d" % [where, WAVE_COUNT, waves.size()])
+	for i: int in waves.size():
+		var w: Dictionary = waves[i]
+		for key: String in ["words", "spacing", "hp_scale"]:
+			if not w.has(key):
+				e.append("%s: wave %d misses '%s'" % [where, i + 1, key])
+		for m: String in w.get("modifiers", {}):
+			if not m in ["warded", "swift", "splitting"]:
+				e.append("%s: wave %d has unknown modifier '%s'" % [where, i + 1, m])
+		# The first two waves teach the game: no boss on any map.
+		if i < 2 and (int(w.get("max_bosses", 1)) > 0 or bool(w.get("boss", false))):
+			e.append("%s: wave %d is a tutorial wave and may not bring a boss" % [where, i + 1])
+		if w.has("boss_kind") and not BOSS_KINDS.has(str(w["boss_kind"])):
+			e.append("%s: wave %d boss_kind must be a boss kind" % [where, i + 1])
+		var specials: Variant = w.get("specials", {})
+		if not specials is Dictionary:
+			e.append("%s: wave %d specials must be {kind: count}" % [where, i + 1])
+			continue
+		for kind: String in specials:
+			if not SPECIAL_KINDS.has(kind):
+				e.append("%s: wave %d has unknown special '%s'" % [where, i + 1, kind])
 
 
 ## Every shop item id the content refers to: tower unlocks, second branches, talent ranks, charms
@@ -164,10 +190,12 @@ static func _check_ids(e: PackedStringArray, file: String, have: Array, want: Pa
 
 
 static func _check_tower(e: PackedStringArray, id: String, t: Dictionary) -> void:
-	for key: String in ["cost", "hp", "projectile", "task", "tiers", "branches", "ability"]:
+	for key: String in ["cost", "cost_growth", "damage_type", "hp", "projectile", "task", "tiers", "branches", "ability"]:
 		if not t.has(key):
 			e.append("towers.json: %s misses '%s'" % [id, key])
 			return
+	if not DAMAGE_TYPES.has(str(t["damage_type"])):
+		e.append("towers.json: %s damage_type must be physical or spirit" % id)
 	var task: Dictionary = t["task"]
 	if not TASKS.has("%s/%s" % [task.get("skill", ""), task.get("form", "")]):
 		e.append("towers.json: %s has a task the server cannot ask" % id)
@@ -187,7 +215,7 @@ static func _check_tower(e: PackedStringArray, id: String, t: Dictionary) -> voi
 			if not branch.has(key):
 				e.append("towers.json: %s branch %s misses '%s'" % [id, b, key])
 	var ability: Dictionary = t["ability"]
-	for key: String in ["id", "effect", "status", "seconds", "charge_per_answer"]:
+	for key: String in ["id", "effect", "status", "seconds", "charge_per_answer", "cooldown"]:
 		if not ability.has(key):
 			e.append("towers.json: %s ability misses '%s'" % [id, key])
 	if not ABILITY_EFFECTS.has(str(ability.get("effect", ""))):
@@ -195,11 +223,18 @@ static func _check_tower(e: PackedStringArray, id: String, t: Dictionary) -> voi
 
 
 static func _check_kind(e: PackedStringArray, kind: String, k: Dictionary) -> void:
-	for key: String in ["hp_base", "hp_per_level", "speed", "shield_layers", "lives", "kill_spirit", "break_spirit"]:
+	for key: String in ["hp_base", "hp_per_level", "speed", "shield_layers", "resist", "lives", "kill_spirit", "break_spirit"]:
 		if not k.has(key):
 			e.append("yokai.json: %s misses '%s'" % [kind, key])
+	var resist: Dictionary = k.get("resist", {})
+	for key: String in ["physical", "spirit", "area"]:
+		if not resist.has(key) or float(resist[key]) < 0.0 or float(resist[key]) > 1.0:
+			e.append("yokai.json: %s resist needs '%s' in 0..1" % [kind, key])
 	var traits: Dictionary = k.get("traits", {})
-	var needs: Dictionary = {"kitsune": "illusion", "oni": "club", "kamaitachi": "slash", "tsuchigumo": "web"}
+	var needs: Dictionary = {
+		"kitsune": "illusion", "oni": "club", "kamaitachi": "slash", "tsuchigumo": "web",
+		"yurei": "phase", "rokurokubi": "neck", "karakasa": "hop", "nurikabe": "wall", "jorogumo": "brood",
+	}
 	if needs.has(kind) and not traits.has(needs[kind]):
 		e.append("yokai.json: %s needs trait '%s'" % [kind, needs[kind]])
 	if kind == "hitodama" and not k.has("swarm"):
@@ -240,5 +275,16 @@ static func _check_map(e: PackedStringArray, id: String, m: Dictionary, all_maps
 		e.append("maps/%s.json: unlock_after names unknown map '%s'" % [id, after])
 	if int(m.get("waves", 0)) < 1 or int(m.get("waves", 0)) > r.waves.size():
 		e.append("maps/%s.json: waves must be 1..%d" % [id, r.waves.size()])
-	if m.has("final_boss") and not str(m["final_boss"]) in ["oni", "tsuchigumo"]:
+	if m.has("final_boss") and not BOSS_KINDS.has(str(m["final_boss"])):
 		e.append("maps/%s.json: final_boss must be a boss kind" % id)
+	if m.has("final_boss_layers") and (int(m["final_boss_layers"]) < 1 or int(m["final_boss_layers"]) > 3):
+		e.append("maps/%s.json: final_boss_layers must be 1..3" % id)
+	if m.has("wave_table"):
+		_check_waves(e, "maps/%s.json wave_table" % id, m["wave_table"])
+	for patch: Variant in m.get("ice", []):
+		var d: Dictionary = patch
+		if int(d.get("path", -1)) < 0 or int(d.get("path", -1)) >= paths.size() or float(d.get("to", 0)) <= float(d.get("from", 0)):
+			e.append("maps/%s.json: an ice patch needs a path and from < to" % id)
+	for key: String in ["fireworks", "blizzard"]:
+		if m.has(key) and float((m[key] as Dictionary).get("every", 0)) <= 0.0:
+			e.append("maps/%s.json: %s needs 'every' and 'seconds'" % [id, key])

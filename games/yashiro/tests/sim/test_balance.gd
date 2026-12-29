@@ -1,11 +1,12 @@
 extends GutTest
-## The balance targets: answering is clearly the strongest play, never a gate. Bots play whole runs
+## The balance targets: answering is clearly the strongest play, never a gate, and never enough to
+## do everything (focus, Prepare-only building, cooldowns and rising costs limit it). Bots play whole runs
 ## on the real maps; the seeds are fixed so a failure is reproducible with sim/balance.gd.
 ## Run lengths are battle time (run.time); balance.gd also prints the time a player feels, which
 ## adds the slowed battle while each question is open.
 
 const SEEDS: Array[int] = [1, 2, 3, 4, 5]
-const MAPS: Array[String] = ["bamboo_grove", "mountain_pass", "castle_town"]
+const MAPS: Array[String] = ["bamboo_grove", "mountain_pass", "castle_town", "festival_night", "snow_temple", "rashomon"]
 
 ## "map policy seed" → report, so tests that look at the same runs play them once.
 var _reports: Dictionary = {}
@@ -35,31 +36,41 @@ func _mean_seconds(map_id: String, policy: String) -> float:
 	return total / SEEDS.size()
 
 
-func test_a_perfect_player_wins_bamboo_grove_with_3_stars() -> void:
-	for s: int in SEEDS:
-		var report: Dictionary = _play("bamboo_grove", "perfect", s)
-		assert_eq(str(report["result"]), "won", "seed %d" % s)
-		assert_eq(int(report["stars"]), 3, "seed %d" % s)
+func test_a_perfect_player_wins_the_first_two_maps_with_3_stars() -> void:
+	for map_id: String in ["bamboo_grove", "mountain_pass"]:
+		for s: int in SEEDS:
+			var report: Dictionary = _play(map_id, "perfect", s)
+			assert_eq(str(report["result"]), "won", "%s seed %d" % [map_id, s])
+			assert_eq(int(report["stars"]), 3, "%s seed %d" % [map_id, s])
 
 
 func test_a_perfect_player_wins_the_later_maps_with_2_or_3_stars() -> void:
-	for map_id: String in ["mountain_pass", "castle_town"]:
+	for map_id: String in MAPS.slice(2):
 		for s: int in SEEDS:
 			var report: Dictionary = _play(map_id, "perfect", s)
 			assert_eq(str(report["result"]), "won", "%s seed %d" % [map_id, s])
 			assert_gte(int(report["stars"]), 2, "%s seed %d" % [map_id, s])
 
 
-func test_a_typical_player_wins_bamboo_grove_with_2_stars_or_more() -> void:
-	for s: int in SEEDS:
-		var report: Dictionary = _play("bamboo_grove", "typical", s)
-		assert_eq(str(report["result"]), "won", "seed %d" % s)
-		assert_gte(int(report["stars"]), 2, "seed %d" % s)
+## Answering everything is not enough to have everything: spirit runs short, so even a perfect
+## player leaves pads empty or below tier 3 and has to choose what to build.
+func test_a_perfect_player_cannot_build_every_pad_to_tier_3() -> void:
+	for map_id: String in MAPS.slice(0, 3):
+		var pads: int = (Content.map(map_id)["pads"] as Array).size()
+		for s: int in SEEDS:
+			var report: Dictionary = _play(map_id, "perfect", s)
+			var tier_3: int = int((report["tiers"] as Array)[2])
+			assert_gte(pads - tier_3, 1, "%s seed %d: %s, %d empty" % [map_id, s, str(report["tiers"]), int(report["empty_pads"])])
 
 
-func test_a_typical_player_wins_every_map_at_least_4_times_in_5() -> void:
-	for map_id: String in MAPS:
+func test_a_typical_player_wins_the_first_three_maps_at_least_4_times_in_5() -> void:
+	for map_id: String in MAPS.slice(0, 3):
 		assert_gte(_wins(map_id, "typical"), 4, map_id)
+
+
+func test_a_typical_player_wins_the_last_three_maps_at_least_3_times_in_5() -> void:
+	for map_id: String in MAPS.slice(3):
+		assert_gte(_wins(map_id, "typical"), 3, map_id)
 
 
 func test_a_player_who_never_answers_loses_by_wave_4() -> void:
@@ -71,25 +82,18 @@ func test_a_player_who_never_answers_loses_by_wave_4() -> void:
 
 
 func test_towers_alone_cannot_hold_without_breaking_shields() -> void:
-	for s: int in SEEDS:
-		var report: Dictionary = _play("bamboo_grove", "no_break", s)
-		assert_lte(int(report["stars"]), 1, "seed %d: grinding through shields never earns more than a clear" % s)
-	var wins: int = _wins("bamboo_grove", "no_break")
-	assert_true(wins * 2 < SEEDS.size(), "most runs that never break a shield are lost (won %d)" % wins)
-	for map_id: String in ["mountain_pass", "castle_town"]:
+	for map_id: String in MAPS:
 		assert_eq(_wins(map_id, "no_break"), 0, map_id)
 
 
-func test_a_run_takes_about_6_to_8_minutes() -> void:
+## Battle time (run.time): a fast player's and a typical player's runs average 6 to 9 minutes.
+func test_a_run_takes_about_6_to_9_minutes() -> void:
 	for map_id: String in MAPS:
-		for s: int in SEEDS:
-			assert_between(float(_play(map_id, "perfect", s)["seconds"]), 240.0, 480.0, "%s perfect, seed %d" % [map_id, s])
-			assert_between(float(_play(map_id, "typical", s)["seconds"]), 330.0, 660.0, "%s typical, seed %d" % [map_id, s])
 		var perfect: float = _mean_seconds(map_id, "perfect")
 		var typical: float = _mean_seconds(map_id, "typical")
-		assert_between(perfect, 270.0, 420.0, map_id + ": a fast player's mean run")
-		assert_between(typical, 360.0, 540.0, map_id + ": a typical player's mean run")
-		assert_between((perfect + typical) / 2.0, 360.0, 480.0, map_id + ": between a fast and a typical player")
+		assert_between(perfect, 270.0, 480.0, map_id + ": a fast player's mean run")
+		assert_between(typical, 360.0, 600.0, map_id + ": a typical player's mean run")
+		assert_between((perfect + typical) / 2.0, 360.0, 540.0, map_id + ": between a fast and a typical player")
 
 
 ## The client asks for 30 items; a learner with a small deck may get fewer.

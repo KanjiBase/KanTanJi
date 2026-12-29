@@ -23,5 +23,15 @@
   "waves": 8,
   "night": false,
   "unlock_after": "mountain_pass",
-  "final_boss": "tsuchigumo"
+  "final_boss": "tsuchigumo",
+  "wave_table": [
+    {"wave": 1, "words": 3, "spacing": 4.8, "hp_scale": 0.9, "max_bosses": 0, "boss": false, "elites": 0, "modifiers": {}},
+    {"wave": 2, "words": 4, "spacing": 4.4, "hp_scale": 1.05, "max_bosses": 0, "boss": false, "elites": 0, "modifiers": {}},
+    {"wave": 3, "words": 5, "spacing": 4.3, "hp_scale": 1.35, "max_bosses": 1, "boss": false, "elites": 0, "modifiers": {}, "specials": {"karakasa": 1}},
+    {"wave": 4, "words": 6, "spacing": 3.9, "hp_scale": 1.7, "max_bosses": 1, "boss": true, "elites": 0, "modifiers": {}},
+    {"wave": 5, "words": 6, "spacing": 3.7, "hp_scale": 2.0, "max_bosses": 1, "boss": false, "elites": 1, "modifiers": {"swift": 0.4}, "specials": {"rokurokubi": 1}},
+    {"wave": 6, "words": 7, "spacing": 3.5, "hp_scale": 2.3, "max_bosses": 1, "boss": false, "elites": 1, "modifiers": {"warded": 0.4}, "specials": {"karakasa": 1}},
+    {"wave": 7, "words": 8, "spacing": 3.3, "hp_scale": 2.6, "max_bosses": 1, "boss": false, "elites": 2, "modifiers": {"splitting": 0.4, "swift": 0.3}, "specials": {"rokurokubi": 1, "karakasa": 1}},
+    {"wave": 8, "words": 9, "spacing": 3.3, "hp_scale": 2.9, "max_bosses": 1, "boss": true, "elites": 2, "modifiers": {"warded": 0.4, "swift": 0.3}, "specials": {"rokurokubi": 1}}
+  ]
 }

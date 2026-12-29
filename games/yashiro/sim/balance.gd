@@ -48,6 +48,8 @@ func _initialize() -> void:
 					map_id, policy, s, report["result"], report["wave"], report["lives"], report["stars"],
 					report["seconds"], report["wall_seconds"], report["questions"], report["right"], report["without_question"], report["shields_broken"],
 					report["abilities"], report["towers_lost"], str(report["spirit_curve"]), str(report["leaks"])])
+					print("    tiers %s empty pads %d income %s" % [str(report["tiers"]), report["empty_pads"], str(report["income"])])
+					print("    " + str(report["timeline"]))
 			print("%-14s %-9s won %d/%d  stars %s  waves %s  avg %.0fs (%.0fs felt)  avg q %d  unasked %d" % [map_id, policy, wins, seeds,
 				",".join(stars), ",".join(waves), seconds / seeds, wall / seeds, questions / seeds, unasked / seeds])
 	content.free()
