@@ -29,13 +29,20 @@ no cookies); `/api/v1` keeps its own origin list.
 `Retry-After`. Counted in the server process's memory (it runs as one process).
 
 **Per address** (only `POST /connect`, which has no token yet): the address is the client's, not
-the proxy's. `X-Forwarded-For` and `X-Real-IP` are believed only from a peer in
-`KANTANJI_TRUSTED_PROXIES` (addresses or CIDR blocks, comma-separated; default loopback and the
-private ranges: `127.0.0.0/8, ::1/128, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7`), and
-then the client is the rightmost `X-Forwarded-For` entry that is not itself a trusted proxy
-(`app/core/client_address.py`). What a client writes into those headers itself counts for nothing.
-The bundled nginx sets both to `$remote_addr`, replacing what the client sent. A server reachable
-straight from a private network should narrow the list.
+the proxy's. `X-Forwarded-For` is believed only from a peer in `KANTANJI_TRUSTED_PROXIES`
+(addresses or CIDR blocks, comma-separated; default loopback only, `127.0.0.0/8,::1/128`), and then
+the client is the rightmost entry that is not itself a trusted proxy (`app/core/client_address.py`).
+An entry that is not an IP address counts as the peer itself, and `X-Real-IP` is not read. What a
+client writes into the header itself counts for nothing. IPv6 clients are counted by their `/64`,
+which one subscriber usually holds whole.
+
+`docker-compose.yml` gives the frontend's nginx a fixed address on the stack's network
+(`KANTANJI_PROXY_ADDRESS`, default `10.231.81.10` in `KANTANJI_NETWORK_SUBNET`, default
+`10.231.81.0/24`) and trusts exactly that address; nginx sets `X-Forwarded-For` to `$remote_addr`,
+replacing what the client sent. The backend's own port is published on `127.0.0.1:8000` only, so
+from elsewhere every request goes through nginx on `:3000`. Behind another proxy, set
+`KANTANJI_TRUSTED_PROXIES` to that proxy's address; never to a whole private range, or a client on
+that range (Docker's gateway, the LAN) could pick a fresh address for every request.
 
 ## Endpoints
 
@@ -228,6 +235,14 @@ The learner approves in *Settings → Apps* (KanTanJi API, with their sign-in):
 | `GET /api/v1/tokens/connect/{user_code}` | `{app, name, scopes, expires_at}` |
 | `POST /api/v1/tokens/connect/{user_code}` | `{"password": "…", "scopes": [...]}` (may drop scopes, never add) → `204` |
 | `DELETE /api/v1/tokens/connect/{user_code}` | deny → `204` |
+
+**A link** may carry the code: `<server>/?connect=KQ7M-X4PD#/settings` (or
+`#/settings?connect=…`) opens *Settings → Apps* with the code filled in, asking a signed-out
+visitor to sign in first. It only fills the field: anyone can send such a link, so the learner
+checks the code against the game's screen and presses *Continue* themselves (RFC 8628, 5.4). For a
+request reached by a link, `spend` starts unticked; the learner ticks it if they want the game to
+spend. Once the code is approved, denied or gone, it is taken out of the address and Settings no
+longer asks to sign in for it.
 
 Approving makes a personal token exactly as `POST /api/v1/tokens` does (password checked under the
 account lock; a wrong one is `403`, more scopes than asked `422`); it shows up in the token list

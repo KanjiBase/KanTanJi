@@ -193,11 +193,12 @@ class Settings(BaseSettings):
 
     # --- http ------------------------------------------------------------
     cors_origins: list[str] = ["*"]
-    #: Proxies whose ``X-Forwarded-For`` / ``X-Real-IP`` are believed, as
-    #: addresses or CIDR blocks, comma-separated (``app.core.client_address``).
-    #: The default is loopback and the private ranges Docker gives its networks,
-    #: where the web container's nginx is.
-    trusted_proxies: str = "127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
+    #: Proxies whose ``X-Forwarded-For`` is believed, as addresses or CIDR
+    #: blocks, comma-separated (``app.core.client_address``). Loopback only by
+    #: default: a private range would also trust Docker's gateway and LAN
+    #: clients that reach port 8000 directly. docker-compose.yml names its
+    #: nginx's fixed address.
+    trusted_proxies: str = "127.0.0.0/8,::1/128"
 
     @field_validator("database_url")
     @classmethod

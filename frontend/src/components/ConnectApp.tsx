@@ -63,6 +63,8 @@ type Props = {
   initialCode?: string | null;
   /** The app has its token now, so the list of tokens has one more. */
   onConnected: () => void;
+  /** The code the link brought is answered or gone: nothing is left to sign in for. */
+  onCodeSpent?: () => void;
 };
 
 /**
@@ -70,7 +72,7 @@ type Props = {
  * never sees the password, and the learner sees what it asks for before saying
  * yes (docs/ext-api.md, "Connecting a game").
  */
-export default function ConnectApp({ initialCode, onConnected }: Props) {
+export default function ConnectApp({ initialCode, onConnected, onCodeSpent }: Props) {
   const { palette } = useTheme();
   const { t, language } = useI18n();
   const [code, setCode] = useState(() => (initialCode ? formatCodeInput(initialCode) : ''));
@@ -116,14 +118,17 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
         setPasswordError(null);
       } catch (err) {
         const { problem, message } = refusal('lookup', err);
-        if (isCodeGone(problem)) forgetCodeInAddress();
+        if (isCodeGone(problem)) {
+          forgetCodeInAddress();
+          if (isLinkCode(normalized, initialCode)) onCodeSpent?.();
+        }
         if (problemField(problem) === 'code') setCodeError(message);
         else setError(message);
       } finally {
         setLooking(false);
       }
     },
-    [refusal, initialCode, t],
+    [refusal, initialCode, onCodeSpent, t],
   );
 
   const close = () => {
@@ -143,6 +148,7 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
       setPending(null);
       setCode('');
       forgetCodeInAddress();
+      if (isLinkCode(pending.code, initialCode)) onCodeSpent?.();
       setNotice(t(choice === 'approve' ? 'connect.approved' : 'connect.denied', { name }));
       if (choice === 'approve') onConnected();
     } catch (err) {
@@ -151,6 +157,7 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
       if (isCodeGone(problem)) {
         setPending(null);
         forgetCodeInAddress();
+        if (isLinkCode(pending.code, initialCode)) onCodeSpent?.();
         setCodeError(message);
       } else if (problemField(problem) === 'password') {
         setPasswordError(message);
