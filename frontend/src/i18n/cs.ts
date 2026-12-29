@@ -1233,7 +1233,6 @@ export const cs: Dictionary = {
   'tokens.accessAll': 'Procvičovat a vidět pokrok',
   'tokens.accessPractice': 'Procvičovat',
   'tokens.accessRead': 'Vidět pokrok',
-  'tokens.scope.spend': 'Utrácet bambus v obchodě aplikace',
   'tokens.lasts': 'Platí',
   'tokens.days30': '30 dní',
   'tokens.days90': '90 dní',

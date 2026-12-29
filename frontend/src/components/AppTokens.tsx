@@ -13,6 +13,7 @@ import Checkbox from './Checkbox';
 import Dialog from './Dialog';
 import OptionRow from './OptionRow';
 import TextField from './TextField';
+import { SCOPE_KEYS, scopesLabel } from './tokenScopes';
 
 type Access = 'all' | 'practice' | 'read';
 const ACCESS: Record<Access, { scopes: TokenScope[]; labelKey: TranslationKey }> = {
@@ -28,12 +29,6 @@ const LASTING: { value: Lasting; labelKey: TranslationKey }[] = [
   { value: '365', labelKey: 'tokens.days365' },
   { value: 'never', labelKey: 'tokens.untilRevoked' },
 ];
-
-function accessOf(scopes: readonly TokenScope[]): Access {
-  const practice = scopes.includes('practice');
-  const read = scopes.includes('progress:read');
-  return practice && read ? 'all' : practice ? 'practice' : 'read';
-}
 
 /** What the app is called in what it records: lower case, digits, dashes. */
 function appSlug(name: string): string {
@@ -127,10 +122,8 @@ export default function AppTokens() {
         <View key={token.id} style={[styles.row, { borderColor: palette.border }]}>
           <View style={styles.rowText}>
             <Text style={[styles.name, { color: palette.text }]}>{token.name}</Text>
+            <Text style={[styles.meta, { color: palette.text }]}>{scopesLabel(token.scopes, t)}</Text>
             <Text style={[styles.meta, { color: palette.textMuted }]}>
-              {t(ACCESS[accessOf(token.scopes)].labelKey)}
-              {token.scopes.includes('spend') ? ` · ${t('tokens.scope.spend')}` : ''}
-              {' · '}
               {token.expires_at ? t('tokens.expires', { date: when(token.expires_at) }) : t('tokens.untilRevoked')}
               {' · '}
               {token.last_used_at ? t('tokens.lastUsed', { date: when(token.last_used_at) }) : t('tokens.neverUsed')}
@@ -210,7 +203,7 @@ export default function AppTokens() {
           style={styles.check}
         >
           <Checkbox state={spend ? 'checked' : 'unchecked'} />
-          <Text style={[styles.checkLabel, { color: palette.text }]}>{t('tokens.scope.spend')}</Text>
+          <Text style={[styles.checkLabel, { color: palette.text }]}>{t(SCOPE_KEYS.spend)}</Text>
         </Pressable>
         <Text style={[styles.subheading, { color: palette.textMuted }]}>{t('tokens.lasts')}</Text>
         <OptionRow<Lasting>

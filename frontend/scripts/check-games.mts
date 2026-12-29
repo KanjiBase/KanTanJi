@@ -18,6 +18,8 @@ import {
   formatCodeInput,
   normalizeUserCode,
 } from '../src/components/connectCode.ts';
+import { SCOPE_KEYS, scopesLabel } from '../src/components/tokenScopes.ts';
+import type { TranslationKey } from '../src/i18n/index.tsx';
 
 const connectAppSource = readFileSync(new URL('../src/components/ConnectApp.tsx', import.meta.url), 'utf8');
 
@@ -73,6 +75,27 @@ for (const problem of ['unknownCode', 'expired', 'wrongPassword'] as const) {
   const key = `connect.${problem}` as const;
   check(Boolean(en[key]) && Boolean(cs[key]) && en[key] !== cs[key], `${key} is worded in English and Czech`);
 }
+
+console.log('what a token may do, as the learner reads it');
+const english = (key: TranslationKey) => en[key];
+// That SCOPE_KEYS names every TokenScope is the typecheck's job (it is a Record).
+for (const [scope, key] of Object.entries(SCOPE_KEYS)) {
+  check(Boolean(en[key]) && Boolean(cs[key]) && en[key] !== cs[key], `${scope} is worded in English and Czech`);
+}
+same(scopesLabel(['progress:read'], english), en['connect.scopeProgress'], 'reading progress alone is not called practising');
+same(scopesLabel(['spend'], english), en['connect.scopeSpend'], 'spending alone is named');
+same(
+  scopesLabel(['practice', 'progress:read', 'spend'], english),
+  [en['connect.scopePractice'], en['connect.scopeProgress'], en['connect.scopeSpend']].join(' · '),
+  'every scope is named, in the server\'s order',
+);
+same(
+  scopesLabel(['spend', 'practice'], english),
+  [en['connect.scopeSpend'], en['connect.scopePractice']].join(' · '),
+  'whatever comes first',
+);
+same(scopesLabel(['practice', 'tower:build'], english), `${en['connect.scopePractice']} · tower:build`, 'a scope newer than the app by its own name');
+same(scopesLabel([], english), '', 'none');
 
 console.log('the service worker and /games/');
 const workbox = createRequire(import.meta.url)('../workbox-config.js') as {

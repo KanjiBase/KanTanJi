@@ -10,7 +10,7 @@ import {
   type TokenScope,
 } from '../api/tokens';
 import { useNetwork } from '../context/NetworkContext';
-import { useI18n, type TranslationKey } from '../i18n';
+import { useI18n } from '../i18n';
 import { radius, spacing, useTheme } from '../theme';
 import Banner from './Banner';
 import Button from './Button';
@@ -24,12 +24,7 @@ import {
   normalizeUserCode,
   type ConnectStep,
 } from './connectCode';
-
-const SCOPE_KEYS: Record<TokenScope, TranslationKey> = {
-  practice: 'connect.scopePractice',
-  'progress:read': 'connect.scopeProgress',
-  spend: 'connect.scopeSpend',
-};
+import { scopeLabel } from './tokenScopes';
 
 /** The code in the page's address, on the web; it outlives signing in, which rewrites the hash. */
 export function codeInAddress(): string | null {
@@ -230,8 +225,7 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
               >
                 <Checkbox state={ticked ? 'checked' : 'unchecked'} />
                 <Text style={[styles.scopeLabel, { color: palette.text }]}>
-                  {/* A scope newer than this app is named as the server names it. */}
-                  {SCOPE_KEYS[scope] ? t(SCOPE_KEYS[scope]) : scope}
+                  {scopeLabel(scope, t)}
                 </Text>
               </Pressable>
             );
