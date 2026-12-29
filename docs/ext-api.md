@@ -136,6 +136,133 @@ result; an expired session cannot be finished and pays nothing.
 session, skill not started, form not available) · `429` too many requests, questions or sessions.
 Each has `{"detail": "<a sentence>"}`.
 
+## For games: traits, hints, connecting, the shop and saves
+
+*Being built for Yashiro (`games/yashiro/`). This section is the contract; the server and the game
+are written against it.*
+
+### Traits of a session item
+
+Each item in `POST /sessions` also carries what a game may draw from it without learning its answer:
+
+```json
+{"item": "word:…", "standing": "faded",
+ "traits": {"kind": "noun", "level": 3, "families": ["f3", "f9"]}}
+```
+
+- `kind`: `noun`, `verb`, `adjective` or `other` (`exercises/similarity.word_type`). Distractors
+  already share the prompt's kind, so it gives nothing away.
+- `level`: 1–5, from where the word stands in its course (earlier lessons lower).
+- `families`: opaque ids, one per kanji of the word, **random per session**: two items share an id
+  when their words share that kanji. The kanji itself is not named.
+
+### Hints
+
+```json
+POST /sessions/{id}/hints
+{"item": "word:…"}
+→ {"item": "word:…", "surface": "電車", "reading": "でんしゃ", "meaning": "vlak"}
+```
+
+Only for an item whose standing is `new` (otherwise `422`). After a hint, a right answer about that
+item in this session counts at most half (`counts` ≤ 0.5): the player has just seen it. Asking
+again returns the same hint.
+
+### Connecting a game (device code)
+
+An outside game never sees the password. It asks for a code, the learner approves it in KanTanJi,
+and the game gets its own token:
+
+```json
+POST /connect                                     (no token; 10 a minute per address)
+{"app": "yashiro", "name": "Yashiro on Pixel 7", "scopes": ["practice", "progress:read", "spend"]}
+→ {"device_code": "…", "user_code": "KQ7M-X4PD", "expires_in": 600, "interval": 5}
+
+POST /connect/poll
+{"device_code": "…"}
+→ {"status": "pending"}
+→ {"status": "approved", "token": "ktj_…", "app": "yashiro", "scopes": […]}   (only once)
+```
+
+`app` matches `^[a-z][a-z0-9-]{1,31}$`; `name` is 1–60 characters. The user code has 8 characters
+from an alphabet without look-alikes (no 0/O, 1/I/L). Polling faster than `interval` gives `429`;
+an expired, denied or already collected code gives `410`; an unknown one `404`.
+
+The learner approves in *Settings → Apps* (KanTanJi API, with their sign-in):
+
+| | |
+| --- | --- |
+| `GET /api/v1/tokens/connect/{user_code}` | `{app, name, scopes, expires_at}` |
+| `POST /api/v1/tokens/connect/{user_code}` | `{"password": "…", "scopes": [...]}` (may drop scopes, never add) → `204` |
+| `DELETE /api/v1/tokens/connect/{user_code}` | deny → `204` |
+
+Approving makes a personal token exactly as `POST /api/v1/tokens` does (password checked under the
+account lock); it shows up in the token list and is revoked the same way.
+
+**On the web** a game served by KanTanJi itself (`/games/<app>/`, the same origin) uses the app's
+sign-in instead, read from the page's storage (`localStorage["@kantanji/session"]`, `.token`), and
+names its app in each request that needs one.
+
+### Scope `spend`
+
+| Scope | Allows |
+| --- | --- |
+| `spend` | buying from an app's shop, using its items |
+
+### The shop
+
+Each app that sells anything has a catalogue on the server (`data/game-catalogs/<app>.json`). An
+app without one cannot spend. A personal token may use only its own app's shop (`403` otherwise);
+the app's own sign-in may use any.
+
+```json
+GET /apps/{app}/shop                                (practice)
+→ {"items": [{"id": "tower.monk", "name": "Monk", "kind": "permanent", "price": 400,
+              "requires": [], "max_stack": 1, "owned": 0}, …],
+   "balances": [{"currency": "bamboo", "amount": 812}]}
+
+POST /apps/{app}/shop/{item_id}                     (spend)
+{"purchase_id": "<uuid from the game>"}
+→ {"item": "tower.monk", "owned": 1, "spent": 400, "balances": [{"currency": "bamboo", "amount": 412}]}
+
+POST /apps/{app}/items/{item_id}/use                (spend)
+{"use_id": "<uuid from the game>"}
+→ {"item": "charm.omamori.yakuyoke", "owned": 2}
+```
+
+- `kind`: `permanent` (owned once; buying it again returns `owned: 1, spent: 0`), `consumable`
+  (a stack up to `max_stack`; buying past it is `409`) or `instant` (used up the moment it is
+  bought, like a coin offering: `owned` stays 0).
+- `requires`: item ids that must be owned first (`422` otherwise).
+- Not enough bamboo: `409`. The price is the catalogue's; the game never sends one.
+- Sending the same `purchase_id` or `use_id` again returns the first result and changes nothing.
+  Using an item you have none of: `409`.
+- Bamboo is taken under the same garden lock as every other payment.
+
+Catalogue file:
+
+```json
+{"app": "yashiro", "items": [
+  {"id": "tower.monk", "name": {"en": "Monk", "cs": "Mnich"}, "kind": "permanent", "price": 400,
+   "requires": [], "max_stack": 1}
+]}
+```
+
+### Saves
+
+```json
+GET /apps/{app}/save                                (practice)
+→ {"version": 7, "data": {…}, "updated_at": "…"}      (version 0 and {} before the first save)
+
+PUT /apps/{app}/save                                (practice)
+{"version": 7, "data": {…}}
+→ {"version": 8, "updated_at": "…"}
+```
+
+`data` is any JSON object up to 32 KB (`413` past it). `version` must be the one last read; else
+`409` with the stored save, so the game can merge. The server reads nothing in a save: it is for
+what only the game cares about (stars, maps opened, settings). What costs bamboo lives in the shop.
+
 ## Walkthrough
 
 ```bash
