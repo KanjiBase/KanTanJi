@@ -1,0 +1,171 @@
+class_name Spawner extends RefCounted
+## Which yokai a word becomes and how a wave is put together (DESIGN.md "Yokai").
+
+## Lower is weaker: the word most in need of practice comes first.
+const WEAKNESS: Dictionary = {"often_missed": 0, "faded": 1, "learning": 2, "new": 3, "known": 4}
+const BY_WORD_KIND: Dictionary = {"noun": &"kappa", "verb": &"tengu", "adjective": &"kitsune"}
+
+
+## The yokai kind of a word by its own data. A word missed in this run no longer counts as known.
+static func kind_for(info: ItemInfo, missed: bool = false) -> StringName:
+	var standing: String = info.standing
+	if missed and standing == "known":
+		standing = "learning"
+	match standing:
+		"known":
+			return &"hitodama"
+		"new":
+			return &"nopperabo"
+		"often_missed":
+			return &"oni"
+	return word_kind(info)
+
+
+static func word_kind(info: ItemInfo) -> StringName:
+	return BY_WORD_KIND.get(info.kind, &"kappa")
+
+
+static func weakness(info: ItemInfo) -> int:
+	return int(WEAKNESS.get(info.standing, 2))
+
+
+## The words each wave will carry, decided at the start so build and upgrade can scout ahead.
+static func plan(items: Array[ItemInfo], rules: Rules, rng: RandomNumberGenerator) -> Array[PackedStringArray]:
+	var plans: Array[PackedStringArray] = []
+	var deck: Array[ItemInfo] = []
+	var first_pass: bool = true
+	for w: int in range(1, rules.waves.size() + 1):
+		var want: int = int(rules.wave(w)["words"])
+		var words := PackedStringArray()
+		var guard: int = 0
+		while words.size() < mini(want, items.size()) and guard < 1000:
+			guard += 1
+			if deck.is_empty():
+				deck = _shuffled(items, rng, first_pass)
+				first_pass = false
+			var next: ItemInfo = deck.pop_front()
+			if not words.has(next.item):
+				words.append(next.item)
+		plans.append(words)
+	return plans
+
+
+## The deck's first pass keeps often-missed words out of the tutorial waves.
+static func _shuffled(items: Array[ItemInfo], rng: RandomNumberGenerator, first_pass: bool) -> Array[ItemInfo]:
+	var deck: Array[ItemInfo] = items.duplicate()
+	for i: int in range(deck.size() - 1, 0, -1):
+		var j: int = rng.randi_range(0, i)
+		var tmp: ItemInfo = deck[i]
+		deck[i] = deck[j]
+		deck[j] = tmp
+	if first_pass:
+		var calm: Array[ItemInfo] = []
+		var hard: Array[ItemInfo] = []
+		for info: ItemInfo in deck:
+			if info.standing == "often_missed":
+				hard.append(info)
+			else:
+				calm.append(info)
+		deck = calm + hard
+	return deck
+
+
+## The spawn list of one wave: entries sorted by time. Missed words lead with extra layers.
+static func compose(wave_number: int, planned: PackedStringArray, missed: PackedStringArray,
+		items: Dictionary, rules: Rules, map: Dictionary, rng: RandomNumberGenerator) -> Array[Dictionary]:
+	var spec: Dictionary = rules.wave(wave_number)
+	var words: Array[Dictionary] = []
+	for item: String in missed:
+		if items.has(item):
+			words.append({"item": item, "missed": true})
+	for item: String in planned:
+		if not missed.has(item):
+			words.append({"item": item, "missed": false})
+
+	var max_bosses: int = int(spec.get("max_bosses", 1))
+	var final_wave: bool = wave_number == rules.waves.size()
+	var boss_kind: StringName = StringName(str(map.get("final_boss", "oni"))) if final_wave else &"oni"
+	var bosses: int = 0
+	var kinds: Array[StringName] = []
+	for w: Dictionary in words:
+		var info: ItemInfo = items[w["item"]]
+		var k: StringName = kind_for(info, bool(w["missed"]))
+		if k == &"oni":
+			if bosses < max_bosses:
+				k = boss_kind
+				bosses += 1
+			else:
+				k = word_kind(info)
+		kinds.append(k)
+	if bool(spec.get("boss", false)) and bosses == 0 and not words.is_empty():
+		var weakest: int = _weakest_index(words, items)
+		kinds[weakest] = boss_kind
+
+	var elites: int = int(spec.get("elites", 0))
+	for i: int in range(kinds.size() - 1, -1, -1):
+		if elites <= 0:
+			break
+		if kinds[i] in [&"kappa", &"tengu", &"kitsune", &"nopperabo"]:
+			kinds[i] = &"kamaitachi"
+			elites -= 1
+
+	var paths: Array = spawn_paths(map)
+	var flying: int = int(map.get("flying_path", -1))
+	var spacing: float = float(spec["spacing"])
+	var hp_scale: float = float(spec["hp_scale"])
+	var mods: Dictionary = spec.get("modifiers", {})
+	var extra_layers: int = int(rules.num("missed_extra_layers"))
+	var entries: Array[Dictionary] = []
+	var t: float = 0.0
+	var lane: int = 0
+	for i: int in words.size():
+		var info: ItemInfo = items[words[i]["item"]]
+		var k: StringName = kinds[i]
+		var kspec: Dictionary = rules.kind(k)
+		var missed_word: bool = bool(words[i]["missed"])
+		var body_count: int = 1
+		if k == &"hitodama":
+			var swarm: Array = kspec["swarm"]
+			body_count = rng.randi_range(int(swarm[0]), int(swarm[1]))
+		var modifiers := PackedStringArray()
+		if not (k in Yokai.BOSSES):
+			for m: String in mods:
+				if rng.randf() < float(mods[m]):
+					modifiers.append(m)
+		var path_index: int = int(paths[lane % paths.size()])
+		lane += 1
+		if k == &"tengu" and flying >= 0:
+			path_index = flying
+		var speed: float = float(kspec["speed"])
+		if modifiers.has("swift"):
+			speed *= float(rules.num("swift_speed"))
+		var hp: float = (float(kspec["hp_base"]) + float(kspec["hp_per_level"]) * info.level) * hp_scale
+		var layers: int = int(kspec["shield_layers"]) + (extra_layers if missed_word else 0)
+		for b: int in body_count:
+			entries.append({
+				"time": t + b * float(kspec.get("swarm_gap", 0.0)),
+				"kind": k, "item": info.item, "layers": layers, "hp": hp, "speed": speed,
+				"gold": info.standing == "faded", "modifiers": modifiers, "path_index": path_index,
+				"leads": missed_word, "lives": int(kspec["lives"]), "kill_spirit": int(kspec["kill_spirit"]),
+			})
+		t += spacing
+	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["time"]) < float(b["time"]))
+	return entries
+
+
+static func spawn_paths(map: Dictionary) -> Array:
+	if map.has("spawn_paths"):
+		return map["spawn_paths"]
+	return [0]
+
+
+static func _weakest_index(words: Array[Dictionary], items: Dictionary) -> int:
+	var best: int = 0
+	for i: int in words.size():
+		var a: ItemInfo = items[words[i]["item"]]
+		var b: ItemInfo = items[words[best]["item"]]
+		if bool(words[i]["missed"]) and not bool(words[best]["missed"]):
+			best = i
+		elif bool(words[i]["missed"]) == bool(words[best]["missed"]) and weakness(a) < weakness(b):
+			best = i
+	return best

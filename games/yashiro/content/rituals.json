@@ -1,0 +1,16 @@
+{
+  "saisen": {"shop_item": "ritual.saisen", "bamboo": 10, "spirit": 15},
+  "omikuji": {
+    "daikichi": {"spirit": 0.5},
+    "kichi": {"spirit": 0.25},
+    "chukichi": {"spirit": 0.15},
+    "shokichi": {"spirit": 0.1},
+    "suekichi": {"spirit": 0.05},
+    "kyo": {"yokai_speed": 0.1}
+  },
+  "ema": {
+    "break_15": {"stat": "shields_broken", "at_least": 15},
+    "no_tower_lost": {"stat": "towers_lost", "at_most": 0},
+    "cast_5": {"stat": "abilities_cast", "at_least": 5}
+  }
+}
