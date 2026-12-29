@@ -269,7 +269,8 @@ POST /apps/{app}/items/{item_id}/use                (spend)
   The price is the catalogue's; the game never sends one.
 - Sending the same `purchase_id` or `use_id` again returns the first result and changes nothing
   (sent with another item: `409`). Only a purchase or use that went through is remembered, so one
-  refused for want of bamboo can be sent again later. Using an item you have none of: `409`;
+  refused for want of bamboo can be sent again later; buying a permanent item already owned
+  (`spent: 0`) changes nothing and is not remembered either. Using an item you have none of: `409`;
   using one that is not `consumable`: `422`.
 - Bamboo is taken under the same garden lock as every other payment.
 - `name` is in `language` (`en` when absent or not translated). The balance is `progress:read`'s

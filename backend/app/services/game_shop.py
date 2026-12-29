@@ -64,20 +64,20 @@ class GameShop:
             raise ShopError(f"Buy {', '.join(missing)} first.", 422)
         have = owned.get(item.id, 0)
         if item.kind == "permanent" and have:
-            result = Purchase(item=item.id, owned=have, spent=0, balances=await self._balances(user))
-        else:
-            if item.kind == "consumable" and have >= item.max_stack:
-                raise ShopError(f"You can hold at most {item.max_stack} of these.", 409)
-            try:
-                balance = await self._garden.spend(user.id, item.price)
-            except GardenError as exc:
-                raise ShopError(str(exc), 409) from exc
-            if item.kind != "instant":
-                have += 1
-                await self._owned.set_quantity(user.id, app, item.id, have)
-            result = Purchase(
-                item=item.id, owned=have, spent=item.price, balances=[Amount(currency=BAMBOO, amount=balance)]
-            )
+            # Nothing changed, so nothing to remember: sending it again gives the same answer anyway.
+            return Purchase(item=item.id, owned=have, spent=0, balances=await self._balances(user))
+        if item.kind == "consumable" and have >= item.max_stack:
+            raise ShopError(f"You can hold at most {item.max_stack} of these.", 409)
+        try:
+            balance = await self._garden.spend(user.id, item.price)
+        except GardenError as exc:
+            raise ShopError(str(exc), 409) from exc
+        if item.kind != "instant":
+            have += 1
+            await self._owned.set_quantity(user.id, app, item.id, have)
+        result = Purchase(
+            item=item.id, owned=have, spent=item.price, balances=[Amount(currency=BAMBOO, amount=balance)]
+        )
         await self._owned.add_receipt(
             user.id, app, PURCHASE, purchase_id, item=item.id, result=result.model_dump(mode="json")
         )

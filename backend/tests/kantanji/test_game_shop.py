@@ -7,7 +7,7 @@ import json
 import uuid
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import func, select, update
 
 from app.db import models
 from app.db.session import session_scope
@@ -108,6 +108,23 @@ async def test_a_permanent_item_bought_again_costs_nothing(api, ext, register):
     assert again.status_code == 200
     assert again.json()["owned"] == 1 and again.json()["spent"] == 0
     assert await bamboo(api, auth) == 100
+
+
+async def test_buying_what_is_owned_already_stores_nothing(api, ext, register):
+    """A game resending with fresh ids must not fill the receipts table."""
+    auth = await register("student")
+    await with_bamboo(api, auth, 500)
+    first = str(uuid.uuid4())
+    await buy(ext, auth, "tower.monk", first)
+    for _ in range(3):
+        assert (await buy(ext, auth, "tower.monk")).json()["spent"] == 0
+    me = (await api.get("/auth/me", headers=auth)).json()
+    async with session_scope() as db:
+        receipts = await db.scalar(
+            select(func.count()).select_from(models.GameReceipt).where(models.GameReceipt.user_id == uuid.UUID(me["id"]))
+        )
+    assert receipts == 1
+    assert (await buy(ext, auth, "tower.monk", first)).json()["spent"] == 400
 
 
 async def test_a_consumable_stacks_up_to_its_limit(api, ext, register):
