@@ -84,6 +84,13 @@ class PersonalTokenRepository:
         )
         return StoredToken(_to_domain(found), str(found.user_id)) if found else None
 
+    async def set_hash(self, token_id: uuid.UUID, token_hash: str) -> bool:
+        """``False`` when there is no such token."""
+        result = await self._session.execute(
+            update(models.PersonalToken).where(models.PersonalToken.id == token_id).values(token_hash=token_hash)
+        )
+        return bool(result.rowcount)
+
     async def mark_used(self, token_id: str, at: datetime) -> None:
         await self._session.execute(
             update(models.PersonalToken).where(models.PersonalToken.id == uuid.UUID(token_id)).values(last_used_at=at)

@@ -19,6 +19,7 @@ from app.db.session import get_session
 from app.models.user import User, UserRole
 from app.repositories.assessment_repository import AssessmentRepository
 from app.repositories.class_file_repository import ClassFileRepository
+from app.repositories.connect_repository import ConnectRepository
 from app.repositories.classroom_repository import ClassroomRepository
 from app.repositories.curriculum_repository import CurriculumRepository
 from app.repositories.deck_repository import DeckRepository
@@ -50,6 +51,7 @@ from app.services.chest_service import ChestService
 from app.services.garden_service import GardenService
 from app.services.homework_results import HomeworkResults
 from app.services.favourite_service import FavouriteService
+from app.services.game_connect import ConnectService
 from app.services.personal_tokens import PersonalTokens
 from app.services.preference_service import PreferenceService
 from app.services.quiz_service import QuizService
@@ -356,6 +358,13 @@ def get_personal_tokens(session: SessionDep, users: UserRepositoryDep) -> Person
 
 
 PersonalTokensDep = Annotated[PersonalTokens, Depends(get_personal_tokens)]
+
+
+def get_connect_service(session: SessionDep, tokens: PersonalTokensDep) -> ConnectService:
+    return ConnectService(ConnectRepository(session), tokens)
+
+
+ConnectServiceDep = Annotated[ConnectService, Depends(get_connect_service)]
 
 
 def get_item_names(session: SessionDep, schedules: ScheduleServiceDep) -> ItemNames:

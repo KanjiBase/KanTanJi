@@ -17,29 +17,6 @@ MEANINGS = {surface: meaning for words in LESSONS.values() for surface, _, meani
 READINGS = {surface: reading for words in LESSONS.values() for surface, reading, _ in words}
 
 
-@pytest.fixture
-async def ext(api):
-    from app.api.ext.limits import limiter
-
-    limiter.clear()
-    async with httpx.AsyncClient(transport=api._transport, base_url="http://test/api/ext/v1") as client:
-        yield client
-    limiter.clear()
-
-
-@pytest.fixture
-def settings_env(monkeypatch):
-    from app.core.config import get_settings
-
-    def change(**values):
-        for name, value in values.items():
-            monkeypatch.setenv(f"KANTANJI_{name.upper()}", str(value))
-        get_settings.cache_clear()
-
-    yield change
-    get_settings.cache_clear()
-
-
 async def start(ext, auth, deck, **fields):
     body = {
         "deck_ids": [deck["slug"]], "language": "cs", "size": 6,
@@ -389,5 +366,5 @@ def test_the_external_api_reaches_nothing_else():
         "/api/ext/v1/me", "/api/ext/v1/currencies", "/api/ext/v1/wallet", "/api/ext/v1/decks",
         "/api/ext/v1/sessions", "/api/ext/v1/sessions/{session_id}/questions",
         "/api/ext/v1/sessions/{session_id}/answers", "/api/ext/v1/sessions/{session_id}/finish",
-        "/api/ext/v1/sessions/{session_id}/hints",
+        "/api/ext/v1/sessions/{session_id}/hints", "/api/ext/v1/connect", "/api/ext/v1/connect/poll",
     }

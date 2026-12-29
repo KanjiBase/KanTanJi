@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 
-from app.api.deps import DeckCatalogDep, SessionDep, SettingsDep
+from app.api.deps import ConnectServiceDep, DeckCatalogDep, SessionDep, SettingsDep
 from app.api.ext.deps import AnyCaller, GameServiceDep, PracticeCaller, ReadingCaller
+from app.api.ext.limits import limiter
+from app.schemas.connect import ConnectPoll, ConnectPolled, ConnectStart, ConnectStarted
 from app.schemas.game import (
     AnswerRequest,
     AnswerResult,
@@ -27,9 +29,12 @@ from app.schemas.game import (
     SessionStarted,
     Wallet,
 )
+from app.services.game_connect import POLL_SECONDS, ConnectError
 from app.services.game_service import BAMBOO, GameError
 
 EXT_PREFIX = "/api/ext"
+#: Codes one address may ask for a minute.
+CONNECTS_PER_MINUTE = 10
 _APP_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 
 ext_router = APIRouter(tags=["external"])
@@ -37,6 +42,36 @@ ext_router = APIRouter(tags=["external"])
 
 def _failed(exc: GameError) -> HTTPException:
     return HTTPException(exc.status, detail=str(exc))
+
+
+@ext_router.post("/connect", response_model=ConnectStarted, status_code=status.HTTP_201_CREATED)
+async def connect(
+    payload: ConnectStart, request: Request, connecting: ConnectServiceDep, session: SessionDep
+) -> ConnectStarted:
+    """Signed in by nobody yet: limited by the caller's address instead."""
+    address = request.client.host if request.client else "unknown"
+    if not limiter.allow(f"connect:{address}", CONNECTS_PER_MINUTE):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many codes asked for. Wait a minute.",
+            headers={"Retry-After": "60"},
+        )
+    try:
+        started = await connecting.start(app=payload.app, name=payload.name, scopes=payload.scopes)
+    except ConnectError as exc:
+        raise HTTPException(exc.status, detail=str(exc)) from exc
+    await session.commit()
+    return ConnectStarted(**vars(started))
+
+
+@ext_router.post("/connect/poll", response_model=ConnectPolled, response_model_exclude_none=True)
+async def connect_poll(payload: ConnectPoll, connecting: ConnectServiceDep, session: SessionDep) -> ConnectPolled:
+    try:
+        polled = await connecting.poll(payload.device_code)
+    except ConnectError as exc:
+        wait = {"Retry-After": str(POLL_SECONDS)} if exc.status == status.HTTP_429_TOO_MANY_REQUESTS else None
+        raise HTTPException(exc.status, detail=str(exc), headers=wait) from exc
+    await session.commit()
+    return ConnectPolled(**vars(polled))
 
 
 @ext_router.get("/me", response_model=Me)

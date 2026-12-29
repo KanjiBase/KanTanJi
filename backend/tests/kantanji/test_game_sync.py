@@ -13,19 +13,6 @@ LESSONS = {
 }
 
 
-@pytest.fixture
-def settings_env(monkeypatch):
-    from app.core.config import get_settings
-
-    def change(**values):
-        for name, value in values.items():
-            monkeypatch.setenv(f"KANTANJI_{name.upper()}", str(value))
-        get_settings.cache_clear()
-
-    yield change
-    get_settings.cache_clear()
-
-
 def game(deck, answers, **fields) -> dict:
     now = (datetime.now(timezone.utc) + timedelta(seconds=1)).isoformat()
     return {

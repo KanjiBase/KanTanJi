@@ -83,6 +83,15 @@ class PersonalTokens:
         )
         return token, secret
 
+    async def reissue(self, token_id: str) -> str | None:
+        """A new key for a token, which stops the old one working; ``None``
+        when the token is gone (revoked). How a game connected by device code
+        gets its key: approving made the token, under a key nobody was shown."""
+        secret = PREFIX + secrets.token_urlsafe(32)
+        if not await self._tokens.set_hash(uuid.UUID(token_id), hash_token(secret)):
+            return None
+        return secret
+
     async def revoke(self, user: User, token_id: str) -> bool:
         try:
             parsed = uuid.UUID(token_id)

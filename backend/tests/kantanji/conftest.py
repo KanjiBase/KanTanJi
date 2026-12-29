@@ -35,6 +35,31 @@ async def api(monkeypatch, tmp_path):
 
 
 @pytest.fixture
+async def ext(api):
+    """A client of the external API (``/api/ext/v1``), with its rate limits reset."""
+    from app.api.ext.limits import limiter
+
+    limiter.clear()
+    async with httpx.AsyncClient(transport=api._transport, base_url="http://test/api/ext/v1") as client:
+        yield client
+    limiter.clear()
+
+
+@pytest.fixture
+def settings_env(monkeypatch):
+    """Changes settings for one test: ``settings_env(game_bamboo_per_day=15)``."""
+    from app.core.config import get_settings
+
+    def change(**values):
+        for name, value in values.items():
+            monkeypatch.setenv(f"KANTANJI_{name.upper()}", str(value))
+        get_settings.cache_clear()
+
+    yield change
+    get_settings.cache_clear()
+
+
+@pytest.fixture
 def register(api):
     """Makes an account of a role and returns its authorisation header."""
 
