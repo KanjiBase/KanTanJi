@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../api/client';
@@ -9,7 +9,6 @@ import {
   type ConnectRequest,
   type TokenScope,
 } from '../api/tokens';
-import { useNetwork } from '../context/NetworkContext';
 import { useI18n } from '../i18n';
 import { radius, spacing, useTheme } from '../theme';
 import Banner from './Banner';
@@ -21,7 +20,9 @@ import {
   connectCodeInLink,
   connectProblem,
   formatCodeInput,
+  initialScopes,
   isCodeGone,
+  isLinkCode,
   normalizeUserCode,
   withCodeInQuery,
   withoutCode,
@@ -53,7 +54,10 @@ function forgetCodeInAddress(): void {
 }
 
 type Props = {
-  /** A code a link brought along: looked up at once. */
+  /**
+   * A code a link brought along. It only fills the field: anyone can send a
+   * link, so the learner presses Continue themselves (RFC 8628, 5.4).
+   */
   initialCode?: string | null;
   /** The app has its token now, so the list of tokens has one more. */
   onConnected: () => void;
@@ -67,7 +71,6 @@ type Props = {
 export default function ConnectApp({ initialCode, onConnected }: Props) {
   const { palette } = useTheme();
   const { t, language } = useI18n();
-  const { isOnline } = useNetwork();
   const [code, setCode] = useState(() => (initialCode ? formatCodeInput(initialCode) : ''));
   const [looking, setLooking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -101,7 +104,7 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
       try {
         const request = await getConnectRequest(normalized);
         setPending({ code: normalized, request });
-        setChosen(request.scopes);
+        setChosen(initialScopes(request.scopes, isLinkCode(normalized, initialCode)));
         setPassword('');
         setDialogError(null);
       } catch (err) {
@@ -111,18 +114,8 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
         setLooking(false);
       }
     },
-    [explain, t],
+    [explain, initialCode, t],
   );
-
-  // A link from the app's screen: show its request without a second tap, once
-  // per link, so coming back online does not reopen a request already answered.
-  const linkLookedUp = useRef<string | null>(null);
-  useEffect(() => {
-    if (!initialCode || !isOnline || linkLookedUp.current === initialCode) return;
-    linkLookedUp.current = initialCode;
-    setCode(formatCodeInput(initialCode));
-    void lookUp(initialCode);
-  }, [initialCode, isOnline, lookUp]);
 
   const close = () => {
     setPending(null);
@@ -199,8 +192,8 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
 
       <Dialog
         visible={request !== null}
-        title={request ? t('connect.requestTitle', { name: request.name }) : ''}
-        subtitle={request ? t('connect.requestApp', { app: request.app }) : undefined}
+        title={t('connect.requestTitle')}
+        subtitle={request ? t('connect.requestApp', { app: request.app, name: request.name }) : undefined}
         onClose={close}
         footer={
           <>
@@ -225,6 +218,16 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
         }
       >
         {dialogError ? <Banner tone="error">{dialogError}</Banner> : null}
+        <View style={[styles.codeCheck, { borderColor: palette.warning, backgroundColor: palette.warningSoft }]}>
+          <Text
+            selectable
+            accessibilityLabel={pending ? pending.code.split('').join(' ') : undefined}
+            style={[styles.bigCode, { color: palette.text }]}
+          >
+            {pending?.code}
+          </Text>
+          <Text style={[styles.checkText, { color: palette.text }]}>{t('connect.checkCode')}</Text>
+        </View>
         <Text style={[styles.subheading, { color: palette.textMuted }]}>{t('connect.mayDo')}</Text>
         <View style={styles.scopes}>
           {(request?.scopes ?? []).map((scope) => {
@@ -277,6 +280,16 @@ const styles = StyleSheet.create({
   entry: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: spacing.sm },
   field: { flexGrow: 1, flexBasis: 200 },
   codeInput: { fontFamily: 'monospace', fontSize: 18, letterSpacing: 2 },
+  codeCheck: {
+    alignItems: 'center',
+    gap: spacing.sm,
+    borderWidth: 2,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.md,
+  },
+  bigCode: { fontFamily: 'monospace', fontSize: 32, fontWeight: '700', letterSpacing: 4 },
+  checkText: { fontSize: 15, lineHeight: 21, textAlign: 'center' },
   subheading: { fontSize: 12, fontWeight: '700', letterSpacing: 0.6, textTransform: 'uppercase' },
   scopes: { gap: spacing.sm },
   scope: {

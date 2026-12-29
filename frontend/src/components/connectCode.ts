@@ -80,6 +80,22 @@ function joinQuery(params: URLSearchParams): string {
   return text ? `?${text}` : '';
 }
 
+/**
+ * What starts ticked when the learner sees a request. A link can be sent by
+ * anyone, not only shown by the learner's own device (RFC 8628, 5.4), so a
+ * request reached by one never starts out allowed to spend bamboo.
+ */
+export function initialScopes<S extends string>(requested: readonly S[], fromLink: boolean): S[] {
+  return fromLink ? requested.filter((scope) => scope !== 'spend') : [...requested];
+}
+
+/** Whether the code looked up is the one a link brought, however either was typed. */
+export function isLinkCode(code: string, linkCode: string | null | undefined): boolean {
+  if (!linkCode) return false;
+  const fromLink = normalizeUserCode(linkCode);
+  return fromLink !== null && fromLink === normalizeUserCode(code);
+}
+
 /** Which step of connecting failed: looking the code up, or saying yes or no to it. */
 export type ConnectStep = 'lookup' | 'approve' | 'deny';
 

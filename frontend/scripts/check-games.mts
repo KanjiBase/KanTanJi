@@ -16,7 +16,9 @@ import {
   connectCodeInLink,
   connectProblem,
   formatCodeInput,
+  initialScopes,
   isCodeGone,
+  isLinkCode,
   normalizeUserCode,
   withCodeInQuery,
   withoutCode,
@@ -65,6 +67,26 @@ same(connectCodeInLink('', '#/settings?connect=kq7mx4pd'), 'KQ7M-X4PD', 'in the 
 same(connectCodeInLink('?utm_source=x&connect=KQ7M-X4PD', '#/settings'), 'KQ7M-X4PD', 'beside other parameters');
 same(connectCodeInLink('', '#/settings'), null, 'none');
 same(connectCodeInLink('?connect=', '#/settings'), null, 'an empty one');
+
+console.log('a code that came by link (RFC 8628, 5.4)');
+const all = ['practice', 'progress:read', 'spend'];
+same(initialScopes(all, true).join(' '), 'practice progress:read', 'starts without spending');
+same(initialScopes(all, false).join(' '), 'practice progress:read spend', 'typed by hand, it starts with all the app asked for');
+same(initialScopes(['spend'], true).length, 0, 'a request for spending alone starts with nothing ticked');
+check(isLinkCode('kq7m x4pd', 'KQ7M-X4PD'), 'the link\'s code, however typed, counts as from the link');
+check(!isLinkCode('KQ7M-X4PE', 'KQ7M-X4PD'), 'another code typed over it does not');
+check(!isLinkCode('KQ7M-X4PD', null), 'nor any code without a link');
+// Looking the code up on its own would open the dialog on a link alone; the
+// learner has to press Continue.
+check(!/useEffect\([\s\S]{0,400}?lookUp\(/.test(connectAppSource), 'opening a link does not look the code up by itself');
+same(
+  en['connect.checkCode'],
+  'Only connect if this exact code is on your own device\'s screen right now. If someone sent you this link, deny it.',
+  'the dialog says when to connect and when to deny',
+);
+check(Boolean(cs['connect.checkCode']) && cs['connect.checkCode'] !== en['connect.checkCode'], 'and says it in Czech');
+check(en['connect.requestApp'].includes('{app}') && en['connect.requestApp'].includes('{name}'), 'the app and device names are both shown');
+check(cs['connect.requestApp'].includes('{app}') && cs['connect.requestApp'].includes('{name}'), 'in Czech too');
 
 console.log('the code survives signing in');
 const moved = (search: string, hash: string) => {
