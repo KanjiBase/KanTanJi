@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.models.game import GameForm, GameSkill, ItemTraits
+from app.models.game import MAX_DECKS, GameForm, GameSkill, ItemTraits
 from app.models.personal_token import Scope
 from app.schemas.quiz import OptionPublic, QuestionPrompt
 from app.services.practice_queue import Mix, Standing
@@ -54,7 +54,8 @@ class GameDeck(BaseModel):
 class SessionStart(BaseModel):
     #: The game's name, for the app's own sign-in; a personal token says its own.
     app: str | None = Field(default=None, max_length=32)
-    deck_ids: list[str] = Field(min_length=1, max_length=5)
+    #: ``None``: the decks practised most recently (``game_service.decks_to_deal``).
+    deck_ids: list[str] | None = Field(default=None, min_length=1, max_length=MAX_DECKS)
     lesson_keys: list[str] | None = Field(default=None, max_length=200)
     size: int = Field(default=10, ge=1, le=30)
     skills: list[GameSkill] = Field(default=["meaning"], min_length=1, max_length=3)

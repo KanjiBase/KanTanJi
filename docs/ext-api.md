@@ -59,6 +59,13 @@ POST /sessions
  "language": "cs", "app": "yashiro"}
 ```
 
+`deck_ids`: 1–5 decks from `GET /decks` (`422` for an empty list or more than 5, `404` for one the
+learner cannot use). **Omitted**, the server chooses, for a game that does not offer decks (Yashiro):
+the decks of `GET /decks` the learner has answered anything in (practice, homework or a game),
+the most recently answered first, then the others in the order `GET /decks` lists them, 5 at most
+(`game_service.decks_to_deal`; equal times keep the listed order). The device does the same from what
+it knows: a deck is as recent as the last review of any of its words.
+
 `app` is used only with the app's own sign-in; a personal token names its own. `mix`: `mixed`
 (about 60 % fading, 30 % known, 10 % new), `review` (nothing new) or `new` (new first). The deal is
 `backend/app/services/practice_queue.py`, the same rule the device uses.

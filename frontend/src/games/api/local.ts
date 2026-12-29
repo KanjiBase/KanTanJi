@@ -19,7 +19,7 @@ import { meaningOf } from '../../lib/meaning';
 import { deal } from '../../lib/queue';
 import { isKanji } from '../../offline/kana';
 import { wordType, type WordType } from '../../offline/similarity';
-import type { Reviewed, Schedule } from '../../lib/schedule';
+import type { ItemState, Reviewed, Schedule } from '../../lib/schedule';
 import type { AnswerKey } from '../../offline/generators';
 import { gamePayout, payoutRules } from '../../offline/payout';
 import type { DeckDetail, GardenRules, GardenState, VocabItem } from '../../types';
@@ -45,6 +45,8 @@ const SESSION_MINUTES = 120;
 const QUESTIONS_PER_ITEM = 6;
 const ANSWER_TYPE: Record<GameForm, 'choice' | 'text'> = { choice: 'choice', typed: 'text' };
 const LEVELS = 5;
+/** Decks one session is dealt from, at most (the server's `MAX_DECKS`). */
+export const MAX_DECKS = 5;
 /** The most a right answer counts for on an item whose word was shown first (the server's `HINTED_COUNTS`). */
 const HINTED_COUNTS = 0.5;
 const KINDS: Record<WordType, WordKind> = { noun: 'noun', verb: 'verb', i_adjective: 'adjective', na_adjective: 'adjective' };
@@ -134,6 +136,39 @@ export function courseLevel(deck: DeckDetail): (word: VocabItem) => number {
   };
 }
 
+/**
+ * The decks a session that names none is dealt from (the server's
+ * `decks_to_deal`): those practised most recently first, then the rest in the
+ * order listed, `MAX_DECKS` at most; equal times keep the listed order.
+ */
+export function decksToDeal(listed: string[], lastPractised: Map<string, number>): string[] {
+  const practised = listed
+    .filter((deck) => lastPractised.has(deck))
+    .sort((a, b) => lastPractised.get(b)! - lastPractised.get(a)!);
+  return [...practised, ...listed.filter((deck) => !lastPractised.has(deck))].slice(0, MAX_DECKS);
+}
+
+/**
+ * When each deck was last practised, as the device can tell: the latest review
+ * of any of its words. The server goes by the answers recorded in each deck,
+ * so a word shared by two decks makes both recent here.
+ */
+export function lastPractised(decks: DeckDetail[], states: ItemState[]): Map<string, number> {
+  const reviewed = new Map<string, number>();
+  for (const state of states) {
+    const at = Date.parse(state.last_reviewed_at);
+    if (at > (reviewed.get(state.item) ?? -Infinity)) reviewed.set(state.item, at);
+  }
+  const found = new Map<string, number>();
+  for (const deck of decks) {
+    for (const word of deck.entries.flatMap((entry) => entry.vocab)) {
+      const at = reviewed.get(refOf({ type: 'word', id: word.id, word } as Item));
+      if (at !== undefined && at > (found.get(deck.id) ?? -Infinity)) found.set(deck.id, at);
+    }
+  }
+  return found;
+}
+
 /** The kanji of a word, each once, in order. */
 export function kanjiOf(word: Pick<VocabItem, 'surface'>): string[] {
   return [...new Set(Array.from(word.surface))].filter(isKanji);
@@ -201,9 +236,12 @@ export function localGameApi(env: LocalEnv): GameApi {
       if (!exercises.length) throw new GameApiError('No exercise asks that skill in that form.', 422);
 
       const held = await env.decks();
+      const { states } = await env.schedule();
+      const deckIds =
+        request.deck_ids ?? decksToDeal(held.map((deck) => deck.id), lastPractised(held, states));
       const candidates: { item: string; newOrder?: number }[] = [];
       const where = new Map<string, { deckId: string; word: VocabItem; level: number }>();
-      for (const deckId of new Set(request.deck_ids)) {
+      for (const deckId of new Set(deckIds)) {
         const deck = held.find((one) => one.id === deckId);
         if (!deck) throw new GameApiError('There is no such deck on this device.', 404);
         const words = new Map<string, VocabItem>();
@@ -224,7 +262,7 @@ export function localGameApi(env: LocalEnv): GameApi {
       if (!candidates.length) throw new GameApiError('These decks have nothing to ask that way.', 422);
 
       const at = now();
-      const dealt = deal(candidates, (await env.schedule()).states, {
+      const dealt = deal(candidates, states, {
         skills,
         size: Math.max(1, Math.min(30, request.size ?? 10)),
         now: at,
