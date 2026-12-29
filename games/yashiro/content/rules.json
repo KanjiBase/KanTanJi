@@ -1,7 +1,6 @@
 {
   "start_spirit": 120,
   "start_lives": 10,
-  "prepare_seconds": 10,
   "shield_cut": 0.75,
   "combo_steps": [1.0, 1.5, 2.0, 3.0],
   "combo_window": 15,
@@ -10,6 +9,7 @@
   "wave_clear_spirit": 20,
   "missed_extra_layers": 1,
   "rebuild_cost_factor": 0.5,
+  "repair_cost_factor": 0.5,
   "answer_charge": 0.03,
   "passive_charge": 0.01,
   "gold_break_mult": 2.0,
@@ -18,5 +18,11 @@
   "night_hidden_damage": 0.7,
   "splitting": {"count": 2, "hp_fraction": 0.3},
   "wrong_cooldown": 3,
-  "no_question_cost_mult": 2
+  "no_question_cost_mult": 2,
+  "focus_max": 3,
+  "focus_regen_seconds": 8,
+  "focus_combo_regen_seconds": 6,
+  "focus_combo_at": 2.0,
+  "call_bonus_base": 15,
+  "call_bonus_per_wave": 5
 }

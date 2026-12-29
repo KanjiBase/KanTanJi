@@ -1,8 +1,8 @@
 class_name Yokai extends RefCounted
 ## One yokai on the board. Read-only for scenes; only Run changes it.
 
-const BOSSES: Array[StringName] = [&"oni", &"tsuchigumo"]
-const SPIRITS: Array[StringName] = [&"hitodama"]
+const BOSSES: Array[StringName] = [&"oni", &"tsuchigumo", &"jorogumo"]
+const SPIRITS: Array[StringName] = [&"hitodama", &"yurei"]
 
 var uid: int = 0
 var item: String = ""
@@ -29,6 +29,17 @@ var slashed: Dictionary = {}
 var illusions_made: int = 0
 var slow_factor: float = 0.0
 var crossed_ropes: int = 0
+## Share of damage each type loses: {"physical", "spirit", "area"} (0..1), from yokai.json "resist".
+var resist: Dictionary = {}
+## Tower shots still to pass through it (yūrei).
+var phase_left: int = 0
+## The tower this yokai is about to strike (0: none) and the seconds until it lands.
+var threat_target: int = 0
+var threat_left: float = 0.0
+var threat_damage: float = 0.0
+## Towers a kamaitachi has already been warned about.
+var warned: Dictionary = {}
+var brood_made: int = 0
 
 
 func is_boss() -> bool:
@@ -41,6 +52,10 @@ func is_spirit() -> bool:
 
 func has_status(status: String) -> bool:
 	return float(statuses.get(status, 0.0)) > 0.0
+
+
+func resist_of(key: String) -> float:
+	return float(resist.get(key, 0.0))
 
 
 func held() -> bool:

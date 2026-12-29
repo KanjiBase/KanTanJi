@@ -6,8 +6,9 @@ func test_the_shipped_content_has_no_errors() -> void:
 	assert_not_null(Rules.current)
 
 
-func test_three_maps_open_one_after_another() -> void:
-	assert_eq(Content.map_ids(), PackedStringArray(["bamboo_grove", "mountain_pass", "castle_town"]))
+func test_six_maps_open_one_after_another() -> void:
+	assert_eq(Content.map_ids(), PackedStringArray(["bamboo_grove", "mountain_pass", "castle_town",
+		"festival_night", "snow_temple", "rashomon"]))
 	assert_eq(Content.map("bamboo_grove")["pads"].size(), 8)
 	assert_eq(Content.map("mountain_pass")["pads"].size(), 10)
 	assert_eq(Content.map("castle_town")["pads"].size(), 10)
@@ -86,6 +87,28 @@ func test_a_pad_on_the_hud_strip_fails() -> void:
 func test_an_unknown_map_to_unlock_after_fails() -> void:
 	var errors: PackedStringArray = _broken(func(_r: Rules, m: Dictionary) -> void: m["castle_town"]["unlock_after"] = "moon")
 	assert_true(Array(errors).any(func(e: String) -> bool: return e.contains("moon")))
+
+
+func test_a_tower_without_a_damage_type_or_cooldown_fails() -> void:
+	var errors: PackedStringArray = _broken(func(r: Rules, _m: Dictionary) -> void: r.towers["archer"]["damage_type"] = "fire")
+	assert_true(Array(errors).any(func(e: String) -> bool: return e.contains("damage_type")), str(errors))
+	errors = _broken(func(r: Rules, _m: Dictionary) -> void: r.towers["archer"]["ability"].erase("cooldown"))
+	assert_true(Array(errors).any(func(e: String) -> bool: return e.contains("cooldown")), str(errors))
+
+
+func test_a_yokai_without_resistances_fails() -> void:
+	var errors: PackedStringArray = _broken(func(r: Rules, _m: Dictionary) -> void: r.yokai["kappa"].erase("resist"))
+	assert_true(Array(errors).any(func(e: String) -> bool: return e.contains("kappa") and e.contains("resist")), str(errors))
+
+
+func test_a_boss_in_a_tutorial_wave_of_a_map_table_fails() -> void:
+	var errors: PackedStringArray = _broken(func(_r: Rules, m: Dictionary) -> void: m["rashomon"]["wave_table"][1]["boss"] = true)
+	assert_true(Array(errors).any(func(e: String) -> bool: return e.contains("rashomon") and e.contains("tutorial")), str(errors))
+
+
+func test_an_unknown_special_yokai_fails() -> void:
+	var errors: PackedStringArray = _broken(func(_r: Rules, m: Dictionary) -> void: m["snow_temple"]["wave_table"][3]["specials"] = {"oni": 1})
+	assert_true(Array(errors).any(func(e: String) -> bool: return e.contains("special")), str(errors))
 
 
 func test_a_wrong_shop_item_for_a_tower_fails() -> void:

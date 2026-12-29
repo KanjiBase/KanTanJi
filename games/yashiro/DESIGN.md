@@ -100,7 +100,7 @@ Map 2 opens after clearing map 1, and map 3 after map 2. Endless mode and a hard
   - *Sacred ground* (+1 life)
   - *Quick mind* (+10 % ability charge)
   - *Kanji resonance* (kanji link −50 % → −65 → −80 → −100 %)
-  - *Long dawn* (+3 s Prepare)
+  - *Long dawn* (focus comes back 0.5 s sooner a rank; Prepare has no timer any more)
   - *Shrine keeper* (1 rank, 300: a third charm slot)
 - **Charms and offerings** (used up, see "The shrine"): omamori 40–60, ofuda 30, shimenawa 50, morijio 40, omiki 60. Kept cheap so they feel like a treat.
 - **Shrine upgrades** (cosmetic, permanent): torii, lanterns, komainu (lion-dog guardians), a sakura tree, shown on the shrine screen and in battle at the end of the path. 150–400.
@@ -192,3 +192,22 @@ shop gains consumables for before and during a run:
   the session take its place).
 
 The shrine screen shows charms as objects on a shelf, large, with their info card.
+
+### The numbers (content/*.json, checked by the balance tests)
+- **Spirit:** start 120. A broken shield pays 6 (bosses 12–14) × combo, doubled for a gold word, and
+  shows as +N at the yokai; a kill pays about half that (3, bosses 15–20). Shields are the main
+  income: about two thirds of a run's spirit. A cleared wave pays 20; calling the next wave pays
+  15 + 5 × its number instead.
+- **Prices:** archer 50, onmyōji 70, monk 90, miko 80, each further tower of a type +25 %; tier 2
+  60–80, tier 3 120–160. Repairs cost half the tower's base price for full health; without a
+  question everything costs double. Even answering everything right, a run cannot pay for every pad
+  at tier 3: placement and what to upgrade are choices.
+- **Focus:** 3 charges, one back every 8 s (6 s at ×2 or more); suzu +2.
+- **Cooldowns:** kaburaya 25 s, seiman 30 s, Fudō's rope 35 s, Ama-no-Iwato 40 s. One cast uses the
+  ability of every tower of that type.
+- **Strikes:** an oni's club (30) and a rokurokubi's neck (30) are announced 2.5 s ahead; stunning,
+  binding or sealing the striker in that time calls the blow off. A kamaitachi is announced 2.5 s
+  before it reaches a tower.
+- **Maps:** festival fireworks every 14 s for 4 s; snowy temple blizzards in waves 3, 5, 7, 8, every
+  30 s for 10 s (−20 % range), ice slows by 35 %; Rashōmon's jorōgumo leads waves 4 and 6, the final
+  oni lord has three layers.

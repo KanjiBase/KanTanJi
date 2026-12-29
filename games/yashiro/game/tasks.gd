@@ -13,6 +13,7 @@ const MAX_PER_ITEM: int = 6
 
 const BREAK: Dictionary = {"skill": "meaning", "form": "choice"}
 const BUILD: Dictionary = {"skill": "recall", "form": "choice"}
+const REPAIR: Dictionary = {"skill": "meaning", "form": "choice"}
 const UPGRADE_TIER_2: Dictionary = {"skill": "reading", "form": "choice"}
 const UPGRADE_TIER_3: Dictionary = {"skill": "reading", "form": "typed"}
 const BOSS_STAGE_1: Dictionary = {"skill": "reading", "form": "choice"}
@@ -37,6 +38,11 @@ static func for_action(action: StringName, run: Run, context: Dictionary, asked:
 			return _about(BOSS_STAGE_1 if boss_stage(boss) == 1 else BOSS_STAGE_2, boss.item, run, asked)
 		&"build":
 			return _least_asked(BUILD, [run.scouting_words(), run.weakest_words()], run, asked)
+		&"repair":
+			var damaged: Tower = run.find_tower(int(context.get("tower_uid", 0)))
+			if damaged == null or damaged.ruined:
+				return {}
+			return _least_asked(REPAIR, [run.scouting_words(), run.weakest_words()], run, asked)
 		&"upgrade":
 			var t: Tower = run.find_tower(int(context.get("tower_uid", 0)))
 			if t == null or t.ruined or t.tier >= 3:
