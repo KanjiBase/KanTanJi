@@ -31,7 +31,11 @@ func before_each() -> void:
 	panel.session = fake
 	add_child_autofree(panel)
 	panel.answered.connect(func(req: Dictionary, right: bool, from: Vector2, text: String, solution: Dictionary) -> void:
-		answers.append({"req": req, "right": right, "from": from, "text": text, "solution": solution}))
+		# Where each button is at the moment of the answer: the sheet may still be sliding.
+		var centres: Array[Vector2] = []
+		for b: Button in panel.option_buttons():
+			centres.append(b.get_global_rect().get_center())
+		answers.append({"req": req, "right": right, "from": from, "text": text, "solution": solution, "centres": centres}))
 
 
 func _choice() -> Dictionary:
@@ -58,9 +62,7 @@ func test_key_c_answers_the_third_option() -> void:
 	assert_eq(answers.size(), 1)
 	assert_true(answers[0]["right"])
 	assert_eq(answers[0]["text"], "les", "the chosen answer is what flies")
-	var button: Button = panel.option_buttons()[2]
-	# The sheet is still sliding in, so allow a little vertical drift (rows are 160 px apart).
-	assert_almost_eq(answers[0]["from"], button.get_global_rect().get_center(), Vector2(1, 20), "from the button that was pressed")
+	assert_eq(answers[0]["from"], answers[0]["centres"][2], "from the button that was pressed")
 
 
 func test_number_keys_do_nothing_in_a_typed_question() -> void:
