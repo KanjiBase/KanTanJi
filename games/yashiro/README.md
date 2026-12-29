@@ -103,3 +103,13 @@ godot --path games/yashiro --fixed-fps 30 --quit-after 600 res://scenes/dev/scre
 | `scenes/app/` | Settings, the theme, sounds, error sentences. |
 | `scenes/dev/` | Offline mode and the self-driving dev scenes. |
 | `i18n/strings.csv` | UI strings (`keys,en,cs`). `client.csv` (api/ messages) is loaded too when present. |
+
+## Strings and translations
+
+The CSVs in `i18n/` are the source. Godot's CSV importer turns each into one
+`<table>.<lang>.translation` per language next to it (`strings.en.translation`, …), and
+`GameSettings.load_translations()` registers those at start. They are git-ignored: `--import`
+makes them, and an export runs the importer itself and packs them (checked with Godot 4.8: a
+`--export-pack` from a checkout without them stores `res://i18n/*.translation` in the pack, and the
+game loads them from there; the CSVs themselves are not packed). So after editing a CSV, run
+`--import` (or open the editor) before running the game or the tests.
