@@ -252,7 +252,7 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
               <Pressable
                 key={scope}
                 accessibilityRole="checkbox"
-                accessibilityState={{ checked: ticked }}
+                aria-checked={ticked}
                 onPress={() => toggle(scope)}
                 style={[styles.scope, { borderColor: palette.border }]}
               >

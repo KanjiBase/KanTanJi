@@ -210,7 +210,7 @@ export default function AppTokens() {
         />
         <Pressable
           accessibilityRole="checkbox"
-          accessibilityState={{ checked: spend }}
+          aria-checked={spend}
           disabled={busy}
           onPress={() => setSpend((on) => !on)}
           style={styles.check}

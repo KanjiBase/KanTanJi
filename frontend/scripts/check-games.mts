@@ -91,6 +91,8 @@ check(Boolean(cs['connect.checkCode']) && cs['connect.checkCode'] !== en['connec
 check(en['connect.requestApp'].includes('{app}') && en['connect.requestApp'].includes('{name}'), 'the app and device names are both shown');
 check(cs['connect.requestApp'].includes('{app}') && cs['connect.requestApp'].includes('{name}'), 'in Czech too');
 
+// react-native-web 0.21 renders no aria-checked from accessibilityState.
+check(!/accessibilityState=\{\{ checked/.test(connectAppSource) && /aria-checked=\{ticked\}/.test(connectAppSource), 'a screen reader hears whether each scope is ticked');
 // A bare "Smí" over the list has no subject in Czech.
 same(cs['connect.mayDo'], 'Aplikace smí', 'the Czech heading over the scopes says who may');
 
