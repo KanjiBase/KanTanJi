@@ -256,14 +256,16 @@ POST /apps/{app}/items/{item_id}/use                (spend)
   (a stack up to `max_stack`; buying past it is `409`) or `instant` (used up the moment it is
   bought, like a coin offering: `owned` stays 0).
 - `requires`: item ids that must be owned first (`422` otherwise).
-- Not enough bamboo: `409`. The price is the catalogue's; the game never sends one.
+- Not enough bamboo: `409`, `"Not enough bamboo: this costs 400."`, which never names the balance.
+  The price is the catalogue's; the game never sends one.
 - Sending the same `purchase_id` or `use_id` again returns the first result and changes nothing
   (sent with another item: `409`). Only a purchase or use that went through is remembered, so one
   refused for want of bamboo can be sent again later. Using an item you have none of: `409`;
   using one that is not `consumable`: `422`.
 - Bamboo is taken under the same garden lock as every other payment.
-- `name` is in `language` (`en` when absent or not translated). `balances` is empty without
-  `progress:read`, as in a finished session's reply.
+- `name` is in `language` (`en` when absent or not translated). The balance is `progress:read`'s
+  to see, in every shop reply and refusal: `balances` is empty without it, as in a finished
+  session's reply.
 - No such app's shop, or no such item in it: `404`.
 
 The server reads the catalogues when it starts and will not start with a broken one: ids unique,

@@ -80,6 +80,15 @@ async def test_not_enough_bamboo_buys_nothing(api, ext, register):
     assert await bamboo(api, auth) == 399
 
 
+async def test_not_enough_bamboo_does_not_tell_the_balance_without_progress_read(api, ext, register):
+    auth = await register("student")
+    await with_bamboo(api, auth, 399)
+    spender = await token(api, auth, ["practice", "spend"])
+    refused = await buy(ext, spender, "tower.monk")
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "Not enough bamboo: this costs 400."
+
+
 async def test_what_an_item_requires_is_bought_first(api, ext, register):
     auth = await register("student")
     await with_bamboo(api, auth, 1000)
