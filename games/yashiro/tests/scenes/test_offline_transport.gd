@@ -204,5 +204,6 @@ func test_the_shop_sells_against_the_fake_balance() -> void:
 func test_offline_mode_is_never_on_by_itself() -> void:
 	assert_false(OfflineMode.requested(PackedStringArray(), false, true), "the dev setting is ignored in a release build")
 	assert_false(OfflineMode.requested(PackedStringArray(), true, false))
-	assert_true(OfflineMode.requested(PackedStringArray(["--offline"]), false, false))
+	assert_false(OfflineMode.requested(PackedStringArray(["--offline"]), false, false), "the flag is ignored in a release build")
+	assert_true(OfflineMode.requested(PackedStringArray(["--offline"]), true, false))
 	assert_true(OfflineMode.requested(PackedStringArray(), true, true))
