@@ -966,7 +966,12 @@ runs inside the app or outside it (Unity, a web page, a script) without changes 
   `practice.finished` with `game`, and the server grades it again.
 - **Outside the app** a game calls `/api/ext/v1` with a **personal token** (Settings → *Apps and
   tokens*, made with your password, shown once, revocable; changing the password revokes them all).
-  A token opens that API only, never `/api/v1`.
+  A token opens that API only, never `/api/v1`. A game can also **connect by code**: it shows a
+  code, you enter it in Settings → *Apps* (a link only fills the code in; you approve with your
+  password), and the game gets its own token without ever seeing the password.
+- **Shop and saves for games:** an app with a catalogue in `data/game-catalogs/<app>.json` may sell
+  items for bamboo (scope `spend`, prices from the catalogue only) and keep a save on the server.
+  More → *Games* lists the games.
 - **The game decides nothing that counts.** It asks for a question about an item in a skill and a
   form; the question is made by the exercise that asks that, the key stays with the server (or the
   device's engine), and an answer counts for what its form proves (`app/exercises/evidence.py`,
@@ -975,8 +980,10 @@ runs inside the app or outside it (Unity, a web page, a script) without changes 
 - **Pay:** as practice (combo and mistakes), up to `KANTANJI_GAME_BAMBOO_PER_DAY` for all games
   together per UTC day; past it, playing still teaches. Game answers are recorded with
   `source = "game"` and move the schedule; My progress shows them apart from accuracy.
-- **Yashiro** (`games/yashiro/`, Godot, in progress): a tower defence on the external API, where
-  every action asks its own task. Its design is in [games/yashiro/DESIGN.md](games/yashiro/DESIGN.md).
+- **Yashiro** (`games/yashiro/`, Godot 4.8, in progress): a tower defence on the external API, where
+  every action asks its own task. Design in [games/yashiro/DESIGN.md](games/yashiro/DESIGN.md),
+  structure in [ARCHITECTURE.md](games/yashiro/ARCHITECTURE.md), running and testing in its
+  [README](games/yashiro/README.md).
 
 ### The garden
 
@@ -1227,12 +1234,15 @@ docker compose --profile app exec backend python -m app.cli sync-library   # or 
 | Service  | URL                        | Notes                                   |
 | -------- | -------------------------- | --------------------------------------- |
 | Web app  | http://localhost:3000      | nginx serving the static Expo web build |
-| API      | http://localhost:8000      | FastAPI                                 |
+| API      | http://localhost:8000      | FastAPI, this machine only (see below)  |
 | API docs | http://localhost:8000/docs | Swagger UI, with a JWT "Authorize" box  |
 | Postgres | localhost:5432             | `kantanji` / `kantanji` / db `kantanji` |
 
 nginx proxies `/api/` to the backend container, so the browser talks to a single origin and no CORS
-configuration is needed.
+configuration is needed. The backend's own port is published on `127.0.0.1` only: from another
+device (a phone on the LAN) use nginx on `:3000`, which serves the same API under `/api/`. nginx is
+also the one proxy whose `X-Forwarded-For` the backend believes (`KANTANJI_TRUSTED_PROXIES`, set to
+`127.0.0.1,::1,frontend` in compose), so per-address limits count the real client.
 
 **Developing with live reload.** With `docker-compose.dev.yml` on top, saved changes reach the
 running containers without a rebuild:
@@ -1377,11 +1387,13 @@ API host from the Metro bundle URL — and a release build has no Metro, so it f
 `localhost:8000`, which on a phone means the phone itself. Pass it at build time:
 
 ```powershell
-$env:EXPO_PUBLIC_API_URL = "http://10.0.2.2:8000"   # emulator: 10.0.2.2 is the host
-$env:EXPO_PUBLIC_API_URL = "http://192.168.1.x:8000" # physical device: your LAN IP
+$env:EXPO_PUBLIC_API_URL = "http://10.0.2.2:3000"   # emulator: 10.0.2.2 is the host
+$env:EXPO_PUBLIC_API_URL = "http://192.168.1.x:3000" # physical device: your LAN IP
 ```
 
-Note port **8000** (the backend directly), not 3000 (nginx serving the web build).
+With the Docker stack use port **3000** (nginx, which proxies `/api/`): the backend's own port 8000
+is published on this machine only. A backend run without Docker (`uvicorn … --port 8000`) is
+reached on 8000 directly.
 
 **Cleartext HTTP is blocked in release builds** on Android 9+, and the generated manifest only
 allows it for debug. `app.json` therefore carries `expo-build-properties` with
@@ -1794,6 +1806,7 @@ Environment variables prefixed with `KANTANJI_`; see [backend/.env.example](back
 | `KANTANJI_GAME_BAMBOO_PER_DAY` | `150` | Bamboo all games together may pay in a UTC day |
 | `KANTANJI_GAME_SESSION_MINUTES` | `120` | How long a game session on the external API lasts |
 | `KANTANJI_EXT_REQUESTS_PER_MINUTE` | `240` | External API requests per token (or account) a minute, counted in process |
+| `KANTANJI_TRUSTED_PROXIES` | `127.0.0.0/8,::1/128` | Proxies whose `X-Forwarded-For` is believed: addresses, CIDR blocks or host names (compose: `127.0.0.1,::1,frontend`). Never a whole private range |
 | `KANTANJI_GARDEN_MAX_ITEMS` | `120` | Items one garden scene may hold (there is no grid) |
 | `KANTANJI_GARDEN_IDLE_HOURS` | `48` | Hours without a finished practice before the garden starts to suffer |
 | `KANTANJI_GARDEN_RECOVERY_SESSIONS` | `3` | Finished practices that bring a neglected garden back |
