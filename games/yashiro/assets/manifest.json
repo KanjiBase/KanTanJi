@@ -2,33 +2,85 @@
  "version": 1,
  "root": "res://assets/",
  "assets": {
+  "charm.kaeshi_fuda": {
+   "type": "texture",
+   "path": "sprites/charms/kaeshi_fuda.svg",
+   "anchor": [
+    128,
+    300
+   ]
+  },
+  "charm.kitsune_men": {
+   "type": "texture",
+   "path": "sprites/charms/kitsune_men.svg",
+   "anchor": [
+    128,
+    300
+   ]
+  },
   "charm.morijio": {
    "type": "texture",
-   "path": "sprites/charms/morijio.svg"
+   "path": "sprites/charms/morijio.svg",
+   "anchor": [
+    128,
+    300
+   ]
   },
   "charm.ofuda": {
    "type": "texture",
-   "path": "sprites/charms/ofuda.svg"
+   "path": "sprites/charms/ofuda.svg",
+   "anchor": [
+    128,
+    300
+   ]
   },
   "charm.omamori.gakugyo": {
    "type": "texture",
-   "path": "sprites/charms/omamori_gakugyo.svg"
+   "path": "sprites/charms/omamori_gakugyo.svg",
+   "anchor": [
+    128,
+    300
+   ]
   },
   "charm.omamori.hissho": {
    "type": "texture",
-   "path": "sprites/charms/omamori_hissho.svg"
+   "path": "sprites/charms/omamori_hissho.svg",
+   "anchor": [
+    128,
+    300
+   ]
   },
   "charm.omamori.yakuyoke": {
    "type": "texture",
-   "path": "sprites/charms/omamori_yakuyoke.svg"
+   "path": "sprites/charms/omamori_yakuyoke.svg",
+   "anchor": [
+    128,
+    300
+   ]
   },
   "charm.omiki": {
    "type": "texture",
-   "path": "sprites/charms/omiki.svg"
+   "path": "sprites/charms/omiki.svg",
+   "anchor": [
+    128,
+    300
+   ]
   },
   "charm.shimenawa": {
    "type": "texture",
-   "path": "sprites/charms/shimenawa.svg"
+   "path": "sprites/charms/shimenawa.svg",
+   "anchor": [
+    128,
+    300
+   ]
+  },
+  "charm.suzu": {
+   "type": "texture",
+   "path": "sprites/charms/suzu.svg",
+   "anchor": [
+    128,
+    300
+   ]
   },
   "font.brush": {
    "type": "font",
@@ -45,6 +97,10 @@
   "fx.fire": {
    "type": "texture",
    "path": "fx/textures/fire.svg"
+  },
+  "fx.firework": {
+   "type": "texture",
+   "path": "fx/textures/firework.svg"
   },
   "fx.frost": {
    "type": "texture",
@@ -66,6 +122,10 @@
    "type": "texture",
    "path": "fx/textures/lightning.svg"
   },
+  "fx.rain": {
+   "type": "texture",
+   "path": "fx/textures/rain.svg"
+  },
   "fx.shatter": {
    "type": "texture",
    "path": "fx/textures/shatter.svg"
@@ -73,6 +133,10 @@
   "fx.smoke": {
    "type": "texture",
    "path": "fx/textures/smoke.png"
+  },
+  "fx.snow": {
+   "type": "texture",
+   "path": "fx/textures/snow.svg"
   },
   "fx.spark": {
    "type": "texture",
@@ -100,6 +164,11 @@
    "path": "maps/castle_town_ground.png",
    "repeat": true
   },
+  "map.festival_night.ground": {
+   "type": "texture",
+   "path": "maps/festival_night_ground.png",
+   "repeat": true
+  },
   "map.fog": {
    "type": "texture",
    "path": "maps/fog.png",
@@ -115,6 +184,11 @@
    "path": "maps/path_dirt.png",
    "repeat": true
   },
+  "map.path.snow": {
+   "type": "texture",
+   "path": "maps/path_snow.png",
+   "repeat": true
+  },
   "map.path.stone": {
    "type": "texture",
    "path": "maps/path_stone.png",
@@ -128,12 +202,73 @@
     310
    ]
   },
+  "map.prop.bamboo.sway": {
+   "type": "frames",
+   "frames": [
+    "sprites/props/bamboo.svg",
+    "sprites/props/sway/bamboo_1.svg",
+    "sprites/props/sway/bamboo_2.svg",
+    "sprites/props/sway/bamboo_3.svg"
+   ],
+   "fps": 4,
+   "loop": true,
+   "anchor": [
+    85,
+    310
+   ]
+  },
   "map.prop.bridge": {
    "type": "texture",
    "path": "sprites/props/bridge.svg",
    "anchor": [
     150,
     130
+   ]
+  },
+  "map.prop.chochin": {
+   "type": "texture",
+   "path": "sprites/props/chochin.svg",
+   "anchor": [
+    55,
+    230
+   ],
+   "lights": [
+    [
+     55,
+     92
+    ]
+   ]
+  },
+  "map.prop.crow": {
+   "type": "texture",
+   "path": "sprites/props/crow.svg",
+   "anchor": [
+    45,
+    60
+   ]
+  },
+  "map.prop.dead_tree": {
+   "type": "texture",
+   "path": "sprites/props/dead_tree.svg",
+   "anchor": [
+    110,
+    270
+   ]
+  },
+  "map.prop.flight": {
+   "type": "texture",
+   "path": "sprites/props/flight.svg",
+   "anchor": [
+    90,
+    40
+   ]
+  },
+  "map.prop.gate_rashomon": {
+   "type": "texture",
+   "path": "sprites/props/gate_rashomon.svg",
+   "anchor": [
+    230,
+    390
    ]
   },
   "map.prop.grass": {
@@ -152,17 +287,91 @@
     190
    ]
   },
+  "map.prop.ice": {
+   "type": "texture",
+   "path": "sprites/props/ice.svg",
+   "anchor": [
+    120,
+    60
+   ]
+  },
   "map.prop.lantern": {
    "type": "texture",
    "path": "sprites/props/lantern.svg",
    "anchor": [
     50,
     160
+   ],
+   "lights": [
+    [
+     50,
+     69
+    ]
+   ]
+  },
+  "map.prop.lantern_string": {
+   "type": "texture",
+   "path": "sprites/props/lantern_string.svg",
+   "anchor": [
+    220,
+    230
+   ],
+   "lights": [
+    [
+     125,
+     108
+    ],
+    [
+     220,
+     120
+    ],
+    [
+     315,
+     108
+    ]
    ]
   },
   "map.prop.pine": {
    "type": "texture",
    "path": "sprites/props/pine.svg",
+   "anchor": [
+    90,
+    210
+   ]
+  },
+  "map.prop.pine.sway": {
+   "type": "frames",
+   "frames": [
+    "sprites/props/pine.svg",
+    "sprites/props/sway/pine_1.svg",
+    "sprites/props/sway/pine_2.svg",
+    "sprites/props/sway/pine_3.svg"
+   ],
+   "fps": 4,
+   "loop": true,
+   "anchor": [
+    90,
+    210
+   ]
+  },
+  "map.prop.pine_snow": {
+   "type": "texture",
+   "path": "sprites/props/pine_snow.svg",
+   "anchor": [
+    90,
+    210
+   ]
+  },
+  "map.prop.pine_snow.sway": {
+   "type": "frames",
+   "frames": [
+    "sprites/props/pine_snow.svg",
+    "sprites/props/sway/pine_snow_1.svg",
+    "sprites/props/sway/pine_snow_2.svg",
+    "sprites/props/sway/pine_snow_3.svg"
+   ],
+   "fps": 4,
+   "loop": true,
    "anchor": [
     90,
     210
@@ -176,6 +385,32 @@
     80
    ]
   },
+  "map.prop.snow_temple": {
+   "type": "texture",
+   "path": "sprites/props/snow_temple.svg",
+   "anchor": [
+    190,
+    310
+   ]
+  },
+  "map.prop.stall": {
+   "type": "texture",
+   "path": "sprites/props/stall.svg",
+   "anchor": [
+    130,
+    220
+   ],
+   "lights": [
+    [
+     38,
+     118
+    ],
+    [
+     222,
+     118
+    ]
+   ]
+  },
   "map.prop.torii": {
    "type": "texture",
    "path": "sprites/props/torii.svg",
@@ -183,6 +418,70 @@
     115,
     200
    ]
+  },
+  "map.prop.toro_snow": {
+   "type": "texture",
+   "path": "sprites/props/toro_snow.svg",
+   "anchor": [
+    50,
+    160
+   ],
+   "lights": [
+    [
+     50,
+     69
+    ]
+   ]
+  },
+  "map.prop.wall": {
+   "type": "texture",
+   "path": "sprites/props/wall.svg",
+   "anchor": [
+    160,
+    160
+   ]
+  },
+  "map.prop.yagura": {
+   "type": "texture",
+   "path": "sprites/props/yagura.svg",
+   "anchor": [
+    150,
+    370
+   ],
+   "lights": [
+    [
+     34,
+     122
+    ],
+    [
+     266,
+     122
+    ]
+   ]
+  },
+  "map.rashomon.ground": {
+   "type": "texture",
+   "path": "maps/rashomon_ground.png",
+   "repeat": true
+  },
+  "map.snow_temple.ground": {
+   "type": "texture",
+   "path": "maps/snow_temple_ground.png",
+   "repeat": true
+  },
+  "map.water": {
+   "type": "frames",
+   "frames": [
+    "maps/water_0.png",
+    "maps/water_1.png",
+    "maps/water_2.png",
+    "maps/water_3.png",
+    "maps/water_4.png",
+    "maps/water_5.png"
+   ],
+   "fps": 6,
+   "loop": true,
+   "repeat": true
   },
   "music.battle": {
    "type": "sound",
@@ -214,6 +513,10 @@
    "type": "scene",
    "path": "fx/fire.tscn"
   },
+  "particles.fireworks": {
+   "type": "scene",
+   "path": "fx/fireworks.tscn"
+  },
   "particles.frost": {
    "type": "scene",
    "path": "fx/frost.tscn"
@@ -238,9 +541,17 @@
    "type": "scene",
    "path": "fx/lightning.tscn"
   },
+  "particles.rain": {
+   "type": "scene",
+   "path": "fx/rain.tscn"
+  },
   "particles.shatter": {
    "type": "scene",
    "path": "fx/shatter.tscn"
+  },
+  "particles.snow": {
+   "type": "scene",
+   "path": "fx/snow.tscn"
   },
   "particles.stun": {
    "type": "scene",
@@ -428,6 +739,20 @@
    "anchor": [
     120,
     190
+   ],
+   "lights": [
+    [
+     70,
+     86
+    ],
+    [
+     120,
+     86
+    ],
+    [
+     170,
+     86
+    ]
    ]
   },
   "shrine.omikuji": {
@@ -454,6 +779,22 @@
     250
    ]
   },
+  "shrine.shelf": {
+   "type": "texture",
+   "path": "sprites/shrine/shelf.svg",
+   "shelves": [
+    [
+     180,
+     1420,
+     470
+    ],
+    [
+     140,
+     1460,
+     860
+    ]
+   ]
+  },
   "shrine.torii": {
    "type": "texture",
    "path": "sprites/shrine/torii.svg",
@@ -466,6 +807,22 @@
    "type": "texture",
    "path": "sprites/title/background.svg"
   },
+  "title.layer.0": {
+   "type": "texture",
+   "path": "sprites/title/layer_0.svg"
+  },
+  "title.layer.1": {
+   "type": "texture",
+   "path": "sprites/title/layer_1.svg"
+  },
+  "title.layer.2": {
+   "type": "texture",
+   "path": "sprites/title/layer_2.svg"
+  },
+  "title.layer.3": {
+   "type": "texture",
+   "path": "sprites/title/layer_3.svg"
+  },
   "title.logo": {
    "type": "texture",
    "path": "sprites/title/logo.svg"
@@ -473,6 +830,21 @@
   "tower.archer.t1": {
    "type": "texture",
    "path": "sprites/towers/archer_t1.svg",
+   "anchor": [
+    96,
+    236
+   ]
+  },
+  "tower.archer.t1.attack": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/attack/archer_t1_0.svg",
+    "sprites/towers/attack/archer_t1_1.svg",
+    "sprites/towers/attack/archer_t1_2.svg",
+    "sprites/towers/attack/archer_t1_3.svg"
+   ],
+   "fps": 12,
+   "loop": false,
    "anchor": [
     96,
     236
@@ -501,6 +873,21 @@
     236
    ]
   },
+  "tower.archer.t2.attack": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/attack/archer_t2_0.svg",
+    "sprites/towers/attack/archer_t2_1.svg",
+    "sprites/towers/attack/archer_t2_2.svg",
+    "sprites/towers/attack/archer_t2_3.svg"
+   ],
+   "fps": 12,
+   "loop": false,
+   "anchor": [
+    96,
+    236
+   ]
+  },
   "tower.archer.t2.idle": {
    "type": "frames",
    "frames": [
@@ -519,6 +906,21 @@
   "tower.archer.t3a": {
    "type": "texture",
    "path": "sprites/towers/archer_t3a.svg",
+   "anchor": [
+    96,
+    236
+   ]
+  },
+  "tower.archer.t3a.attack": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/attack/archer_t3a_0.svg",
+    "sprites/towers/attack/archer_t3a_1.svg",
+    "sprites/towers/attack/archer_t3a_2.svg",
+    "sprites/towers/attack/archer_t3a_3.svg"
+   ],
+   "fps": 12,
+   "loop": false,
    "anchor": [
     96,
     236
@@ -547,6 +949,21 @@
     236
    ]
   },
+  "tower.archer.t3b.attack": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/attack/archer_t3b_0.svg",
+    "sprites/towers/attack/archer_t3b_1.svg",
+    "sprites/towers/attack/archer_t3b_2.svg",
+    "sprites/towers/attack/archer_t3b_3.svg"
+   ],
+   "fps": 12,
+   "loop": false,
+   "anchor": [
+    96,
+    236
+   ]
+  },
   "tower.archer.t3b.idle": {
    "type": "frames",
    "frames": [
@@ -565,6 +982,21 @@
   "tower.miko.t1": {
    "type": "texture",
    "path": "sprites/towers/miko_t1.svg",
+   "anchor": [
+    96,
+    236
+   ]
+  },
+  "tower.miko.t1.attack": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/attack/miko_t1_0.svg",
+    "sprites/towers/attack/miko_t1_1.svg",
+    "sprites/towers/attack/miko_t1_2.svg",
+    "sprites/towers/attack/miko_t1_3.svg"
+   ],
+   "fps": 12,
+   "loop": false,
    "anchor": [
     96,
     236
@@ -593,6 +1025,21 @@
     236
    ]
   },
+  "tower.miko.t2.attack": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/attack/miko_t2_0.svg",
+    "sprites/towers/attack/miko_t2_1.svg",
+    "sprites/towers/attack/miko_t2_2.svg",
+    "sprites/towers/attack/miko_t2_3.svg"
+   ],
+   "fps": 12,
+   "loop": false,
+   "anchor": [
+    96,
+    236
+   ]
+  },
   "tower.miko.t2.idle": {
    "type": "frames",
    "frames": [
@@ -611,6 +1058,21 @@
   "tower.miko.t3a": {
    "type": "texture",
    "path": "sprites/towers/miko_t3a.svg",
+   "anchor": [
+    96,
+    236
+   ]
+  },
+  "tower.miko.t3a.attack": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/attack/miko_t3a_0.svg",
+    "sprites/towers/attack/miko_t3a_1.svg",
+    "sprites/towers/attack/miko_t3a_2.svg",
+    "sprites/towers/attack/miko_t3a_3.svg"
+   ],
+   "fps": 12,
+   "loop": false,
    "anchor": [
     96,
     236
@@ -639,6 +1101,21 @@
     236
    ]
   },
+  "tower.miko.t3b.attack": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/attack/miko_t3b_0.svg",
+    "sprites/towers/attack/miko_t3b_1.svg",
+    "sprites/towers/attack/miko_t3b_2.svg",
+    "sprites/towers/attack/miko_t3b_3.svg"
+   ],
+   "fps": 12,
+   "loop": false,
+   "anchor": [
+    96,
+    236
+   ]
+  },
   "tower.miko.t3b.idle": {
    "type": "frames",
    "frames": [
@@ -657,6 +1134,21 @@
   "tower.monk.t1": {
    "type": "texture",
    "path": "sprites/towers/monk_t1.svg",
+   "anchor": [
+    96,
+    236
+   ]
+  },
+  "tower.monk.t1.attack": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/attack/monk_t1_0.svg",
+    "sprites/towers/attack/monk_t1_1.svg",
+    "sprites/towers/attack/monk_t1_2.svg",
+    "sprites/towers/attack/monk_t1_3.svg"
+   ],
+   "fps": 12,
+   "loop": false,
    "anchor": [
     96,
     236
@@ -685,6 +1177,21 @@
     236
    ]
   },
+  "tower.monk.t2.attack": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/attack/monk_t2_0.svg",
+    "sprites/towers/attack/monk_t2_1.svg",
+    "sprites/towers/attack/monk_t2_2.svg",
+    "sprites/towers/attack/monk_t2_3.svg"
+   ],
+   "fps": 12,
+   "loop": false,
+   "anchor": [
+    96,
+    236
+   ]
+  },
   "tower.monk.t2.idle": {
    "type": "frames",
    "frames": [
@@ -703,6 +1210,21 @@
   "tower.monk.t3a": {
    "type": "texture",
    "path": "sprites/towers/monk_t3a.svg",
+   "anchor": [
+    96,
+    236
+   ]
+  },
+  "tower.monk.t3a.attack": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/attack/monk_t3a_0.svg",
+    "sprites/towers/attack/monk_t3a_1.svg",
+    "sprites/towers/attack/monk_t3a_2.svg",
+    "sprites/towers/attack/monk_t3a_3.svg"
+   ],
+   "fps": 12,
+   "loop": false,
    "anchor": [
     96,
     236
@@ -731,6 +1253,21 @@
     236
    ]
   },
+  "tower.monk.t3b.attack": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/attack/monk_t3b_0.svg",
+    "sprites/towers/attack/monk_t3b_1.svg",
+    "sprites/towers/attack/monk_t3b_2.svg",
+    "sprites/towers/attack/monk_t3b_3.svg"
+   ],
+   "fps": 12,
+   "loop": false,
+   "anchor": [
+    96,
+    236
+   ]
+  },
   "tower.monk.t3b.idle": {
    "type": "frames",
    "frames": [
@@ -749,6 +1286,21 @@
   "tower.onmyoji.t1": {
    "type": "texture",
    "path": "sprites/towers/onmyoji_t1.svg",
+   "anchor": [
+    96,
+    236
+   ]
+  },
+  "tower.onmyoji.t1.attack": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/attack/onmyoji_t1_0.svg",
+    "sprites/towers/attack/onmyoji_t1_1.svg",
+    "sprites/towers/attack/onmyoji_t1_2.svg",
+    "sprites/towers/attack/onmyoji_t1_3.svg"
+   ],
+   "fps": 12,
+   "loop": false,
    "anchor": [
     96,
     236
@@ -777,6 +1329,21 @@
     236
    ]
   },
+  "tower.onmyoji.t2.attack": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/attack/onmyoji_t2_0.svg",
+    "sprites/towers/attack/onmyoji_t2_1.svg",
+    "sprites/towers/attack/onmyoji_t2_2.svg",
+    "sprites/towers/attack/onmyoji_t2_3.svg"
+   ],
+   "fps": 12,
+   "loop": false,
+   "anchor": [
+    96,
+    236
+   ]
+  },
   "tower.onmyoji.t2.idle": {
    "type": "frames",
    "frames": [
@@ -800,6 +1367,21 @@
     236
    ]
   },
+  "tower.onmyoji.t3a.attack": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/attack/onmyoji_t3a_0.svg",
+    "sprites/towers/attack/onmyoji_t3a_1.svg",
+    "sprites/towers/attack/onmyoji_t3a_2.svg",
+    "sprites/towers/attack/onmyoji_t3a_3.svg"
+   ],
+   "fps": 12,
+   "loop": false,
+   "anchor": [
+    96,
+    236
+   ]
+  },
   "tower.onmyoji.t3a.idle": {
    "type": "frames",
    "frames": [
@@ -818,6 +1400,21 @@
   "tower.onmyoji.t3b": {
    "type": "texture",
    "path": "sprites/towers/onmyoji_t3b.svg",
+   "anchor": [
+    96,
+    236
+   ]
+  },
+  "tower.onmyoji.t3b.attack": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/attack/onmyoji_t3b_0.svg",
+    "sprites/towers/attack/onmyoji_t3b_1.svg",
+    "sprites/towers/attack/onmyoji_t3b_2.svg",
+    "sprites/towers/attack/onmyoji_t3b_3.svg"
+   ],
+   "fps": 12,
+   "loop": false,
    "anchor": [
     96,
     236
@@ -890,6 +1487,26 @@
     24
    ]
   },
+  "ui.button.start_wave": {
+   "type": "texture",
+   "path": "sprites/ui/button_start_wave.svg",
+   "patch": [
+    128,
+    34,
+    40,
+    44
+   ]
+  },
+  "ui.button.start_wave.pressed": {
+   "type": "texture",
+   "path": "sprites/ui/button_start_wave_pressed.svg",
+   "patch": [
+    128,
+    34,
+    40,
+    44
+   ]
+  },
   "ui.card.archer.t2": {
    "type": "texture",
    "path": "sprites/ui/cards/archer_t2.svg"
@@ -910,6 +1527,16 @@
     40,
     40,
     120
+   ]
+  },
+  "ui.card.info": {
+   "type": "texture",
+   "path": "sprites/ui/card_info.svg",
+   "patch": [
+    40,
+    76,
+    40,
+    40
    ]
   },
   "ui.card.miko.t2": {
@@ -983,6 +1610,60 @@
     20
    ]
   },
+  "ui.cooldown": {
+   "type": "texture",
+   "path": "sprites/ui/cooldown.svg"
+  },
+  "ui.damage.area": {
+   "type": "texture",
+   "path": "sprites/ui/damage_area.svg"
+  },
+  "ui.damage.physical": {
+   "type": "texture",
+   "path": "sprites/ui/damage_physical.svg"
+  },
+  "ui.damage.spirit": {
+   "type": "texture",
+   "path": "sprites/ui/damage_spirit.svg"
+  },
+  "ui.focus.off": {
+   "type": "texture",
+   "path": "sprites/ui/focus_off.svg"
+  },
+  "ui.focus.on": {
+   "type": "texture",
+   "path": "sprites/ui/focus_on.svg"
+  },
+  "ui.health.back": {
+   "type": "texture",
+   "path": "sprites/ui/health_back.svg",
+   "patch": [
+    14,
+    10,
+    14,
+    10
+   ]
+  },
+  "ui.health.danger": {
+   "type": "texture",
+   "path": "sprites/ui/health_danger.svg",
+   "patch": [
+    14,
+    10,
+    14,
+    10
+   ]
+  },
+  "ui.health.fill": {
+   "type": "texture",
+   "path": "sprites/ui/health_fill.svg",
+   "patch": [
+    14,
+    10,
+    14,
+    10
+   ]
+  },
   "ui.icon.bamboo": {
    "type": "texture",
    "path": "sprites/ui/icon_bamboo.svg"
@@ -998,6 +1679,16 @@
   "ui.icon.spirit": {
    "type": "texture",
    "path": "sprites/ui/icon_spirit.svg"
+  },
+  "ui.label.new": {
+   "type": "texture",
+   "path": "sprites/ui/label_new.svg",
+   "patch": [
+    34,
+    16,
+    34,
+    16
+   ]
   },
   "ui.panel": {
    "type": "texture",
@@ -1133,6 +1824,20 @@
    "type": "texture",
    "path": "sprites/ui/star_on.svg"
   },
+  "ui.threat": {
+   "type": "texture",
+   "path": "sprites/ui/threat.svg"
+  },
+  "weather.rain": {
+   "type": "texture",
+   "path": "maps/weather/rain.png",
+   "repeat": true
+  },
+  "weather.snow": {
+   "type": "texture",
+   "path": "maps/weather/snow.png",
+   "repeat": true
+  },
   "yokai.gold": {
    "type": "texture",
    "path": "sprites/yokai/gold.svg",
@@ -1172,7 +1877,50 @@
    "anchor": [
     64,
     118
+   ],
+   "shield": [
+    64.0,
+    56.0
+   ],
+   "shield_radius": 38.0
+  },
+  "yokai.jorogumo.death": {
+   "type": "texture",
+   "path": "sprites/yokai/jorogumo_death.svg",
+   "anchor": [
+    112,
+    212
    ]
+  },
+  "yokai.jorogumo.hurt": {
+   "type": "texture",
+   "path": "sprites/yokai/jorogumo_hurt.svg",
+   "anchor": [
+    112,
+    212
+   ]
+  },
+  "yokai.jorogumo.walk": {
+   "type": "frames",
+   "frames": [
+    "sprites/yokai/jorogumo_0.svg",
+    "sprites/yokai/jorogumo_1.svg",
+    "sprites/yokai/jorogumo_2.svg",
+    "sprites/yokai/jorogumo_3.svg",
+    "sprites/yokai/jorogumo_4.svg",
+    "sprites/yokai/jorogumo_5.svg"
+   ],
+   "fps": 8,
+   "loop": true,
+   "anchor": [
+    112,
+    212
+   ],
+   "shield": [
+    103.9,
+    128.3
+   ],
+   "shield_radius": 89.1
   },
   "yokai.kamaitachi.death": {
    "type": "texture",
@@ -1205,7 +1953,12 @@
    "anchor": [
     64,
     118
-   ]
+   ],
+   "shield": [
+    64.0,
+    82.0
+   ],
+   "shield_radius": 50.0
   },
   "yokai.kappa.death": {
    "type": "texture",
@@ -1238,7 +1991,66 @@
    "anchor": [
     64,
     118
+   ],
+   "shield": [
+    64.0,
+    68.0
+   ],
+   "shield_radius": 52.0
+  },
+  "yokai.karakasa.death": {
+   "type": "texture",
+   "path": "sprites/yokai/karakasa_death.svg",
+   "anchor": [
+    64,
+    118
    ]
+  },
+  "yokai.karakasa.hop": {
+   "type": "frames",
+   "frames": [
+    "sprites/yokai/karakasa_hop_0.svg",
+    "sprites/yokai/karakasa_hop_1.svg",
+    "sprites/yokai/karakasa_hop_2.svg",
+    "sprites/yokai/karakasa_hop_3.svg",
+    "sprites/yokai/karakasa_hop_4.svg"
+   ],
+   "fps": 10,
+   "loop": false,
+   "anchor": [
+    64,
+    118
+   ]
+  },
+  "yokai.karakasa.hurt": {
+   "type": "texture",
+   "path": "sprites/yokai/karakasa_hurt.svg",
+   "anchor": [
+    64,
+    118
+   ]
+  },
+  "yokai.karakasa.walk": {
+   "type": "frames",
+   "frames": [
+    "sprites/yokai/karakasa_0.svg",
+    "sprites/yokai/karakasa_1.svg",
+    "sprites/yokai/karakasa_2.svg",
+    "sprites/yokai/karakasa_3.svg",
+    "sprites/yokai/karakasa_4.svg",
+    "sprites/yokai/karakasa_5.svg"
+   ],
+   "fps": 9,
+   "loop": true,
+   "anchor": [
+    64,
+    118
+   ],
+   "shield": [
+    64.0,
+    62.0
+   ],
+   "shield_radius": 52.0
   },
   "yokai.kitsune.death": {
    "type": "texture",
@@ -1271,7 +2083,50 @@
    "anchor": [
     64,
     118
+   ],
+   "shield": [
+    80.0,
+    78.0
+   ],
+   "shield_radius": 46.0
+  },
+  "yokai.kumo.death": {
+   "type": "texture",
+   "path": "sprites/yokai/kumo_death.svg",
+   "anchor": [
+    64,
+    118
    ]
+  },
+  "yokai.kumo.hurt": {
+   "type": "texture",
+   "path": "sprites/yokai/kumo_hurt.svg",
+   "anchor": [
+    64,
+    118
+   ]
+  },
+  "yokai.kumo.walk": {
+   "type": "frames",
+   "frames": [
+    "sprites/yokai/kumo_0.svg",
+    "sprites/yokai/kumo_1.svg",
+    "sprites/yokai/kumo_2.svg",
+    "sprites/yokai/kumo_3.svg",
+    "sprites/yokai/kumo_4.svg",
+    "sprites/yokai/kumo_5.svg"
+   ],
+   "fps": 14,
+   "loop": true,
+   "anchor": [
+    64,
+    118
+   ],
+   "shield": [
+    68.0,
+    96.0
+   ],
+   "shield_radius": 28.0
   },
   "yokai.nopperabo.death": {
    "type": "texture",
@@ -1304,7 +2159,50 @@
    "anchor": [
     64,
     118
+   ],
+   "shield": [
+    70.0,
+    62.0
+   ],
+   "shield_radius": 56.0
+  },
+  "yokai.nurikabe.death": {
+   "type": "texture",
+   "path": "sprites/yokai/nurikabe_death.svg",
+   "anchor": [
+    80,
+    150
    ]
+  },
+  "yokai.nurikabe.hurt": {
+   "type": "texture",
+   "path": "sprites/yokai/nurikabe_hurt.svg",
+   "anchor": [
+    80,
+    150
+   ]
+  },
+  "yokai.nurikabe.walk": {
+   "type": "frames",
+   "frames": [
+    "sprites/yokai/nurikabe_0.svg",
+    "sprites/yokai/nurikabe_1.svg",
+    "sprites/yokai/nurikabe_2.svg",
+    "sprites/yokai/nurikabe_3.svg",
+    "sprites/yokai/nurikabe_4.svg",
+    "sprites/yokai/nurikabe_5.svg"
+   ],
+   "fps": 5,
+   "loop": true,
+   "anchor": [
+    80,
+    150
+   ],
+   "shield": [
+    80.0,
+    84.0
+   ],
+   "shield_radius": 70.0
   },
   "yokai.oni.death": {
    "type": "texture",
@@ -1337,7 +2235,66 @@
    "anchor": [
     112,
     212
+   ],
+   "shield": [
+    114.7,
+    117.5
+   ],
+   "shield_radius": 97.2
+  },
+  "yokai.rokurokubi.death": {
+   "type": "texture",
+   "path": "sprites/yokai/rokurokubi_death.svg",
+   "anchor": [
+    64,
+    118
    ]
+  },
+  "yokai.rokurokubi.hurt": {
+   "type": "texture",
+   "path": "sprites/yokai/rokurokubi_hurt.svg",
+   "anchor": [
+    64,
+    118
+   ]
+  },
+  "yokai.rokurokubi.strike": {
+   "type": "frames",
+   "frames": [
+    "sprites/yokai/rokurokubi_strike_0.svg",
+    "sprites/yokai/rokurokubi_strike_1.svg",
+    "sprites/yokai/rokurokubi_strike_2.svg",
+    "sprites/yokai/rokurokubi_strike_3.svg",
+    "sprites/yokai/rokurokubi_strike_4.svg"
+   ],
+   "fps": 10,
+   "loop": false,
+   "anchor": [
+    64,
+    246
+   ]
+  },
+  "yokai.rokurokubi.walk": {
+   "type": "frames",
+   "frames": [
+    "sprites/yokai/rokurokubi_0.svg",
+    "sprites/yokai/rokurokubi_1.svg",
+    "sprites/yokai/rokurokubi_2.svg",
+    "sprites/yokai/rokurokubi_3.svg",
+    "sprites/yokai/rokurokubi_4.svg",
+    "sprites/yokai/rokurokubi_5.svg"
+   ],
+   "fps": 7,
+   "loop": true,
+   "anchor": [
+    64,
+    118
+   ],
+   "shield": [
+    66.0,
+    68.0
+   ],
+   "shield_radius": 48.0
   },
   "yokai.shield": {
    "type": "texture",
@@ -1345,7 +2302,12 @@
    "anchor": [
     64,
     64
-   ]
+   ],
+   "shield": [
+    64,
+    64
+   ],
+   "shield_radius": 56
   },
   "yokai.shield.cracked": {
    "type": "texture",
@@ -1353,7 +2315,12 @@
    "anchor": [
     64,
     64
-   ]
+   ],
+   "shield": [
+    64,
+    64
+   ],
+   "shield_radius": 56
   },
   "yokai.tengu.death": {
    "type": "texture",
@@ -1386,7 +2353,12 @@
    "anchor": [
     64,
     118
-   ]
+   ],
+   "shield": [
+    70.0,
+    68.0
+   ],
+   "shield_radius": 50.0
   },
   "yokai.tsuchigumo.death": {
    "type": "texture",
@@ -1419,7 +2391,50 @@
    "anchor": [
     112,
     212
+   ],
+   "shield": [
+    106.6,
+    155.3
+   ],
+   "shield_radius": 78.3
+  },
+  "yokai.yurei.death": {
+   "type": "texture",
+   "path": "sprites/yokai/yurei_death.svg",
+   "anchor": [
+    64,
+    118
    ]
+  },
+  "yokai.yurei.hurt": {
+   "type": "texture",
+   "path": "sprites/yokai/yurei_hurt.svg",
+   "anchor": [
+    64,
+    118
+   ]
+  },
+  "yokai.yurei.walk": {
+   "type": "frames",
+   "frames": [
+    "sprites/yokai/yurei_0.svg",
+    "sprites/yokai/yurei_1.svg",
+    "sprites/yokai/yurei_2.svg",
+    "sprites/yokai/yurei_3.svg",
+    "sprites/yokai/yurei_4.svg",
+    "sprites/yokai/yurei_5.svg"
+   ],
+   "fps": 6,
+   "loop": true,
+   "anchor": [
+    64,
+    118
+   ],
+   "shield": [
+    64.0,
+    58.0
+   ],
+   "shield_radius": 50.0
   }
  }
 }

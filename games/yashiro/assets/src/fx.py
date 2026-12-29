@@ -83,8 +83,31 @@ def petal() -> Svg:
     return s
 
 
+def firework() -> Svg:
+    """A spark of a firework burst: a bright core with four short rays."""
+    s = Svg(48, 48)
+    s.glow(24, 24, 24, "#ffffff", 0.7)
+    s.flat(poly(star_points(24, 24, 20, 4, 4, 45)), "#ffffff")
+    s.flat(circle(24, 24, 6), "#ffffff")
+    return s
+
+
+def snowflake() -> Svg:
+    s = Svg(32, 32)
+    s.glow(16, 16, 16, "#ffffff", 0.8)
+    s.flat(circle(16, 16, 6), "#ffffff")
+    return s
+
+
+def raindrop() -> Svg:
+    """A rain streak along y; the emitter aligns it with the fall."""
+    s = Svg(8, 48)
+    s.flat(path("M4,0 Q6,24 5,44 Q4,48 3,44 Q2,24 4,0 Z"), "#ffffff", opacity=0.9)
+    return s
+
+
 SVGS = {"hit": hit, "shatter": shard, "ink": ink_blot, "lightning": lightning, "frost": frost, "fire": fire,
-        "stun": stun, "heal": petal}
+        "stun": stun, "heal": petal, "firework": firework, "snow": snowflake, "rain": raindrop}
 
 
 def build(out: str) -> dict:

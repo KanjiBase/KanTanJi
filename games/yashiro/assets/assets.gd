@@ -62,6 +62,41 @@ func anchor(id: StringName) -> Vector2:
 	return Vector2.ZERO
 
 
+## Where a yokai's shield rings are centred, in texture pixels of its walk (the space of
+## anchor()): the middle of its body. Vector2.ZERO when the id has no shield entry.
+func shield_center(id: StringName) -> Vector2:
+	var c: Array = entry(id).get("shield", [])
+	if c.size() == 2:
+		return Vector2(c[0], c[1])
+	return Vector2.ZERO
+
+
+## The outermost shield ring's radius in texture pixels, fitted to the yokai's silhouette; for
+## the ring art itself (yokai.shield) the radius it is drawn at. Scale a ring by
+## shield_radius(walk) / shield_radius(&"yokai.shield"). 0 when the id has none.
+func shield_radius(id: StringName) -> float:
+	return float(entry(id).get("shield_radius", 0.0))
+
+
+## Light sources of a glowing prop (lanterns), in texture pixels, for a night board's lights.
+func lights(id: StringName) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for p: Variant in entry(id).get("lights", []):
+		var a: Array = p
+		out.append(Vector2(a[0], a[1]))
+	return out
+
+
+## The boards of a shelf (shrine.shelf), each as its top surface: a Rect2 of zero height from
+## the left end to the right end at the board's y, in texture pixels.
+func shelves(id: StringName) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for b: Variant in entry(id).get("shelves", []):
+		var a: Array = b
+		out.append(Rect2(a[0], a[2], float(a[1]) - float(a[0]), 0.0))
+	return out
+
+
 ## Nine-patch margins [left, top, right, bottom] for a NinePatchRect, or [] when not a panel.
 func patch(id: StringName) -> Array:
 	return entry(id).get("patch", [])

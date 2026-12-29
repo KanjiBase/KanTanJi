@@ -248,10 +248,15 @@ def hamaya(s: Svg, x: float, base: float, top: float, t: float) -> None:
         s.flat(circle(0, 39, 3), VERMILION)
 
 
+# How far the figure leans while attacking (degrees, + toward the yokai on the right); set by
+# attack() around a draw, so every tower function animates without an attack parameter.
+LEAN = {"rot": 0.0}
+
+
 @contextmanager
 def person(s: Svg, x: float, y: float, outfit: str, arms: str, t: float, k: float = FIG):
     """A breathing figure; held things are drawn inside, in its local space (feet at 0, 0)."""
-    with s.at(x, y, k * breath(t)):
+    with s.at(x, y, k * breath(t), rot=LEAN["rot"]):
         figure(s, outfit, arms)
         yield
 
@@ -533,6 +538,108 @@ TOWERS = {"archer": archer, "onmyoji": onmyoji, "monk": monk, "miko": miko}
 TIERS = ["t1", "t2", "t3a", "t3b"]
 
 
+# -- attacks ------------------------------------------------------------------------------
+# One shot as four frames: wind up (lean back), release (lean in, the big flash), follow
+# through, settle. Each is (lean in degrees, strength of the effect 0..1).
+ATTACK = [(-5.0, 0.35), (7.0, 1.0), (3.0, 0.6), (0.0, 0.2)]
+ATTACK_FPS = 12
+
+
+def _feet(tid: str, tier: str) -> float:
+    """The y the tower's figure stands on (plinth top, or the archer's deck)."""
+    top = {"t1": GY - 12, "t2": GY - 16}.get(tier, GY - 24)
+    if tid == "archer" and tier != "t1":
+        top -= 20
+    return top
+
+
+def _burst(s: Svg, x: float, y: float, r: float, color: str, rays: int = 8, rot: float = 0.0) -> None:
+    s.glow(x, y, r * 1.6, color, 0.75)
+    for i in range(rays):
+        a = math.radians(rot + i * 360 / rays)
+        s.line(f"M{x + math.cos(a) * r * 0.45:.1f},{y + math.sin(a) * r * 0.45:.1f} "
+               f"L{x + math.cos(a) * r:.1f},{y + math.sin(a) * r:.1f}", 3.5, light(color))
+    s.solid(circle(x, y, r * 0.28), PAPER, rim=0, line=2.5, ink=color)
+
+
+def attack_fx(s: Svg, tid: str, tier: str, i: int) -> None:
+    """The effect of frame i of a shot, drawn over the tower: archers loose an arrow up and to
+    the right, onmyoji flash a talisman seal, monks ring the ground, miko scatter light."""
+    _lean, k = ATTACK[i]
+    feet = _feet(tid, tier)
+    big = tier in ("t3a", "t3b")
+    if tid == "archer":
+        wx, wy = CX + 34, feet - 70
+        if i == 0:
+            s.glow(wx, wy, 14, GOLD, 0.6)
+        else:
+            d = 10 + i * 16
+            ax, ay = wx + d, wy - d * 0.45
+            trail = f"M{wx:.1f},{wy:.1f} L{ax - 20:.1f},{ay + 9:.1f}"
+            s.line(trail, 9 * k, GOLD, 0.5 * k)
+            s.line(trail, 3.5 * k, PAPER, 0.9 * k)
+            if ax < W - 8:
+                with s.at(ax, ay, 1.6, rot=-24):
+                    arrow(s, -26, 0, 0, 0, GOLD if tier == "t3a" else VERMILION)
+            if i == 1:
+                _burst(s, wx, wy, 26 if big else 22, GOLD, 8, -20)
+    elif tid == "onmyoji":
+        wx, wy = CX + 46, feet - 78
+        color = FROST if tier == "t3b" else GOLD
+        if i == 0:
+            s.glow(wx, wy, 16, color, 0.6)
+        elif i == 1:
+            s.glow(wx, wy, 56, color, 0.65)
+            s.solid(circle(wx, wy, 26), "none", rim=0, line=4, ink=color)
+            s.line(pentagram_d(wx, wy, 24), 3, light(color))
+            _burst(s, wx, wy, 34 if big else 28, color, 8)
+        else:
+            r = 22 + i * 10
+            s.solid(circle(wx, wy, r), "none", rim=0, line=3 - i * 0.6, ink=color)
+            s.glow(wx, wy, r, color, 0.3 * k)
+        if tier == "t3a" and i == 1:
+            bolt(s, wx + 12, wy - 60, 1.0)
+    elif tid == "monk":
+        gx, gy = CX + 24, GY - 4
+        if i == 0:
+            s.glow(CX - 30, feet - 120, 14, GOLD, 0.5)
+        else:
+            rx = 40 + i * 20
+            s.glow(gx, gy, rx, GOLD, 0.35 * k)
+            s.solid(ellipse(gx, gy, rx, rx * 0.28), "none", rim=0, line=7 - i * 1.5, ink=GOLD)
+            s.solid(ellipse(gx, gy, rx * 0.7, rx * 0.2), "none", rim=0, line=2.5, ink=PAPER)
+            if i == 1:
+                for j in range(5):
+                    x = gx - 40 + j * 20
+                    s.line(f"M{x},{gy - 8} L{x + (j - 2) * 4},{gy - 26 - (j % 2) * 10}", 3, light(GOLD))
+                if tier == "t3a":
+                    for r in (18, 28):
+                        s.line(f"M{CX - 36 - r},{feet - 120} Q{CX - 36},{feet - 120 - r} {CX - 36 + r},{feet - 120}",
+                               2.5, GOLD, 0.8)
+    else:
+        wx, wy = CX + 44, feet - 128 if tier != "t3b" else feet - 100
+        color = SAKURA if tier == "t3b" else GOLD
+        if i == 0:
+            s.glow(wx, wy, 14, color, 0.6)
+        else:
+            _burst(s, wx, wy, (22 + i * 6) * (1.2 if big else 1.0), color, 6, i * 15)
+            for j in range(4):
+                a = math.radians(-60 + j * 40 + i * 20)
+                d = 20 + i * 16
+                blossom(s, wx + math.cos(a) * d, wy + math.sin(a) * d * 0.8, 7 if i < 3 else 5)
+
+
+def attack(tid: str, tier: str, i: int) -> Svg:
+    """Frame i of the tower's attack: the figure leans, then the effect goes over everything."""
+    LEAN["rot"] = ATTACK[i][0]
+    try:
+        s = TOWERS[tid](tier)
+    finally:
+        LEAN["rot"] = 0.0
+    attack_fx(s, tid, tier, i)
+    return s
+
+
 def build(out: str) -> dict:
     """Write every tower SVG and its idle frames; return manifest entries."""
     entries = {}
@@ -546,6 +653,13 @@ def build(out: str) -> dict:
             entries[f"tower.{tid}.{tier}"] = {"type": "texture", "path": frames[0], "anchor": list(ANCHOR)}
             entries[f"tower.{tid}.{tier}.idle"] = {"type": "frames", "frames": frames, "fps": IDLE_FPS,
                                                    "loop": True, "anchor": list(ANCHOR)}
+            hits = []
+            for i in range(len(ATTACK)):
+                rel = f"sprites/towers/attack/{tid}_{tier}_{i}.svg"
+                attack(tid, tier, i).save(f"{out}/{rel}")
+                hits.append(rel)
+            entries[f"tower.{tid}.{tier}.attack"] = {"type": "frames", "frames": hits, "fps": ATTACK_FPS,
+                                                     "loop": False, "anchor": list(ANCHOR)}
     ruins().save(f"{out}/sprites/towers/ruins.svg")
     entries["tower.ruins"] = {"type": "texture", "path": "sprites/towers/ruins.svg", "anchor": list(ANCHOR)}
     pad().save(f"{out}/sprites/towers/pad.svg")

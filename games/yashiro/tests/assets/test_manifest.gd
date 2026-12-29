@@ -4,19 +4,30 @@ extends GutTest
 
 const TOWERS := ["archer", "onmyoji", "monk", "miko"]
 const TIERS := ["t1", "t2", "t3a", "t3b"]
-const YOKAI := ["kappa", "tengu", "kitsune", "hitodama", "nopperabo", "oni", "kamaitachi", "tsuchigumo"]
-const MAPS := ["bamboo_grove", "mountain_pass", "castle_town"]
-const PROPS := ["bamboo", "lantern", "torii", "rock", "house", "bridge", "pine", "grass"]
+const YOKAI := ["kappa", "tengu", "kitsune", "hitodama", "nopperabo", "oni", "kamaitachi", "tsuchigumo",
+		"yurei", "rokurokubi", "karakasa", "nurikabe", "jorogumo", "kumo"]
+const MAPS := ["bamboo_grove", "mountain_pass", "castle_town", "festival_night", "snow_temple", "rashomon"]
+const PROPS := ["bamboo", "lantern", "torii", "rock", "house", "bridge", "pine", "grass", "stall", "lantern_string",
+		"yagura", "chochin", "snow_temple", "ice", "toro_snow", "pine_snow", "gate_rashomon", "wall", "crow",
+		"dead_tree", "flight"]
+# props with a swaying loop, map.prop.<id>.sway
+const SWAYING := ["bamboo", "pine", "pine_snow"]
 # the shop catalogue's shrine.<upgrade> ids, then the rituals
 const SHRINE_UPGRADES := ["torii", "lanterns", "komainu", "sakura"]
 const RITUALS := ["ema", "omikuji", "saisen"]
 # catalogue ids of DESIGN.md "The shrine: charms and offerings"
-const CHARMS := ["omamori.yakuyoke", "omamori.hissho", "omamori.gakugyo", "ofuda", "shimenawa", "morijio", "omiki"]
+# and DESIGN.md "Bamboo: the game is where practice's bamboo is spent"
+const CHARMS := ["omamori.yakuyoke", "omamori.hissho", "omamori.gakugyo", "ofuda", "shimenawa", "morijio", "omiki",
+		"suzu", "kaeshi_fuda", "kitsune_men"]
 const FX := ["hit", "shatter", "ink", "lightning", "frost", "fire", "stun", "heal"]
+# particle scenes without a texture of the same name: weather and the festival's fireworks
+const PARTICLES := FX + ["gold", "fireworks", "snow", "rain"]
+const FX_WEATHER := ["firework", "snow", "rain"]
 const FX_SOFT := ["smoke", "spark"]
 const SHADERS := ["palette", "washi", "flash", "dissolve"]
 # frames an animation has, by the last part of its id
-const FRAME_COUNTS := {"walk": Vector2i(4, 8), "idle": Vector2i(2, 4)}
+const FRAME_COUNTS := {"walk": Vector2i(4, 8), "idle": Vector2i(2, 4), "attack": Vector2i(3, 5),
+		"sway": Vector2i(2, 4), "strike": Vector2i(3, 6), "hop": Vector2i(3, 6)}
 
 
 ## ARCHITECTURE.md's list with its placeholders filled in, as {id: type}.
@@ -26,6 +37,7 @@ func expected() -> Dictionary:
 		for tier in TIERS:
 			ids["tower.%s.%s" % [t, tier]] = "texture"
 			ids["tower.%s.%s.idle" % [t, tier]] = "frames"
+			ids["tower.%s.%s.attack" % [t, tier]] = "frames"
 	for id in ["tower.ruins", "pad", "pad.locked", "yokai.shield", "yokai.shield.cracked", "yokai.gold",
 			"shrine.base", "map.path.dirt", "map.path.stone", "map.fog", "light.point", "light.lantern",
 			"title.background", "title.logo"]:
@@ -34,14 +46,27 @@ func expected() -> Dictionary:
 		ids["yokai.%s.walk" % k] = "frames"
 		ids["yokai.%s.hurt" % k] = "texture"
 		ids["yokai.%s.death" % k] = "texture"
+	ids["yokai.rokurokubi.strike"] = "frames"
+	ids["yokai.karakasa.hop"] = "frames"
 	for p in ["arrow", "talisman", "bell", "light"]:
 		ids["projectile." + p] = "texture"
-	for f in FX + FX_SOFT:
+	for f in FX + FX_SOFT + FX_WEATHER:
 		ids["fx." + f] = "texture"
 	for m in MAPS:
 		ids["map.%s.ground" % m] = "texture"
 	for p in PROPS:
 		ids["map.prop." + p] = "texture"
+	for p in SWAYING:
+		ids["map.prop.%s.sway" % p] = "frames"
+	for p in PARTICLES:
+		ids["particles." + p] = "scene"
+	ids["map.path.snow"] = "texture"
+	ids["map.water"] = "frames"
+	ids["weather.rain"] = "texture"
+	ids["weather.snow"] = "texture"
+	ids["shrine.shelf"] = "texture"
+	for i in 4:
+		ids["title.layer.%d" % i] = "texture"
 	for u in SHRINE_UPGRADES + RITUALS:
 		ids["shrine." + u] = "texture"
 	for u in ["panel", "panel.dark", "button", "button.pressed", "button.secondary", "button.disabled",
@@ -49,7 +74,9 @@ func expected() -> Dictionary:
 			"question.panel", "question.answer", "question.answer.pressed", "question.answer.right",
 			"question.answer.wrong", "radial.ring", "radial.slot", "radial.slot.locked", "radial.lock",
 			"radial.cost", "radial.cancel", "card.frame", "card.selected", "combo.meter", "combo.fill",
-			"banner.wave", "star.on", "star.off"]:
+			"banner.wave", "star.on", "star.off", "focus.on", "focus.off", "cooldown", "threat",
+			"damage.physical", "damage.spirit", "damage.area", "card.info", "label.new", "button.start_wave",
+			"button.start_wave.pressed", "health.back", "health.fill", "health.danger"]:
 		ids["ui." + u] = "texture"
 	for letter in ["a", "b", "c", "d"]:
 		ids["ui.question.badge." + letter] = "texture"
@@ -211,7 +238,7 @@ func _shows(f: Font, c: int) -> bool:
 
 func test_particle_scenes_use_cpu_particles_only() -> void:
 	# GPUParticles2D needs more than the Compatibility renderer gives on web and old phones.
-	for name in FX + ["gold"]:
+	for name in PARTICLES:
 		var id := StringName("particles." + name)
 		assert_true(Assets.has(id), "%s exists" % id)
 		var node := Assets.scene(id).instantiate()
@@ -223,7 +250,7 @@ func test_particle_scenes_use_cpu_particles_only() -> void:
 
 
 func test_particle_roots_take_one_shot_and_the_shatter_a_glyph() -> void:
-	for name in FX + ["gold"]:
+	for name in PARTICLES:
 		var node := Assets.scene(StringName("particles." + name)).instantiate()
 		assert_true("one_shot" in node, "particles.%s has one_shot" % name)
 		node.free()
@@ -244,31 +271,56 @@ func test_nine_patches_leave_a_middle_to_stretch() -> void:
 
 
 func test_repeating_textures_tile_without_a_seam() -> void:
-	# Grounds, paths and fog are drawn tiled; a seam would show as a line every tile.
+	# Grounds, paths, fog, water and weather are drawn tiled; a seam would show as a line every
+	# tile. The step across the edge is compared with the average step between neighbouring
+	# columns (rows) inside, since one inside pair of a sparse overlay may cross nothing.
 	for id in Assets.ids():
-		if not Assets.entry(StringName(id)).get("repeat", false):
+		var sid := StringName(id)
+		if not Assets.entry(sid).get("repeat", false):
 			continue
-		var img := Assets.texture(StringName(id)).get_image()
-		var w := img.get_width()
-		var h := img.get_height()
-		var across := 0.0
-		var inside := 0.0
-		for y in range(0, h, 4):
-			across += _diff(img.get_pixel(w - 1, y), img.get_pixel(0, y))
-			inside += _diff(img.get_pixel(w / 2 - 1, y), img.get_pixel(w / 2, y))
-		assert_lt(across, inside * 2.0 + 1.0, "%s wraps left to right like any other column" % id)
-		if id.begins_with("map.path."):
-			continue  # a path strip tiles along its length only
-		across = 0.0
-		inside = 0.0
-		for x in range(0, w, 4):
-			across += _diff(img.get_pixel(x, h - 1), img.get_pixel(x, 0))
-			inside += _diff(img.get_pixel(x, h / 2 - 1), img.get_pixel(x, h / 2))
-		assert_lt(across, inside * 2.0 + 1.0, "%s wraps top to bottom like any other row" % id)
+		var images: Array[Image] = []
+		if Assets.entry(sid).get("type", "") == "frames":
+			var sf := Assets.frames(sid)
+			for i in sf.get_frame_count(&"default"):
+				images.append(sf.get_frame_texture(&"default", i).get_image())
+		else:
+			images.append(Assets.texture(sid).get_image())
+		for img in images:
+			var w := img.get_width()
+			var h := img.get_height()
+			assert_lt(_seam(img, w - 1, 0, true), _inside(img, w, true) * 2.0 + 1.0,
+					"%s wraps left to right like any other column" % id)
+			if id.begins_with("map.path."):
+				continue  # a path strip tiles along its length only
+			assert_lt(_seam(img, h - 1, 0, false), _inside(img, h, false) * 2.0 + 1.0,
+					"%s wraps top to bottom like any other row" % id)
 
 
+## How much column (or row) a differs from b, summed along it.
+func _seam(img: Image, a: int, b: int, columns: bool) -> float:
+	var sum := 0.0
+	var n := img.get_height() if columns else img.get_width()
+	for k in range(0, n, 4):
+		if columns:
+			sum += _diff(img.get_pixel(a, k), img.get_pixel(b, k))
+		else:
+			sum += _diff(img.get_pixel(k, a), img.get_pixel(k, b))
+	return sum
+
+
+## The average _seam between neighbours at seven places across the inside.
+func _inside(img: Image, size: int, columns: bool) -> float:
+	var sum := 0.0
+	for i in range(1, 8):
+		var at := size * i / 8
+		sum += _seam(img, at - 1, at, columns)
+	return sum / 7.0
+
+
+## Colours are compared premultiplied: the colour of a clear pixel is never seen.
 func _diff(a: Color, b: Color) -> float:
-	return absf(a.r - b.r) + absf(a.g - b.g) + absf(a.b - b.b) + absf(a.a - b.a)
+	return (absf(a.r * a.a - b.r * b.a) + absf(a.g * a.a - b.g * b.a) + absf(a.b * a.a - b.b * b.a)
+			+ absf(a.a - b.a))
 
 
 func test_the_point_light_is_white_and_fades_to_nothing() -> void:

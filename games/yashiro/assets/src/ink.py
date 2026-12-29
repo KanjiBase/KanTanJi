@@ -201,11 +201,19 @@ class Svg:
         )
 
     def shadow(self, cx: float, cy: float, rx: float, ry: float, opacity: float = 0.22) -> None:
+        """A soft indigo ground shadow: denser under the thing, fading out past the ellipse, so
+        it sits on any ground without a hard rim. The ellipse grows 15 % to make room for the fade.
+        """
         if not self.shadows:
             return
+        gid = self.uid("s")
+        self.defs.append(
+            f'<radialGradient id="{gid}"><stop offset="0" stop-color="{INDIGO}" stop-opacity="{f(min(1.0, opacity * 1.5))}"/>'
+            f'<stop offset="0.6" stop-color="{INDIGO}" stop-opacity="{f(opacity)}"/>'
+            f'<stop offset="1" stop-color="{INDIGO}" stop-opacity="0"/></radialGradient>'
+        )
         self.body.append(
-            f'<ellipse cx="{f(cx)}" cy="{f(cy)}" rx="{f(rx)}" ry="{f(ry)}" fill="{INDIGO}" '
-            f'opacity="{f(opacity)}"/>'
+            f'<ellipse cx="{f(cx)}" cy="{f(cy)}" rx="{f(rx * 1.15)}" ry="{f(ry * 1.15)}" fill="url(#{gid})"/>'
         )
 
     def glow(self, cx: float, cy: float, r: float, color: str, opacity: float = 0.6) -> None:

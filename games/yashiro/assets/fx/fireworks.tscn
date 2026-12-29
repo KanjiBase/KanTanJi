@@ -1,0 +1,311 @@
+[gd_scene load_steps=23 format=3]
+
+[ext_resource type="Script" path="res://assets/fx/fx.gd" id="script"]
+[ext_resource type="Texture2D" path="res://assets/fx/textures/firework.svg" id="tex_firework"]
+[ext_resource type="Texture2D" path="res://assets/fx/textures/spark.png" id="tex_spark"]
+
+[sub_resource type="CanvasItemMaterial" id="add"]
+blend_mode = 1
+
+[sub_resource type="Gradient" id="ramp0"]
+offsets = PackedFloat32Array(0, 0.25, 0.8, 1)
+colors = PackedColorArray(1.000, 1.000, 1.000, 1.000, 0.847, 0.263, 0.180, 1.000, 0.847, 0.263, 0.180, 0.700, 0.847, 0.263, 0.180, 0.000)
+
+[sub_resource type="Curve" id="curve0"]
+max_value = 1
+_data = [Vector2(0, 1), 0.0, 0.0, 0, 0, Vector2(1, 0.25), 0.0, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="Gradient" id="ramp1"]
+offsets = PackedFloat32Array(0, 0.12, 0.3, 1)
+colors = PackedColorArray(1.000, 1.000, 1.000, 1.000, 0.847, 0.263, 0.180, 0.600, 0.847, 0.263, 0.180, 0.000, 0.847, 0.263, 0.180, 0.000)
+
+[sub_resource type="Gradient" id="ramp2"]
+offsets = PackedFloat32Array(0, 0.25, 0.8, 1)
+colors = PackedColorArray(1.000, 1.000, 1.000, 1.000, 0.878, 0.702, 0.255, 1.000, 0.878, 0.702, 0.255, 0.700, 0.878, 0.702, 0.255, 0.000)
+
+[sub_resource type="Curve" id="curve2"]
+max_value = 1
+_data = [Vector2(0, 1), 0.0, 0.0, 0, 0, Vector2(1, 0.25), 0.0, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="Gradient" id="ramp3"]
+offsets = PackedFloat32Array(0, 0.12, 0.3, 1)
+colors = PackedColorArray(1.000, 1.000, 1.000, 1.000, 0.878, 0.702, 0.255, 0.600, 0.878, 0.702, 0.255, 0.000, 0.878, 0.702, 0.255, 0.000)
+
+[sub_resource type="Gradient" id="ramp4"]
+offsets = PackedFloat32Array(0, 0.25, 0.8, 1)
+colors = PackedColorArray(1.000, 1.000, 1.000, 1.000, 0.949, 0.722, 0.776, 1.000, 0.949, 0.722, 0.776, 0.700, 0.949, 0.722, 0.776, 0.000)
+
+[sub_resource type="Curve" id="curve4"]
+max_value = 1
+_data = [Vector2(0, 1), 0.0, 0.0, 0, 0, Vector2(1, 0.25), 0.0, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="Gradient" id="ramp5"]
+offsets = PackedFloat32Array(0, 0.12, 0.3, 1)
+colors = PackedColorArray(1.000, 1.000, 1.000, 1.000, 0.949, 0.722, 0.776, 0.600, 0.949, 0.722, 0.776, 0.000, 0.949, 0.722, 0.776, 0.000)
+
+[sub_resource type="Gradient" id="ramp6"]
+offsets = PackedFloat32Array(0, 0.25, 0.8, 1)
+colors = PackedColorArray(1.000, 1.000, 1.000, 1.000, 0.624, 0.827, 0.902, 1.000, 0.624, 0.827, 0.902, 0.700, 0.624, 0.827, 0.902, 0.000)
+
+[sub_resource type="Curve" id="curve6"]
+max_value = 1
+_data = [Vector2(0, 1), 0.0, 0.0, 0, 0, Vector2(1, 0.25), 0.0, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="Gradient" id="ramp7"]
+offsets = PackedFloat32Array(0, 0.12, 0.3, 1)
+colors = PackedColorArray(1.000, 1.000, 1.000, 1.000, 0.624, 0.827, 0.902, 0.600, 0.624, 0.827, 0.902, 0.000, 0.624, 0.827, 0.902, 0.000)
+
+[sub_resource type="Gradient" id="ramp8"]
+offsets = PackedFloat32Array(0, 0.25, 0.8, 1)
+colors = PackedColorArray(1.000, 1.000, 1.000, 1.000, 0.373, 0.561, 0.243, 1.000, 0.373, 0.561, 0.243, 0.700, 0.373, 0.561, 0.243, 0.000)
+
+[sub_resource type="Curve" id="curve8"]
+max_value = 1
+_data = [Vector2(0, 1), 0.0, 0.0, 0, 0, Vector2(1, 0.25), 0.0, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="Gradient" id="ramp9"]
+offsets = PackedFloat32Array(0, 0.12, 0.3, 1)
+colors = PackedColorArray(1.000, 1.000, 1.000, 1.000, 0.373, 0.561, 0.243, 0.600, 0.373, 0.561, 0.243, 0.000, 0.373, 0.561, 0.243, 0.000)
+
+[sub_resource type="Gradient" id="ramp10"]
+offsets = PackedFloat32Array(0, 0.25, 0.8, 1)
+colors = PackedColorArray(1.000, 1.000, 1.000, 1.000, 0.878, 0.702, 0.255, 1.000, 0.878, 0.702, 0.255, 0.700, 0.878, 0.702, 0.255, 0.000)
+
+[sub_resource type="Curve" id="curve10"]
+max_value = 1
+_data = [Vector2(0, 1), 0.0, 0.0, 0, 0, Vector2(1, 0.25), 0.0, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="Gradient" id="ramp11"]
+offsets = PackedFloat32Array(0, 0.12, 0.3, 1)
+colors = PackedColorArray(1.000, 1.000, 1.000, 1.000, 0.878, 0.702, 0.255, 0.600, 0.878, 0.702, 0.255, 0.000, 0.878, 0.702, 0.255, 0.000)
+
+[node name="Fireworks" type="Node2D"]
+script = ExtResource("script")
+
+[node name="P0" type="CPUParticles2D" parent="."]
+material = SubResource("add")
+position = Vector2(-420, -260)
+amount = 64
+lifetime = 1.7
+explosiveness = 1.0
+randomness = 0.2
+texture = ExtResource("tex_firework")
+direction = Vector2(1, 0)
+spread = 180.0
+gravity = Vector2(0, 70)
+initial_velocity_min = 220
+initial_velocity_max = 400
+damping_min = 80
+damping_max = 130
+scale_amount_min = 0.9
+scale_amount_max = 1.5
+scale_amount_curve = SubResource("curve0")
+color_ramp = SubResource("ramp0")
+
+[node name="P1" type="CPUParticles2D" parent="."]
+material = SubResource("add")
+position = Vector2(-420, -260)
+amount = 8
+lifetime = 1.7
+explosiveness = 1.0
+randomness = 0.2
+texture = ExtResource("tex_spark")
+direction = Vector2(1, 0)
+spread = 180.0
+gravity = Vector2(0, 0)
+initial_velocity_min = 0
+initial_velocity_max = 30
+scale_amount_min = 2.5
+scale_amount_max = 4.0
+color_ramp = SubResource("ramp1")
+
+[node name="P2" type="CPUParticles2D" parent="."]
+material = SubResource("add")
+position = Vector2(260, -340)
+amount = 64
+lifetime = 2.1
+explosiveness = 1.0
+randomness = 0.2
+texture = ExtResource("tex_firework")
+direction = Vector2(1, 0)
+spread = 180.0
+gravity = Vector2(0, 70)
+initial_velocity_min = 220
+initial_velocity_max = 400
+damping_min = 80
+damping_max = 130
+scale_amount_min = 0.9
+scale_amount_max = 1.5
+scale_amount_curve = SubResource("curve2")
+color_ramp = SubResource("ramp2")
+
+[node name="P3" type="CPUParticles2D" parent="."]
+material = SubResource("add")
+position = Vector2(260, -340)
+amount = 8
+lifetime = 2.1
+explosiveness = 1.0
+randomness = 0.2
+texture = ExtResource("tex_spark")
+direction = Vector2(1, 0)
+spread = 180.0
+gravity = Vector2(0, 0)
+initial_velocity_min = 0
+initial_velocity_max = 30
+scale_amount_min = 2.5
+scale_amount_max = 4.0
+color_ramp = SubResource("ramp3")
+
+[node name="P4" type="CPUParticles2D" parent="."]
+material = SubResource("add")
+position = Vector2(-60, -140)
+amount = 64
+lifetime = 1.9
+explosiveness = 1.0
+randomness = 0.2
+texture = ExtResource("tex_firework")
+direction = Vector2(1, 0)
+spread = 180.0
+gravity = Vector2(0, 70)
+initial_velocity_min = 220
+initial_velocity_max = 400
+damping_min = 80
+damping_max = 130
+scale_amount_min = 0.9
+scale_amount_max = 1.5
+scale_amount_curve = SubResource("curve4")
+color_ramp = SubResource("ramp4")
+
+[node name="P5" type="CPUParticles2D" parent="."]
+material = SubResource("add")
+position = Vector2(-60, -140)
+amount = 8
+lifetime = 1.9
+explosiveness = 1.0
+randomness = 0.2
+texture = ExtResource("tex_spark")
+direction = Vector2(1, 0)
+spread = 180.0
+gravity = Vector2(0, 0)
+initial_velocity_min = 0
+initial_velocity_max = 30
+scale_amount_min = 2.5
+scale_amount_max = 4.0
+color_ramp = SubResource("ramp5")
+
+[node name="P6" type="CPUParticles2D" parent="."]
+material = SubResource("add")
+position = Vector2(520, -120)
+amount = 64
+lifetime = 2.3
+explosiveness = 1.0
+randomness = 0.2
+texture = ExtResource("tex_firework")
+direction = Vector2(1, 0)
+spread = 180.0
+gravity = Vector2(0, 70)
+initial_velocity_min = 220
+initial_velocity_max = 400
+damping_min = 80
+damping_max = 130
+scale_amount_min = 0.9
+scale_amount_max = 1.5
+scale_amount_curve = SubResource("curve6")
+color_ramp = SubResource("ramp6")
+
+[node name="P7" type="CPUParticles2D" parent="."]
+material = SubResource("add")
+position = Vector2(520, -120)
+amount = 8
+lifetime = 2.3
+explosiveness = 1.0
+randomness = 0.2
+texture = ExtResource("tex_spark")
+direction = Vector2(1, 0)
+spread = 180.0
+gravity = Vector2(0, 0)
+initial_velocity_min = 0
+initial_velocity_max = 30
+scale_amount_min = 2.5
+scale_amount_max = 4.0
+color_ramp = SubResource("ramp7")
+
+[node name="P8" type="CPUParticles2D" parent="."]
+material = SubResource("add")
+position = Vector2(-640, -60)
+amount = 64
+lifetime = 2.0
+explosiveness = 1.0
+randomness = 0.2
+texture = ExtResource("tex_firework")
+direction = Vector2(1, 0)
+spread = 180.0
+gravity = Vector2(0, 70)
+initial_velocity_min = 220
+initial_velocity_max = 400
+damping_min = 80
+damping_max = 130
+scale_amount_min = 0.9
+scale_amount_max = 1.5
+scale_amount_curve = SubResource("curve8")
+color_ramp = SubResource("ramp8")
+
+[node name="P9" type="CPUParticles2D" parent="."]
+material = SubResource("add")
+position = Vector2(-640, -60)
+amount = 8
+lifetime = 2.0
+explosiveness = 1.0
+randomness = 0.2
+texture = ExtResource("tex_spark")
+direction = Vector2(1, 0)
+spread = 180.0
+gravity = Vector2(0, 0)
+initial_velocity_min = 0
+initial_velocity_max = 30
+scale_amount_min = 2.5
+scale_amount_max = 4.0
+color_ramp = SubResource("ramp9")
+
+[node name="P10" type="CPUParticles2D" parent="."]
+material = SubResource("add")
+position = Vector2(80, -420)
+amount = 64
+lifetime = 2.5
+explosiveness = 1.0
+randomness = 0.2
+texture = ExtResource("tex_firework")
+direction = Vector2(1, 0)
+spread = 180.0
+gravity = Vector2(0, 70)
+initial_velocity_min = 220
+initial_velocity_max = 400
+damping_min = 80
+damping_max = 130
+scale_amount_min = 0.9
+scale_amount_max = 1.5
+scale_amount_curve = SubResource("curve10")
+color_ramp = SubResource("ramp10")
+
+[node name="P11" type="CPUParticles2D" parent="."]
+material = SubResource("add")
+position = Vector2(80, -420)
+amount = 8
+lifetime = 2.5
+explosiveness = 1.0
+randomness = 0.2
+texture = ExtResource("tex_spark")
+direction = Vector2(1, 0)
+spread = 180.0
+gravity = Vector2(0, 0)
+initial_velocity_min = 0
+initial_velocity_max = 30
+scale_amount_min = 2.5
+scale_amount_max = 4.0
+color_ramp = SubResource("ramp11")

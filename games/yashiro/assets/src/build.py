@@ -1,6 +1,6 @@
 """Regenerate Yashiro's authored art and the manifest.
 
-    python games/yashiro/assets/src/build.py [towers|yokai|world|ui|title|fx|fxscenes|audio ...]
+    python games/yashiro/assets/src/build.py [towers|yokai|world|places|ui|charms|title|fx|fxscenes|audio ...]
 
 Needs numpy and Pillow (fonttools for fonts.py). With part names it rebuilds only those.
 
@@ -23,7 +23,7 @@ OUT = os.path.dirname(HERE)
 
 
 def main(only: list[str]) -> None:
-    parts = ["towers", "yokai", "world", "ui", "title", "fx", "fxscenes", "audio"]
+    parts = ["towers", "yokai", "world", "places", "ui", "charms", "title", "fx", "fxscenes", "audio"]
     manifest_path = os.path.join(OUT, "manifest.json")
     entries: dict = {}
     if only and os.path.exists(manifest_path):
