@@ -218,6 +218,21 @@ func test_the_festival_is_lit_at_its_stalls_and_lanterns() -> void:
 	assert_eq(lights, board.light_spots().size() + 1, "one light per glowing spot, and the shrine")
 
 
+func test_a_towers_cards_never_cover_the_hud_strip() -> void:
+	for tower_y: float in [150.0, 300.0, 500.0, 800.0]:
+		var top: float = ActionMenu.cards_centre_y(tower_y) - ActionMenu.CARD.y * 0.5
+		assert_gte(top, Battle.HUD_STRIP, "a tower at y %d" % tower_y)
+	assert_lt(ActionMenu.cards_centre_y(800.0), 800.0, "above the tower when there is room")
+
+
+func test_it_rains_at_rashomon_only() -> void:
+	for map_id: String in ["rashomon", "bamboo_grove"]:
+		var w := BoardWeather.new()
+		add_child_autofree(w)
+		w.setup(map_id)
+		assert_eq(w.is_raining(), map_id == "rashomon", map_id)
+
+
 func test_the_snowy_temples_ice_lies_on_its_path() -> void:
 	var board := Board.new()
 	add_child_autofree(board)

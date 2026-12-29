@@ -92,8 +92,31 @@ func test_the_strip_sits_along_the_bottom_off_every_path() -> void:
 
 func test_the_strip_leaves_the_wave_button_free() -> void:
 	for screen: Vector2 in SCREENS:
-		assert_false(WaveStrip.cards_rect(screen, 8).intersects(BattleHud.wave_button_rect(screen)), str(screen))
+		for count: int in [3, 8, 12, 16]:
+			var cards: Rect2 = WaveStrip.cards_rect(screen, count)
+			assert_false(cards.intersects(BattleHud.wave_button_rect(screen)), "%d cards on %s" % [count, screen])
+			assert_lt(cards.end.y, screen.y, "%d cards on %s stay on screen" % [count, screen])
 		assert_true(Rect2(Vector2.ZERO, screen).encloses(BattleHud.wave_button_rect(screen)))
+
+
+func test_the_drawn_row_is_where_the_strip_says_it_is() -> void:
+	var strip := WaveStrip.new()
+	add_child_autofree(strip)
+	var screen: Vector2 = strip.get_viewport_rect().size
+	for count: int in [3, 12]:
+		var preview: Array = []
+		for i: int in count:
+			preview.append({"kind": &"kappa", "item": "word:%d" % i, "layers": 2, "count": 1 + i % 3})
+		strip.show_preview(preview)
+		var drawn: Rect2 = strip.row_rect()
+		var meant: Rect2 = WaveStrip.cards_rect(screen, count)
+		assert_almost_eq(drawn.size.x, meant.size.x, 1.0, "%d cards are as wide as planned" % count)
+		assert_almost_eq(drawn.position.x, meant.position.x, 1.0, "%d cards start where planned" % count)
+
+
+func test_a_short_wave_keeps_full_size_cards() -> void:
+	assert_eq(WaveStrip.card_scale(Vector2(1920, 1080), 6), 1.0)
+	assert_lt(WaveStrip.card_scale(Vector2(1920, 1080), 14), 1.0)
 
 
 func test_the_strip_folds_away_and_a_card_opens_its_yokai() -> void:

@@ -41,10 +41,22 @@ static func band(screen: Vector2) -> Rect2:
 	return Rect2(0.0, screen.y - h, screen.x, h)
 
 
-## Where the cards sit for `count` of them, centred along the bottom edge.
+## Where the cards sit for `count` of them, centred along the bottom edge between the corner
+## buttons (charms on the left, Start wave on the right); a long wave's cards shrink to fit.
 static func cards_rect(screen: Vector2, count: int) -> Rect2:
-	var w: float = maxf(0.0, count * (CARD.x + GAP) - GAP)
-	return Rect2((screen.x - w) / 2.0, screen.y - CARD.y - BOTTOM, w, CARD.y)
+	var k: float = card_scale(screen, count)
+	var w: float = _row_width(count) * k
+	return Rect2((screen.x - w) / 2.0, screen.y - CARD.y * k - BOTTOM, w, CARD.y * k)
+
+
+## 1, or less when `count` cards at full size would reach under a corner button.
+static func card_scale(screen: Vector2, count: int) -> float:
+	var room: float = screen.x - 2.0 * (BattleHud.WAVE_BUTTON.x + 2.0 * BattleHud.MARGIN)
+	return clampf(room / maxf(1.0, _row_width(count)), 0.0, 1.0)
+
+
+static func _row_width(count: int) -> float:
+	return maxf(0.0, count * (CARD.x + GAP) - GAP)
 
 
 func layout(screen: Vector2) -> void:
@@ -52,8 +64,10 @@ func layout(screen: Vector2) -> void:
 	position = b.position
 	size = b.size
 	var r: Rect2 = cards_rect(screen, _count)
+	var k: float = card_scale(screen, _count)
 	_cards.position = r.position - b.position
-	_cards.size = r.size
+	_cards.scale = Vector2(k, k)
+	_cards.size = r.size / maxf(k, 0.01)
 	_tab.position = Vector2((screen.x - TAB.x) / 2.0, (r.position.y - b.position.y - TAB.y) if not collapsed else b.size.y - TAB.y - BOTTOM)
 
 
@@ -70,6 +84,11 @@ func _update_tab() -> void:
 
 func card_count() -> int:
 	return _count
+
+
+## The card row as drawn now, in screen pixels (tests).
+func row_rect() -> Rect2:
+	return Rect2(position + _cards.position, _cards.get_combined_minimum_size() * _cards.scale)
 
 
 ## Presses a card as a tap would (tests and the demo bot).
@@ -93,6 +112,14 @@ func show_preview(preview: Array) -> void:
 func _card(kind: StringName, gold: bool, layers: int, count: int) -> Control:
 	var card := PanelContainer.new()
 	card.custom_minimum_size = CARD
+	# The theme's panel pads its content for text; a card is a picture, and must stay CARD wide so
+	# cards_rect() knows where the row ends.
+	var frame: StyleBoxTexture = UiTheme.texture_box(&"ui.panel")
+	frame.content_margin_left = 8
+	frame.content_margin_right = 8
+	frame.content_margin_top = 8
+	frame.content_margin_bottom = 8
+	card.add_theme_stylebox_override(&"panel", frame)
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	card.set_meta(&"kind", kind)
 	card.gui_input.connect(func(event: InputEvent) -> void:

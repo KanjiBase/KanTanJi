@@ -162,7 +162,7 @@ func open_tower(run: Run, loadout: Loadout, t: Tower, at: Vector2, cooldown_left
 	var width: float = -CARD_GAP
 	for c: Control in cards:
 		width += c.size.x + CARD_GAP
-	var centre: Vector2 = _clamp(at + Vector2(0, -CARD.y * 0.5 - 120.0), Vector2(width / 2.0, CARD.y / 2.0 + 30.0))
+	var centre: Vector2 = _clamp(Vector2(at.x, cards_centre_y(at.y)), Vector2(width / 2.0, CARD.y / 2.0 + 30.0))
 	var x: float = centre.x - width / 2.0
 	for c: Control in cards:
 		c.position = Vector2(x, centre.y - c.size.y / 2.0)
@@ -286,6 +286,15 @@ static func _centred(id: StringName, centre: Vector2) -> TextureRect:
 
 
 ## Keeps a menu of that half-size fully on the screen.
+## Where a tower's cards are centred: above the tower, or below it when above would reach under
+## the HUD's top strip (where the spirit and wave counters are).
+static func cards_centre_y(tower_y: float) -> float:
+	var above: float = tower_y - CARD.y * 0.5 - 120.0
+	if above - CARD.y * 0.5 >= Battle.HUD_STRIP + EDGE:
+		return above
+	return tower_y + CARD.y * 0.5 + 60.0
+
+
 func _clamp(c: Vector2, half: Vector2) -> Vector2:
 	var screen: Vector2 = get_viewport_rect().size
 	return Vector2(clampf(c.x, half.x + EDGE, maxf(half.x + EDGE, screen.x - half.x - EDGE)),

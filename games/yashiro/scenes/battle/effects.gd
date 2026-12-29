@@ -226,8 +226,9 @@ func resisted(at: Vector2, damage_type: StringName, text: String) -> void:
 	var glyph: String = "" if icon != null else str(DAMAGE_GLYPH.get(damage_type, ""))
 	var l: Label = _take_label((glyph + " " + text).strip_edges(), at + Vector2(0, -56), PUFF_SECONDS, -40.0)
 	l.remove_theme_font_override(&"font")
-	l.add_theme_font_size_override(&"font_size", 22)
-	l.add_theme_color_override(&"font_color", Color(0.85, 0.86, 0.9))
+	l.add_theme_font_size_override(&"font_size", 30)
+	l.add_theme_color_override(&"font_color", Color(0.88, 0.89, 0.93))
+	l.add_theme_constant_override(&"outline_size", 10)
 	l.add_theme_color_override(&"font_outline_color", UiTheme.INK)
 	l.scale = Vector2.ONE
 	var badge: Sprite2D = _puff_icons[i]
@@ -345,6 +346,7 @@ func _take_label(text: String, at: Vector2, life: float, rise: float) -> Label:
 	var i: int = _label_next
 	_label_next = (_label_next + 1) % LABELS
 	var l: Label = _labels[i]
+	l.remove_theme_constant_override(&"outline_size")
 	l.text = text
 	l.position = at - l.size / 2.0
 	l.modulate = Color.WHITE

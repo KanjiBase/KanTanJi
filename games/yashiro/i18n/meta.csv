@@ -222,7 +222,7 @@ ritual.ema_reward,"If it comes true: a bonus star and a spirit gift.","Když se 
 ritual.wish,"Wish: %s","Přání: %s"
 ritual.no_wish,"No wish yet","Zatím bez přání"
 ritual.saisen,"Saisen","Saisen"
-ritual.saisen_line,"%d bamboo: +%d spirit at the start of the next run.","%d bambusu: +%d ducha na začátku příštího běhu."
+ritual.saisen_line,"%d bamboo: +%d spirit next run","%d bambusu: +%d ducha v příštím běhu"
 ritual.offer,"Offer","Obětovat"
 ritual.offered,"Offered: the next run starts with more spirit.","Obětováno: příští běh začne s více duchem."
 fortune.daikichi,"大吉 Great blessing","大吉 Velké požehnání"

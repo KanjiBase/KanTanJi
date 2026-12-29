@@ -6,8 +6,8 @@ extends Node
 ## Options after `--`: map=<id> (any map, the three new ones included), speed=<x> (sim speed
 ## outside questions), accuracy=<0..1>, seed=<n>, log (prints the run's state every 300 frames),
 ## shots=<dir> (saves a PNG at each key moment: prepare, the build and tower menus, the start of
-## a wave, a question, a shatter, a missed break healing, a tower threat, a called wave, weather,
-## ability, boss, end, results), quit (quits once every moment it can reach was saved).
+## a wave, a question, a shatter, a missed break healing, a tower threat, a resisted hit, a yokai's
+## info card, a pad tapped during a wave (locked), a called wave, weather, ability, boss, end, results), quit (quits once every moment it can reach was saved).
 ##
 ## The bot builds and upgrades in Prepare, then presses Start wave; in a wave it breaks shields
 ## only while it has focus, casts, and calls the next wave early when the board is nearly clear.
@@ -124,6 +124,12 @@ func _prepare(run: Run, delta: float) -> void:
 
 
 func _fight(run: Run) -> void:
+	if shots_dir != "" and _shot_taken.has("first_wave") and not _shot_taken.has("info_card"):
+		_show_info_card(run)
+		return
+	if shots_dir != "" and _shot_taken.has("info_card") and not _shot_taken.has("locked"):
+		_show_locked_pad(run)
+		return
 	if run.focus >= 1.0:
 		var urgent: Yokai = _shield_target(run, 0.5)
 		if urgent != null:
@@ -141,6 +147,36 @@ func _fight(run: Run) -> void:
 		var any: Yokai = _shield_target(run, 0.0)
 		if any != null:
 			_tap_yokai(any)
+
+
+## A long press on the yokai nearest the shrine, a look at its card, and Close.
+func _show_info_card(run: Run) -> void:
+	var lead: Yokai = null
+	for y: Yokai in run.yokai:
+		if lead == null or run.progress(y) > run.progress(lead):
+			lead = y
+	var view: YokaiView = battle.yokai_view(lead.uid) if lead != null else null
+	if view == null:
+		return
+	battle.long_press(view.centre())
+	_wait = 2.0
+	await get_tree().create_timer(0.6).timeout
+	await _snap("info_card")
+	for card: Node in battle.info_layer().get_children():
+		if card is InfoCard:
+			(card as InfoCard).close()
+
+
+## Taps an empty pad during a wave: building waits for Prepare, and the pad says so.
+func _show_locked_pad(run: Run) -> void:
+	for pad_id: String in _pad_order:
+		if run.tower_on(pad_id) == null:
+			battle.tap(battle.pad_view(pad_id).position)
+			_wait = 1.5
+			await get_tree().create_timer(0.25).timeout
+			await _snap("locked")
+			return
+	_shot_taken["locked"] = true
 
 
 func _answer(flow: QuestionFlow) -> void:
@@ -261,7 +297,9 @@ func _watch() -> void:
 	for pad_id: String in run.pads():
 		if battle.pad_view(pad_id).is_threatened():
 			_snap("threat")
-	if battle.weather.glow() > 0.7:
+	if battle.effects.puffs_shown() > 0:
+		_snap("resisted")
+	if battle.weather.is_lit() and battle.weather.glow() < 0.5:
 		_snap("fireworks")
 	if battle.weather.range_cut() > 0.0:
 		_snap("blizzard")

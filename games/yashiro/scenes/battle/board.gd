@@ -108,7 +108,7 @@ func build(map: Dictionary) -> void:
 		var edge := Line2D.new()
 		edge.points = pts
 		edge.width = PATH_WIDTH + 16.0
-		edge.default_color = Color(UiTheme.INK, 0.28)
+		edge.default_color = Color(UiTheme.INK, 0.5 if night else 0.28)
 		edge.joint_mode = Line2D.LINE_JOINT_ROUND
 		add_child(edge)
 	for pts: PackedVector2Array in drawn:
@@ -297,9 +297,11 @@ func _shrine(map: Dictionary) -> void:
 	var main_path: PackedVector2Array = _paths[0]
 	var n: int = main_path.size()
 	var dir: Vector2 = (main_path[n - 1] - main_path[n - 2]).normalized()
-	var gate_at: Vector2 = shrine_position - dir * 170.0
-	var gate: StringName = &"map.prop.gate_rashomon" if str(map.get("id", "")) == "rashomon" else &"map.prop.torii"
-	_sprite(gate, gate_at + Vector2(0, 40), 0.5)
+	# Rashomon's gate is twice a torii's width: it stands further down the path, so it does not
+	# cover the shrine.
+	var rashomon: bool = str(map.get("id", "")) == "rashomon"
+	var gate_at: Vector2 = shrine_position - dir * (280.0 if rashomon else 170.0)
+	_sprite(&"map.prop.gate_rashomon" if rashomon else &"map.prop.torii", gate_at + Vector2(0, 40), 0.45 if rashomon else 0.5)
 	var base: Vector2 = shrine_position + Vector2(-20, -10)
 	if base.x > SIZE.x - 90.0:
 		base.x = SIZE.x - 90.0

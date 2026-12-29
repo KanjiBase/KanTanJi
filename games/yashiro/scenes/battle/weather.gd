@@ -10,11 +10,17 @@ const SHELL_SECONDS: float = 1.1
 const SHELL_RADIUS: float = 170.0
 const SHELL_RAYS: int = 18
 const GLOW_FADE: float = 1.6
+## Maps where it rains all the time: a tiled sheet of rain scrolled down and a little sideways.
+const RAINY: PackedStringArray = ["rashomon"]
+const RAIN_SPEED := Vector2(-120.0, 900.0)
+const RAIN_TILE: float = 512.0
 
 ## Called with 0..1 while fireworks light the board (the board brightens its night tint).
 var lighten: Callable
 
 var _snow: CPUParticles2D
+var _rain: TextureRect
+var _rain_shift: Vector2 = Vector2.ZERO
 var _veil: ColorRect
 var _bursts: Array[Node2D] = []
 var _burst_next: int = 0
@@ -67,12 +73,26 @@ func setup(map_id: String) -> void:
 	_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_veil.visible = false
 	add_child(_veil)
+	if RAINY.has(map_id):
+		_rain = TextureRect.new()
+		_rain.texture = Assets.texture(&"weather.rain")
+		_rain.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_rain.stretch_mode = TextureRect.STRETCH_TILE
+		_rain.size = Board.SIZE + Vector2(Board.BLEED, Board.BLEED) * 2.0 + Vector2(RAIN_TILE, RAIN_TILE)
+		_rain.modulate = Color(1, 1, 1, 0.55)
+		_rain.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# Rain is drawn plainly over the board, not added like the fireworks' light.
+		_rain.use_parent_material = false
+		_rain.material = CanvasItemMaterial.new()
+		add_child(_rain)
+		_place_rain()
 	var packed: PackedScene = Assets.scene(&"particles.fireworks")
 	for i: int in BURSTS:
 		var fx := packed.instantiate() as Node2D
 		add_child(fx)
 		BattleEffects._quiet(fx)
-		fx.scale = Vector2(2.2, 2.2)
+		# Bright enough to light the night, not so bright that a burst hides the yokai under it.
+		fx.modulate = Color(1, 1, 1, 0.75)
 		_bursts.append(fx)
 	_shell_at.resize(BURSTS)
 	_shell_color.resize(BURSTS)
@@ -128,7 +148,18 @@ func glow() -> float:
 	return _glow
 
 
+func is_raining() -> bool:
+	return _rain != null
+
+
+func _place_rain() -> void:
+	_rain.position = Vector2(-Board.BLEED - RAIN_TILE, -Board.BLEED - RAIN_TILE) + _rain_shift
+
+
 func _process(delta: float) -> void:
+	if _rain != null:
+		_rain_shift = Vector2(fposmod(_rain_shift.x + RAIN_SPEED.x * delta, RAIN_TILE), fposmod(_rain_shift.y + RAIN_SPEED.y * delta, RAIN_TILE))
+		_place_rain()
 	if _blizzard_left > 0.0:
 		_blizzard_left = maxf(0.0, _blizzard_left - delta)
 		var since: float = _blizzard_total - _blizzard_left
@@ -186,9 +217,8 @@ func _burst() -> void:
 	var fx: Node2D = _bursts[i]
 	_burst_next = (_burst_next + 1) % BURSTS
 	fx.position = Vector2(_rng.randf_range(200.0, Board.SIZE.x - 200.0), _rng.randf_range(120.0, 420.0))
-	fx.modulate = FIREWORK_COLORS[_rng.randi() % FIREWORK_COLORS.size()]
 	_shell_at[i] = fx.position
-	_shell_color[i] = fx.modulate
+	_shell_color[i] = FIREWORK_COLORS[_rng.randi() % FIREWORK_COLORS.size()]
 	_shell_t[i] = 0.0
 	_glow = 1.0
 	for child: Node in fx.get_children():

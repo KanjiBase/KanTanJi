@@ -402,9 +402,11 @@ func note_text() -> String:
 
 func _wave_button(text: String, font_size: int) -> Button:
 	var b := UiTheme.button(text, font_size)
-	for state: StringName in [&"normal", &"hover", &"focus"]:
-		b.add_theme_stylebox_override(state, UiTheme.texture_box(&"ui.button.start_wave"))
-	b.add_theme_stylebox_override(&"pressed", UiTheme.texture_box(&"ui.button.start_wave.pressed"))
+	for state: StringName in [&"normal", &"hover", &"focus", &"pressed"]:
+		var box: StyleBoxTexture = UiTheme.texture_box(&"ui.button.start_wave.pressed" if state == &"pressed" else &"ui.button.start_wave")
+		# The left of the art is its taiko emblem: the text starts after it.
+		box.content_margin_left = box.texture_margin_left + 8.0
+		b.add_theme_stylebox_override(state, box)
 	b.visible = false
 	_buttons.add_child(b)
 	return b
