@@ -1,7 +1,9 @@
-"""Yokai walk cycles. Every yokai faces right; scenes flip it for leftward paths.
+"""Yokai walk cycles, a hurt frame and a death sprite. Every yokai faces right; scenes flip it
+for leftward paths.
 
 Small yokai: canvas 128x128, feet at (64, 118). Bosses (oni, tsuchigumo): 224x224, feet at
-(112, 212), drawn at 1.35x with the same on-screen line weight.
+(112, 212), drawn at 1.35x with the same on-screen line weight. The hurt and death sprites share
+the walk's canvas and anchor, so a scene swaps the texture in place.
 """
 
 from __future__ import annotations
@@ -17,7 +19,34 @@ SMALL = (128, 128, 64, 118)
 BIG = (224, 224, 112, 212, 1.35)
 
 
+class YokaiSvg(Svg):
+    """A yokai sprite in one pose: "walk", "hurt" (eyes squeezed shut) or "death" (eyes closed)."""
+
+    def __init__(self, w: int, h: int, pose: str = "walk"):
+        super().__init__(w, h)
+        self.pose = pose
+
+
+def _shut(s: Svg, x: float, y: float, r: float, color: str) -> bool:
+    """Draw a shut eye for the hurt or death pose; False when the eye is open."""
+    pose = getattr(s, "pose", "walk")
+    if pose == "hurt":
+        s.line(f"M{x - r},{y - r * 0.7} L{x + r * 0.6},{y} L{x - r},{y + r * 0.7}", 2.6, color)
+    elif pose == "death":
+        s.line(f"M{x - r},{y - r * 0.2} Q{x},{y + r * 0.9} {x + r},{y - r * 0.2}", 2.6, color)
+    else:
+        return False
+    return True
+
+
+def _dot_eye(s: Svg, x: float, y: float, rx: float, ry: float, color: str = INK) -> None:
+    if not _shut(s, x, y, max(rx, ry) * 1.2, color):
+        s.flat(ellipse(x, y, rx, ry), color)
+
+
 def _eye(s: Svg, x: float, y: float, r: float = 5.5, look: float = 1.5, iris: str = INK) -> None:
+    if _shut(s, x, y, r * 0.9, INK):
+        return
     s.solid(ellipse(x, y, r, r * 1.1), PAPER, rim=0, line=2.5)
     s.flat(circle(x + look, y + 0.5, r * 0.55), iris)
     s.flat(circle(x + look + r * 0.2, y - r * 0.25, r * 0.18), PAPER)
@@ -108,8 +137,8 @@ def _tengu(s: Svg, t: float) -> None:
         s.solid(path("M14,-78 Q30,-80 44,-86 Q46,-82 42,-79 Q30,-73 15,-70 Z"), VERMILION, rim=2.5, lit=light(VERMILION))
         s.solid(path("M-8,-64 Q2,-56 14,-64 Q12,-50 2,-46 Q-8,-50 -8,-64 Z"), PAPER, rim=1.5, line=3)
         s.solid(path("M-4,-84 Q4,-90 14,-84 L12,-80 Q4,-84 -2,-80 Z"), PAPER, rim=0, line=2.5)
-        s.flat(ellipse(6, -77, 2.4, 2.8), INK)
-        s.flat(ellipse(13, -78, 1.8, 2.4), INK)
+        _dot_eye(s, 6, -77, 2.4, 2.8)
+        _dot_eye(s, 13, -78, 1.8, 2.4)
         s.solid(poly([(-6, -90), (6, -98), (14, -92), (10, -86), (-2, -86)]), INK, rim=0, line=2.5)
 
 
@@ -151,7 +180,8 @@ def _kitsune(s: Svg, t: float) -> None:
             s.solid(path("M-10,-6 Q-8,-16 4,-16 Q14,-14 18,-6 L30,0 Q28,6 18,6 Q2,10 -8,4 Q-12,0 -10,-6 Z"),
                     fur, rim=3, lit=WASHI)
             s.flat(circle(30, 0, 2.6), INK)
-            s.line("M6,-8 Q10,-11 14,-8", 2.6, INK)
+            if not _shut(s, 10, -8, 4, INK):
+                s.line("M6,-8 Q10,-11 14,-8", 2.6, INK)
             s.line("M5,-9 Q2,-12 0,-8", 2, VERMILION)
             s.line("M14,-7 L18,-10", 2, VERMILION)
     for hx, depth, ph in legs[:2]:
@@ -174,8 +204,8 @@ def hitodama(s: Svg, t: float) -> None:
                 f"Q4,-40 {-4 + sw * 5},-58 Q16,-40 16,-14 Q18,8 0,10 Q-18,8 -14,-4 Z")
         s.solid(path(tail), FROST, rim=4, lit=PAPER, ink=INDIGO)
         s.solid(path("M-8,-4 Q-6,-20 2,-28 Q8,-16 8,-4 Q6,6 0,6 Q-8,6 -8,-4 Z"), PAPER, rim=0, line=0)
-        s.flat(ellipse(-2, -6, 2.2, 3), INDIGO)
-        s.flat(ellipse(6, -6, 2.2, 3), INDIGO)
+        _dot_eye(s, -2, -6, 2.2, 3, INDIGO)
+        _dot_eye(s, 6, -6, 2.2, 3, INDIGO)
         s.line("M0,1 Q2,3 4,1", 1.8, INDIGO)
 
 
@@ -216,40 +246,57 @@ def nopperabo(s: Svg, t: float) -> None:
 
 
 def kamaitachi(s: Svg, t: float) -> None:
-    with s.at(-4, 0, 0.92):
+    with s.at(-2, 0, 0.92):
         _kamaitachi(s, t)
 
 
+def _sickle(s: Svg, x: float, y: float, rot: float, fur: str) -> None:
+    """A foreleg that ends in a sickle blade instead of a paw (the wind weasel's own blade)."""
+    with s.at(x, y, rot=rot):
+        _limb(s, "M0,0 Q8,2 12,7", fur, 7)
+        with s.at(12, 7, rot=-rot * 0.4 - 4):
+            s.solid(path("M-2,-5 Q18,-20 37,-7 Q42,0 38,9 Q29,-2 14,-1 Q6,0 0,5 Z"), light(FROST),
+                    rim=2.5, lit=PAPER)
+            s.line("M5,-6 Q18,-14 33,-6", 1.6, PAPER, 0.9)
+
+
 def _kamaitachi(s: Svg, t: float) -> None:
+    """A weasel in a bounding run: long low body, round ear, bushy tail, sickles for forelegs."""
     p = t * math.tau
     sw = math.sin(p)
-    s.shadow(0, 0, 34, 6)
-    fur = mix(OCHRE, WASHI, 0.35)
-    # wind
-    for i, (y, ln) in enumerate(((-30, 40), (-58, 30), (-12, 26))):
+    cw = math.cos(p)
+    s.shadow(0, 0, 40, 6)
+    fur = mix(OCHRE, WASHI, 0.3)
+    tip = mix(WOOD, INK, 0.2)
+    for i, (y, ln) in enumerate(((-30, 40), (-60, 30), (-12, 26))):
         off = ((t * 3 + i * 0.33) % 1) * 30
-        s.line(f"M{-50 - off},{y} q12,-8 24,0 q10,6 {ln - 24},-2", 3, FROST, 0.8)
-    bob = -abs(math.cos(p)) * 3
-    with s.at(0, bob, rot=-8):
-        for hx, ph in ((-18, -sw), (10, sw)):
-            _limb(s, f"M{hx},-28 L{hx + ph * 10},-10 L{hx + ph * 14},-2", shade(fur), 5)
-        s.solid(path("M-30,-38 Q-56,-30 -62,-50 Q-50,-44 -40,-46 Q-50,-58 -40,-62 Q-36,-48 -26,-44 Z"), fur, rim=2.5,
-                lit=light(fur))
-        s.solid(path("M-34,-36 Q-30,-52 -6,-50 Q16,-50 24,-42 Q22,-26 2,-24 Q-24,-22 -34,-36 Z"), fur, rim=4, lit=light(fur))
-        s.solid(path("M-14,-26 Q0,-22 14,-28 Q6,-34 -10,-32 Z"), PAPER, rim=0, line=2)
-        for hx, ph in ((-24, sw), (6, -sw)):
-            _limb(s, f"M{hx},-28 L{hx + ph * 10},-10 L{hx + ph * 14},-2", fur, 6)
-        s.solid(path("M14,-56 Q22,-66 36,-60 L46,-52 Q40,-46 30,-46 Q18,-44 14,-56 Z"), fur, rim=3, lit=light(fur))
-        s.solid(poly([(18, -60), (20, -70), (26, -62)]), fur, rim=0, line=2.5)
-        s.flat(circle(46, -52, 2.2), INK)
-        s.line("M28,-56 L36,-55", 2.8, INK)
-        s.line("M27,-58 L35,-59", 1.8, VERMILION)
-        # sickle forearms
-        for i, rot in enumerate((10 + sw * 16, 40 - sw * 16)):
-            with s.at(16 - i * 10, -36, rot=rot):
-                _limb(s, "M0,0 L12,0", fur, 6)
-                s.solid(rect(10, -4, 9, 8, 2), WOOD, rim=0, line=3)
-                s.solid(path("M17,-4 Q46,-22 58,8 Q52,6 48,2 Q38,-8 18,5 Z"), light(FROST), rim=2.5, lit=PAPER)
+        s.line(f"M{-54 - off},{y} q12,-8 24,0 q10,6 {ln - 24},-2", 3, FROST, 0.8)
+    bob = -abs(sw) * 4
+    arch = cw * 4
+    with s.at(0, bob):
+        with s.at(-30, -34, rot=sw * 10):
+            s.solid(path("M6,4 Q-16,10 -30,-6 Q-42,-24 -32,-52 Q-20,-46 -16,-34 Q-8,-20 8,-12 Z"), fur, rim=3,
+                    lit=light(fur))
+            s.solid(path("M-32,-52 Q-42,-24 -30,-6 Q-34,-26 -24,-40 Z"), tip, rim=0, line=2.5)
+        _limb(s, f"M-20,-28 L{-24 + sw * 8},-14 L{-20 + sw * 12},-1", shade(fur), 6)
+        _sickle(s, 22, -40, -12 - sw * 14, shade(fur))
+        body = (f"M-36,-34 Q-38,{-50 - arch} -14,{-52 - arch} Q12,-54 26,-44 Q32,-30 14,-24 "
+                f"Q-10,-19 -28,-23 Q-38,-26 -36,-34 Z")
+        s.solid(path(body), fur, rim=4, lit=light(fur))
+        s.solid(path("M-26,-24 Q-4,-19 16,-25 Q4,-30 -22,-28 Z"), PAPER, rim=0, line=2)
+        _limb(s, f"M-28,-28 L{-32 - sw * 8},-14 L{-28 - sw * 12},-1", fur, 7)
+        with s.at(30, -54, rot=-sw * 3):
+            s.solid(circle(-4, -13, 6.5), fur, rim=0, line=3)
+            s.flat(circle(-4, -13, 2.8), SAKURA)
+            s.solid(path("M-12,-2 Q-12,-15 0,-15 Q12,-15 18,-7 L32,0 Q30,7 18,7 Q2,10 -8,6 Q-14,4 -12,-2 Z"),
+                    fur, rim=3, lit=light(fur))
+            s.solid(path("M4,3 Q18,7 30,2 Q24,9 10,9 Z"), PAPER, rim=0, line=2)
+            s.flat(circle(32, 0, 2.6), INK)
+            _eye(s, 9, -6, 3.8, 1.2)
+            if getattr(s, "pose", "walk") == "walk":
+                s.line("M3,-12 L14,-9", 2.6, INK)
+            s.line("M-2,-2 L6,1", 2, VERMILION)
+        _sickle(s, 10, -30, 40 + sw * 14, fur)
 
 
 # -- bosses -------------------------------------------------------------------------------
@@ -306,24 +353,27 @@ def tsuchigumo(s: Svg, t: float) -> None:
     leg_col = mix(WOOD, INK, 0.35)
     body = mix(WOOD, OCHRE, 0.4)
 
+    # All eight legs spring from one hip point and step in two alternating sets. The far four are
+    # short and mostly hidden; the near four come out from under the abdomen and the head, so no
+    # leg crosses the body and the silhouette stays a body with a fringe of arches.
     def leg(hx: float, hy: float, reach: float, ph: float, far: bool, ground: float = 0.0) -> None:
         lift = max(0.0, math.sin(ph)) * 8
-        fx = hx + reach + math.cos(ph) * 6
-        kx, ky = hx + reach * 0.55, hy - 26
+        fx = hx + reach + math.cos(ph) * 5
+        kx, ky = hx + reach * 0.62, hy - (16 if far else 24)
         col = shade(leg_col) if far else leg_col
-        _limb(s, f"M{hx},{hy} L{kx},{ky} L{fx},{ground - lift}", col, 6 if far else 7)
+        _limb(s, f"M{hx},{hy} Q{kx - reach * 0.15},{ky - 4} {kx},{ky} L{fx},{ground - lift}", col, 5 if far else 7)
 
-    reaches = [(-36, 0.0), (-16, math.pi), (12, 0.0), (32, math.pi)]
-    for i, (r, ph) in enumerate(reaches):
-        leg(r * 0.3 - 4, -34, r, p + ph + math.pi, True)
+    reaches = [(-56, 0.0), (-30, math.pi), (20, 0.0), (46, math.pi)]
+    for r, ph in reaches:
+        leg(0, -40, r * 0.7, p + ph + math.pi, True, -8)
     bob = -abs(math.sin(p * 2)) * 2
     with s.at(0, bob):
-        s.solid(ellipse(-24, -46, 34, 28), body, rim=6, lit=light(body))
-        for i in range(4):
-            x = -44 + i * 12
-            s.line(f"M{x},-68 Q{x + 6},-46 {x},-24", 4, INK, 0.85)
-        for r, ph in reaches:
-            leg(r * 0.3 + 2, -32, r * 1.15, p + ph, False, -bob)
+        for r, ph in reaches[:2]:
+            leg(-6, -34, r, p + ph, False, -bob)
+        s.solid(ellipse(-24, -50, 34, 28), body, rim=6, lit=light(body))
+        s.line("M-40,-72 Q-30,-50 -40,-28 M-24,-76 Q-14,-50 -24,-24", 3, deep(body), 0.7)
+        for r, ph in reaches[2:]:
+            leg(10, -32, r, p + ph, False, -bob)
         s.solid(ellipse(12, -40, 20, 17), body, rim=4, lit=light(body))
         # the demon face
         s.solid(path("M14,-58 Q34,-60 38,-42 Q38,-26 24,-24 Q12,-26 12,-40 Z"), VERMILION, rim=3, lit=light(VERMILION))
@@ -379,26 +429,56 @@ KINDS = {
 }
 
 
-def frame(kind: str, i: int) -> Svg:
+# where each kind's ground shadow sits, in its own space: (x, rx, ry, opacity)
+SHADOWS = {"kappa": (0, 30, 7, 0.22), "tengu": (8, 25, 6, 0.22), "kitsune": (18, 29, 5, 0.22),
+           "hitodama": (0, 14, 4, 0.12), "nopperabo": (0, 26, 6, 0.22), "kamaitachi": (-2, 37, 6, 0.22),
+           "oni": (0, 40, 9, 0.22), "tsuchigumo": (0, 50, 9, 0.22)}
+# the hurt frame recoils away from the hit; the death sprite slumps further back
+LEAN = {"hurt": (-3, -12), "death": (-6, -20)}
+
+
+def frame(kind: str, i: int, pose: str = "walk", glows: bool = True, shadows: bool = True) -> Svg:
+    """One sprite of a yokai: walk frame i, or the hurt or death pose (from walk frame 0).
+
+    The hurt frame keeps the ground shadow upright under the leaning body. The death sprite has
+    no shadow and no glows, so the dissolve shader breaks up only the body.
+    """
     fn, spec, _fps = KINDS[kind]
     w, h, fx, fy = spec[:4]
     k = spec[4] if len(spec) > 4 else 1.0
-    s = Svg(w, h)
+    s = YokaiSvg(w, h, pose)
+    s.glows = glows
+    s.shadows = shadows
     with s.at(fx, fy, k):
-        fn(s, i / FRAMES)
+        if pose == "walk":
+            fn(s, i / FRAMES)
+        else:
+            if pose == "hurt" and shadows:
+                x, rx, ry, op = SHADOWS[kind]
+                s.shadow(x, 0, rx, ry, op)
+            s.shadows = False
+            s.glows = glows and pose == "hurt"
+            dx, rot = LEAN[pose]
+            with s.at(dx, 0, rot=rot):
+                fn(s, 0.0)
     return s
 
 
 def build(out: str) -> dict:
     entries = {}
     for kind, (_fn, spec, fps) in KINDS.items():
+        anchor = [spec[2], spec[3]]
         paths = []
         for i in range(FRAMES):
             rel = f"sprites/yokai/{kind}_{i}.svg"
             frame(kind, i).save(f"{out}/{rel}")
             paths.append(rel)
         entries[f"yokai.{kind}.walk"] = {"type": "frames", "frames": paths, "fps": fps, "loop": True,
-                                         "anchor": [spec[2], spec[3]]}
+                                         "anchor": anchor}
+        for pose in ("hurt", "death"):
+            rel = f"sprites/yokai/{kind}_{pose}.svg"
+            frame(kind, 0, pose).save(f"{out}/{rel}")
+            entries[f"yokai.{kind}.{pose}"] = {"type": "texture", "path": rel, "anchor": anchor}
     shield(False).save(f"{out}/sprites/yokai/shield.svg")
     shield(True).save(f"{out}/sprites/yokai/shield_cracked.svg")
     gold_glow().save(f"{out}/sprites/yokai/gold.svg")

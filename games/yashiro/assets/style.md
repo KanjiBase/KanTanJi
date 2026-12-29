@@ -45,11 +45,16 @@ pick a free hex value; add a named mix to `ink.py` instead.
 
 - Chunky, readable silhouettes that work at 50 % on a phone: one big shape per thing, few
   small ones. If it does not read at 64 px tall, simplify it.
+- Towers are seen at about 0.55 (110–140 px tall), so the person carries the tower: figures are
+  drawn at 1.3× (`towers.FIG`), buildings stay low, and a tier is told apart by one big shape (a
+  banner, a ring, a roof), not by details. Judge them on page 3 of the showcase.
 - People are chibi (head about a third of the height) and share one face: two oval ink eyes
   and sakura cheeks. Yokai get personality from the eyes (big white eyes with a pupil and a
   catch light, `_eye`), never from fine lines.
 - Japanese motifs are drawn as shapes, never as text in an SVG: shide zigzags, mon crests,
-  tomoe, pentagram. Text belongs to the fonts.
+  tomoe, pentagram. Text belongs to the fonts; UI art leaves room for it (the exceptions are the
+  A–D answer badges, drawn as strokes, and the logo, whose letters are outlines taken from the
+  brush font by `src/title.py`).
 
 ## Sizes and anchors
 
@@ -57,20 +62,34 @@ pick a free hex value; add a named mix to `ink.py` instead.
 | --- | --- | --- |
 | tower, ruins | 192 × 256 | (96, 236) |
 | pad | 192 × 140 | (96, 84) |
-| small yokai | 128 × 128, 6 frames | (64, 118) |
-| boss (oni, tsuchigumo) | 224 × 224, 6 frames | (112, 212) |
+| small yokai | 128 × 128, 6 frames, hurt, death | (64, 118) |
+| boss (oni, tsuchigumo) | 224 × 224, 6 frames, hurt, death | (112, 212) |
+| tower idle | the tower's canvas, 4 frames, frame 0 = the still sprite | (96, 236) |
+| upgrade card | 256 × 352 | centre |
+| title background | 1920 × 1080 | top left |
 | props, shrine pieces | varies | bottom centre, 10 px up |
 | icons | 96 × 96 | centre |
 | charms | 96 × 128 | centre |
 
 Place a sprite with `centered = false` and `offset = -Assets.anchor(id)`. Yokai face right;
 flip them for leftward paths. Walk cycles loop over 6 frames; speed is the manifest's `fps`.
+Animations are one phase `t` (0..1) through the drawing function, so the last frame meets the
+first; idle motion is small (breathing about 2 px, a banner swaying 4 px).
+
+A yokai's hurt frame leans back from the hit with its eyes squeezed shut; its death sprite leans
+further with its eyes closed and has no shadow or glow, for the dissolve shader.
 
 ## Ground and paper
 
-- Grounds are seamless 512 px tiles (`src/world.py`): soft-banded noise in close tones, so
-  sprites stay the loudest thing on screen. Keep ground contrast low.
-- Paths are horizontal strips for a `Line2D` in tile mode, with a soft inked edge.
+- Grounds are seamless 1024 px tiles (`src/world.py`): soft-banded noise in close tones, a broad
+  tone drift, and drifts of decals (stones, tufts, fallen and bamboo leaves) whose colours are the
+  ground's own tone pulled toward a palette colour. Sprites stay the loudest thing on screen: keep
+  ground contrast low.
+- Paths are 512 px horizontal strips for a `Line2D` in tile mode: trodden earth (or flagstones)
+  that fades out through a band of packed earth into a ragged edge with stray pebbles. No ink
+  line on a path edge.
+- Light for the night map is soft gradients, never shapes: `light.point` (white, for
+  `PointLight2D`), `light.lantern` (an additive halo), `map.fog` (white mist that tiles both ways).
 - The `washi` shader lies over the whole board at low strength; do not bake paper texture into
   sprites.
 

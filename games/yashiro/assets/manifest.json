@@ -82,6 +82,14 @@
    "type": "texture",
    "path": "fx/textures/stun.svg"
   },
+  "light.lantern": {
+   "type": "texture",
+   "path": "sprites/light/lantern.png"
+  },
+  "light.point": {
+   "type": "texture",
+   "path": "sprites/light/point.png"
+  },
   "map.bamboo_grove.ground": {
    "type": "texture",
    "path": "maps/bamboo_grove_ground.png",
@@ -90,6 +98,11 @@
   "map.castle_town.ground": {
    "type": "texture",
    "path": "maps/castle_town_ground.png",
+   "repeat": true
+  },
+  "map.fog": {
+   "type": "texture",
+   "path": "maps/fog.png",
    "repeat": true
   },
   "map.mountain_pass.ground": {
@@ -449,9 +462,32 @@
     250
    ]
   },
+  "title.background": {
+   "type": "texture",
+   "path": "sprites/title/background.svg"
+  },
+  "title.logo": {
+   "type": "texture",
+   "path": "sprites/title/logo.svg"
+  },
   "tower.archer.t1": {
    "type": "texture",
    "path": "sprites/towers/archer_t1.svg",
+   "anchor": [
+    96,
+    236
+   ]
+  },
+  "tower.archer.t1.idle": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/archer_t1.svg",
+    "sprites/towers/idle/archer_t1_1.svg",
+    "sprites/towers/idle/archer_t1_2.svg",
+    "sprites/towers/idle/archer_t1_3.svg"
+   ],
+   "fps": 5,
+   "loop": true,
    "anchor": [
     96,
     236
@@ -465,9 +501,39 @@
     236
    ]
   },
+  "tower.archer.t2.idle": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/archer_t2.svg",
+    "sprites/towers/idle/archer_t2_1.svg",
+    "sprites/towers/idle/archer_t2_2.svg",
+    "sprites/towers/idle/archer_t2_3.svg"
+   ],
+   "fps": 5,
+   "loop": true,
+   "anchor": [
+    96,
+    236
+   ]
+  },
   "tower.archer.t3a": {
    "type": "texture",
    "path": "sprites/towers/archer_t3a.svg",
+   "anchor": [
+    96,
+    236
+   ]
+  },
+  "tower.archer.t3a.idle": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/archer_t3a.svg",
+    "sprites/towers/idle/archer_t3a_1.svg",
+    "sprites/towers/idle/archer_t3a_2.svg",
+    "sprites/towers/idle/archer_t3a_3.svg"
+   ],
+   "fps": 5,
+   "loop": true,
    "anchor": [
     96,
     236
@@ -481,9 +547,39 @@
     236
    ]
   },
+  "tower.archer.t3b.idle": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/archer_t3b.svg",
+    "sprites/towers/idle/archer_t3b_1.svg",
+    "sprites/towers/idle/archer_t3b_2.svg",
+    "sprites/towers/idle/archer_t3b_3.svg"
+   ],
+   "fps": 5,
+   "loop": true,
+   "anchor": [
+    96,
+    236
+   ]
+  },
   "tower.miko.t1": {
    "type": "texture",
    "path": "sprites/towers/miko_t1.svg",
+   "anchor": [
+    96,
+    236
+   ]
+  },
+  "tower.miko.t1.idle": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/miko_t1.svg",
+    "sprites/towers/idle/miko_t1_1.svg",
+    "sprites/towers/idle/miko_t1_2.svg",
+    "sprites/towers/idle/miko_t1_3.svg"
+   ],
+   "fps": 5,
+   "loop": true,
    "anchor": [
     96,
     236
@@ -497,9 +593,39 @@
     236
    ]
   },
+  "tower.miko.t2.idle": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/miko_t2.svg",
+    "sprites/towers/idle/miko_t2_1.svg",
+    "sprites/towers/idle/miko_t2_2.svg",
+    "sprites/towers/idle/miko_t2_3.svg"
+   ],
+   "fps": 5,
+   "loop": true,
+   "anchor": [
+    96,
+    236
+   ]
+  },
   "tower.miko.t3a": {
    "type": "texture",
    "path": "sprites/towers/miko_t3a.svg",
+   "anchor": [
+    96,
+    236
+   ]
+  },
+  "tower.miko.t3a.idle": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/miko_t3a.svg",
+    "sprites/towers/idle/miko_t3a_1.svg",
+    "sprites/towers/idle/miko_t3a_2.svg",
+    "sprites/towers/idle/miko_t3a_3.svg"
+   ],
+   "fps": 5,
+   "loop": true,
    "anchor": [
     96,
     236
@@ -513,9 +639,39 @@
     236
    ]
   },
+  "tower.miko.t3b.idle": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/miko_t3b.svg",
+    "sprites/towers/idle/miko_t3b_1.svg",
+    "sprites/towers/idle/miko_t3b_2.svg",
+    "sprites/towers/idle/miko_t3b_3.svg"
+   ],
+   "fps": 5,
+   "loop": true,
+   "anchor": [
+    96,
+    236
+   ]
+  },
   "tower.monk.t1": {
    "type": "texture",
    "path": "sprites/towers/monk_t1.svg",
+   "anchor": [
+    96,
+    236
+   ]
+  },
+  "tower.monk.t1.idle": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/monk_t1.svg",
+    "sprites/towers/idle/monk_t1_1.svg",
+    "sprites/towers/idle/monk_t1_2.svg",
+    "sprites/towers/idle/monk_t1_3.svg"
+   ],
+   "fps": 5,
+   "loop": true,
    "anchor": [
     96,
     236
@@ -529,9 +685,39 @@
     236
    ]
   },
+  "tower.monk.t2.idle": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/monk_t2.svg",
+    "sprites/towers/idle/monk_t2_1.svg",
+    "sprites/towers/idle/monk_t2_2.svg",
+    "sprites/towers/idle/monk_t2_3.svg"
+   ],
+   "fps": 5,
+   "loop": true,
+   "anchor": [
+    96,
+    236
+   ]
+  },
   "tower.monk.t3a": {
    "type": "texture",
    "path": "sprites/towers/monk_t3a.svg",
+   "anchor": [
+    96,
+    236
+   ]
+  },
+  "tower.monk.t3a.idle": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/monk_t3a.svg",
+    "sprites/towers/idle/monk_t3a_1.svg",
+    "sprites/towers/idle/monk_t3a_2.svg",
+    "sprites/towers/idle/monk_t3a_3.svg"
+   ],
+   "fps": 5,
+   "loop": true,
    "anchor": [
     96,
     236
@@ -545,9 +731,39 @@
     236
    ]
   },
+  "tower.monk.t3b.idle": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/monk_t3b.svg",
+    "sprites/towers/idle/monk_t3b_1.svg",
+    "sprites/towers/idle/monk_t3b_2.svg",
+    "sprites/towers/idle/monk_t3b_3.svg"
+   ],
+   "fps": 5,
+   "loop": true,
+   "anchor": [
+    96,
+    236
+   ]
+  },
   "tower.onmyoji.t1": {
    "type": "texture",
    "path": "sprites/towers/onmyoji_t1.svg",
+   "anchor": [
+    96,
+    236
+   ]
+  },
+  "tower.onmyoji.t1.idle": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/onmyoji_t1.svg",
+    "sprites/towers/idle/onmyoji_t1_1.svg",
+    "sprites/towers/idle/onmyoji_t1_2.svg",
+    "sprites/towers/idle/onmyoji_t1_3.svg"
+   ],
+   "fps": 5,
+   "loop": true,
    "anchor": [
     96,
     236
@@ -561,9 +777,39 @@
     236
    ]
   },
+  "tower.onmyoji.t2.idle": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/onmyoji_t2.svg",
+    "sprites/towers/idle/onmyoji_t2_1.svg",
+    "sprites/towers/idle/onmyoji_t2_2.svg",
+    "sprites/towers/idle/onmyoji_t2_3.svg"
+   ],
+   "fps": 5,
+   "loop": true,
+   "anchor": [
+    96,
+    236
+   ]
+  },
   "tower.onmyoji.t3a": {
    "type": "texture",
    "path": "sprites/towers/onmyoji_t3a.svg",
+   "anchor": [
+    96,
+    236
+   ]
+  },
+  "tower.onmyoji.t3a.idle": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/onmyoji_t3a.svg",
+    "sprites/towers/idle/onmyoji_t3a_1.svg",
+    "sprites/towers/idle/onmyoji_t3a_2.svg",
+    "sprites/towers/idle/onmyoji_t3a_3.svg"
+   ],
+   "fps": 5,
+   "loop": true,
    "anchor": [
     96,
     236
@@ -577,6 +823,21 @@
     236
    ]
   },
+  "tower.onmyoji.t3b.idle": {
+   "type": "frames",
+   "frames": [
+    "sprites/towers/onmyoji_t3b.svg",
+    "sprites/towers/idle/onmyoji_t3b_1.svg",
+    "sprites/towers/idle/onmyoji_t3b_2.svg",
+    "sprites/towers/idle/onmyoji_t3b_3.svg"
+   ],
+   "fps": 5,
+   "loop": true,
+   "anchor": [
+    96,
+    236
+   ]
+  },
   "tower.ruins": {
    "type": "texture",
    "path": "sprites/towers/ruins.svg",
@@ -584,6 +845,10 @@
     96,
     236
    ]
+  },
+  "ui.banner.wave": {
+   "type": "texture",
+   "path": "sprites/ui/banner_wave.svg"
   },
   "ui.button": {
    "type": "texture",
@@ -625,6 +890,99 @@
     24
    ]
   },
+  "ui.card.archer.t2": {
+   "type": "texture",
+   "path": "sprites/ui/cards/archer_t2.svg"
+  },
+  "ui.card.archer.t3a": {
+   "type": "texture",
+   "path": "sprites/ui/cards/archer_t3a.svg"
+  },
+  "ui.card.archer.t3b": {
+   "type": "texture",
+   "path": "sprites/ui/cards/archer_t3b.svg"
+  },
+  "ui.card.frame": {
+   "type": "texture",
+   "path": "sprites/ui/card_frame.svg",
+   "patch": [
+    40,
+    40,
+    40,
+    120
+   ]
+  },
+  "ui.card.miko.t2": {
+   "type": "texture",
+   "path": "sprites/ui/cards/miko_t2.svg"
+  },
+  "ui.card.miko.t3a": {
+   "type": "texture",
+   "path": "sprites/ui/cards/miko_t3a.svg"
+  },
+  "ui.card.miko.t3b": {
+   "type": "texture",
+   "path": "sprites/ui/cards/miko_t3b.svg"
+  },
+  "ui.card.monk.t2": {
+   "type": "texture",
+   "path": "sprites/ui/cards/monk_t2.svg"
+  },
+  "ui.card.monk.t3a": {
+   "type": "texture",
+   "path": "sprites/ui/cards/monk_t3a.svg"
+  },
+  "ui.card.monk.t3b": {
+   "type": "texture",
+   "path": "sprites/ui/cards/monk_t3b.svg"
+  },
+  "ui.card.onmyoji.t2": {
+   "type": "texture",
+   "path": "sprites/ui/cards/onmyoji_t2.svg"
+  },
+  "ui.card.onmyoji.t3a": {
+   "type": "texture",
+   "path": "sprites/ui/cards/onmyoji_t3a.svg"
+  },
+  "ui.card.onmyoji.t3b": {
+   "type": "texture",
+   "path": "sprites/ui/cards/onmyoji_t3b.svg"
+  },
+  "ui.card.selected": {
+   "type": "texture",
+   "path": "sprites/ui/card_selected.svg"
+  },
+  "ui.combo.fill": {
+   "type": "texture",
+   "path": "sprites/ui/combo_fill.svg",
+   "patch": [
+    24,
+    20,
+    24,
+    20
+   ]
+  },
+  "ui.combo.flame": {
+   "type": "frames",
+   "frames": [
+    "sprites/ui/combo_flame_0.svg",
+    "sprites/ui/combo_flame_1.svg",
+    "sprites/ui/combo_flame_2.svg",
+    "sprites/ui/combo_flame_3.svg"
+   ],
+   "fps": 8,
+   "loop": true
+  },
+  "ui.combo.meter": {
+   "type": "texture",
+   "path": "sprites/ui/combo_meter.svg",
+   "patch": [
+    24,
+    20,
+    24,
+    20
+   ]
+  },
   "ui.icon.bamboo": {
    "type": "texture",
    "path": "sprites/ui/icon_bamboo.svg"
@@ -661,12 +1019,142 @@
     28
    ]
   },
+  "ui.question.answer": {
+   "type": "texture",
+   "path": "sprites/ui/answer.svg",
+   "patch": [
+    34,
+    30,
+    42,
+    36
+   ]
+  },
+  "ui.question.answer.pressed": {
+   "type": "texture",
+   "path": "sprites/ui/answer_pressed.svg",
+   "patch": [
+    34,
+    30,
+    42,
+    36
+   ]
+  },
+  "ui.question.answer.right": {
+   "type": "texture",
+   "path": "sprites/ui/answer_right.svg",
+   "patch": [
+    34,
+    30,
+    42,
+    36
+   ]
+  },
+  "ui.question.answer.wrong": {
+   "type": "texture",
+   "path": "sprites/ui/answer_wrong.svg",
+   "patch": [
+    34,
+    30,
+    42,
+    36
+   ]
+  },
+  "ui.question.badge.a": {
+   "type": "texture",
+   "path": "sprites/ui/badge_a.svg"
+  },
+  "ui.question.badge.b": {
+   "type": "texture",
+   "path": "sprites/ui/badge_b.svg"
+  },
+  "ui.question.badge.c": {
+   "type": "texture",
+   "path": "sprites/ui/badge_c.svg"
+  },
+  "ui.question.badge.d": {
+   "type": "texture",
+   "path": "sprites/ui/badge_d.svg"
+  },
+  "ui.question.panel": {
+   "type": "texture",
+   "path": "sprites/ui/question_panel.svg",
+   "patch": [
+    44,
+    44,
+    44,
+    44
+   ]
+  },
+  "ui.radial.cancel": {
+   "type": "texture",
+   "path": "sprites/ui/radial_cancel.svg"
+  },
+  "ui.radial.cost": {
+   "type": "texture",
+   "path": "sprites/ui/radial_cost.svg"
+  },
+  "ui.radial.icon.archer": {
+   "type": "texture",
+   "path": "sprites/ui/radial_icon_archer.svg"
+  },
+  "ui.radial.icon.miko": {
+   "type": "texture",
+   "path": "sprites/ui/radial_icon_miko.svg"
+  },
+  "ui.radial.icon.monk": {
+   "type": "texture",
+   "path": "sprites/ui/radial_icon_monk.svg"
+  },
+  "ui.radial.icon.onmyoji": {
+   "type": "texture",
+   "path": "sprites/ui/radial_icon_onmyoji.svg"
+  },
+  "ui.radial.lock": {
+   "type": "texture",
+   "path": "sprites/ui/radial_lock.svg"
+  },
+  "ui.radial.ring": {
+   "type": "texture",
+   "path": "sprites/ui/radial_ring.svg"
+  },
+  "ui.radial.slot": {
+   "type": "texture",
+   "path": "sprites/ui/radial_slot.svg"
+  },
+  "ui.radial.slot.locked": {
+   "type": "texture",
+   "path": "sprites/ui/radial_slot_locked.svg"
+  },
+  "ui.star.off": {
+   "type": "texture",
+   "path": "sprites/ui/star_off.svg"
+  },
+  "ui.star.on": {
+   "type": "texture",
+   "path": "sprites/ui/star_on.svg"
+  },
   "yokai.gold": {
    "type": "texture",
    "path": "sprites/yokai/gold.svg",
    "anchor": [
     80,
     80
+   ]
+  },
+  "yokai.hitodama.death": {
+   "type": "texture",
+   "path": "sprites/yokai/hitodama_death.svg",
+   "anchor": [
+    64,
+    118
+   ]
+  },
+  "yokai.hitodama.hurt": {
+   "type": "texture",
+   "path": "sprites/yokai/hitodama_hurt.svg",
+   "anchor": [
+    64,
+    118
    ]
   },
   "yokai.hitodama.walk": {
@@ -681,6 +1169,22 @@
    ],
    "fps": 8,
    "loop": true,
+   "anchor": [
+    64,
+    118
+   ]
+  },
+  "yokai.kamaitachi.death": {
+   "type": "texture",
+   "path": "sprites/yokai/kamaitachi_death.svg",
+   "anchor": [
+    64,
+    118
+   ]
+  },
+  "yokai.kamaitachi.hurt": {
+   "type": "texture",
+   "path": "sprites/yokai/kamaitachi_hurt.svg",
    "anchor": [
     64,
     118
@@ -703,6 +1207,22 @@
     118
    ]
   },
+  "yokai.kappa.death": {
+   "type": "texture",
+   "path": "sprites/yokai/kappa_death.svg",
+   "anchor": [
+    64,
+    118
+   ]
+  },
+  "yokai.kappa.hurt": {
+   "type": "texture",
+   "path": "sprites/yokai/kappa_hurt.svg",
+   "anchor": [
+    64,
+    118
+   ]
+  },
   "yokai.kappa.walk": {
    "type": "frames",
    "frames": [
@@ -715,6 +1235,22 @@
    ],
    "fps": 8,
    "loop": true,
+   "anchor": [
+    64,
+    118
+   ]
+  },
+  "yokai.kitsune.death": {
+   "type": "texture",
+   "path": "sprites/yokai/kitsune_death.svg",
+   "anchor": [
+    64,
+    118
+   ]
+  },
+  "yokai.kitsune.hurt": {
+   "type": "texture",
+   "path": "sprites/yokai/kitsune_hurt.svg",
    "anchor": [
     64,
     118
@@ -737,6 +1273,22 @@
     118
    ]
   },
+  "yokai.nopperabo.death": {
+   "type": "texture",
+   "path": "sprites/yokai/nopperabo_death.svg",
+   "anchor": [
+    64,
+    118
+   ]
+  },
+  "yokai.nopperabo.hurt": {
+   "type": "texture",
+   "path": "sprites/yokai/nopperabo_hurt.svg",
+   "anchor": [
+    64,
+    118
+   ]
+  },
   "yokai.nopperabo.walk": {
    "type": "frames",
    "frames": [
@@ -752,6 +1304,22 @@
    "anchor": [
     64,
     118
+   ]
+  },
+  "yokai.oni.death": {
+   "type": "texture",
+   "path": "sprites/yokai/oni_death.svg",
+   "anchor": [
+    112,
+    212
+   ]
+  },
+  "yokai.oni.hurt": {
+   "type": "texture",
+   "path": "sprites/yokai/oni_hurt.svg",
+   "anchor": [
+    112,
+    212
    ]
   },
   "yokai.oni.walk": {
@@ -787,6 +1355,22 @@
     64
    ]
   },
+  "yokai.tengu.death": {
+   "type": "texture",
+   "path": "sprites/yokai/tengu_death.svg",
+   "anchor": [
+    64,
+    118
+   ]
+  },
+  "yokai.tengu.hurt": {
+   "type": "texture",
+   "path": "sprites/yokai/tengu_hurt.svg",
+   "anchor": [
+    64,
+    118
+   ]
+  },
   "yokai.tengu.walk": {
    "type": "frames",
    "frames": [
@@ -802,6 +1386,22 @@
    "anchor": [
     64,
     118
+   ]
+  },
+  "yokai.tsuchigumo.death": {
+   "type": "texture",
+   "path": "sprites/yokai/tsuchigumo_death.svg",
+   "anchor": [
+    112,
+    212
+   ]
+  },
+  "yokai.tsuchigumo.hurt": {
+   "type": "texture",
+   "path": "sprites/yokai/tsuchigumo_hurt.svg",
+   "anchor": [
+    112,
+    212
    ]
   },
   "yokai.tsuchigumo.walk": {

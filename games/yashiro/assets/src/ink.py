@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 from contextlib import contextmanager
 
 INDIGO = "#1f2a44"
@@ -81,6 +82,10 @@ class Svg:
         self._n = 0
 
     k = 1.0  # current scale, so scaled parts keep the same outline width on screen
+    # A sprite meant for the dissolve shader leaves out the ground shadow and the glows: they
+    # are not matter, and a soft gradient breaking up into blots reads as a smudge.
+    shadows = True
+    glows = True
 
     @contextmanager
     def at(self, x: float, y: float, s: float = 1.0, rot: float = 0.0, flip: bool = False,
@@ -102,6 +107,37 @@ class Svg:
                 t += f" scale({f(sx)},{f(s)})"
             op = f' opacity="{f(opacity)}"' if opacity < 1 else ""
             self.body.append(f'<g transform="{t}"{op}>{inner}</g>')
+
+    @contextmanager
+    def clip(self, geo: str):
+        """Draw inside a clip shape (geometry as for solid), e.g. a portrait inside a circle."""
+        start = len(self.body)
+        try:
+            yield
+        finally:
+            inner = "".join(self.body[start:])
+            del self.body[start:]
+            cid = self.uid("k")
+            self.defs.append(f'<clipPath id="{cid}">{geo}</clipPath>')
+            self.body.append(f'<g clip-path="url(#{cid})">{inner}</g>')
+
+    def embed(self, other: "Svg", x: float = 0, y: float = 0, s: float = 1.0, flip: bool = False,
+              tint: str | None = None, opacity: float = 1.0) -> None:
+        """Draw another sprite into this one, its (0, 0) at (x, y). Its ids are renamed so they
+        cannot clash. With tint, every fill and stroke becomes that colour: a silhouette.
+        """
+        tag = self.uid("e")
+        defs = re.sub(r'id="([^"]+)"', lambda m: f'id="{tag}{m.group(1)}"', "".join(other.defs))
+        body = "".join(other.body)
+        defs = re.sub(r"url\(#([^)]+)\)", lambda m: f"url(#{tag}{m.group(1)})", defs)
+        body = re.sub(r"url\(#([^)]+)\)", lambda m: f"url(#{tag}{m.group(1)})", body)
+        if tint:
+            body = re.sub(r'(fill|stroke)="#[0-9a-fA-F]{6}"', lambda m: f'{m.group(1)}="{tint}"', body)
+            defs = re.sub(r'stop-color="#[0-9a-fA-F]{6}"', f'stop-color="{tint}"', defs)
+        self.defs.append(defs)
+        sx = -s if flip else s
+        op = f' opacity="{f(opacity)}"' if opacity < 1 else ""
+        self.body.append(f'<g transform="translate({f(x)},{f(y)}) scale({f(sx)},{f(s)})"{op}>{body}</g>')
 
     def uid(self, prefix: str = "c") -> str:
         self._n += 1
@@ -165,12 +201,16 @@ class Svg:
         )
 
     def shadow(self, cx: float, cy: float, rx: float, ry: float, opacity: float = 0.22) -> None:
+        if not self.shadows:
+            return
         self.body.append(
             f'<ellipse cx="{f(cx)}" cy="{f(cy)}" rx="{f(rx)}" ry="{f(ry)}" fill="{INDIGO}" '
             f'opacity="{f(opacity)}"/>'
         )
 
     def glow(self, cx: float, cy: float, r: float, color: str, opacity: float = 0.6) -> None:
+        if not self.glows:
+            return
         gid = self.uid("g")
         self.defs.append(
             f'<radialGradient id="{gid}"><stop offset="0" stop-color="{color}" stop-opacity="{f(opacity)}"/>'

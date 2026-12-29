@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 
 from ink import (BAMBOO, BRONZE, DETAIL, FROST, GOLD, INDIGO, INK, OCHRE, PAPER, SAKURA, SKIN,
                  SLATE, STONE, VERMILION, WASHI, WOOD, Svg, circle, deep, ellipse, light, mix,
@@ -69,23 +70,17 @@ def roof(s: Svg, cx: float, yb: float, w: float, h: float, color: str = SLATE,
             s.solid(circle(cx + sx * w * 0.28, yt - 3, 5), ornaments, rim=1.5, line=3)
 
 
-def railing(s: Svg, x0: float, x1: float, y: float, h: float = 18, color: str = VERMILION) -> None:
-    for x in (x0, (x0 + x1) / 2, x1):
-        post(s, x, y - h, y, 7, color)
-    s.solid(rect(x0 - 6, y - h - 4, x1 - x0 + 12, 7, 2), color, rim=2)
-    s.line(f"M{x0},{y - h / 2} L{x1},{y - h / 2}", 4.5, INK)
-    s.line(f"M{x0},{y - h / 2} L{x1},{y - h / 2}", 2, light(color))
-
-
-def banner(s: Svg, x: float, bottom: float, top: float, cloth: str, mon) -> None:
+def banner(s: Svg, x: float, bottom: float, top: float, cloth: str, mon, t: float = 0.0) -> None:
     s.line(f"M{x},{bottom} L{x},{top}", 7, INK)
     s.line(f"M{x},{bottom} L{x},{top}", 3.5, WOOD)
     s.line(f"M{x - 30},{top + 4} L{x},{top + 4}", 6, INK)
     s.line(f"M{x - 30},{top + 4} L{x},{top + 4}", 3, WOOD)
     bh = (bottom - top) * 0.55
-    d = f"M{x - 28},{top + 6} L{x - 3},{top + 6} L{x - 3},{top + 6 + bh} L{x - 15},{top + bh - 2} L{x - 28},{top + 6 + bh} Z"
+    sw = math.sin(t * math.tau) * 4
+    d = (f"M{x - 28},{top + 6} L{x - 3},{top + 6} L{x - 3 + sw},{top + 6 + bh} L{x - 15 + sw},{top + bh - 2} "
+         f"L{x - 28 + sw},{top + 6 + bh} Z")
     s.solid(path(d), cloth, rim=3, lit=light(cloth))
-    mon(s, x - 15.5, top + 6 + bh * 0.42)
+    mon(s, x - 15.5 + sw * 0.4, top + 6 + bh * 0.42)
 
 
 def mon_arrows(s: Svg, x: float, y: float) -> None:
@@ -106,19 +101,6 @@ def mon_wheel(s: Svg, x: float, y: float) -> None:
     for i in range(4):
         a = math.pi * i / 4
         s.line(f"M{x - 7 * math.cos(a):.1f},{y - 7 * math.sin(a):.1f} L{x + 7 * math.cos(a):.1f},{y + 7 * math.sin(a):.1f}", 1.6, INK)
-
-
-def yagura(s: Svg, top: float, height: float = 58) -> float:
-    """The archer's raised deck; returns the deck's y."""
-    deck = top - height
-    post(s, 62, deck, top - 2, 8, mix(WOOD, INK, 0.25))
-    post(s, 130, deck, top - 2, 8, mix(WOOD, INK, 0.25))
-    s.line(f"M50,{deck + 10} L142,{top - 6} M142,{deck + 10} L50,{top - 6}", 5, INK)
-    s.line(f"M50,{deck + 10} L142,{top - 6} M142,{deck + 10} L50,{top - 6}", 2.2, WOOD)
-    post(s, 48, deck, top + 4, 10)
-    post(s, 144, deck, top + 4, 10)
-    s.solid(rect(34, deck - 4, 124, 12, 2), WOOD, rim=3, lit=light(WOOD))
-    return deck
 
 
 def float_glow(s: Svg, x: float, y: float, color: str = GOLD, r: float = 14) -> None:
@@ -195,228 +177,294 @@ STRAW_ROPE = mix(GOLD, WASHI, 0.35)
 
 
 # -- towers -----------------------------------------------------------------------------
-def archer(tier: str) -> Svg:
+# A tower is drawn about half size on a phone (110-140 px tall), so the person on it has to
+# carry the silhouette: figures are scaled up from the people module's 112 px and the
+# buildings around them kept low and simple.
+FIG = 1.3
+IDLE_FRAMES = 4
+IDLE_FPS = 5
+
+
+def wave(t: float, shift: float = 0.0) -> float:
+    """The idle loop's one motion, -1..1; frame 0 (t = 0) is the still sprite."""
+    return math.sin((t + shift) * math.tau)
+
+
+def breath(t: float) -> float:
+    """Breathing scale for a figure: it grows about 2 px over the loop, from its feet."""
+    return 1.0 + 0.018 * (1 - math.cos(t * math.tau)) / 2
+
+
+def platform(s: Svg, top: float, h: float, trim: str | None = None) -> float:
+    """The archer's low wooden stand; returns the deck's y."""
+    deck = top - h
+    wood = mix(WOOD, INK, 0.15)
+    s.solid(rect(40, deck + 4, 112, h - 2, 2), wood, rim=3, lit=light(wood))
+    for x in (66, 96, 126):
+        s.line(f"M{x},{deck + 8} L{x},{top - 2}", 2.5, deep(wood), 0.8)
+    s.solid(rect(32, deck - 4, 128, 11, 2), WOOD, rim=3, lit=light(WOOD))
+    if trim:
+        s.line(f"M38,{deck + 1} L154,{deck + 1}", 2.5, trim)
+    return deck
+
+
+def front_rail(s: Svg, deck: float, color: str = WOOD) -> None:
+    """A low railing in front of the figure's legs: it reads as standing on the stand."""
+    for x in (40, 152):
+        post(s, x, deck - 22, deck + 4, 8, color)
+    s.solid(rect(32, deck - 26, 128, 8, 2), color, rim=2, lit=light(color))
+    s.line(f"M40,{deck - 10} L152,{deck - 10}", 4.5, INK)
+    s.line(f"M40,{deck - 10} L152,{deck - 10}", 2, light(color))
+
+
+def quiver(s: Svg, x: float, base: float, n: int = 3) -> None:
+    with s.at(x, base, rot=14):
+        for i in range(n):
+            dx = (i - (n - 1) / 2) * 6
+            s.line(f"M{dx},-40 L{dx * 1.4},-62", 5, INK)
+            s.line(f"M{dx},-40 L{dx * 1.4},-62", 2, WASHI)
+            s.solid(poly([(dx * 1.4 - 4, -58), (dx * 1.4, -70), (dx * 1.4 + 4, -58)]), VERMILION,
+                    rim=0, line=2.2)
+        s.solid(path("M-10,0 L-8,-44 L8,-44 L10,0 Z"), mix(WOOD, INK, 0.1), rim=2.5, lit=light(WOOD))
+        s.line("M-9,-30 L9,-30", 2.5, GOLD)
+
+
+def hamaya(s: Svg, x: float, base: float, top: float, t: float) -> None:
+    """The New Year demon-breaking arrow, stood up large: white shaft, fletching, a bell."""
+    s.line(f"M{x},{base} L{x},{top + 18}", 9, INK)
+    s.line(f"M{x},{base} L{x},{top + 18}", 4.5, PAPER)
+    s.solid(poly([(x - 7, top + 20), (x, top), (x + 7, top + 20)]), STONE, rim=1.5, line=3,
+            lit=light(STONE))
+    for side in (-1, 1):
+        s.solid(poly([(x, base - 46), (x + side * 13, base - 40), (x + side * 13, base - 8), (x, base - 14)]),
+                VERMILION if side < 0 else PAPER, rim=1.5, line=3)
+    sw = wave(t) * 4
+    with s.at(x, top + 40, rot=sw):
+        s.line("M0,0 L0,14", 2, INK)
+        s.solid(circle(0, 20, 6.5), GOLD, rim=1.6, line=2.5, lit=light(GOLD))
+        s.flat(circle(0, 22, 1.6), INK)
+        s.solid(path("M-9,30 L9,30 L9,46 L-9,46 L-9,34 L-5,28 L5,28 L9,34 Z"),
+                mix(WOOD, WASHI, 0.45), rim=1.5, line=2.5)
+        s.flat(circle(0, 39, 3), VERMILION)
+
+
+@contextmanager
+def person(s: Svg, x: float, y: float, outfit: str, arms: str, t: float, k: float = FIG):
+    """A breathing figure; held things are drawn inside, in its local space (feet at 0, 0)."""
+    with s.at(x, y, k * breath(t)):
+        figure(s, outfit, arms)
+        yield
+
+
+def archer(tier: str, t: float = 0.0) -> Svg:
     s = Svg(W, H)
     if tier == "t1":
         top = plinth(s, 1)
-        banner(s, 160, top + 4, top - 120, WASHI, mon_arrows)
-        s.solid(path(f"M108,{top - 64} L122,{top - 98} L130,{top - 95} L118,{top - 60} Z"), WOOD, rim=2)
-        for dx in (0, 5, 10):
-            arrow(s, 117 + dx * 0.3, top - 70, 121 + dx, top - 102 - dx * 0.4)
-        with s.at(CX - 4, top):
-            figure(s, "archer", "forward")
+        quiver(s, 156, top + 2)
+        with person(s, CX - 6, top, "archer", "forward", t):
             bow(s, -30, -100, -10, 16)
         return s
+    gold = tier == "t3a"
     top = plinth(s, 2 if tier == "t2" else 3)
-    deck = yagura(s, top, 58 if tier == "t2" else 40)
+    deck = platform(s, top, 20, GOLD if tier != "t2" else None)
     if tier == "t2":
-        banner(s, 172, top, deck - 70, WASHI, mon_arrows)
-        with s.at(CX, deck, 0.9):
-            figure(s, "archer", "forward")
-            bow(s, -30, -100, -10, 16)
-        railing(s, 40, 152, deck + 2, 20)
-        return s
-    post(s, 44, deck - 112, deck, 8, VERMILION)
-    post(s, 148, deck - 112, deck, 8, VERMILION)
-    if tier == "t3a":
-        banner(s, 176, top - 6, deck - 120, GOLD, mon_arrows)
-        with s.at(CX, deck, 0.95):
-            figure(s, "archer", "forward")
-            bow(s, -34, -128, 6, 22, GOLD)
-            arrow(s, -34, -60, 24, -66, GOLD)
-        railing(s, 40, 152, deck + 2, 20, VERMILION)
-        roof(s, CX, deck - 112, 136, 30, SLATE, GOLD)
-        s.glow(CX - 32, deck - 64, 30, GOLD, 0.4)
+        banner(s, 180, top, deck - 104, WASHI, mon_arrows, t)
+    elif gold:
+        s.glow(CX - 10, deck - 80, 70, GOLD, 0.35 + 0.08 * wave(t))
+        banner(s, 182, top, deck - 160, GOLD, mon_arrows, t)
     else:
-        banner(s, 176, top - 6, deck - 120, PAPER, mon_arrows)
-        for i, dx in enumerate((-46, -38, -30)):
-            arrow(s, CX + dx + 4, deck + 2, CX + dx - 4 - i * 3, deck - 54, VERMILION)
-        with s.at(CX + 6, deck, 0.95):
-            figure(s, "archer", "forward")
+        hamaya(s, 172, top - 2, deck - 166, t)
+    with person(s, CX - 4, deck, "archer", "forward", t):
+        if gold:
+            bow(s, -34, -130, 8, 24, GOLD)
+            arrow(s, -34, -60, 26, -64, GOLD)
+        elif tier == "t3b":
+            bow(s, -30, -104, -8, 18)
+            arrow(s, -30, -56, 26, -60, VERMILION)
+        else:
             bow(s, -30, -100, -10, 16)
-            for a in (-12, 0, 12):
-                arrow(s, -28, -55 + a * 0.3, 20, -60 + a, VERMILION)
-        railing(s, 40, 152, deck + 2, 20, VERMILION)
-        # a little ema plaque on the railing
-        s.solid(path(f"M126,{deck - 6} L146,{deck - 6} L146,{deck + 8} L126,{deck + 8} L126,{deck - 2} L131,{deck - 9} L141,{deck - 9} L146,{deck - 2}"),
-                mix(WOOD, WASHI, 0.45), rim=2, line=3)
-        roof(s, CX, deck - 112, 136, 30, mix(VERMILION, INK, 0.2), PAPER)
+    front_rail(s, deck, VERMILION if tier != "t2" else WOOD)
     return s
 
 
-def onmyoji(tier: str) -> Svg:
+def onmyoji(tier: str, t: float = 0.0) -> Svg:
     s = Svg(W, H)
+    bob = wave(t) * 3
     if tier == "t1":
         top = plinth(s, 1)
-        for x, y, r in ((44, top - 78, -14), (150, top - 92, 12)):
-            float_glow(s, x, y, GOLD, 20)
-            ofuda(s, x, y, rot=r)
-        with s.at(CX, top):
-            figure(s, "onmyoji", "forward")
+        for x, y, r, sh in ((34, top - 112, -14, 0.0), (160, top - 128, 12, 0.5)):
+            yy = y + wave(t, sh) * 3
+            float_glow(s, x, yy, GOLD, 22)
+            ofuda(s, x, yy, 13, 32, r)
+        with person(s, CX, top, "onmyoji", "forward", t):
             ofuda(s, 38, -50, 10, 24, 20)
         return s
     if tier == "t2":
         top = plinth(s, 2)
-        s.glow(CX, top - 92, 64, GOLD, 0.3)
-        s.solid(circle(CX, top - 96, 48), INDIGO, rim=5, lit=light(INDIGO))
-        s.solid(circle(CX, top - 96, 40), "none", rim=0, line=2.5, ink=GOLD)
-        s.line(pentagram_d(CX, top - 96, 38), 3, GOLD)
-        with s.at(CX, top):
-            figure(s, "onmyoji", "forward")
+        cy = top - 116
+        s.glow(CX, cy, 74, GOLD, 0.3 + 0.06 * wave(t))
+        s.solid(circle(CX, cy, 54), INDIGO, rim=5, lit=light(INDIGO))
+        s.solid(circle(CX, cy, 46), "none", rim=0, line=2.5, ink=GOLD)
+        s.line(pentagram_d(CX, cy, 44), 3, GOLD)
+        with person(s, CX, top, "onmyoji", "forward", t):
             ofuda(s, 38, -50, 10, 24, 20)
         for i in range(5):
-            a = math.radians(-90 + i * 72)
-            x, y = CX + math.cos(a) * 70, top - 96 + math.sin(a) * 62
-            ofuda(s, x, y, 10, 24, i * 14 - 28)
+            a = math.radians(-90 + i * 72 + t * 72)
+            x, y = CX + math.cos(a) * 78, cy + 6 + math.sin(a) * 70
+            ofuda(s, x, y, 11, 26, i * 14 - 28 + t * 72)
         return s
     if tier == "t3a":
         top = plinth(s, 3, mix(STONE, INDIGO, 0.25))
-        s.glow(CX, top - 100, 90, FROST, 0.35)
+        cy = top - 88
+        s.glow(CX, cy - 10, 92, FROST, 0.35 + 0.08 * wave(t))
         cloud(s, CX, top - 8, 170, light(SLATE))
-        s.line(f"M{CX - 70},{top - 70} Q{CX - 72},{top - 158} {CX},{top - 160} Q{CX + 72},{top - 158} {CX + 70},{top - 70}", 9, INK)
-        s.line(f"M{CX - 70},{top - 70} Q{CX - 72},{top - 158} {CX},{top - 160} Q{CX + 72},{top - 158} {CX + 70},{top - 70}", 4.5, GOLD)
+        ring = (f"M{CX - 76},{top - 70} Q{CX - 78},{top - 172} {CX},{top - 174} "
+                f"Q{CX + 78},{top - 172} {CX + 76},{top - 70}")
+        s.line(ring, 9, INK)
+        s.line(ring, 4.5, GOLD)
         for i in range(7):
             a = math.radians(180 + i * 30)
-            drum(s, CX + math.cos(a) * 70, top - 78 + math.sin(a) * 78, 15)
-        bolt(s, 8, top - 56, 1.1)
-        bolt(s, 172, top - 60, 0.9)
-        with s.at(CX, top):
-            figure(s, "onmyoji", "up")
+            drum(s, CX + math.cos(a) * 76, cy + math.sin(a) * 84, 15)
+        bolt(s, 4, top - 70 + bob, 1.1)
+        bolt(s, 172, top - 74 - bob, 0.9)
+        with person(s, CX, top, "onmyoji", "up", t):
             ofuda(s, 25, -100, 10, 24, 10)
-        s.glow(CX + 25, top - 110, 30, GOLD, 0.5)
+        s.glow(CX + 32, top - 130, 30, GOLD, 0.5 + 0.1 * wave(t))
         return s
     top = plinth(s, 3, light(FROST), FROST)
-    s.glow(CX, top - 70, 80, FROST, 0.45)
-    for x, h, lean in ((28, 46, -4), (44, 30, 3), (150, 52, 5), (166, 32, -2)):
+    s.glow(CX, top - 80, 84, FROST, 0.45 + 0.08 * wave(t))
+    for x, h, lean in ((24, 46, -4), (40, 30, 3), (154, 52, 5), (170, 32, -2)):
         ice(s, x, top + 8, h, lean)
-    with s.at(CX, top):
-        figure(s, "yukionna", "forward")
-    for x, y, r in ((34, top - 120, 7), (158, top - 140, 6), (138, top - 100, 4.5), (56, top - 150, 5), (96, top - 160, 4)):
-        snowflake(s, x, y, r)
-    s.line(f"M{CX + 38},{top - 50} q14,-6 22,-2 q8,4 18,-4", 4, PAPER, 0.8)
-    s.line(f"M{CX + 40},{top - 40} q12,-4 20,0 q10,4 22,-2", 3, FROST, 0.8)
+    with person(s, CX, top, "yukionna", "forward", t):
+        pass
+    for i, (x, y, r) in enumerate(((26, top - 140, 7), (164, top - 160, 6), (150, top - 116, 4.5),
+                                   (44, top - 176, 5), (100, top - 190, 4))):
+        snowflake(s, x + wave(t, i * 0.2) * 3, y + wave(t, i * 0.2 + 0.25) * 3, r)
+    breath_d = (f"M{CX + 50},{top - 64} q14,-6 22,-2 q8,4 {18 + wave(t) * 4},-4")
+    s.line(breath_d, 4, PAPER, 0.8)
+    s.line(f"M{CX + 52},{top - 54} q12,-4 20,0 q10,4 {20 - wave(t) * 4},-2", 3, FROST, 0.8)
     return s
 
 
-def monk(tier: str) -> Svg:
+def monk(tier: str, t: float = 0.0) -> Svg:
     s = Svg(W, H)
     if tier == "t1":
         top = plinth(s, 1)
-        with s.at(CX, top):
+        s.solid(path(f"M138,{top - 2} Q158,{top - 32} 178,{top - 2} Z"), STRAW_ROPE, rim=3, lit=light(STRAW_ROPE))
+        s.line(f"M143,{top - 8} L173,{top - 8}", 2, mix(STRAW_ROPE, INK, 0.4))
+        with person(s, CX - 6, top, "monk", "down", t):
             staff(s, -30, -128, -10)
-            figure(s, "monk", "down")
-        s.solid(path(f"M122,{top - 2} Q140,{top - 30} 158,{top - 2} Z"), STRAW_ROPE, rim=3, lit=light(STRAW_ROPE))
-        s.line(f"M127,{top - 8} L153,{top - 8}", 2, mix(STRAW_ROPE, INK, 0.4))
         return s
     if tier == "t2":
         top = plinth(s, 2)
-        post(s, 42, top - 140, top + 2, 11)
-        post(s, 150, top - 140, top + 2, 11)
-        s.solid(rect(30, top - 126, 132, 9, 2), WOOD, rim=2.5)
-        roof(s, CX, top - 140, 148, 26, SLATE)
-        with s.at(CX, top):
+        post(s, 34, top - 150, top + 2, 11)
+        post(s, 158, top - 150, top + 2, 11)
+        s.solid(rect(22, top - 136, 148, 9, 2), WOOD, rim=2.5)
+        roof(s, CX, top - 150, 160, 28, SLATE)
+        with person(s, CX, top, "monk", "down", t):
             staff(s, -30, -128, -10)
-            figure(s, "monk", "down")
         return s
     if tier == "t3a":
         top = plinth(s, 3)
-        post(s, 34, top - 160, top + 2, 11)
-        post(s, 158, top - 160, top + 2, 11)
-        s.solid(rect(24, top - 150, 144, 9, 2), WOOD, rim=2.5)
-        roof(s, CX, top - 162, 168, 34, SLATE, GOLD)
-        s.line(f"M{CX - 14},{top - 141} L{CX - 14},{top - 128}", 3, INK)
-        bell(s, CX - 14, top - 124, 66, 84)
-        with s.at(142, top, 0.72):
-            figure(s, "monk", "forward")
-        s.line(f"M112,{top - 72} L150,{top - 76}", 9, INK)
-        s.line(f"M112,{top - 72} L150,{top - 76}", 5, mix(WOOD, WASHI, 0.3))
+        post(s, 30, top - 166, top + 2, 11)
+        post(s, 162, top - 166, top + 2, 11)
+        s.solid(rect(20, top - 156, 152, 9, 2), WOOD, rim=2.5)
+        roof(s, CX, top - 168, 172, 34, SLATE, GOLD)
+        with s.at(CX - 36, top - 147, rot=wave(t) * 3):
+            s.line("M0,0 L0,10", 3, INK)
+            bell(s, 0, 14, 50, 66)
+        with person(s, CX + 22, top, "monk", "forward", t, 1.22):
+            pass
+        s.line(f"M{CX - 16},{top - 64} L{CX + 64},{top - 70}", 9, INK)
+        s.line(f"M{CX - 16},{top - 64} L{CX + 64},{top - 70}", 5, mix(WOOD, WASHI, 0.3))
         return s
-    # Niō: the gate guardian, fierce and large
+    return nio(s, t)
+
+
+def nio(s: Svg, t: float) -> Svg:
+    """Niō: the gate guardian, fierce and large, in a ring of flame."""
     top = plinth(s, 3, mix(STONE, VERMILION, 0.15))
     for i, (dx, h, lean) in enumerate(((-52, 120, -10), (-26, 156, -4), (0, 172, 0), (26, 156, 4), (52, 120, 10))):
-        s.solid(flame_shape(CX + dx, top - 40, 40, h, lean), VERMILION if i % 2 else OCHRE, rim=4, lit=GOLD)
-    nio_skin = mix(VERMILION, SKIN, 0.25)
-    s.solid(path(f"M{CX - 34},{top} L{CX - 26},{top - 50} L{CX + 26},{top - 50} L{CX + 34},{top} Q{CX},{top + 6} {CX - 34},{top} Z"),
-            PAPER, rim=5, lit=WASHI)
-    s.solid(rect(CX - 30, top - 58, 60, 12, 3), OCHRE, rim=3)
-    s.solid(path(f"M{CX - 30},{top - 52} Q{CX - 40},{top - 96} {CX - 20},{top - 114} L{CX + 20},{top - 114} "
-                 f"Q{CX + 40},{top - 96} {CX + 30},{top - 52} Z"), nio_skin, rim=6, lit=light(nio_skin))
-    s.line(f"M{CX},{top - 108} L{CX},{top - 66} M{CX - 16},{top - 92} Q{CX - 8},{top - 84} {CX - 2},{top - 92} "
-           f"M{CX + 2},{top - 92} Q{CX + 8},{top - 84} {CX + 16},{top - 92}", 2.5, deep(nio_skin))
-    # raised arm with the vajra, the other fist forward
-    s.solid(path(f"M{CX + 20},{top - 110} Q{CX + 46},{top - 118} {CX + 54},{top - 150} L{CX + 66},{top - 146} "
-                 f"Q{CX + 60},{top - 104} {CX + 30},{top - 90} Z"), nio_skin, rim=4, lit=light(nio_skin))
-    s.solid(path(f"M{CX - 20},{top - 110} Q{CX - 50},{top - 104} {CX - 54},{top - 74} L{CX - 42},{top - 70} "
-                 f"Q{CX - 40},{top - 92} {CX - 26},{top - 92} Z"), nio_skin, rim=4, lit=light(nio_skin))
-    s.solid(circle(CX - 48, top - 68, 9), nio_skin, rim=2)
-    s.solid(path(f"M{CX + 52},{top - 176} L{CX + 58},{top - 150} L{CX + 66},{top - 176} L{CX + 62},{top - 150} "
-                 f"L{CX + 70},{top - 166} L{CX + 64},{top - 140} L{CX + 54},{top - 140} L{CX + 48},{top - 166} Z"),
-            GOLD, rim=2, line=3)
-    s.solid(circle(CX + 60, top - 148, 9), nio_skin, rim=2)
-    s.line(f"M{CX - 48},{top - 118} Q{CX - 80},{top - 80} {CX - 60},{top - 34}", 8, INK)
-    s.line(f"M{CX - 48},{top - 118} Q{CX - 80},{top - 80} {CX - 60},{top - 34}", 4, PAPER)
-    # fierce head
-    s.solid(circle(CX, top - 128, 21), nio_skin, rim=4, lit=light(nio_skin))
-    s.solid(path(f"M{CX - 18},{top - 140} Q{CX},{top - 162} {CX + 18},{top - 140} Q{CX + 10},{top - 150} {CX},{top - 148} Q{CX - 10},{top - 150} {CX - 18},{top - 140} Z"),
-            INK, rim=0, line=3)
-    s.solid(ellipse(CX, top - 160, 8, 6), INK, rim=0, line=3)
-    s.line(f"M{CX - 15},{top - 136} L{CX - 4},{top - 131} M{CX + 15},{top - 136} L{CX + 4},{top - 131}", 4, INK)
-    s.solid(circle(CX - 8, top - 127, 3.6), PAPER, rim=0, line=2)
-    s.solid(circle(CX + 8, top - 127, 3.6), PAPER, rim=0, line=2)
-    s.flat(circle(CX - 7, top - 127, 1.6), INK)
-    s.flat(circle(CX + 9, top - 127, 1.6), INK)
-    s.solid(path(f"M{CX - 8},{top - 117} Q{CX},{top - 110} {CX + 8},{top - 117} Q{CX},{top - 121} {CX - 8},{top - 117} Z"),
-            mix(VERMILION, INK, 0.4), rim=0, line=2.5)
+        flick = wave(t, i * 0.3)
+        s.solid(flame_shape(CX + dx, top - 40, 40, h + flick * 6, lean + flick * 3),
+                VERMILION if i % 2 else OCHRE, rim=4, lit=GOLD)
+    b = breath(t)
+    with s.at(CX, top, b):
+        _nio_body(s)
     return s
 
 
-def miko(tier: str) -> Svg:
+def _nio_body(s: Svg) -> None:
+    # local space: feet centre at (0, 0)
+    nio_skin = mix(VERMILION, SKIN, 0.25)
+    s.solid(path("M-34,0 L-26,-50 L26,-50 L34,0 Q0,6 -34,0 Z"), PAPER, rim=5, lit=WASHI)
+    s.solid(rect(-30, -58, 60, 12, 3), OCHRE, rim=3)
+    s.solid(path("M-30,-52 Q-40,-96 -20,-114 L20,-114 Q40,-96 30,-52 Z"), nio_skin, rim=6, lit=light(nio_skin))
+    s.line("M0,-108 L0,-66 M-16,-92 Q-8,-84 -2,-92 M2,-92 Q8,-84 16,-92", 2.5, deep(nio_skin))
+    # raised arm with the vajra, the other fist forward
+    s.solid(path("M20,-110 Q46,-118 54,-150 L66,-146 Q60,-104 30,-90 Z"), nio_skin, rim=4, lit=light(nio_skin))
+    s.solid(path("M-20,-110 Q-50,-104 -54,-74 L-42,-70 Q-40,-92 -26,-92 Z"), nio_skin, rim=4, lit=light(nio_skin))
+    s.solid(circle(-48, -68, 9), nio_skin, rim=2)
+    s.solid(path("M52,-176 L58,-150 L66,-176 L62,-150 L70,-166 L64,-140 L54,-140 L48,-166 Z"), GOLD, rim=2, line=3)
+    s.solid(circle(60, -148, 9), nio_skin, rim=2)
+    s.line("M-48,-118 Q-80,-80 -60,-34", 8, INK)
+    s.line("M-48,-118 Q-80,-80 -60,-34", 4, PAPER)
+    # fierce head
+    s.solid(circle(0, -128, 21), nio_skin, rim=4, lit=light(nio_skin))
+    s.solid(path("M-18,-140 Q0,-162 18,-140 Q10,-150 0,-148 Q-10,-150 -18,-140 Z"), INK, rim=0, line=3)
+    s.solid(ellipse(0, -160, 8, 6), INK, rim=0, line=3)
+    s.line("M-15,-136 L-4,-131 M15,-136 L4,-131", 4, INK)
+    s.solid(circle(-8, -127, 3.6), PAPER, rim=0, line=2)
+    s.solid(circle(8, -127, 3.6), PAPER, rim=0, line=2)
+    s.flat(circle(-7, -127, 1.6), INK)
+    s.flat(circle(9, -127, 1.6), INK)
+    s.solid(path("M-8,-117 Q0,-110 8,-117 Q0,-121 -8,-117 Z"), mix(VERMILION, INK, 0.4), rim=0, line=2.5)
+
+
+def miko(tier: str, t: float = 0.0) -> Svg:
     s = Svg(W, H)
     if tier == "t1":
         top = plinth(s, 1)
-        with s.at(CX, top):
-            figure(s, "miko", "forward")
+        with person(s, CX - 4, top, "miko", "forward", t):
             gohei(s, 37, -96, -38)
         shimenawa(s, CX - 56, CX + 56, top + 6, 5, 0)
         return s
     if tier == "t2":
         top = plinth(s, 2)
         # a small hokora shrine behind her
-        s.solid(rect(CX - 44, top - 96, 88, 58, 2), WOOD, rim=4)
-        s.solid(rect(CX - 34, top - 86, 68, 40, 2), mix(WASHI, GOLD, 0.15), rim=3)
-        s.line(f"M{CX},{top - 86} L{CX},{top - 46}", DETAIL)
-        roof(s, CX, top - 98, 116, 28, SLATE, GOLD)
-        with s.at(CX + 4, top):
-            figure(s, "miko", "forward")
+        s.solid(rect(CX - 50, top - 150, 100, 92, 2), WOOD, rim=4)
+        s.solid(rect(CX - 40, top - 140, 80, 74, 2), mix(WASHI, GOLD, 0.15), rim=3)
+        roof(s, CX, top - 152, 128, 28, SLATE, GOLD)
+        with person(s, CX, top, "miko", "forward", t):
             gohei(s, 37, -96, -38)
         shimenawa(s, CX - 60, CX + 60, top + 6, 5, 0)
-        for x, y in ((30, top - 140), (160, top - 120), (150, top - 160)):
-            blossom(s, x, y, 6)
+        for i, (x, y) in enumerate(((22, top - 120), (172, top - 96), (166, top - 190))):
+            blossom(s, x, y + wave(t, i * 0.33) * 3, 7)
         return s
     if tier == "t3a":
         top = plinth(s, 3, STONE, VERMILION)
-        s.glow(CX, top - 110, 86, GOLD, 0.5)
+        cy = top - 122
+        s.glow(CX, cy, 90, GOLD, 0.5 + 0.1 * wave(t))
         for i in range(12):
-            a = math.radians(i * 30)
-            s.line(f"M{CX + math.cos(a) * 52:.1f},{top - 110 + math.sin(a) * 52:.1f} "
-                   f"L{CX + math.cos(a) * 70:.1f},{top - 110 + math.sin(a) * 70:.1f}", 4, GOLD)
-        s.solid(circle(CX, top - 110, 44), GOLD, rim=5, lit=light(GOLD))
-        with s.at(CX, top):
-            figure(s, "miko", "up")
+            a = math.radians(i * 30 + t * 30)
+            s.line(f"M{CX + math.cos(a) * 60:.1f},{cy + math.sin(a) * 60:.1f} "
+                   f"L{CX + math.cos(a) * 78:.1f},{cy + math.sin(a) * 78:.1f}", 4, GOLD)
+        s.solid(circle(CX, cy, 52), GOLD, rim=5, lit=light(GOLD))
+        with person(s, CX, top, "miko", "up", t):
             gohei(s, 25, -150, -86, big=True)
         shimenawa(s, CX - 64, CX + 64, top + 6, 5, 0)
         return s
     top = plinth(s, 3, STONE, SAKURA)
-    s.line(f"M20,{top} Q10,{top - 120} {CX},{top - 168} Q182,{top - 120} 172,{top}", 12, INK)
-    s.line(f"M20,{top} Q10,{top - 120} {CX},{top - 168} Q182,{top - 120} 172,{top}", 7, WOOD)
+    arch = f"M14,{top} Q2,{top - 128} {CX},{top - 180} Q190,{top - 128} 178,{top}"
+    s.line(arch, 12, INK)
+    s.line(arch, 7, WOOD)
     for i in range(14):
-        t = (i + 0.5) / 14
-        x = 20 + (172 - 20) * t + math.sin(t * math.pi) * (-10 if t < 0.5 else 10)
-        y = top - math.sin(t * math.pi) * 160
-        blossom(s, x, y + (i % 3 - 1) * 6, 9)
-    with s.at(CX, top):
-        figure(s, "miko", "forward")
-        suzu(s, 37, -84, -40)
+        u = (i + 0.5) / 14
+        x = 14 + (178 - 14) * u + math.sin(u * math.pi) * (-12 if u < 0.5 else 12)
+        y = top - math.sin(u * math.pi) * 170
+        blossom(s, x, y + (i % 3 - 1) * 6 + wave(t, i * 0.13) * 1.5, 9)
+    with person(s, CX, top, "miko", "forward", t):
+        suzu(s, 37, -84 + wave(t) * 2, -40 + wave(t) * 2)
     shimenawa(s, CX - 60, CX + 60, top + 6, 5, 0)
     return s
 
@@ -486,13 +534,18 @@ TIERS = ["t1", "t2", "t3a", "t3b"]
 
 
 def build(out: str) -> dict:
-    """Write every tower SVG; return manifest entries."""
+    """Write every tower SVG and its idle frames; return manifest entries."""
     entries = {}
     for tid, fn in TOWERS.items():
         for tier in TIERS:
-            rel = f"sprites/towers/{tid}_{tier}.svg"
-            fn(tier).save(f"{out}/{rel}")
-            entries[f"tower.{tid}.{tier}"] = {"type": "texture", "path": rel, "anchor": list(ANCHOR)}
+            frames = []
+            for i in range(IDLE_FRAMES):
+                rel = f"sprites/towers/{tid}_{tier}.svg" if i == 0 else f"sprites/towers/idle/{tid}_{tier}_{i}.svg"
+                fn(tier, i / IDLE_FRAMES).save(f"{out}/{rel}")
+                frames.append(rel)
+            entries[f"tower.{tid}.{tier}"] = {"type": "texture", "path": frames[0], "anchor": list(ANCHOR)}
+            entries[f"tower.{tid}.{tier}.idle"] = {"type": "frames", "frames": frames, "fps": IDLE_FPS,
+                                                   "loop": True, "anchor": list(ANCHOR)}
     ruins().save(f"{out}/sprites/towers/ruins.svg")
     entries["tower.ruins"] = {"type": "texture", "path": "sprites/towers/ruins.svg", "anchor": list(ANCHOR)}
     pad().save(f"{out}/sprites/towers/pad.svg")
