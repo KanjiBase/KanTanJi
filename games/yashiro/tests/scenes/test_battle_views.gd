@@ -225,6 +225,16 @@ func test_a_towers_cards_never_cover_the_hud_strip() -> void:
 	assert_lt(ActionMenu.cards_centre_y(800.0), 800.0, "above the tower when there is room")
 
 
+func test_a_top_row_tower_keeps_its_badge_and_warning_on_the_board() -> void:
+	var low: PadView = _pad(_tower())
+	low.setup("p1", Vector2(500, 600))
+	assert_eq(low.badge_offset(), PadView.BADGE_OFFSET)
+	var top: PadView = _pad(_tower())
+	top.setup("p2", Vector2(500, 40))
+	assert_gte(top.position.y + top.badge_offset().y - PadView.BADGE_RADIUS, 0.0, "badge below the map's top edge")
+	assert_gte(top.position.y + top.threat_offset().y - 34.0, 0.0, "warning below the map's top edge")
+
+
 func test_it_rains_at_rashomon_only() -> void:
 	for map_id: String in ["rashomon", "bamboo_grove"]:
 		var w := BoardWeather.new()

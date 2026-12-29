@@ -38,6 +38,8 @@ const HUD_STRIP: float = 100.0
 const PAN_CLEARANCE: float = 70.0
 const PAN_SPEED: float = 9.0
 const RESISTED_SHOWN: float = 0.5
+## Seconds between two resisted puffs on one yokai: a volley of arrows into a yurei says it once.
+const RESISTED_GAP: float = 1.5
 const THREAT_TOAST_GAP: float = 2.0
 const ABILITY_FX: Dictionary = {
 	"kaburaya": "hit", "seiman": "lightning", "fudo_rope": "stun", "ama_no_iwato": "fire", "bonsho_toll": "stun",
@@ -85,6 +87,8 @@ var _surfaces: Dictionary = {}
 var _spirit_from: Vector2 = Vector2.INF
 var _spirit_big: bool = false
 var _missed: Dictionary = {}
+## When each yokai last showed the resisted puff, uid → run time.
+var _puffed: Dictionary = {}
 var _hints: Dictionary = {}
 var _answers: Dictionary = {"right": 0, "wrong": 0}
 var _flights: Array[Label] = []
@@ -533,7 +537,8 @@ func _hit(e: Dictionary) -> void:
 	if damage >= 1.0:
 		effects.number(str(roundi(damage)), view.centre() + Vector2(randf_range(-24, 24), -40),
 			UiTheme.FROST if bool(e["shielded"]) else UiTheme.WASHI, 24 if bool(e["shielded"]) else 30)
-	if shows_resisted(e) and y != null:
+	if shows_resisted(e) and y != null and run.time - float(_puffed.get(uid, -INF)) >= RESISTED_GAP:
+		_puffed[uid] = run.time
 		effects.resisted(view.centre() + Vector2(0, -20), resisted_type(y.kind, StringName(e.get("damage_type", &""))), tr("battle.resisted"))
 	if bool(e["shielded"]):
 		sounds.play(&"sfx.hit.shielded", -10.0)
@@ -609,6 +614,7 @@ func _killed(uid: int, spirit: int) -> void:
 
 
 func _retire(uid: int) -> void:
+	_puffed.erase(uid)
 	var view: YokaiView = _views.get(uid)
 	if view == null:
 		return

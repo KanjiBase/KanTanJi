@@ -137,7 +137,7 @@ func _fight(run: Run) -> void:
 			return
 	for t: Tower in run.towers:
 		if run.can("cast", str(t.uid)) == "" and run.yokai.size() >= 3:
-			battle.tap(battle.pad_view(t.pad_id).position + PadView.BADGE_OFFSET)
+			battle.tap(battle.pad_view(t.pad_id).position + battle.pad_view(t.pad_id).badge_offset())
 			return
 	if (run.can_call_next_wave() == "") and run.yokai.size() <= 2 and run.lives >= run.max_lives - 2:
 		_snap("call_wave")

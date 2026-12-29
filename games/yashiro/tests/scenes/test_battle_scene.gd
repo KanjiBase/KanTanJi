@@ -73,6 +73,15 @@ func test_a_threat_marks_the_tower_and_names_it() -> void:
 	assert_string_contains(battle.hud.toast_text(), "Miko")
 
 
+func test_a_volley_into_a_resisting_yokai_puffs_once() -> void:
+	_start_wave()
+	var y: Yokai = F.place(battle.run, "word:yama", &"hitodama", 0, 100.0)
+	battle._on_event({"type": "spawn", "uid": y.uid})
+	for i: int in 3:
+		battle._on_event({"type": "hit", "uid": y.uid, "damage": 1.0, "shielded": false, "resisted": 0.75, "damage_type": &"physical"})
+	assert_eq(battle.effects.puffs_shown(), 1)
+
+
 func test_a_blow_called_off_clears_the_warning() -> void:
 	var t: Tower = F.tower(battle.run, _first_pad(), "miko")
 	battle._on_event({"type": "tower_threat", "tower_uid": t.uid, "by_uid": 0, "seconds": 2.0})

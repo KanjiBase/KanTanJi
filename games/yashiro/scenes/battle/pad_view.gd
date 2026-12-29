@@ -11,6 +11,11 @@ const BADGE_OFFSET := Vector2(0, -205)
 const BADGE_RADIUS: float = 34.0
 ## The warning sits on the tower's body, where a tower at the board's top edge still shows it.
 const THREAT_OFFSET := Vector2(0, -96)
+## A pad this close to the map's top edge has its tower reach under the HUD's top strip: its
+## ability badge and threat mark sit beside the tower instead of above it.
+const TOP_ROW_Y: float = 230.0
+const BADGE_SIDE := Vector2(100, 0)
+const THREAT_SIDE := Vector2(-100, 0)
 const HIT_FLASH_SECONDS: float = 0.25
 const LOCK_SECONDS: float = 1.6
 ## A glyph per ability, drawn on its button (common kanji, so the brush font has them).
@@ -114,6 +119,17 @@ func _ready() -> void:
 func setup(id: String, at: Vector2) -> void:
 	pad_id = id
 	position = at
+	_badge.position = badge_offset() - Vector2(40, 42)
+
+
+## Where the ability badge is drawn, from the pad.
+func badge_offset() -> Vector2:
+	return BADGE_SIDE if position.y < TOP_ROW_Y else BADGE_OFFSET
+
+
+## Where the warning of a coming strike is drawn, from the pad.
+func threat_offset() -> Vector2:
+	return THREAT_SIDE if position.y < TOP_ROW_Y else THREAT_OFFSET
 
 
 func sync(t: Tower, cooldown_left: float) -> void:
@@ -257,7 +273,7 @@ func is_charged() -> bool:
 
 
 func badge_contains(point: Vector2) -> bool:
-	return _charged and (point - position - BADGE_OFFSET).length() <= BADGE_RADIUS + 14.0
+	return _charged and (point - position - badge_offset()).length() <= BADGE_RADIUS + 14.0
 
 
 func muzzle() -> Vector2:
@@ -329,9 +345,10 @@ func _draw() -> void:
 		draw_rect(r, UiTheme.INDIGO)
 		draw_rect(Rect2(r.position, Vector2(r.size.x * _hp_frac, r.size.y)), UiTheme.VERMILION if _hp_frac < 0.35 else (UiTheme.GOLD if _hp_frac < 0.7 else UiTheme.BAMBOO))
 	if _charged:
-		draw_circle(BADGE_OFFSET, BADGE_RADIUS + 10.0, Color(UiTheme.GOLD, 0.35))
-		draw_circle(BADGE_OFFSET, BADGE_RADIUS, UiTheme.GOLD)
-		draw_arc(BADGE_OFFSET, BADGE_RADIUS, 0.0, TAU, 32, UiTheme.INK, 4.0)
+		var badge: Vector2 = badge_offset()
+		draw_circle(badge, BADGE_RADIUS + 10.0, Color(UiTheme.GOLD, 0.35))
+		draw_circle(badge, BADGE_RADIUS, UiTheme.GOLD)
+		draw_arc(badge, BADGE_RADIUS, 0.0, TAU, 32, UiTheme.INK, 4.0)
 	elif _ability_cool > 0.0:
 		# The ability rests after a cast: a grey ring empties back to the charge arc.
 		var k: float = clampf(_ability_cool / _ability_total, 0.0, 1.0)
@@ -356,7 +373,7 @@ func _draw_overlay() -> void:
 	if _threat_left > 0.0 and _has_tower and not _shown_ruined:
 		var k: float = clampf(_threat_left / _threat_total, 0.0, 1.0)
 		var beat: float = 1.0 + 0.12 * sin(_threat_left * 14.0)
-		var at: Vector2 = THREAT_OFFSET
+		var at: Vector2 = threat_offset()
 		_overlay.draw_arc(Vector2(0, -6), 76.0 * beat, 0.0, TAU, 40, Color(UiTheme.VERMILION, 0.8), 6.0)
 		_overlay.draw_circle(at, 34.0 * beat, UiTheme.INK)
 		_overlay.draw_circle(at, 29.0 * beat, UiTheme.VERMILION)
