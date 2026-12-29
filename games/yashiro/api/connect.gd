@@ -93,7 +93,8 @@ func poll_until_done() -> Dictionary:
 					_interval += SLOW_DOWN_SECONDS
 					continue
 				410:
-					return _done({"status": "expired"})
+					var reason: String = str(reply.get("body", {}).get("reason", ""))
+					return _done({"status": "denied" if reason == "denied" else "expired"})
 				_:
 					return _done(reply)
 		match str(reply.get("status", "")):

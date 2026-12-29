@@ -113,6 +113,15 @@ func test_polling_stops_on_410() -> void:
 	assert_eq(fake.paths().count("/connect/poll"), 1)
 
 
+func test_a_410_names_why_the_code_is_gone() -> void:
+	var cases := {"denied": "denied", "expired": "expired", "collected": "expired", "": "expired"}
+	for reason: String in cases:
+		await _start(5)
+		_poll(410, {"detail": "Gone.", "reason": reason} if reason != "" else {"detail": "Gone."})
+		var result: Dictionary = await conn.poll_until_done()
+		assert_eq(result, {"status": cases[reason]}, reason)
+
+
 func test_no_reply_keeps_polling() -> void:
 	await _start(5)
 	fake.fail(POST, "/connect/poll")
