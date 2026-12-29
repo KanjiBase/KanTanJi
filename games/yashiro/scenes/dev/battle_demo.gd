@@ -18,7 +18,7 @@ const BUILD_ORDER: PackedStringArray = ["archer", "onmyoji", "archer", "monk", "
 const PREFERRED_BRANCH: Dictionary = {"archer": "a", "onmyoji": "a", "monk": "b", "miko": "b"}
 
 var map_id: String = "bamboo_grove"
-var speed: float = 2.5
+var speed: float = 5.0
 var accuracy: float = 0.8
 var rng_seed: int = 3
 var shots_dir: String = ""

@@ -34,6 +34,9 @@ var _line_next: int = 0
 var _bursts: Dictionary = {}
 var _burst_next: Dictionary = {}
 var _textures: Dictionary = {}
+var _mark_on: bool = false
+var _mark_at: Vector2 = Vector2.ZERO
+var _mark_time: float = 0.0
 
 
 func _ready() -> void:
@@ -169,7 +172,27 @@ func bolt(from: Vector2, to: Vector2) -> void:
 	burst("lightning", to)
 
 
+## A pulsing ring on what the open question is about, so the player sees the target under the panel.
+func mark(on: bool, at: Vector2 = Vector2.ZERO) -> void:
+	if on or _mark_on:
+		queue_redraw()
+	_mark_on = on
+	_mark_at = at
+
+
+func _draw() -> void:
+	if not _mark_on:
+		return
+	var r: float = 70.0 + 6.0 * sin(_mark_time * 8.0)
+	draw_arc(_mark_at, r + 4.0, 0.0, TAU, 48, Color(UiTheme.INK, 0.5), 10.0)
+	draw_arc(_mark_at, r, 0.0, TAU, 48, UiTheme.GOLD, 6.0)
+	for k: int in 4:
+		var a: float = _mark_time * 2.0 + TAU * k / 4.0
+		draw_line(_mark_at + Vector2(cos(a), sin(a)) * (r + 8.0), _mark_at + Vector2(cos(a), sin(a)) * (r + 26.0), UiTheme.VERMILION, 6.0)
+
+
 func _process(delta: float) -> void:
+	_mark_time += delta
 	for i: int in PROJECTILES:
 		if _shot_t[i] < 0.0:
 			continue

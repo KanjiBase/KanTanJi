@@ -12,6 +12,10 @@ const YOKAI_POOL: int = 24
 const TAP_YOKAI_RADIUS: float = 78.0
 const TAP_PAD_RADIUS: float = 96.0
 const FLIGHT_SECONDS: float = 0.34
+## The board is drawn a little smaller and lower than the screen, so yokai on a path along the top
+## edge stay clear of the HUD.
+const BOARD_SCALE: float = 0.9
+const BOARD_OFFSET := Vector2(96, 100)
 const ABILITY_FX: Dictionary = {
 	"kaburaya": "hit", "seiman": "lightning", "fudo_rope": "stun", "ama_no_iwato": "fire", "bonsho_toll": "stun",
 }
@@ -79,6 +83,8 @@ func _ready() -> void:
 	sounds = SoundBank.new()
 	add_child(sounds)
 	_world = Node2D.new()
+	_world.scale = Vector2(BOARD_SCALE, BOARD_SCALE)
+	_world.position = BOARD_OFFSET
 	add_child(_world)
 	board = Board.new()
 	_world.add_child(board)
@@ -170,11 +176,15 @@ func _process(delta: float) -> void:
 			_acc = 0.0
 	_alpha = _acc / Run.STEP
 	_draw_state(delta)
+	if panel.is_busy() and not panel.flow.request.is_empty():
+		effects.mark(true, _target_of(panel.flow.request))
+	else:
+		effects.mark(false)
 	if _shake > 0.0:
 		_shake = maxf(0.0, _shake - delta * 40.0)
-		_world.position = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _shake
-	elif _world.position != Vector2.ZERO:
-		_world.position = Vector2.ZERO
+		_world.position = BOARD_OFFSET + Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _shake
+	elif _world.position != BOARD_OFFSET:
+		_world.position = BOARD_OFFSET
 	if _flash.color.a > 0.0:
 		_flash.color.a = maxf(0.0, _flash.color.a - delta * 1.6)
 	if _ended:
@@ -473,10 +483,10 @@ func tap(at: Vector2) -> void:
 		if pv.badge_contains(at):
 			ask(&"cast", {"tower_uid": t.uid}, tr("act.cast") % tr("ability." + str(Rules.current.tower(t.tower_id)["ability"]["id"])))
 			return
-		menu.open_tower(run, loadout, t, pv.position, actions.cooldown_left("upgrade", str(t.uid)))
+		menu.open_tower(run, loadout, t, to_screen(pv.position), actions.cooldown_left("upgrade", str(t.uid)))
 		_prefetch(&"upgrade", {"tower_uid": t.uid})
 		return
-	menu.open_build(run, loadout, pad_id, pv.position)
+	menu.open_build(run, loadout, pad_id, to_screen(pv.position))
 	_prefetch(&"build", {"pad_id": pad_id})
 
 
@@ -565,7 +575,7 @@ func _fly(text: String, from: Vector2, req: Dictionary) -> void:
 	l.scale = Vector2.ONE
 	l.modulate = Color.WHITE
 	l.position = from - l.size / 2.0
-	var to: Vector2 = _target_of(req) + _world.position
+	var to: Vector2 = to_screen(_target_of(req))
 	var tw := l.create_tween()
 	tw.tween_property(l, ^"scale", Vector2(1.3, 1.3), FLIGHT_SECONDS * 0.3)
 	tw.parallel().tween_property(l, ^"position", to - l.size / 2.0, FLIGHT_SECONDS).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
@@ -615,6 +625,11 @@ func _on_leave() -> void:
 
 
 # --- helpers --------------------------------------------------------------------------------
+
+## A board position on the screen (where the HUD, menus and the flying answer live).
+func to_screen(board_position: Vector2) -> Vector2:
+	return _world.transform * board_position
+
 
 func pad_view(pad_id: String) -> PadView:
 	return _pads.get(pad_id)

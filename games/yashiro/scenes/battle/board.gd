@@ -40,19 +40,22 @@ func build(map: Dictionary) -> void:
 	ground.texture = Assets.texture(StringName("map.%s.ground" % id))
 	ground.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ground.stretch_mode = TextureRect.STRETCH_TILE
-	ground.position = Vector2(-80, -80)
-	ground.size = SIZE + Vector2(160, 160)
+	ground.position = Vector2(-240, -240)
+	ground.size = SIZE + Vector2(480, 480)
 	ground.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(ground)
 	var path_tex: Texture2D = Assets.texture(PATH_TEXTURE.get(id, &"map.path.dirt"))
+	var drawn: Array[PackedVector2Array] = []
 	for pts: PackedVector2Array in _paths:
+		drawn.append(_from_off_screen(pts))
+	for pts: PackedVector2Array in drawn:
 		var edge := Line2D.new()
 		edge.points = pts
 		edge.width = PATH_WIDTH + 16.0
 		edge.default_color = Color(UiTheme.INK, 0.28)
 		edge.joint_mode = Line2D.LINE_JOINT_ROUND
 		add_child(edge)
-	for pts: PackedVector2Array in _paths:
+	for pts: PackedVector2Array in drawn:
 		var line := Line2D.new()
 		line.points = pts
 		line.width = PATH_WIDTH
@@ -69,6 +72,14 @@ func build(map: Dictionary) -> void:
 	_shrine(map)
 	if night:
 		_night(map)
+
+
+## The path as drawn: its first leg runs on past the screen's edge, so it never ends in mid-air.
+static func _from_off_screen(pts: PackedVector2Array) -> PackedVector2Array:
+	var out := pts.duplicate()
+	if pts.size() >= 2:
+		out.insert(0, pts[0] + (pts[0] - pts[1]).normalized() * 300.0)
+	return out
 
 
 func paths() -> Array[PackedVector2Array]:
