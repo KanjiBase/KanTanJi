@@ -12,6 +12,10 @@ const MIX := "mixed"
 const OPTIONS := 4
 const MAX_QUESTIONS_PER_ITEM := 6
 
+## A question request is about to go to the server (an ask() that found nothing prefetched, or a
+## prefetch). The battle counts it in Run.asked.
+signal question_requested(item: String)
+
 var api: Node
 var session_id: String = ""
 var items: Array[ItemInfo] = []
@@ -21,6 +25,9 @@ var last_error: Dictionary = {}
 var _asked: Dictionary[String, int] = {}
 var _cached: Dictionary[String, Dictionary] = {}
 var _in_flight: Dictionary[String, Flight] = {}
+## Bumped whenever the session is replaced or dropped, so a reply that arrives later can tell it
+## belongs to a session that is gone.
+var _generation: int = 0
 
 
 ## A prefetch on its way. Its own object, so an ask() waiting on it resumes outside the session
@@ -70,9 +77,9 @@ func prefetch(item: String, skill: String, form: String) -> void:
 		return
 	var flight := Flight.new()
 	_in_flight[key] = flight
-	var for_session := session_id
+	var for_generation: int = _generation
 	var question := await _request_question(item, skill, form)
-	if session_id == for_session:
+	if for_generation == _generation:
 		_in_flight.erase(key)
 		if not question.has("error"):
 			_cached[key] = question
@@ -109,8 +116,9 @@ func hint(item: String) -> Dictionary:
 ## Rewards, capped, balances. Finishing again returns the same result, so after an error worth
 ## retrying (no reply, 429, 5xx) the session stays open and finish() may be called again.
 func finish() -> Dictionary:
+	var for_generation: int = _generation
 	var reply := await _post("/finish", null)
-	if not _retryable(reply):
+	if for_generation == _generation and not _retryable(reply):
 		_reset()
 	return reply
 
@@ -127,9 +135,10 @@ static func _retryable(reply: Dictionary) -> bool:
 ## question may exist on the server and count towards its cap.
 func _request_question(item: String, skill: String, form: String) -> Dictionary:
 	_asked[item] = _asked.get(item, 0) + 1
-	var for_session := session_id
+	question_requested.emit(item)
+	var for_generation: int = _generation
 	var reply := await _post("/questions", {"item": item, "skill": skill, "form": form, "options": OPTIONS})
-	if session_id == for_session and _issued_nothing(reply):
+	if for_generation == _generation and _issued_nothing(reply):
 		_asked[item] -= 1
 	return reply
 
@@ -145,6 +154,7 @@ func _post(path: String, body: Variant) -> Dictionary:
 
 
 func _reset() -> void:
+	_generation += 1
 	session_id = ""
 	items = []
 	last_error = {}

@@ -243,3 +243,32 @@ func test_an_expired_session_is_over() -> void:
 	fake.reply(POST, "/sessions/s1/finish", 410, {"detail": "Expired."})
 	await session.finish()
 	assert_eq(session.session_id, "")
+
+
+func test_a_finish_reply_for_a_session_already_replaced_leaves_the_new_one_alone() -> void:
+	await _start()
+	fake.delay_frames = 4
+	fake.reply(POST, "/sessions/s1/finish", 200, {"rewards": []})
+	var replies: Array = []
+	var finishing := func() -> void: replies.append(await session.finish())
+	finishing.call()
+	fake.delay_frames = 0
+	fake.reply(POST, "/sessions", 200, {"session_id": "s2", "items": [{"item": "word:yama", "standing": "known"}]})
+	await session.start(24)
+	assert_eq(session.session_id, "s2")
+	await wait_frames(6)
+	assert_eq(replies.size(), 1, "the old finish did come back")
+	assert_eq(session.session_id, "s2", "and did not end the new session")
+	assert_eq(session.items.size(), 1)
+
+
+func test_every_question_sent_is_announced_once() -> void:
+	await _start()
+	var announced: Array[String] = []
+	session.question_requested.connect(func(item: String) -> void: announced.append(item))
+	fake.reply(POST, QUESTIONS, 200, _question("q1"))
+	fake.reply(POST, QUESTIONS, 200, _question("q2", "word:taberu"))
+	await session.prefetch("word:densha", "meaning", "choice")
+	await session.ask("word:densha", "meaning", "choice")
+	await session.ask("word:taberu", "meaning", "choice")
+	assert_eq(announced, ["word:densha", "word:taberu"] as Array[String], "the prefetched question is not announced again")

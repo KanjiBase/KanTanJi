@@ -1,86 +1,112 @@
 class_name BattleActions extends RefCounted
 ## What a tap asks and what its answer does (DESIGN.md "Actions and their tasks"). The question
-## comes from game/tasks.gd; the effect is a Run command, run only after a right answer.
+## comes from game/tasks.gd; the effect is a Run command, run only after a right answer, or at
+## once without a question when no word has one to spare.
 ##
-##   ask(action, context, asked) → {action, context, task} or {refused: reason}
-##   settle(req, right)          → the combo, ability charge and, when wrong, the cost
-##   apply(req)                  → the command itself ("" or a reason), when the answer lands
+##   offer(action, context, asked) → the task a menu's action will ask (prefetch it), or {}
+##   ask(action, context, asked)   → {action, context, task, without_question} or {refused: reason}
+##   settle(req, right)            → the combo, ability charge and, when wrong, the cost
+##   apply(req)                    → the command itself ("" or a reason), when the answer lands
+##
+## `asked` is run.asked: the questions already asked per word.
+
+const NO_QUESTION_ACTIONS: Array[StringName] = [&"build", &"upgrade", &"cast"]
 
 var run: Run
-## Cooldowns this scene started, "action:key" → seconds left, so pads and towers can show them.
-## Run keeps the authoritative ones; these tick with the same sim steps.
-var cooldowns: Dictionary = {}
+## The task each menu offered (see offer()), until a pick asks it.
+var _offered: Dictionary = {}
 
 
 func _init(for_run: Run) -> void:
 	run = for_run
 
 
+## The task a menu's action will ask, chosen once when the menu opens so that the question the
+## battle prefetches is the very one a pick then asks. Opening the menu again offers the same task
+## while it waits (its question is still in the Session's cache). {} when no word has a question
+## to spare: the action is then done without one.
+func offer(action: StringName, context: Dictionary, asked: Dictionary) -> Dictionary:
+	var key: String = _offer_key(action, context)
+	if key == "":
+		return {}
+	if _offered.has(key):
+		return _offered[key]
+	var task: Dictionary = Tasks.for_action(action, run, context, asked)
+	if not task.is_empty():
+		_offered[key] = task
+	return task
+
+
+## Whether the action would be done without a question now (Tasks found no word to spare).
+func without_question(action: StringName, context: Dictionary, asked: Dictionary) -> bool:
+	return NO_QUESTION_ACTIONS.has(action) and _task_for(action, context, asked).is_empty()
+
+
 func ask(action: StringName, context: Dictionary, asked: Dictionary) -> Dictionary:
-	var reason: String = check(action, context)
+	var task: Dictionary = _task_for(action, context, asked)
+	var no_question: bool = task.is_empty() and NO_QUESTION_ACTIONS.has(action)
+	var reason: String = check(action, context, no_question)
 	if reason != "":
 		return {"refused": reason}
-	var task: Dictionary = Tasks.for_action(action, run, context, asked)
-	if task.is_empty():
+	if task.is_empty() and not no_question:
 		return {"refused": "no_word"}
-	return {"action": action, "context": context, "task": task}
+	_offered.erase(_offer_key(action, context))
+	return {"action": action, "context": context, "task": task, "without_question": no_question}
 
 
 ## "" when the action could be done now, else the Run's reason key.
-func check(action: StringName, context: Dictionary) -> String:
-	return run.can(String(_run_action(action)), command_key(action, context))
+func check(action: StringName, context: Dictionary, no_question: bool = false) -> String:
+	return run.can(String(_run_action(action)), command_key(action, context), no_question)
 
 
-## Feeds the answer to the run: the combo, the charge of the towers whose task it was, and on a
-## wrong answer that action's cost (a cooldown, or the word marked to return).
+## Feeds the answer to the run: the combo, every tower's charge (most for the towers whose own
+## task it was), and on a wrong answer that action's cost (a cooldown, or the word marked to
+## return). Returns the tower ids whose own task it was, when right.
 func settle(req: Dictionary, right: bool) -> PackedStringArray:
 	run.answered(right)
 	var task: Dictionary = req["task"]
 	var ctx: Dictionary = req["context"]
-	var charged := PackedStringArray()
 	if right:
-		charged = Tasks.towers_charged_by(str(task["skill"]), str(task["form"]))
-		for tower_id: String in charged:
-			run.charge(tower_id, float(Rules.current.tower(tower_id)["ability"]["charge_per_answer"]))
-		return charged
+		var charges: Dictionary = Tasks.charges(task)
+		for tower_id: String in charges:
+			run.charge(tower_id, float(charges[tower_id]))
+		return own_task_of(task)
 	var wait: float = Rules.current.num("wrong_cooldown")
 	match StringName(req["action"]):
 		&"build":
-			_cool("build", str(ctx["pad_id"]), wait)
+			run.cooldown("build", str(ctx["pad_id"]), wait)
 		&"upgrade":
-			_cool("upgrade", str(ctx["tower_uid"]), wait)
+			run.cooldown("upgrade", str(ctx["tower_uid"]), wait)
 		&"break", &"boss":
 			run.mark_missed(str(task["item"]))
-	return charged
+	return PackedStringArray()
 
 
-## The command of a right answer. "" when it happened, else the reason it could not any more
-## (the yokai is gone, spirit was spent meanwhile).
+## The command of a right answer (or of a pick without a question). "" when it happened, else the
+## reason it could not any more (the yokai is gone, spirit was spent meanwhile).
 func apply(req: Dictionary) -> String:
 	var ctx: Dictionary = req["context"]
+	var no_question: bool = bool(req.get("without_question", false))
 	match StringName(req["action"]):
 		&"build":
-			return run.build(str(ctx["pad_id"]), str(ctx["tower_id"]))
+			return run.build(str(ctx["pad_id"]), str(ctx["tower_id"]), no_question)
 		&"upgrade":
-			return run.upgrade(int(ctx["tower_uid"]), str(ctx.get("branch", "")))
+			return run.upgrade(int(ctx["tower_uid"]), str(ctx.get("branch", "")), no_question)
 		&"break", &"boss":
 			return run.break_shield(int(ctx["yokai_uid"]))
 		&"cast":
-			return run.cast(int(ctx["tower_uid"]))
+			return run.cast(int(ctx["tower_uid"]), no_question)
 	return "unknown_action"
 
 
-func tick(seconds: float) -> void:
-	for key: String in cooldowns.keys():
-		var left: float = float(cooldowns[key]) - seconds
-		if left <= 0.0:
-			cooldowns.erase(key)
-		else:
-			cooldowns[key] = left
-
-
-func cooldown_left(action: String, key: String) -> float:
-	return float(cooldowns.get(action + ":" + key, 0.0))
+## The towers whose ability is charged by this kind of question (their own task).
+static func own_task_of(task: Dictionary) -> PackedStringArray:
+	var out := PackedStringArray()
+	for id: String in Rules.current.towers:
+		var own: Dictionary = Rules.current.towers[id]["task"]
+		if str(own["skill"]) == str(task.get("skill", "")) and str(own["form"]) == str(task.get("form", "")):
+			out.append(id)
+	return out
 
 
 static func command_key(action: StringName, context: Dictionary) -> String:
@@ -98,10 +124,24 @@ static func command_key(action: StringName, context: Dictionary) -> String:
 	return ""
 
 
+func _task_for(action: StringName, context: Dictionary, asked: Dictionary) -> Dictionary:
+	var offered: Dictionary = _offered.get(_offer_key(action, context), {})
+	if not offered.is_empty():
+		return offered
+	return Tasks.for_action(action, run, context, asked)
+
+
+## Menus offer one task per kind of question: any build asks the same task whatever the pad or
+## tower, and an upgrade asks by the tier it leads to. Breaks and casts are asked on the tap.
+func _offer_key(action: StringName, context: Dictionary) -> String:
+	match action:
+		&"build":
+			return "build"
+		&"upgrade":
+			var t: Tower = run.find_tower(int(context.get("tower_uid", 0)))
+			return "upgrade:%d" % t.tier if t != null else ""
+	return ""
+
+
 static func _run_action(action: StringName) -> StringName:
 	return &"break" if action == &"boss" else action
-
-
-func _cool(action: String, key: String, seconds: float) -> void:
-	run.cooldown(action, key, seconds)
-	cooldowns[action + ":" + key] = seconds

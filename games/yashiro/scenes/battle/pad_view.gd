@@ -1,6 +1,6 @@
 class_name PadView extends Node2D
-## A build pad and the tower on it, if any: tier art, ruins, health once hurt, the ability's
-## charge and its button when full, a web, and the cooldown after a wrong answer.
+## A build pad and the tower on it, if any: the tier's idle loop, ruins, health once hurt, the
+## ability's charge and its button when full, a web, and the cooldown after a wrong answer.
 
 const TOWER_SCALE: float = 0.7
 const PAD_SCALE: float = 0.75
@@ -13,9 +13,15 @@ var pad_id: String = ""
 var tower_uid: int = 0
 
 var _pad: Sprite2D
-var _tower: Sprite2D
+var _tower: AnimatedSprite2D
+var _ruins: Sprite2D
 var _badge: Label
-var _texture_id: StringName = &""
+## What the art shows, compared each frame so the art id is built only when the tower changes.
+var _shown_uid: int = -1
+var _shown_tier: int = 0
+var _shown_branch: String = ""
+var _shown_ruined: bool = false
+var _has_tower: bool = false
 var _hp_frac: float = 1.0
 var _charge: float = 0.0
 var _charged: bool = false
@@ -34,7 +40,14 @@ func _init() -> void:
 	_pad.offset = -Assets.anchor(&"pad")
 	_pad.scale = Vector2(PAD_SCALE, PAD_SCALE)
 	add_child(_pad)
-	_tower = Sprite2D.new()
+	_ruins = Sprite2D.new()
+	_ruins.texture = Assets.texture(&"tower.ruins")
+	_ruins.centered = false
+	_ruins.offset = -Assets.anchor(&"tower.ruins")
+	_ruins.scale = Vector2(TOWER_SCALE, TOWER_SCALE)
+	_ruins.visible = false
+	add_child(_ruins)
+	_tower = AnimatedSprite2D.new()
 	_tower.centered = false
 	_tower.scale = Vector2(TOWER_SCALE, TOWER_SCALE)
 	_tower.visible = false
@@ -54,25 +67,9 @@ func setup(id: String, at: Vector2) -> void:
 
 
 func sync(t: Tower, cooldown_left: float) -> void:
-	var id: StringName = &""
-	if t != null:
-		tower_uid = t.uid
-		if t.ruined:
-			id = &"tower.ruins"
-		else:
-			var tier: String = "t%d" % t.tier
-			if t.tier >= 3:
-				tier = "t3" + (t.branch if t.branch != "" else "a")
-			id = StringName("tower.%s.%s" % [t.tower_id, tier])
-	else:
-		tower_uid = 0
-	if id != _texture_id:
-		_texture_id = id
-		_tower.visible = id != &""
-		if id != &"":
-			_tower.texture = Assets.texture(id)
-			_tower.offset = -Assets.anchor(id)
-		_badge.text = str(ABILITY_GLYPH.get(t.tower_id, "")) if t != null else ""
+	tower_uid = t.uid if t != null else 0
+	if _art_changed(t):
+		_show_art(t)
 	var hp: float = clampf(t.hp / t.max_hp, 0.0, 1.0) if t != null and not t.ruined else 1.0
 	var charge: float = t.charge if t != null and not t.ruined else 0.0
 	var webbed: bool = t != null and t.webbed_by != 0
@@ -97,6 +94,41 @@ func show_hint(on: bool) -> void:
 	if on != _hint:
 		_hint = on
 		queue_redraw()
+
+
+## The idle loop of a tower at its tier: tower.<id>.t1|t2|t3a|t3b.idle.
+func _art_for(t: Tower) -> StringName:
+	var tier: String = "t%d" % t.tier
+	if t.tier >= 3:
+		tier = "t3" + (t.branch if t.branch != "" else "a")
+	return StringName("tower.%s.%s.idle" % [t.tower_id, tier])
+
+
+func _art_changed(t: Tower) -> bool:
+	if t == null:
+		return _has_tower
+	return not _has_tower or t.uid != _shown_uid or t.tier != _shown_tier or t.branch != _shown_branch or t.ruined != _shown_ruined
+
+
+func _show_art(t: Tower) -> void:
+	_has_tower = t != null
+	_shown_uid = t.uid if t != null else -1
+	_shown_tier = t.tier if t != null else 0
+	_shown_branch = t.branch if t != null else ""
+	_shown_ruined = t != null and t.ruined
+	_ruins.visible = _shown_ruined
+	_tower.visible = _has_tower and not _shown_ruined
+	if _tower.visible:
+		var id: StringName = _art_for(t)
+		_tower.sprite_frames = Assets.frames(id)
+		_tower.offset = -Assets.anchor(id)
+		# Towers side by side should not breathe in step.
+		_tower.play(&"default")
+		_tower.frame = t.uid % 4
+	else:
+		_tower.stop()
+	_badge.text = str(ABILITY_GLYPH.get(t.tower_id, "")) if t != null else ""
+	queue_redraw()
 
 
 func is_charged() -> bool:
@@ -129,13 +161,13 @@ func advance(delta: float) -> void:
 
 
 func _draw() -> void:
-	if _hint and _texture_id == &"":
+	if _hint and not _has_tower:
 		draw_arc(Vector2(0, -6), 64.0 + 6.0 * sin(_pulse), 0.0, TAU, 40, Color(UiTheme.GOLD, 0.8), 5.0)
 	if _cooldown > 0.0:
 		var frac: float = clampf(_cooldown / maxf(_cooldown_total, 0.01), 0.0, 1.0)
 		draw_circle(Vector2(0, -60), 34.0, Color(UiTheme.INDIGO, 0.75))
 		draw_arc(Vector2(0, -60), 34.0, -PI / 2.0, -PI / 2.0 + TAU * frac, 32, UiTheme.FROST, 7.0)
-	if _texture_id == &"" or _texture_id == &"tower.ruins":
+	if not _has_tower or _shown_ruined:
 		return
 	if _webbed:
 		for i: int in 5:

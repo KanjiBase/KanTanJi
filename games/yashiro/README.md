@@ -90,6 +90,11 @@ godot --path games/yashiro --fixed-fps 30 --quit-after 600 res://scenes/dev/scre
 
 `shots/` is git-ignored. `art_showcase.tscn` shows every asset; `api_probe.tscn` pokes a real server.
 
+Movie Maker keeps the project's window size (1280×720) and ignores `--resolution`. To film another
+shape, put an `override.cfg` next to `project.godot` for the run (and delete it after), e.g.
+`window/size/window_width_override=1600` and `…_height_override=720` under `[display]` for a 20:9
+phone (the same layout as 2400×1080), or 960×720 for 4:3.
+
 ## Scenes
 
 | Path | What |
@@ -103,3 +108,13 @@ godot --path games/yashiro --fixed-fps 30 --quit-after 600 res://scenes/dev/scre
 | `scenes/app/` | Settings, the theme, sounds, error sentences. |
 | `scenes/dev/` | Offline mode and the self-driving dev scenes. |
 | `i18n/strings.csv` | UI strings (`keys,en,cs`). `client.csv` (api/ messages) is loaded too when present. |
+
+## Strings and translations
+
+The CSVs in `i18n/` are the source. Godot's CSV importer turns each into one
+`<table>.<lang>.translation` per language next to it (`strings.en.translation`, …), and
+`GameSettings.load_translations()` registers those at start. They are git-ignored: `--import`
+makes them, and an export runs the importer itself and packs them (checked with Godot 4.8: a
+`--export-pack` from a checkout without them stores `res://i18n/*.translation` in the pack, and the
+game loads them from there; the CSVs themselves are not packed). So after editing a CSV, run
+`--import` (or open the editor) before running the game or the tests.

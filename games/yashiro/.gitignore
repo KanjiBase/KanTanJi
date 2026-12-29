@@ -2,3 +2,5 @@
 export/
 shots/
 *.tmp
+# Made from i18n/*.csv on import, and again by every export (they are packed then); see README.
+*.translation

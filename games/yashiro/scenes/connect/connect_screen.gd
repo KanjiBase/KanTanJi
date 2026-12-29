@@ -60,7 +60,7 @@ func _ready() -> void:
 	UiTheme.secondary_button(back)
 	back.position = Vector2(120, 950)
 	back.size = Vector2(260, 84)
-	back.pressed.connect(func() -> void: main.go_title())
+	back.pressed.connect(_on_back)
 	add_child(back)
 
 
@@ -87,6 +87,8 @@ func _on_start() -> void:
 	var server: String = _server.text.strip_edges()
 	GameSettings.change("server", server)
 	var reply: Dictionary = await Connect.start(server, tr("connect.device_name") % OS.get_model_name())
+	if is_cancelled(reply):
+		return
 	if reply.has("error"):
 		_state.text = ErrorText.describe(reply)
 		_done()
@@ -96,6 +98,8 @@ func _on_start() -> void:
 	_link.text = tr("connect.open") % link_for(server, code)
 	_state.text = tr("connect.waiting")
 	var result: Dictionary = await Connect.poll_until_done()
+	if is_cancelled(result):
+		return
 	match str(result.get("status", "")):
 		"approved":
 			_state.text = tr("connect.approved")
@@ -112,6 +116,17 @@ func _on_start() -> void:
 	_code.text = ""
 	_link.text = ""
 	_done()
+
+
+## The player backed out: the code is dropped so nothing keeps polling for it.
+func _on_back() -> void:
+	Connect.cancel()
+	main.go_title()
+
+
+## A wait that a newer start, a cancel or a sign-out ended; whoever ended it says what happens next.
+static func is_cancelled(reply: Dictionary) -> bool:
+	return str(reply.get("status", "")) == "cancelled"
 
 
 func _done() -> void:

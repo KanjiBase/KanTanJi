@@ -1,7 +1,7 @@
 class_name Board extends Node2D
 ## The map as drawn from content/maps: tiled ground, the paths, props scattered where nothing
 ## walks or is built, the torii and shrine at the path's end, and on a night map the dark with
-## lantern light. `entities` is the y-sorted layer towers, yokai and props share.
+## lantern light and drifting fog. `entities` is the y-sorted layer towers, yokai and props share.
 
 const SIZE := Vector2(1920, 1080)
 const PATH_WIDTH: float = 100.0
@@ -12,8 +12,13 @@ const PROPS: Dictionary = {
 	"castle_town": [["map.prop.house", 6, 0.55], ["map.prop.pine", 7, 0.55], ["map.prop.grass", 10, 0.85], ["map.prop.rock", 4, 0.6]],
 }
 const PATH_TEXTURE: Dictionary = {"castle_town": &"map.path.stone"}
-const NIGHT_TINT := Color(0.42, 0.46, 0.68)
-const LANTERN_COLOR := Color(1.0, 0.78, 0.45)
+const NIGHT_TINT := Color("#5a6894")
+const LANTERN_COLOR := Color("#ffcf7a")
+## Ground drawn past the map's edges, so a wide or tall screen never shows the void.
+const BLEED: float = 720.0
+## Fog drift (ARCHITECTURE.md "Assets", night): px/s, wrapped every tile.
+const FOG_SPEED: float = 45.0
+const FOG_WRAP: float = 512.0
 
 var entities: Node2D
 var shrine_position: Vector2 = Vector2.ZERO
@@ -21,6 +26,8 @@ var night: bool = false
 
 var _paths: Array[PackedVector2Array] = []
 var _pads: Array[Vector2] = []
+var _fog: TextureRect
+var _fog_x: float = 0.0
 
 
 func build(map: Dictionary) -> void:
@@ -40,8 +47,8 @@ func build(map: Dictionary) -> void:
 	ground.texture = Assets.texture(StringName("map.%s.ground" % id))
 	ground.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ground.stretch_mode = TextureRect.STRETCH_TILE
-	ground.position = Vector2(-240, -240)
-	ground.size = SIZE + Vector2(480, 480)
+	ground.position = Vector2(-BLEED, -BLEED)
+	ground.size = SIZE + Vector2(BLEED, BLEED) * 2.0
 	ground.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(ground)
 	var path_tex: Texture2D = Assets.texture(PATH_TEXTURE.get(id, &"map.path.dirt"))
@@ -65,6 +72,16 @@ func build(map: Dictionary) -> void:
 		line.joint_mode = Line2D.LINE_JOINT_ROUND
 		add_child(line)
 
+	if night:
+		_fog = TextureRect.new()
+		_fog.texture = Assets.texture(&"map.fog")
+		_fog.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_fog.stretch_mode = TextureRect.STRETCH_TILE
+		_fog.position = Vector2(-BLEED, -BLEED)
+		_fog.size = SIZE + Vector2(BLEED * 2.0 + FOG_WRAP, BLEED * 2.0)
+		_fog.modulate = Color(1, 1, 1, 0.55)
+		_fog.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_fog)
 	entities = Node2D.new()
 	entities.y_sort_enabled = true
 	add_child(entities)
@@ -78,7 +95,7 @@ func build(map: Dictionary) -> void:
 static func _from_off_screen(pts: PackedVector2Array) -> PackedVector2Array:
 	var out := pts.duplicate()
 	if pts.size() >= 2:
-		out.insert(0, pts[0] + (pts[0] - pts[1]).normalized() * 300.0)
+		out.insert(0, pts[0] + (pts[0] - pts[1]).normalized() * BLEED)
 	return out
 
 
@@ -132,38 +149,41 @@ func _shrine(map: Dictionary) -> void:
 		_sprite(&"map.prop.lantern", at + Vector2(-70, -60), 0.55)
 
 
+## Dark, with each lantern (and the shrine) a light and an additive, unshaded glow over it.
 func _night(map: Dictionary) -> void:
 	var dark := CanvasModulate.new()
 	dark.color = NIGHT_TINT
 	add_child(dark)
-	var light_tex := _light_texture()
+	var point: Texture2D = Assets.texture(&"light.point")
+	var glow: Texture2D = Assets.texture(&"light.lantern")
+	var additive := CanvasItemMaterial.new()
+	additive.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	additive.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
 	var spots: Array[Vector2] = []
 	for lantern: Variant in map.get("lanterns", []):
 		spots.append(Vector2(float(lantern[0]), float(lantern[1])) + Vector2(-70, -110))
 	spots.append(shrine_position + Vector2(-20, -90))
 	for at: Vector2 in spots:
 		var light := PointLight2D.new()
-		light.texture = light_tex
+		light.texture = point
 		light.color = LANTERN_COLOR
-		light.energy = 1.25
+		light.energy = 1.5
 		light.texture_scale = 2.6
 		light.position = at
 		add_child(light)
+		var halo := Sprite2D.new()
+		halo.texture = glow
+		halo.material = additive
+		halo.position = at
+		halo.scale = Vector2(0.8, 0.8)
+		add_child(halo)
 
 
-static func _light_texture() -> GradientTexture2D:
-	var g := Gradient.new()
-	g.set_color(0, Color(1, 1, 1, 1))
-	g.set_color(1, Color(1, 1, 1, 0))
-	g.add_point(0.45, Color(1, 1, 1, 0.45))
-	var tex := GradientTexture2D.new()
-	tex.gradient = g
-	tex.fill = GradientTexture2D.FILL_RADIAL
-	tex.fill_from = Vector2(0.5, 0.5)
-	tex.fill_to = Vector2(1.0, 0.5)
-	tex.width = 256
-	tex.height = 256
-	return tex
+func _process(delta: float) -> void:
+	if _fog == null:
+		return
+	_fog_x = fmod(_fog_x + FOG_SPEED * delta, FOG_WRAP)
+	_fog.position.x = -BLEED - _fog_x
 
 
 func _sprite(id: StringName, ground: Vector2, sc: float) -> Sprite2D:
