@@ -965,6 +965,10 @@ func cooldown(action: String, key: String, seconds: float) -> void:
 	_cooldowns[action + ":" + key] = seconds
 
 
+func has_cooldowns() -> bool:
+	return not _cooldowns.is_empty()
+
+
 ## Seconds until the action's cooldown on that key (pad id for build, tower uid for upgrade) ends;
 ## 0 when there is none.
 func cooldown_left(action: String, key: String) -> float:
