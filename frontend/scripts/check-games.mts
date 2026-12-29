@@ -13,6 +13,7 @@ import { createRequire } from 'node:module';
 import { cs } from '../src/i18n/cs.ts';
 import { en } from '../src/i18n/en.ts';
 import {
+  asksToSignIn,
   connectCodeInLink,
   connectProblem,
   formatCodeInput,
@@ -28,6 +29,7 @@ import { SCOPE_KEYS, scopesLabel } from '../src/components/tokenScopes.ts';
 import type { TranslationKey } from '../src/i18n/index.tsx';
 
 const connectAppSource = readFileSync(new URL('../src/components/ConnectApp.tsx', import.meta.url), 'utf8');
+const settingsSource = readFileSync(new URL('../src/screens/SettingsScreen.tsx', import.meta.url), 'utf8');
 
 let failures = 0;
 function check(ok: boolean, label: string): void {
@@ -104,6 +106,13 @@ same(moved('', '#/settings'), null, 'no code at all');
   const address = withCodeInQuery({ search: '', hash: '#/settings?connect=kq7mx4pd' });
   same(address && connectCodeInLink(address.search, '#/settings'), 'KQ7M-X4PD', 'and is still read once the hash is rewritten');
 }
+
+console.log('asking a link\'s visitor to sign in');
+check(!asksToSignIn('KQ7M-X4PD', { isAuthenticated: false, isRestoring: true }), 'not while the saved session is restored');
+check(asksToSignIn('KQ7M-X4PD', { isAuthenticated: false, isRestoring: false }), 'signed out once it is');
+check(!asksToSignIn('KQ7M-X4PD', { isAuthenticated: true, isRestoring: false }), 'not when signed in');
+check(!asksToSignIn(null, { isAuthenticated: false, isRestoring: false }), 'not without a link');
+check(/asksToSignIn\(linkCode, \{ isAuthenticated, isRestoring \}\)/.test(settingsSource), 'Settings asks through it');
 
 console.log('a code that is answered or gone leaves the address');
 const cleared = (search: string, hash: string) => {

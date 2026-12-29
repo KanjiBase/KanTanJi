@@ -96,6 +96,18 @@ export function isLinkCode(code: string, linkCode: string | null | undefined): b
   return fromLink !== null && fromLink === normalizeUserCode(code);
 }
 
+/**
+ * Whether Settings asks a link's visitor to sign in first. Only once the
+ * saved session is restored (the flags Navigator settles on): before that a
+ * signed-in learner merely looks signed out.
+ */
+export function asksToSignIn(
+  linkCode: string | null | undefined,
+  auth: { isAuthenticated: boolean; isRestoring: boolean },
+): boolean {
+  return Boolean(linkCode) && !auth.isRestoring && !auth.isAuthenticated;
+}
+
 /** Which step of connecting failed: looking the code up, or saying yes or no to it. */
 export type ConnectStep = 'lookup' | 'approve' | 'deny';
 

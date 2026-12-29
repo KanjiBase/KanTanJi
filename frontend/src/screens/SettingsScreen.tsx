@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import AppTokens from '../components/AppTokens';
 import ConnectApp, { codeInAddress } from '../components/ConnectApp';
+import { asksToSignIn } from '../components/connectCode';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
@@ -97,7 +98,7 @@ export default function SettingsScreen() {
   const { script, setScript, furigana, setFurigana } = useScript();
   const meaningLanguages = useMeaningLanguages();
   const { mode, setMode, themeName, setThemeName } = useAppTheme();
-  const { user, setDisplayName, changePassword, deleteAccount } = useAuth();
+  const { user, isAuthenticated, isRestoring, setDisplayName, changePassword, deleteAccount } = useAuth();
   const { reset, navigate } = useNavigation();
   const route = useRoute<'settings'>();
   //-- A code an outside app's link brought along, to connect it.
@@ -209,7 +210,7 @@ export default function SettingsScreen() {
         <Text style={[styles.muted, { color: palette.textMuted }]}>{t('settings.subtitle')}</Text>
       </View>
 
-      {linkCode && !user ? (
+      {asksToSignIn(linkCode, { isAuthenticated, isRestoring }) ? (
         <Card>
           <View style={styles.section}>
             <Banner>{t('connect.signInFirst')}</Banner>
