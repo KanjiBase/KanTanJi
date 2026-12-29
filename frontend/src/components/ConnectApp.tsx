@@ -173,7 +173,6 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
             autoCapitalize="characters"
             autoCorrect={false}
             autoComplete="off"
-            maxLength={9}
             editable={!looking}
             onSubmitEditing={() => void lookUp(code)}
             returnKeyType="go"

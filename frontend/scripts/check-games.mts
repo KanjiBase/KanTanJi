@@ -7,6 +7,7 @@
  *   npm run check:games        # no server needed
  */
 
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 import { cs } from '../src/i18n/cs.ts';
@@ -17,6 +18,8 @@ import {
   formatCodeInput,
   normalizeUserCode,
 } from '../src/components/connectCode.ts';
+
+const connectAppSource = readFileSync(new URL('../src/components/ConnectApp.tsx', import.meta.url), 'utf8');
 
 let failures = 0;
 function check(ok: boolean, label: string): void {
@@ -46,6 +49,10 @@ same(formatCodeInput('KQ7M-'), 'KQ7M', 'deleting back over the dash works');
 same(formatCodeInput('kq7m x4pd'), 'KQ7M-X4PD', 'a pasted code with a space');
 same(formatCodeInput('KQ7M-X4PD-ZZ'), 'KQ7M-X4PD', 'anything past 8 characters is cut off');
 same(normalizeUserCode(formatCodeInput('kq7m x4pd')), 'KQ7M-X4PD', 'what the field shows is a code the server knows');
+same(formatCodeInput(' kq7m - x4pd '), 'KQ7M-X4PD', 'a paste padded with spaces');
+// The field hands every paste to formatCodeInput whole: a length limit on it
+// would cut ' kq7m - x4pd ' to ' kq7m - x' first.
+check(!/maxLength/.test(connectAppSource), 'the code field sets no length limit of its own');
 
 console.log('a link that opens Settings');
 same(connectCodeInLink('?connect=KQ7M-X4PD', '#/settings'), 'KQ7M-X4PD', 'in the query, before the hash');

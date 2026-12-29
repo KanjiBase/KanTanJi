@@ -15,7 +15,8 @@ function codeCharacters(text: string): string {
 /**
  * The field's text while the learner types or pastes: upper case, the dash put
  * in once the second half starts, anything longer cut off. Only the dash is
- * added, so deleting back over it works as expected.
+ * added, so deleting back over it works as expected. This is the field's only
+ * length limit: one on the field itself cuts a padded paste before it gets here.
  */
 export function formatCodeInput(text: string): string {
   const chars = codeCharacters(text).slice(0, CODE_LENGTH);
