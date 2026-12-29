@@ -1,11 +1,16 @@
 extends Node
-## A bot plays a map offline through the real UI (taps, the menus, the question panel), for Movie
-## Maker and for watching the game feel:
+## A bot plays a map offline through the real UI (taps, the menus, the question panel, the wave
+## buttons), for Movie Maker and for watching the game feel:
 ##   godot --path games/yashiro --write-movie shots/battle.png --fixed-fps 30 --quit-after 1800 \
 ##         res://scenes/dev/battle_demo.tscn -- --offline
-## Options after `--`: map=<id>, speed=<x> (sim speed outside questions), accuracy=<0..1>,
-## seed=<n>, log (prints the run's state every 300 frames), shots=<dir> (saves a PNG at each key moment: prepare, question, shatter, ability,
-## boss, end, results).
+## Options after `--`: map=<id> (any map, the three new ones included), speed=<x> (sim speed
+## outside questions), accuracy=<0..1>, seed=<n>, log (prints the run's state every 300 frames),
+## shots=<dir> (saves a PNG at each key moment: prepare, the build and tower menus, the start of
+## a wave, a question, a shatter, a missed break healing, a tower threat, a called wave, weather,
+## ability, boss, end, results), quit (quits once every moment it can reach was saved).
+##
+## The bot builds and upgrades in Prepare, then presses Start wave; in a wave it breaks shields
+## only while it has focus, casts, and calls the next wave early when the board is nearly clear.
 
 const BATTLE: PackedScene = preload("res://scenes/battle/battle.tscn")
 const RESULTS: PackedScene = preload("res://scenes/results/results.tscn")
@@ -14,8 +19,44 @@ const REACT_SECONDS: float = 0.7
 const ANSWER_SECONDS: float = 1.1
 const MENU_SECONDS: float = 0.45
 const TYPE_SECONDS: float = 0.09
+## How long the bot looks at the Prepare strip before it starts the wave.
+const PREPARE_LOOK_SECONDS: float = 1.2
 const BUILD_ORDER: PackedStringArray = ["archer", "onmyoji", "archer", "monk", "miko", "onmyoji", "archer", "monk"]
 const PREFERRED_BRANCH: Dictionary = {"archer": "a", "onmyoji": "a", "monk": "b", "miko": "b"}
+const MOMENTS: PackedStringArray = ["prepare", "first_wave", "question", "missed_break", "threat"]
+## INTEGRATION SHIM: the three new maps for the demo until content/maps has them (the rules
+## builder's files). Same format as content/maps/*.json.
+const SHIM_MAPS: Dictionary = {
+	"festival_night": {
+		"id": "festival_night", "night": true, "waves": 8, "unlock_after": "castle_town", "final_boss": "oni",
+		"paths": [[[-60, 220], [700, 220], [700, 520], [1300, 520], [1300, 700], [1860, 700]],
+			[[-60, 860], [640, 860], [640, 700], [1860, 700]]],
+		"spawn_paths": [0, 1], "shrine": [1860, 700],
+		"lanterns": [[500, 140], [1150, 440], [880, 790], [1560, 620]],
+		"pads": [{"id": "p1", "x": 350, "y": 380}, {"id": "p2", "x": 900, "y": 360}, {"id": "p3", "x": 1120, "y": 380},
+			{"id": "p4", "x": 1520, "y": 560}, {"id": "p5", "x": 300, "y": 690}, {"id": "p6", "x": 1600, "y": 860},
+			{"id": "p7", "x": 1150, "y": 860}, {"id": "p8", "x": 450, "y": 560}, {"id": "p9", "x": 1650, "y": 400}],
+	},
+	"snow_temple": {
+		"id": "snow_temple", "night": false, "waves": 8, "unlock_after": "festival_night", "final_boss": "oni",
+		"paths": [[[-60, 180], [1500, 180], [1500, 480], [300, 480], [300, 780], [1860, 780]]],
+		"spawn_paths": [0], "shrine": [1860, 780],
+		"ice": [[900, 180, 80], [800, 480, 90], [1250, 780, 90]],
+		"pads": [{"id": "p1", "x": 600, "y": 330}, {"id": "p2", "x": 1100, "y": 330}, {"id": "p3", "x": 1700, "y": 330},
+			{"id": "p4", "x": 150, "y": 630}, {"id": "p5", "x": 700, "y": 630}, {"id": "p6", "x": 1200, "y": 630},
+			{"id": "p7", "x": 1650, "y": 640}, {"id": "p8", "x": 900, "y": 900}],
+	},
+	"rashomon": {
+		"id": "rashomon", "night": true, "waves": 8, "unlock_after": "snow_temple", "final_boss": "oni",
+		"paths": [[[-60, 500], [400, 500], [400, 250], [1000, 250], [1000, 750], [1500, 750], [1500, 450], [1860, 450]],
+			[[-60, 500], [1860, 450]]],
+		"spawn_paths": [0], "flying_path": 1, "shrine": [1860, 450],
+		"lanterns": [[700, 140], [1250, 620]],
+		"pads": [{"id": "p1", "x": 250, "y": 330}, {"id": "p2", "x": 700, "y": 380}, {"id": "p3", "x": 700, "y": 120},
+			{"id": "p4", "x": 1250, "y": 600}, {"id": "p5", "x": 1250, "y": 900}, {"id": "p6", "x": 1700, "y": 620},
+			{"id": "p7", "x": 1700, "y": 280}, {"id": "p8", "x": 200, "y": 700}, {"id": "p9", "x": 600, "y": 880}],
+	},
+}
 
 var map_id: String = "bamboo_grove"
 var speed: float = 5.0
@@ -23,6 +64,7 @@ var accuracy: float = 0.8
 var rng_seed: int = 3
 var shots_dir: String = ""
 var log_state: bool = false
+var quit_when_done: bool = false
 
 var battle: Battle
 var _rng := RandomNumberGenerator.new()
@@ -32,12 +74,16 @@ var _answering: bool = false
 var _pad_order: PackedStringArray = PackedStringArray()
 var _shot_taken: Dictionary = {}
 var _frame: int = 0
+var _prepare_look: float = 0.0
+var _quitting: bool = false
 
 
 func _ready() -> void:
 	for arg: String in OS.get_cmdline_user_args():
 		if arg == "log":
 			log_state = true
+		if arg == "quit":
+			quit_when_done = true
 		var kv: PackedStringArray = arg.split("=")
 		if kv.size() != 2:
 			continue
@@ -48,6 +94,8 @@ func _ready() -> void:
 			"seed": rng_seed = int(kv[1])
 			"shots": shots_dir = kv[1]
 	_rng.seed = rng_seed
+	if Content.map(map_id).is_empty() and SHIM_MAPS.has(map_id):
+		Content.maps[map_id] = SHIM_MAPS[map_id]
 	OfflineMode.enable()
 	GameSettings.apply_language()
 	OfflineMode.transport.language = GameSettings.language()
@@ -68,8 +116,9 @@ func _process(delta: float) -> void:
 	_watch()
 	if log_state and _frame % 300 == 0:
 		var r: Run = battle.run
-		print("f%d t=%.0f %s w%d lives=%d spirit=%d towers=%d yokai=%d combo=%.1f asked=%d panel=%d" % [_frame, r.time,
-			r.phase, r.wave, r.lives, r.spirit, r.towers.size(), r.yokai.size(), r.combo, r.asked.size(), battle.panel.flow.state])
+		print("f%d t=%.0f %s w%d lives=%d spirit=%d towers=%d yokai=%d combo=%.1f focus=%.1f asked=%d panel=%d" % [_frame, r.time,
+			r.phase, r.wave, r.lives, r.spirit, r.towers.size(), r.yokai.size(), r.combo, RunShim.focus(r), r.asked.size(),
+			battle.panel.flow.state])
 	_wait -= delta
 	if _wait > 0.0:
 		return
@@ -86,24 +135,44 @@ func _process(delta: float) -> void:
 	if flow.is_busy():
 		return
 	var run: Run = battle.run
-	if run.phase != &"prepare" and run.phase != &"wave":
-		return
-	_act(run)
-	_wait = REACT_SECONDS
+	if run.phase == &"prepare":
+		_prepare(run, delta)
+	elif run.phase == &"wave":
+		_fight(run)
+	if _pending_menu == "":
+		_wait = REACT_SECONDS
 
 
-func _act(run: Run) -> void:
-	var urgent: Yokai = _shield_target(run, 0.5)
-	if urgent != null:
-		_tap_yokai(urgent)
-		return
+## In Prepare: build and upgrade while there is spirit for it, then look at the strip and start.
+func _prepare(run: Run, delta: float) -> void:
 	if _build(run) or _upgrade(run):
+		_prepare_look = 0.0
 		return
-	if run.phase == &"wave":
-		for t: Tower in run.towers:
-			if run.can("cast", str(t.uid)) == "" and run.yokai.size() >= 3:
-				battle.tap(battle.pad_view(t.pad_id).position + PadView.BADGE_OFFSET)
-				return
+	_prepare_look += maxf(delta, REACT_SECONDS)
+	if _prepare_look < PREPARE_LOOK_SECONDS:
+		return
+	_prepare_look = 0.0
+	if shots_dir != "" and not _shot_taken.has("prepare"):
+		_snap("prepare")
+		return
+	battle.hud.start_button().pressed.emit()
+
+
+func _fight(run: Run) -> void:
+	if RunShim.focus(run) >= 1.0:
+		var urgent: Yokai = _shield_target(run, 0.5)
+		if urgent != null:
+			_tap_yokai(urgent)
+			return
+	for t: Tower in run.towers:
+		if run.can("cast", str(t.uid)) == "" and run.yokai.size() >= 3:
+			battle.tap(battle.pad_view(t.pad_id).position + PadView.BADGE_OFFSET)
+			return
+	if RunShim.can_call_next_wave(run) and run.yokai.size() <= 2 and run.lives >= run.max_lives - 2:
+		_snap("call_wave")
+		battle.hud.call_button().pressed.emit()
+		return
+	if RunShim.focus(run) >= 2.0:
 		var any: Yokai = _shield_target(run, 0.0)
 		if any != null:
 			_tap_yokai(any)
@@ -149,7 +218,7 @@ func _build(run: Run) -> bool:
 		return false
 	var tower_id: String = BUILD_ORDER[built]
 	for pad_id: String in _pad_order:
-		if run.can("build", pad_id + ":" + tower_id) == "" and run.cooldown_left("build", pad_id) <= 0.0:
+		if RunShim.can(run, "build", pad_id + ":" + tower_id) == "" and run.cooldown_left("build", pad_id) <= 0.0:
 			battle.tap(battle.pad_view(pad_id).position)
 			_pending_menu = "build:" + tower_id
 			_wait = MENU_SECONDS
@@ -170,7 +239,7 @@ func _upgrade(run: Run) -> bool:
 		var branch: String = str(PREFERRED_BRANCH[best.tower_id])
 		key += ":" + branch
 		press = "upgrade:" + branch
-	if run.can("upgrade", key) != "":
+	if RunShim.can(run, "upgrade", key) != "":
 		return false
 	battle.tap(battle.pad_view(best.pad_id).position)
 	_pending_menu = press
@@ -214,19 +283,42 @@ func _rank_pads() -> PackedStringArray:
 ## Snapshots of the key moments, once each.
 func _watch() -> void:
 	var run: Run = battle.run
-	if run.phase == &"prepare" and run.wave == 1 and run.prepare_left < 7.0:
-		_snap("prepare")
-	if run.phase == &"wave" and run.wave == 1 and run.yokai.size() >= 2:
+	if run.phase == &"wave" and run.yokai.size() >= 3:
 		_snap("first_wave")
+	if battle.menu.is_open():
+		_snap("menu_" + battle.menu.open_for().get_slice(":", 0))
 	for y: Yokai in run.yokai:
 		if y.is_boss() and run.progress(y) > 0.12:
 			_snap("boss")
+		var view: YokaiView = battle.yokai_view(y.uid)
+		if view != null and view.is_healing():
+			_snap("missed_break")
+	for pad_id: String in run.pads():
+		if battle.pad_view(pad_id).is_threatened():
+			_snap("threat")
+	if battle.weather.glow() > 0.7:
+		_snap("fireworks")
+	if battle.weather.range_cut() > 0.0:
+		_snap("blizzard")
+	if battle.coins_flying() > 0 and run.stats["shields_broken"] >= 1:
+		_snap("spirit")
 	if run.stats["shields_broken"] >= 1 and not _shot_taken.has("shatter"):
 		_snap("shatter")
 	if run.stats["abilities_cast"] >= 1 and not _shot_taken.has("ability"):
 		_snap("ability")
 	if run.phase == &"won" or run.phase == &"lost":
 		_snap("end")
+	if quit_when_done and not _quitting and _all_taken():
+		_quitting = true
+		await get_tree().create_timer(0.5).timeout
+		get_tree().quit()
+
+
+func _all_taken() -> bool:
+	for m: String in MOMENTS:
+		if not _shot_taken.has(m):
+			return false
+	return true
 
 
 func _snap(name: String) -> void:

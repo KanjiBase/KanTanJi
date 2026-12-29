@@ -1,7 +1,8 @@
 class_name BattleEffects extends Node2D
 ## Everything that flies or bursts on the board, all pooled so a busy wave allocates nothing:
 ## projectiles from `shot` events, particle bursts, the kanji glyph of a shattered shield,
-## floating numbers, kanji-link threads and lightning.
+## floating numbers, kanji-link threads, lightning, and the "resisted" puff that teaches which
+## damage type a yokai shrugs off.
 
 const PROJECTILES: int = 48
 const LABELS: int = 24
@@ -12,6 +13,10 @@ const FLIGHT_SECONDS: Dictionary = {"arrow": 0.16, "talisman": 0.3, "bell": 0.34
 const THREAD_SECONDS: float = 1.1
 const MISS_SECONDS: float = 0.7
 const MISS_DIRS: Array[Vector2] = [Vector2(1, 1), Vector2(1, -1)]
+const PUFFS: int = 6
+const PUFF_SECONDS: float = 0.9
+## Drawn when the damage-type icons are not in the manifest yet.
+const DAMAGE_GLYPH: Dictionary = {&"physical": "物", &"spirit": "霊", &"area": "範"}
 
 ## Where a yokai is drawn now (uid → board position), or null when gone. Set by the battle.
 var locate: Callable
@@ -42,6 +47,11 @@ var _mark_at: Vector2 = Vector2.ZERO
 var _mark_time: float = 0.0
 var _miss_at: Vector2 = Vector2.ZERO
 var _miss_left: float = 0.0
+var _puffs: Array[Sprite2D] = []
+var _puff_icons: Array[Sprite2D] = []
+var _puff_t: PackedFloat32Array = PackedFloat32Array()
+var _puff_next: int = 0
+var _damage_icons: Dictionary = {}
 
 
 func _ready() -> void:
@@ -99,6 +109,22 @@ func _ready() -> void:
 	_label_vy.resize(LABELS)
 	_label_life.resize(LABELS)
 	_label_t.fill(-1.0)
+	for i: int in PUFFS:
+		var s := Sprite2D.new()
+		s.visible = false
+		s.texture = Assets.texture(&"fx.smoke")
+		add_child(s)
+		_puffs.append(s)
+		var icon := Sprite2D.new()
+		icon.visible = false
+		icon.scale = Vector2(0.5, 0.5)
+		add_child(icon)
+		_puff_icons.append(icon)
+	_puff_t.resize(PUFFS)
+	_puff_t.fill(-1.0)
+	for t: StringName in DAMAGE_GLYPH:
+		var id := StringName("ui.damage." + String(t))
+		_damage_icons[t] = Assets.texture(id) if Assets.has(id) else null
 
 
 ## A shot from a tower that homes on its target's drawn position.
@@ -186,6 +212,40 @@ func bolt(from: Vector2, to: Vector2) -> void:
 	burst("lightning", to)
 
 
+## Most of a hit was shrugged off: a grey puff, the damage type's icon and "resisted".
+func resisted(at: Vector2, damage_type: StringName, text: String) -> void:
+	var i: int = _puff_next
+	_puff_next = (_puff_next + 1) % PUFFS
+	var s: Sprite2D = _puffs[i]
+	s.position = at
+	s.visible = true
+	s.modulate = Color(0.8, 0.8, 0.85, 0.85)
+	s.scale = Vector2(0.6, 0.6)
+	_puff_t[i] = 0.0
+	var icon: Variant = _damage_icons.get(damage_type)
+	var glyph: String = "" if icon != null else str(DAMAGE_GLYPH.get(damage_type, ""))
+	var l: Label = _take_label((glyph + " " + text).strip_edges(), at + Vector2(0, -56), PUFF_SECONDS, -40.0)
+	l.remove_theme_font_override(&"font")
+	l.add_theme_font_size_override(&"font_size", 22)
+	l.add_theme_color_override(&"font_color", Color(0.85, 0.86, 0.9))
+	l.add_theme_color_override(&"font_outline_color", UiTheme.INK)
+	l.scale = Vector2.ONE
+	var badge: Sprite2D = _puff_icons[i]
+	badge.visible = icon != null
+	if icon != null:
+		badge.texture = icon
+		badge.position = at + Vector2(-70, -56)
+		badge.modulate = Color.WHITE
+
+
+func puffs_shown() -> int:
+	var n: int = 0
+	for t: float in _puff_t:
+		if t >= 0.0:
+			n += 1
+	return n
+
+
 ## A brush-red cross over what a wrong answer was about, drawn for MISS_SECONDS.
 func miss(at: Vector2) -> void:
 	_miss_at = at
@@ -257,6 +317,19 @@ func _process(delta: float) -> void:
 		if t >= 1.0:
 			_label_t[i] = -1.0
 			l.visible = false
+	for i: int in PUFFS:
+		if _puff_t[i] < 0.0:
+			continue
+		_puff_t[i] += delta
+		var p: Sprite2D = _puffs[i]
+		var k: float = _puff_t[i] / PUFF_SECONDS
+		p.scale = Vector2.ONE * (0.6 + 0.5 * k)
+		p.modulate.a = maxf(0.0, 0.85 * (1.0 - k))
+		_puff_icons[i].modulate.a = p.modulate.a
+		if k >= 1.0:
+			_puff_t[i] = -1.0
+			p.visible = false
+			_puff_icons[i].visible = false
 	for i: int in LINES:
 		if _line_t[i] < 0.0:
 			continue

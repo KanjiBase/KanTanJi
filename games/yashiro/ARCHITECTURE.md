@@ -706,12 +706,13 @@ everything from the viewport size, and run again on the viewport's `size_changed
 
 | Layer (CanvasLayer) | What | Where |
 | --- | --- | --- |
-| world (no layer) | `Board` (ground, paths, props, pads, yokai, night lights and fog) and `BattleEffects`, under one `Node2D` | scaled by `board_fit`: at most 0.9, centred below the HUD's 100 px strip; ground and paths bleed 720 px past the map so wide or tall screens show no void |
+| world (no layer) | `Board` (ground, paths, a flying route drawn as dashes in the air, ice, swaying plants, pads, yokai, night lights and fog), `BattleEffects` and `BoardWeather` (snow, blizzard veil, fireworks), under one `Node2D` | scaled by `board_fit`: at most 0.9, centred below the HUD's 100 px strip; ground and paths bleed 720 px past the map so wide or tall screens show no void. While a question is open it slides up (`Battle.pan_for`) so its target stays 70 px above the sheet, and back when the sheet closes |
 | 1 | the washi overlay (day maps) | full screen |
-| 4 | `BattleHud`: spirit and lives, Leave, the wave, the combo meter, banner, preview cards, toasts, tips | plates along the top edge, the combo plate at the right edge |
-| 5 | `ActionMenu`: the radial build menu, upgrade and branch cards | around the tapped pad, kept on screen |
+| 4 | `BattleHud`: spirit and lives, Leave, the wave with its focus pips, the combo meter, banner, toasts, tips, one-time notes; `WaveStrip` (the coming wave in Prepare, foldable); Start wave / Call next wave; the kitsune-men reroll; the equipped charms | plates along the top edge, the combo plate at the right edge; the strip along the bottom edge (no map has a path there, a test checks it), the wave button in the bottom-right corner, the reroll bottom-left, the charms down the left margin outside the board |
+| 5 | `ActionMenu`: the radial build menu, upgrade and branch cards, the repair card, each with an *i* button | around the tapped pad, kept on screen |
 | 7 | `QuestionPanel`: the bottom sheet | full width, 40 % of the height; prompt column 36 %, answers in a 2×2 grid |
-| 9 | the flying answers and the ability flash | full screen |
+| 9 | the flying answers, the spirit flying home and the ability flash | full screen |
+| 11 | info cards (`InfoCard.open(parent, kind, id)`, the shared card of `scenes/common/`) | centred |
 
 ### Actions, tasks and the run
 
@@ -719,7 +720,11 @@ everything from the viewport size, and run again on the viewport's `size_changed
 command; it holds no state of its own beyond the menu's offered tasks.
 
 1. **Tap.** A yokai → `&"break"` (`Tasks` turns a boss into `&"boss"`); a charged tower's badge →
-   `&"cast"`; an empty pad or ruins → the build menu; a tower → its upgrade card.
+   `&"cast"`; in Prepare an empty pad or ruins → the build menu and a tower → its upgrade card
+   (and a repair card when damaged). In a wave a pad or an uncharged tower shows a lock and
+   "Between waves" instead, and a charged tower's card offers only its ability. Taps act on
+   release; a press held 0.45 s is a **long press** and opens the info card of the yokai or
+   tower under it. A preview card or a charm icon opens its info card on a tap.
 2. **Menu opens.** `BattleActions.offer(action, context, run.asked)` picks the task once per
    kind of question (any build; an upgrade by the tier it leads to) and the battle prefetches its
    question. Picking then asks exactly that task, and reopening a menu offers the same one while
@@ -731,24 +736,48 @@ command; it holds no state of its own beyond the menu's offered tasks.
    `without_question = true` (a cast at ×1). A break with no question left is refused
    (`no_word`).
 4. **Ask.** `BattleActions.ask()` → `{action, context, task, without_question}` or
-   `{refused: reason}`; the panel opens with it. Every question the Session sends is counted in
+   `{refused: reason}`; the panel opens with it. Build, upgrade and repair are refused with
+   `not_prepare` in a wave. A break or boss question spends a focus charge when it is asked
+   (`run.spend_focus()`); with none left it is refused with `no_focus`, the pips shake and a
+   toast gives `run.focus_ready_in()`. Every question the Session sends is counted in
    the run: `Session.question_requested(item)` → `run.asked_about(item)` (a prefetched question
    once, when it is sent).
 5. **Answer.** `settle(req, right)`: `run.answered(right)`; when right, `run.charge(id, amount)`
-   for each entry of `Tasks.charges(task)`; when wrong, `run.cooldown(…)` for build and upgrade or
-   `run.mark_missed(item)` for a break. A right answer flies to its target and `apply(req)` runs
-   the command when it lands (`build`, `upgrade`, `break_shield`, `cast`); a reason it could not
-   any more (the yokai is gone) becomes a toast.
+   for each entry of `Tasks.charges(task)`; when wrong, `run.cooldown(…)` for build, upgrade and
+   repair, or `run.mark_missed(item)` and `run.break_failed(uid)` for a break. A right answer
+   flies to its target and `apply(req)` runs the command when it lands (`build`, `upgrade`,
+   `repair`, `break_shield`, `cast`); a reason it could not any more (the yokai is gone) becomes
+   a toast.
 6. **Draw.** The battle draws from `run` state and the step's events only; pads read
    `run.cooldown_left()` (asked only while `run.has_cooldowns()`), `shield_spent` fades a layer
-   with a note, `wave_prepare` cards show each yokai's `layers` and `count`.
+   with a note, `wave_prepare` cards show each yokai's `layers` and `count`. What the new events
+   show:
+   - `healed_full`: the yokai flashes green, its bar refills, "Healed!" over it.
+   - `spirit` after `shield_broken` (or a kill, or `wave_called`): "+N 霊" pops up where it was
+     won and flies into the counter, which swells when it lands.
+   - `tower_threat`: a warning with a countdown ring on the tower and a ring round its pad, and a
+     toast naming it; `tower_hit` flashes the tower red (a rokurokubi's neck reaches out to it);
+     `tower_destroyed` toasts the loss, and the ruins say "Rebuild in Prepare".
+   - `hit` with `resisted` > 0.5: a grey puff, the damage type's icon and "resisted".
+   - `fireworks`: shells burst over the board and lighten the night tint; `blizzard`: a white
+     veil, driving snow, a toast, and every tower's range circle with the lost band shaded.
+   - `revived`: a banner and a flash at the shrine; `wave_called`, `wave_rerolled`: toasts.
+   - A nopperabō wears a **New word** label; the first one in a save also shows a note (save
+     setting `seen_new_word`).
+   - Towers show the ability's cooldown ring (`Tower.cooldown_left`), their range while their
+     card is open, and their attack loop (`tower.<id>.<tier>.attack`) on a shot when the art has
+     one. Karakasa hop, a nurikabe shows the wall it makes, a jorōgumo's spiderlings come out on
+     a thread.
+   - Shield rings sit on the kind's `shield_anchor` / `shield_radius` from its walk entry in the
+     manifest (texture pixels), else 42 % up from the feet.
 
 ### Time
 
 `Battle._process` adds `delta × panel.time_scale(calm) × speed` to an accumulator and calls
 `run.step()` per `Run.STEP` (at most 6 a frame). The panel's scale is 1 while it is closed and
 `GameSettings.question_scale()` (0.4, or 0.2 with *Calm*) from the tap until it closes, loading
-included. A shield break freezes the sim for 40 ms (hit-stop). The panel's own timers (right
+included. Prepare has no clock: the sim keeps stepping (cooldowns, the combo window) until
+Start wave. A shield break freezes the sim for 40 ms (hit-stop). The panel's own timers (right
 0.6 s, wrong 1.2 s) and every effect run in real time, so feedback never slows down with the
 battle. Yokai are drawn between the last two steps (`PositionTrack`), so a slowed battle still
 moves smoothly.
@@ -763,9 +792,11 @@ first, drawn at random from the closest, never the same option text twice), loca
 a payout under a fake cap and a fake shop selling `shop_catalogue.json`, a copy of
 `data/game-catalogs/yashiro.json` that a test keeps equal to it. Everything above `Api` runs unchanged; the save
 goes to `user://save_offline.json`. `scenes/dev/battle_demo.tscn` lets a bot play through the real
-UI for Movie Maker (`map=`, `speed=`, `accuracy=`, `seed=`, `shots=`, `log`); a window size other
-than the project's is set with an `override.cfg` (Movie Maker keeps the project's window size and
-ignores `--resolution`).
+UI for Movie Maker (`map=` any map id, `speed=`, `accuracy=`, `seed=`, `shots=`, `log`, `quit`
+once the key moments are saved). Its bot builds and upgrades in Prepare and then presses Start
+wave, breaks shields only while it has focus, and calls the next wave when the board is nearly
+clear. A window size other than the project's is set with an `override.cfg` (Movie Maker keeps
+the project's window size and ignores `--resolution`).
 
 ## Tests
 

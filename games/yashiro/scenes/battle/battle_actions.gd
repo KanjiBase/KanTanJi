@@ -8,9 +8,11 @@ class_name BattleActions extends RefCounted
 ##   settle(req, right)            → the combo, ability charge and, when wrong, the cost
 ##   apply(req)                    → the command itself ("" or a reason), when the answer lands
 ##
-## `asked` is run.asked: the questions already asked per word.
+## `asked` is run.asked: the questions already asked per word. Build, upgrade and repair wait for
+## Prepare ("not_prepare"); a break spends a focus charge when it is asked ("no_focus" without one).
 
-const NO_QUESTION_ACTIONS: Array[StringName] = [&"build", &"upgrade", &"cast"]
+const NO_QUESTION_ACTIONS: Array[StringName] = [&"build", &"upgrade", &"cast", &"repair"]
+const BREAKS: Array[StringName] = [&"break", &"boss"]
 
 var run: Run
 ## The task each menu offered (see offer()), until a pick asks it.
@@ -50,13 +52,21 @@ func ask(action: StringName, context: Dictionary, asked: Dictionary) -> Dictiona
 		return {"refused": reason}
 	if task.is_empty() and not no_question:
 		return {"refused": "no_word"}
+	if BREAKS.has(action):
+		var focus: String = RunShim.spend_focus(run)
+		if focus != "":
+			return {"refused": focus}
 	_offered.erase(_offer_key(action, context))
 	return {"action": action, "context": context, "task": task, "without_question": no_question}
 
 
-## "" when the action could be done now, else the Run's reason key.
+## "" when the action could be done now, else the Run's reason key. A break with no focus charge
+## left is refused before anything else is checked.
 func check(action: StringName, context: Dictionary, no_question: bool = false) -> String:
-	return run.can(String(_run_action(action)), command_key(action, context), no_question)
+	var reason: String = RunShim.can(run, String(_run_action(action)), command_key(action, context), no_question)
+	if reason == "" and BREAKS.has(action) and RunShim.focus(run) < 1.0:
+		return "no_focus"
+	return reason
 
 
 ## Feeds the answer to the run: the combo, every tower's charge (most for the towers whose own
@@ -77,8 +87,11 @@ func settle(req: Dictionary, right: bool) -> PackedStringArray:
 			run.cooldown("build", str(ctx["pad_id"]), wait)
 		&"upgrade":
 			run.cooldown("upgrade", str(ctx["tower_uid"]), wait)
+		&"repair":
+			run.cooldown("repair", str(ctx["tower_uid"]), wait)
 		&"break", &"boss":
 			run.mark_missed(str(task["item"]))
+			RunShim.break_failed(run, int(ctx["yokai_uid"]))
 	return PackedStringArray()
 
 
@@ -96,6 +109,8 @@ func apply(req: Dictionary) -> String:
 			return run.break_shield(int(ctx["yokai_uid"]))
 		&"cast":
 			return run.cast(int(ctx["tower_uid"]), no_question)
+		&"repair":
+			return RunShim.repair(run, int(ctx["tower_uid"]), no_question)
 	return "unknown_action"
 
 
@@ -119,7 +134,7 @@ static func command_key(action: StringName, context: Dictionary) -> String:
 			return str(context.get("tower_uid", 0)) + (":" + branch if branch != "" else "")
 		&"break", &"boss":
 			return str(context.get("yokai_uid", 0))
-		&"cast":
+		&"cast", &"repair":
 			return str(context.get("tower_uid", 0))
 	return ""
 
@@ -128,6 +143,8 @@ func _task_for(action: StringName, context: Dictionary, asked: Dictionary) -> Di
 	var offered: Dictionary = _offered.get(_offer_key(action, context), {})
 	if not offered.is_empty():
 		return offered
+	if action == &"repair":
+		return RunShim.repair_task(run, context, asked)
 	return Tasks.for_action(action, run, context, asked)
 
 
@@ -137,6 +154,8 @@ func _offer_key(action: StringName, context: Dictionary) -> String:
 	match action:
 		&"build":
 			return "build"
+		&"repair":
+			return "repair"
 		&"upgrade":
 			var t: Tower = run.find_tower(int(context.get("tower_uid", 0)))
 			return "upgrade:%d" % t.tier if t != null else ""
