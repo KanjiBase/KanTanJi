@@ -88,6 +88,7 @@ func sync(t: Tower, cooldown_left: float) -> void:
 	if charged != _charged:
 		_charged = charged
 		_badge.visible = charged
+		queue_redraw()
 	_tower.modulate = Color(0.8, 0.8, 0.85) if webbed else Color.WHITE
 
 
