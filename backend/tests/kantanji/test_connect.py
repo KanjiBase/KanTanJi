@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 
 from app.db import models
 from app.db.session import session_scope
@@ -71,6 +73,7 @@ async def test_a_game_gets_its_token_once_the_learner_approves(api, ext, registe
     await wait_a_poll(code)
     again = await poll(ext, code)
     assert again.status_code == 410 and "token" not in again.json()
+    assert again.json()["reason"] == "collected" and again.json()["detail"]
 
 
 async def test_only_a_hash_of_the_device_code_is_kept(api, ext):
@@ -114,7 +117,8 @@ async def test_a_denied_code_gives_nothing(api, ext, register):
     auth = await register("student")
     code = await ask_code(ext)
     assert (await api.delete(f"/tokens/connect/{code['user_code']}", headers=auth)).status_code == 204
-    assert (await poll(ext, code)).status_code == 410
+    denied = await poll(ext, code)
+    assert denied.status_code == 410 and denied.json()["reason"] == "denied"
     assert (await approve(api, auth, code["user_code"])).status_code == 410
     assert (await api.get(f"/tokens/connect/{code['user_code']}", headers=auth)).status_code == 410
 
@@ -129,7 +133,8 @@ async def test_an_expired_code_gives_nothing(api, ext, register):
             .values(expires_at=datetime.now(timezone.utc) - timedelta(seconds=1))
         )
         await db.commit()
-    assert (await poll(ext, code)).status_code == 410
+    expired = await poll(ext, code)
+    assert expired.status_code == 410 and expired.json()["reason"] == "expired"
     assert (await api.get(f"/tokens/connect/{code['user_code']}", headers=auth)).status_code == 410
     assert (await approve(api, auth, code["user_code"])).status_code == 410
 
@@ -149,7 +154,8 @@ async def test_a_token_revoked_before_it_is_collected_is_not_handed_out(api, ext
     await approve(api, auth, code["user_code"])
     [token] = (await api.get("/tokens", headers=auth)).json()["tokens"]
     await api.delete(f"/tokens/{token['id']}", headers=auth)
-    assert (await poll(ext, code)).status_code == 410
+    revoked = await poll(ext, code)
+    assert revoked.status_code == 410 and revoked.json()["reason"] == "denied"
 
 
 @pytest.mark.parametrize("typed", ["ABCD-EFGH", "0000-0000", "short", "ABCD-EFGH-JKMN"])
@@ -184,3 +190,75 @@ async def test_a_game_must_say_who_it_is(api, ext, fields):
 async def test_an_address_asks_for_ten_codes_a_minute(api, ext):
     statuses = [(await ext.post("/connect", json=GAME)).status_code for _ in range(11)]
     assert statuses == [201] * 10 + [429]
+
+
+async def waiting_on_a_lock() -> None:
+    """Until a statement about tokens or connect requests waits for a lock."""
+    for _ in range(200):
+        async with session_scope() as db:
+            waiting = await db.scalar(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
+                    " AND wait_event_type = 'Lock'"
+                    " AND (query ILIKE '%personal_tokens%' OR query ILIKE '%connect_requests%')"
+                )
+            )
+        if waiting:
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("nothing waited for a lock")
+
+
+async def test_revoking_takes_the_connect_request_before_the_token(api, ext, register):
+    """A poll locks the request, then rewrites the token's key. Revoking the
+    token must queue for the request first too: holding the token while it
+    waits for the request (to clear its token_id) deadlocks against the poll."""
+    auth = await register("student")
+    code = await ask_code(ext)
+    await approve(api, auth, code["user_code"])
+    [listed] = (await api.get("/tokens", headers=auth)).json()["tokens"]
+    token_id = uuid.UUID(listed["id"])
+
+    async with session_scope() as polling:
+        await polling.execute(
+            select(models.ConnectRequest.id).where(models.ConnectRequest.token_id == token_id).with_for_update()
+        )
+        revoking = asyncio.create_task(api.delete(f"/tokens/{token_id}", headers=auth))
+        await waiting_on_a_lock()
+        async with session_scope() as other:
+            free = await other.scalar(
+                select(models.PersonalToken.id).where(models.PersonalToken.id == token_id).with_for_update(nowait=True)
+            )
+            assert free == token_id
+            await other.rollback()
+    assert (await revoking).status_code == 204
+
+
+async def expire(code: dict) -> None:
+    async with session_scope() as db:
+        await db.execute(
+            update(models.ConnectRequest)
+            .where(models.ConnectRequest.user_code == code["user_code"].replace("-", ""))
+            .values(expires_at=datetime.now(timezone.utc) - timedelta(seconds=1))
+        )
+        await db.commit()
+
+
+async def test_a_token_never_collected_goes_when_its_code_expires(api, ext, register):
+    """Its key was never shown to anyone, so nobody can ever use it."""
+    auth = await register("student")
+    code = await ask_code(ext)
+    await approve(api, auth, code["user_code"])
+    await expire(code)
+    late = await poll(ext, code)
+    assert late.status_code == 410 and late.json()["reason"] == "expired"
+    assert (await api.get("/tokens", headers=auth)).json()["tokens"] == []
+
+
+async def test_a_token_never_collected_nor_polled_for_goes_too(api, ext, register):
+    auth = await register("student")
+    code = await ask_code(ext)
+    await approve(api, auth, code["user_code"])
+    await expire(code)
+    await ask_code(ext)
+    assert (await api.get("/tokens", headers=auth)).json()["tokens"] == []

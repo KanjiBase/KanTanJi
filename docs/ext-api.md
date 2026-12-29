@@ -28,6 +28,15 @@ no cookies); `/api/v1` keeps its own origin list.
 **Rate limit:** `KANTANJI_EXT_REQUESTS_PER_MINUTE` (240) per token or account; past it, `429` with
 `Retry-After`. Counted in the server process's memory (it runs as one process).
 
+**Per address** (only `POST /connect`, which has no token yet): the address is the client's, not
+the proxy's. `X-Forwarded-For` and `X-Real-IP` are believed only from a peer in
+`KANTANJI_TRUSTED_PROXIES` (addresses or CIDR blocks, comma-separated; default loopback and the
+private ranges: `127.0.0.0/8, ::1/128, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7`), and
+then the client is the rightmost `X-Forwarded-For` entry that is not itself a trusted proxy
+(`app/core/client_address.py`). What a client writes into those headers itself counts for nothing.
+The bundled nginx sets both to `$remote_addr`, replacing what the client sent. A server reachable
+straight from a private network should narrow the list.
+
 ## Endpoints
 
 | | |
@@ -49,6 +58,13 @@ POST /sessions
  "skills": ["meaning", "reading"], "forms": ["choice"], "mix": "mixed",
  "language": "cs", "app": "yashiro"}
 ```
+
+`deck_ids`: 1–5 decks from `GET /decks` (`422` for an empty list or more than 5, `404` for one the
+learner cannot use). **Omitted**, the server chooses, for a game that does not offer decks (Yashiro):
+the decks of `GET /decks` the learner has answered anything in (practice, homework or a game),
+the most recently answered first, then the others in the order `GET /decks` lists them, 5 at most
+(`game_service.decks_to_deal`; equal times keep the listed order). The device does the same from what
+it knows: a deck is as recent as the last review of any of its words.
 
 `app` is used only with the app's own sign-in; a personal token names its own. `mix`: `mixed`
 (about 60 % fading, 30 % known, 10 % new), `review` (nothing new) or `new` (new first). The deal is
@@ -193,9 +209,16 @@ POST /connect/poll
 `app` matches `^[a-z][a-z0-9-]{1,31}$`; `name` is 1–60 characters; `scopes` at least one (`422`
 otherwise). The user code has 8 characters from an alphabet without look-alikes (no 0/O, 1/I/L),
 shown `XXXX-XXXX` and accepted in either case, with or without the dash. Polling faster than
-`interval` gives `429` (with `Retry-After`); an expired, denied or already collected code gives
-`410`, as does an approved one whose token was revoked before the game collected it; an unknown one
-`404`. `approved` carries the scopes granted, which may be fewer than asked for. Only a hash of the
+`interval` gives `429` (with `Retry-After`); an unknown code `404`. A code that has ended gives
+`410` with why, `{"detail": "…", "reason": "expired" | "denied" | "collected"}`:
+
+| `reason` | |
+| --- | --- |
+| `expired` | not approved and collected within `expires_in`; ask for a new code |
+| `denied` | the learner denied it, or approved it and revoked the token before the game collected it |
+| `collected` | the token was handed out already (to this game or to whoever holds the device code) |
+
+`approved` carries the scopes granted, which may be fewer than asked for. Only a hash of the
 device code is kept, and the token's key exists only in the reply that hands it out.
 
 The learner approves in *Settings → Apps* (KanTanJi API, with their sign-in):
@@ -208,7 +231,9 @@ The learner approves in *Settings → Apps* (KanTanJi API, with their sign-in):
 
 Approving makes a personal token exactly as `POST /api/v1/tokens` does (password checked under the
 account lock; a wrong one is `403`, more scopes than asked `422`); it shows up in the token list
-and is revoked the same way. It lasts until revoked and is named after the game's `name`. An
+and is revoked the same way. It lasts until revoked and is named after the game's `name`. One the
+game has not collected when the code expires is deleted (its key was never shown to anyone): when
+the game polls again, or when the next code is asked for. An
 unknown code is `404`; one expired or already approved or denied, `410`. A personal token cannot
 approve (these routes take the app's own sign-in only).
 
@@ -247,14 +272,17 @@ POST /apps/{app}/items/{item_id}/use                (spend)
   (a stack up to `max_stack`; buying past it is `409`) or `instant` (used up the moment it is
   bought, like a coin offering: `owned` stays 0).
 - `requires`: item ids that must be owned first (`422` otherwise).
-- Not enough bamboo: `409`. The price is the catalogue's; the game never sends one.
+- Not enough bamboo: `409`, `"Not enough bamboo: this costs 400."`, which never names the balance.
+  The price is the catalogue's; the game never sends one.
 - Sending the same `purchase_id` or `use_id` again returns the first result and changes nothing
   (sent with another item: `409`). Only a purchase or use that went through is remembered, so one
-  refused for want of bamboo can be sent again later. Using an item you have none of: `409`;
+  refused for want of bamboo can be sent again later; buying a permanent item already owned
+  (`spent: 0`) changes nothing and is not remembered either. Using an item you have none of: `409`;
   using one that is not `consumable`: `422`.
 - Bamboo is taken under the same garden lock as every other payment.
-- `name` is in `language` (`en` when absent or not translated). `balances` is empty without
-  `progress:read`, as in a finished session's reply.
+- `name` is in `language` (`en` when absent or not translated). The balance is `progress:read`'s
+  to see, in every shop reply and refusal: `balances` is empty without it, as in a finished
+  session's reply.
 - No such app's shop, or no such item in it: `404`.
 
 The server reads the catalogues when it starts and will not start with a broken one: ids unique,
@@ -286,7 +314,9 @@ must be the one last read; else `409` with the stored save beside the reason,
 `{"detail": "…", "version": 8, "data": {…}, "updated_at": "…"}`, so the game can merge. The server
 reads nothing in a save: it is for what only the game cares about (stars, maps opened, settings).
 What costs bamboo lives in the shop. A personal token reads and writes only its own app's save
-(`403` otherwise).
+(`403` otherwise). Only a known game has a save: one with a catalogue in `data/game-catalogs/`
+(today `yashiro`); any other app is `404`, for the app's own sign-in too, so no name it sends makes a
+row.
 
 ## Walkthrough
 

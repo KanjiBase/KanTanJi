@@ -270,10 +270,11 @@ class GardenService:
     async def spend(self, user_id: str, amount: int) -> int:
         """Take ``amount`` for something bought outside the garden (a game's
         shop), as the garden's own shop does: all of it or, when there is not
-        enough, nothing. Returns the new balance."""
+        enough, nothing. Returns the new balance. The refusal does not name the
+        balance: a game may spend without being allowed to see it."""
         row = await self._require_row(user_id)
         if row.bamboo < amount:
-            raise GardenError(f"Not enough bamboo — this costs {amount}, you have {row.bamboo}.")
+            raise GardenError(f"Not enough bamboo: this costs {amount}.")
         row.bamboo -= amount
         await self._gardens.flush()
         return row.bamboo

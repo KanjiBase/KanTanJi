@@ -25,7 +25,7 @@ from app.exercises.evidence import weigh
 from app.exercises.items import ref_of
 from app.exercises.registry import available_exercises, get_exercise
 from app.models.deck import Deck, VocabItem
-from app.models.game import DealtItem, GameState, GivenAnswer, IssuedQuestion, ItemTraits, OptionKey
+from app.models.game import MAX_DECKS, DealtItem, GameState, GivenAnswer, IssuedQuestion, ItemTraits, OptionKey
 from app.models.schedule import ItemState
 from app.models.selection import WordSelection
 from app.models.sync import PracticeAnswer
@@ -78,6 +78,15 @@ class GameError(Exception):
 def after_hint(counts: float) -> float:
     """What a right answer counts for once the player has just seen the word."""
     return min(counts, HINTED_COUNTS)
+
+
+def decks_to_deal(listed: Sequence[str], last_practised: dict[str, datetime]) -> list[str]:
+    """The decks a session that names none is dealt from: those practised
+    most recently first (by any answer recorded in them, ``answer_events``),
+    then the rest in the order ``GET /decks`` lists them; ``MAX_DECKS`` at most.
+    The sort is stable, so equal times keep the listed order too."""
+    practised = sorted((deck for deck in listed if deck in last_practised), key=last_practised.__getitem__, reverse=True)
+    return [*practised, *(deck for deck in listed if deck not in last_practised)][:MAX_DECKS]
 
 
 def exercise_for(skill: str, form: str) -> Exercise | None:
@@ -140,7 +149,8 @@ class GameService:
         context = GeneratorContext(words=selection, language=request.language)
         candidates: list[Candidate] = []
         where: dict[str, tuple[str, VocabItem, int]] = {}
-        for deck_id in dict.fromkeys(request.deck_ids):
+        deck_ids = request.deck_ids if request.deck_ids is not None else await self._recent_decks(user)
+        for deck_id in dict.fromkeys(deck_ids):
             deck = await self._catalog.resolve(deck_id, user.id)
             if deck is None:
                 raise GameError("There is no such deck.", 404)
@@ -184,6 +194,13 @@ class GameService:
             session_id=stored.id,
             expires_at=stored.expires_at,
             items=[SessionItem(item=one.item, standing=one.standing, traits=one.traits) for one in state.items],
+        )
+
+    async def _recent_decks(self, user: User) -> list[str]:
+        listed = await self._catalog.list_for(user.id)
+        practised = await self._sessions.last_practised(user.id, [deck.db_id for deck in listed])
+        return decks_to_deal(
+            [deck.id for deck in listed], {deck.id: practised[deck.db_id] for deck in listed if deck.db_id in practised}
         )
 
     async def hint(self, user: User, session_id: str, item: str, *, now: datetime | None = None) -> Hint:

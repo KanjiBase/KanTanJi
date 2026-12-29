@@ -33,11 +33,13 @@ KEEP_ENDED = timedelta(days=1)
 
 
 class ConnectError(Exception):
-    """A request that cannot be done; ``status`` is the HTTP status it means."""
+    """A request that cannot be done; ``status`` is the HTTP status it means,
+    and ``reason`` why a code ended (``expired``, ``denied`` or ``collected``)."""
 
-    def __init__(self, message: str, status: int) -> None:
+    def __init__(self, message: str, status: int, reason: str | None = None) -> None:
         super().__init__(message)
         self.status = status
+        self.reason = reason
 
 
 @dataclass(frozen=True)
@@ -79,6 +81,7 @@ class ConnectService:
         now = now or datetime.now(timezone.utc)
         if not name.strip():
             raise ConnectError("Name the game in 1 to 60 characters.", 422)
+        await self._tokens.discard(await self._requests.lock_uncollected_tokens(now))
         await self._requests.delete_expired_before(now - KEEP_ENDED)
         device_code = secrets.token_urlsafe(32)
         user_code = await self._free_user_code()
@@ -94,7 +97,9 @@ class ConnectService:
         if found is None:
             raise ConnectError("There is no such code.", 404)
         if found.status in ("denied", "collected") or found.expires_at <= now:
-            raise ConnectError(_ended(found, now), 410)
+            if found.status == "approved" and found.token_id:
+                await self._tokens.discard([found.token_id])
+            raise ConnectError(_ended(found, now), 410, _why_ended(found, now))
         if found.last_polled_at is not None and now - found.last_polled_at < timedelta(seconds=POLL_SECONDS):
             raise ConnectError(f"Ask at most every {POLL_SECONDS} seconds.", 429)
         await self._requests.mark_polled(found.id, now)
@@ -102,7 +107,7 @@ class ConnectService:
             return Polled(status="pending")
         secret = await self._tokens.reissue(found.token_id) if found.token_id else None
         if secret is None:
-            raise ConnectError("The token was revoked before the game collected it.", 410)
+            raise ConnectError("The token was revoked before the game collected it.", 410, "denied")
         await self._requests.collected(found.id)
         return Polled(status="approved", token=secret, app=found.app, scopes=found.scopes)
 
@@ -144,7 +149,7 @@ def _open(found: StoredConnect | None, now: datetime | None) -> StoredConnect:
     if found is None:
         raise ConnectError("There is no such code.", 404)
     if found.status != "pending" or found.expires_at <= now:
-        raise ConnectError(_ended(found, now), 410)
+        raise ConnectError(_ended(found, now), 410, _why_ended(found, now))
     return found
 
 
@@ -156,3 +161,11 @@ def _ended(found: StoredConnect, now: datetime) -> str:
     if found.status == "approved" and found.expires_at > now:
         return "This code was approved already."
     return "This code has expired. Ask the game for a new one."
+
+
+def _why_ended(found: StoredConnect, now: datetime) -> str | None:
+    if found.status in ("collected", "denied"):
+        return found.status
+    if found.expires_at <= now:
+        return "expired"
+    return None

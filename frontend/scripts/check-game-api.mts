@@ -7,7 +7,8 @@
  *   npm run check:game-api        # no server needed
  */
 
-import { gameBambooOn, localGameApi, type LocalEnv } from '../src/games/api/local.ts';
+import { refOf, type Item } from '../src/exercises/items.ts';
+import { decksToDeal, gameBambooOn, lastPractised, localGameApi, type LocalEnv } from '../src/games/api/local.ts';
 import { DEFAULT_RULES } from '../src/offline/garden.ts';
 import type { DeckDetail, GardenState, VocabItem } from '../src/types/index.ts';
 
@@ -183,6 +184,33 @@ console.log('traits');
   check(traits.get('見る')!.families.length === 1 && traits.get('大きい')!.families.length === 1, 'one family per kanji');
   const again = await byWord();
   check(again.get('山')!.families[0] !== mountain, 'families are drawn again for each session');
+}
+
+console.log('decks when a session names none');
+{
+  const noon = Date.parse('2026-06-10T12:00:00Z');
+  check(
+    decksToDeal(['a', 'b', 'c', 'd', 'e', 'f', 'g'], new Map([['f', noon], ['c', noon - 3 * 86_400_000], ['e', noon - 3_600_000]])).join() ===
+      'f,e,c,a,b',
+    'practised most recently first, then as listed, five at most',
+  );
+  check(decksToDeal(['a', 'b', 'c'], new Map([['c', noon], ['b', noon]])).join() === 'b,c,a', 'a tie keeps the listed order');
+  const volcano = refOf({ type: 'word', id: 'w-火山', word: word('火山', 'かざん', 'sopka') } as Item);
+  const state = (item: string, at: string) =>
+    ({ item, skill: 'meaning', stability: 1, difficulty: 5, last_reviewed_at: at, reviews: 1, lapses: 0 }) as const;
+  const recent = lastPractised([deck, familyDeck], [state(volcano, '2026-06-09T10:00:00Z')]);
+  check(recent.size === 1 && recent.get('families') === Date.parse('2026-06-09T10:00:00Z'), 'a deck is as recent as its last reviewed word');
+
+  const { api } = env({
+    decks: async () => [deck, familyDeck],
+    schedule: async () => ({ states: [state(volcano, '2026-06-09T10:00:00Z')], last_cards_at: null }),
+  });
+  const session = await api.start({ size: 30, mix: 'mixed' });
+  const surfaces = new Set<string>();
+  for (const item of session.items) {
+    surfaces.add((await api.ask(session.session_id, { item: item.item, skill: 'meaning', form: 'choice' })).prompt.surface);
+  }
+  check(surfaces.has('火山') && surfaces.has('水'), 'dealt from the decks it chose');
 }
 
 console.log('hints');

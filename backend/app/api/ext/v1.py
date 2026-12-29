@@ -23,6 +23,7 @@ from app.api.ext.deps import (
     SpendingCaller,
 )
 from app.api.ext.limits import limiter
+from app.core.client_address import client_address
 from app.schemas.connect import ConnectPoll, ConnectPolled, ConnectStart, ConnectStarted
 from app.schemas.game_shop import (
     GameSaved,
@@ -51,7 +52,7 @@ from app.schemas.game import (
     Wallet,
 )
 from app.services.game_connect import POLL_SECONDS, ConnectError
-from app.services.game_saves import SaveConflict, SaveTooLarge
+from app.services.game_saves import SaveConflict, SaveTooLarge, UnknownGame
 from app.services.game_shop import ShopError
 from app.services.game_service import BAMBOO, GameError
 
@@ -69,10 +70,11 @@ def _failed(exc: GameError) -> HTTPException:
 
 @ext_router.post("/connect", response_model=ConnectStarted, status_code=status.HTTP_201_CREATED)
 async def connect(
-    payload: ConnectStart, request: Request, connecting: ConnectServiceDep, session: SessionDep
+    payload: ConnectStart, request: Request, connecting: ConnectServiceDep, session: SessionDep,
+    settings: SettingsDep,
 ) -> ConnectStarted:
     """Signed in by nobody yet: limited by the caller's address instead."""
-    address = request.client.host if request.client else "unknown"
+    address = client_address(request, settings.trusted_proxy_networks)
     if not limiter.allow(f"connect:{address}", CONNECTS_PER_MINUTE):
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many codes asked for. Wait a minute.",
@@ -87,10 +89,16 @@ async def connect(
 
 
 @ext_router.post("/connect/poll", response_model=ConnectPolled, response_model_exclude_none=True)
-async def connect_poll(payload: ConnectPoll, connecting: ConnectServiceDep, session: SessionDep) -> ConnectPolled:
+async def connect_poll(
+    payload: ConnectPoll, connecting: ConnectServiceDep, session: SessionDep
+) -> ConnectPolled | JSONResponse:
     try:
         polled = await connecting.poll(payload.device_code)
     except ConnectError as exc:
+        if exc.reason is not None:
+            # An ended code may have dropped the token it never handed out.
+            await session.commit()
+            return JSONResponse(status_code=exc.status, content={"detail": str(exc), "reason": exc.reason})
         wait = {"Retry-After": str(POLL_SECONDS)} if exc.status == status.HTTP_429_TOO_MANY_REQUESTS else None
         raise HTTPException(exc.status, detail=str(exc), headers=wait) from exc
     await session.commit()
@@ -170,7 +178,10 @@ async def use(
 
 @ext_router.get("/apps/{app}/save", response_model=GameSaveView)
 async def read_save(app: str, caller: PracticeCaller, saves: GameSavesDep) -> GameSaveView:
-    return await saves.get(caller.user, _for_app(caller, app))
+    try:
+        return await saves.get(caller.user, _for_app(caller, app))
+    except UnknownGame as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
 @ext_router.put("/apps/{app}/save", response_model=GameSaved)
@@ -179,6 +190,8 @@ async def write_save(
 ) -> GameSaved | JSONResponse:
     try:
         saved = await saves.put(caller.user, _for_app(caller, app), version=payload.version, data=payload.data)
+    except UnknownGame as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except SaveTooLarge as exc:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=str(exc)) from exc
     except SaveConflict as exc:

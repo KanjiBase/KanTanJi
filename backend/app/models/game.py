@@ -16,6 +16,8 @@ from app.services.practice_queue import Mix, Standing
 GameForm = Literal["choice", "typed"]
 GameSkill = Literal["meaning", "reading", "recall"]
 WordKind = Literal["noun", "verb", "adjective", "other"]
+#: Decks one session is dealt from, at most.
+MAX_DECKS = 5
 
 
 class ItemTraits(BaseModel):

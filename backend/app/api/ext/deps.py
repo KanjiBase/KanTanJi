@@ -104,8 +104,8 @@ def get_game_shop(request: Request, session: SessionDep, garden: GardenServiceDe
     return GameShop(GameShopRepository(session), garden, request.app.state.game_catalogs)
 
 
-def get_game_saves(session: SessionDep) -> GameSaves:
-    return GameSaves(GameSaveRepository(session))
+def get_game_saves(request: Request, session: SessionDep) -> GameSaves:
+    return GameSaves(GameSaveRepository(session), frozenset(request.app.state.game_catalogs))
 
 
 GameShopDep = Annotated[GameShop, Depends(get_game_shop)]

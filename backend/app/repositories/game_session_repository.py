@@ -73,6 +73,16 @@ class GameSessionRepository:
         row.finished_at, row.result = at, result
         await self._session.flush()
 
+    async def last_practised(self, user_id: str, deck_ids: list[uuid.UUID]) -> dict[uuid.UUID, datetime]:
+        """When the account last answered anything in each of these decks it ever did."""
+        row = models.AnswerEvent
+        found = await self._session.execute(
+            select(row.deck_id, func.max(row.answered_at))
+            .where(row.user_id == uuid.UUID(user_id), row.deck_id.in_(deck_ids))
+            .group_by(row.deck_id)
+        )
+        return {deck_id: at for deck_id, at in found.all()}
+
     async def lock_owner(self, user_id: str) -> None:
         """Holds the account's row until the transaction ends, so two requests
         cannot both count the sessions and both start one past the limit."""

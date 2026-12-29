@@ -4,7 +4,18 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
+
+from app.services.game_catalogs import Catalog
+
 SAVE = "/apps/yashiro/save"
+
+
+@pytest.fixture
+def tower(api, monkeypatch):
+    """A second known game, "tower", with an empty shop."""
+    state = api._transport.app.state
+    monkeypatch.setattr(state, "game_catalogs", {**state.game_catalogs, "tower": Catalog(app="tower", items={})})
 
 
 async def token(api, auth, scopes, app="yashiro") -> dict:
@@ -65,7 +76,7 @@ async def test_a_save_is_at_most_32_kb(api, ext, register):
     assert (await ext.put(SAVE, json={"version": 1, "data": {"x": "山" * 11_000}}, headers=auth)).status_code == 413
 
 
-async def test_each_app_and_account_has_its_own_save(api, ext, register):
+async def test_each_app_and_account_has_its_own_save(api, ext, register, tower):
     auth, other = await register("student"), await register("student")
     await ext.put(SAVE, json={"version": 0, "data": {"mine": True}}, headers=auth)
     assert (await ext.get(SAVE, headers=other)).json()["version"] == 0
@@ -81,6 +92,13 @@ async def test_a_personal_token_saves_only_for_its_own_app(api, ext, register):
     assert (await ext.put(SAVE, json={"version": 1, "data": {}}, headers=other)).status_code == 403
     reader = await token(api, auth, ["progress:read"])
     assert (await ext.get(SAVE, headers=reader)).status_code == 403
+
+
+async def test_only_a_known_game_has_a_save(api, ext, register):
+    """A game is known by its catalogue; any other name would make a row per name sent."""
+    auth = await register("student")
+    assert (await ext.put("/apps/invented/save", json={"version": 0, "data": {"a": 1}}, headers=auth)).status_code == 404
+    assert (await ext.get("/apps/invented/save", headers=auth)).status_code == 404
 
 
 async def test_a_save_is_an_object(api, ext, register):

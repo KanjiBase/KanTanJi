@@ -35,6 +35,11 @@ class UserRepository:
 
     async def delete(self, record: models.User) -> None:
         """Delete an account and, through the foreign keys, everything it owns."""
+        # Its connect requests before its tokens, the order a poll takes them in
+        # (``PersonalTokenRepository._lock_connect_requests``).
+        await self._session.execute(
+            select(models.ConnectRequest.id).where(models.ConnectRequest.user_id == record.id).with_for_update()
+        )
         await self._session.execute(delete(models.User).where(models.User.id == record.id))
         await self._session.flush()
 

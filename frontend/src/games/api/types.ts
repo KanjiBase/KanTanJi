@@ -23,7 +23,8 @@ export type GameDeck = { id: string; title: string };
 
 export type SessionStart = {
   app?: string;
-  deck_ids: string[];
+  /** Omitted: the decks practised most recently, then the rest as `decks()` lists them, five at most. */
+  deck_ids?: string[];
   lesson_keys?: string[] | null;
   size?: number;
   skills?: GameSkill[];
