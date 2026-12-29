@@ -23,6 +23,7 @@ from app.api.ext.deps import (
     SpendingCaller,
 )
 from app.api.ext.limits import limiter
+from app.core.client_address import client_address
 from app.schemas.connect import ConnectPoll, ConnectPolled, ConnectStart, ConnectStarted
 from app.schemas.game_shop import (
     GameSaved,
@@ -69,10 +70,11 @@ def _failed(exc: GameError) -> HTTPException:
 
 @ext_router.post("/connect", response_model=ConnectStarted, status_code=status.HTTP_201_CREATED)
 async def connect(
-    payload: ConnectStart, request: Request, connecting: ConnectServiceDep, session: SessionDep
+    payload: ConnectStart, request: Request, connecting: ConnectServiceDep, session: SessionDep,
+    settings: SettingsDep,
 ) -> ConnectStarted:
     """Signed in by nobody yet: limited by the caller's address instead."""
-    address = request.client.host if request.client else "unknown"
+    address = client_address(request, settings.trusted_proxy_networks)
     if not limiter.allow(f"connect:{address}", CONNECTS_PER_MINUTE):
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many codes asked for. Wait a minute.",

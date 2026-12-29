@@ -12,6 +12,8 @@ from typing import Literal
 from pydantic import Field, PostgresDsn, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.core.client_address import Network, trusted_networks
+
 # .../backend/app/core/config.py -> parents[2] == .../backend
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 PROJECT_ROOT = BACKEND_ROOT.parent
@@ -191,6 +193,11 @@ class Settings(BaseSettings):
 
     # --- http ------------------------------------------------------------
     cors_origins: list[str] = ["*"]
+    #: Proxies whose ``X-Forwarded-For`` / ``X-Real-IP`` are believed, as
+    #: addresses or CIDR blocks, comma-separated (``app.core.client_address``).
+    #: The default is loopback and the private ranges Docker gives its networks,
+    #: where the web container's nginx is.
+    trusted_proxies: str = "127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
 
     @field_validator("database_url")
     @classmethod
@@ -201,6 +208,16 @@ class Settings(BaseSettings):
                 f"got {value.scheme!r}"
             )
         return value
+
+    @field_validator("trusted_proxies")
+    @classmethod
+    def parse_trusted_proxies(cls, value: str) -> str:
+        trusted_networks(value)
+        return value
+
+    @property
+    def trusted_proxy_networks(self) -> tuple[Network, ...]:
+        return trusted_networks(self.trusted_proxies)
 
     @property
     def plants_path(self) -> Path:

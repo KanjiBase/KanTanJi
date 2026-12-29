@@ -28,6 +28,15 @@ no cookies); `/api/v1` keeps its own origin list.
 **Rate limit:** `KANTANJI_EXT_REQUESTS_PER_MINUTE` (240) per token or account; past it, `429` with
 `Retry-After`. Counted in the server process's memory (it runs as one process).
 
+**Per address** (only `POST /connect`, which has no token yet): the address is the client's, not
+the proxy's. `X-Forwarded-For` and `X-Real-IP` are believed only from a peer in
+`KANTANJI_TRUSTED_PROXIES` (addresses or CIDR blocks, comma-separated; default loopback and the
+private ranges: `127.0.0.0/8, ::1/128, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7`), and
+then the client is the rightmost `X-Forwarded-For` entry that is not itself a trusted proxy
+(`app/core/client_address.py`). What a client writes into those headers itself counts for nothing.
+The bundled nginx sets both to `$remote_addr`, replacing what the client sent. A server reachable
+straight from a private network should narrow the list.
+
 ## Endpoints
 
 | | |
