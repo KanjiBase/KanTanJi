@@ -86,6 +86,19 @@ class ConnectRepository:
             update(models.ConnectRequest).where(models.ConnectRequest.id == uuid.UUID(request_id)).values(**values)
         )
 
+    async def lock_uncollected_tokens(self, now: datetime) -> list[str]:
+        """The tokens of requests approved but expired before the game
+        collected them, whose keys nobody was ever shown. The requests are
+        locked, as a poll locks them before their token; one a poll holds is
+        skipped, that poll drops its token itself."""
+        row = models.ConnectRequest
+        found = await self._session.scalars(
+            select(row.token_id)
+            .where(row.status == "approved", row.expires_at <= now, row.token_id.is_not(None))
+            .with_for_update(skip_locked=True)
+        )
+        return [str(token_id) for token_id in found]
+
     async def delete_expired_before(self, before: datetime) -> None:
         """Requests over long ago: what an approved one made is a token now."""
         await self._session.execute(delete(models.ConnectRequest).where(models.ConnectRequest.expires_at < before))

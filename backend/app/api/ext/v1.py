@@ -96,6 +96,8 @@ async def connect_poll(
         polled = await connecting.poll(payload.device_code)
     except ConnectError as exc:
         if exc.reason is not None:
+            # An ended code may have dropped the token it never handed out.
+            await session.commit()
             return JSONResponse(status_code=exc.status, content={"detail": str(exc), "reason": exc.reason})
         wait = {"Retry-After": str(POLL_SECONDS)} if exc.status == status.HTTP_429_TOO_MANY_REQUESTS else None
         raise HTTPException(exc.status, detail=str(exc), headers=wait) from exc

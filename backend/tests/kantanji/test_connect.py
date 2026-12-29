@@ -232,3 +232,33 @@ async def test_revoking_takes_the_connect_request_before_the_token(api, ext, reg
             assert free == token_id
             await other.rollback()
     assert (await revoking).status_code == 204
+
+
+async def expire(code: dict) -> None:
+    async with session_scope() as db:
+        await db.execute(
+            update(models.ConnectRequest)
+            .where(models.ConnectRequest.user_code == code["user_code"].replace("-", ""))
+            .values(expires_at=datetime.now(timezone.utc) - timedelta(seconds=1))
+        )
+        await db.commit()
+
+
+async def test_a_token_never_collected_goes_when_its_code_expires(api, ext, register):
+    """Its key was never shown to anyone, so nobody can ever use it."""
+    auth = await register("student")
+    code = await ask_code(ext)
+    await approve(api, auth, code["user_code"])
+    await expire(code)
+    late = await poll(ext, code)
+    assert late.status_code == 410 and late.json()["reason"] == "expired"
+    assert (await api.get("/tokens", headers=auth)).json()["tokens"] == []
+
+
+async def test_a_token_never_collected_nor_polled_for_goes_too(api, ext, register):
+    auth = await register("student")
+    code = await ask_code(ext)
+    await approve(api, auth, code["user_code"])
+    await expire(code)
+    await ask_code(ext)
+    assert (await api.get("/tokens", headers=auth)).json()["tokens"] == []

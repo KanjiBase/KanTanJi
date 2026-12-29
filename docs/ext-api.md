@@ -224,7 +224,9 @@ The learner approves in *Settings → Apps* (KanTanJi API, with their sign-in):
 
 Approving makes a personal token exactly as `POST /api/v1/tokens` does (password checked under the
 account lock; a wrong one is `403`, more scopes than asked `422`); it shows up in the token list
-and is revoked the same way. It lasts until revoked and is named after the game's `name`. An
+and is revoked the same way. It lasts until revoked and is named after the game's `name`. One the
+game has not collected when the code expires is deleted (its key was never shown to anyone): when
+the game polls again, or when the next code is asked for. An
 unknown code is `404`; one expired or already approved or denied, `410`. A personal token cannot
 approve (these routes take the app's own sign-in only).
 

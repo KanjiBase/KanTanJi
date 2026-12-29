@@ -81,6 +81,7 @@ class ConnectService:
         now = now or datetime.now(timezone.utc)
         if not name.strip():
             raise ConnectError("Name the game in 1 to 60 characters.", 422)
+        await self._tokens.discard(await self._requests.lock_uncollected_tokens(now))
         await self._requests.delete_expired_before(now - KEEP_ENDED)
         device_code = secrets.token_urlsafe(32)
         user_code = await self._free_user_code()
@@ -96,6 +97,8 @@ class ConnectService:
         if found is None:
             raise ConnectError("There is no such code.", 404)
         if found.status in ("denied", "collected") or found.expires_at <= now:
+            if found.status == "approved" and found.token_id:
+                await self._tokens.discard([found.token_id])
             raise ConnectError(_ended(found, now), 410, _why_ended(found, now))
         if found.last_polled_at is not None and now - found.last_polled_at < timedelta(seconds=POLL_SECONDS):
             raise ConnectError(f"Ask at most every {POLL_SECONDS} seconds.", 429)

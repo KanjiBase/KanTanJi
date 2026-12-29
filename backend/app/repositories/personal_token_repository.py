@@ -80,6 +80,11 @@ class PersonalTokenRepository:
         await self._lock_connect_requests(mine)
         await self._session.execute(delete(models.PersonalToken).where(mine))
 
+    async def delete_ids(self, token_ids: list[uuid.UUID]) -> None:
+        chosen = models.PersonalToken.id.in_(token_ids)
+        await self._lock_connect_requests(chosen)
+        await self._session.execute(delete(models.PersonalToken).where(chosen))
+
     async def _lock_connect_requests(self, tokens) -> None:
         """The connect requests that made these tokens, before the tokens go.
 

@@ -99,6 +99,11 @@ class PersonalTokens:
             return False
         return await self._tokens.delete(user.id, parsed)
 
+    async def discard(self, token_ids: list[str]) -> None:
+        """Tokens nobody holds a key to: approved for a game that never collected them."""
+        if token_ids:
+            await self._tokens.delete_ids([uuid.UUID(token_id) for token_id in token_ids])
+
     async def revoke_all(self, user: User) -> None:
         """When the password changes: whoever made a token with the old one
         (or with a session it opened) loses it too. Under the account's row
