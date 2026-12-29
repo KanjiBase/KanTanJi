@@ -175,18 +175,31 @@ func _begin_prepare(number: int) -> void:
 	wave = number
 	phase = &"prepare"
 	prepare_left = _prepare_seconds
-	var preview: Array = []
-	for item: String in scouting_words():
-		var info: ItemInfo = _items[item]
-		preview.append({"kind": Spawner.kind_for(info, _missed_in_run.has(item)), "item": item})
-	_emit("wave_prepare", {"wave": wave, "seconds": prepare_left, "preview": preview})
+	# Composed now, not at wave start, so the preview cards are the yokai that will come. No shield
+	# can be missed while preparing (the board is empty), so nothing changes the wave after this.
+	_queue = Spawner.compose(wave, _plans[wave - 1], _missed, _items, _rules, _map, _rng)
+	_missed = PackedStringArray()
+	_emit("wave_prepare", {"wave": wave, "seconds": prepare_left, "preview": preview()})
+
+
+## One card per word of the coming (or current) wave's spawn list, in spawn order:
+## {kind, item, layers, count} — count is the bodies (a hitodama swarm has several).
+func preview() -> Array:
+	var cards: Array = []
+	var index: Dictionary = {}
+	for entry: Dictionary in _queue:
+		var item: String = str(entry["item"])
+		if index.has(item):
+			cards[int(index[item])]["count"] += 1
+			continue
+		index[item] = cards.size()
+		cards.append({"kind": entry["kind"], "item": item, "layers": int(entry["layers"]), "count": 1})
+	return cards
 
 
 func _begin_wave() -> void:
 	phase = &"wave"
 	_wave_clock = 0.0
-	_queue = Spawner.compose(wave, _plans[wave - 1], _missed, _items, _rules, _map, _rng)
-	_missed = PackedStringArray()
 	_emit("wave_start", {"wave": wave})
 
 
@@ -934,10 +947,15 @@ func planned_words(number: int) -> PackedStringArray:
 	return _plans[number - 1]
 
 
-## The words of the wave coming next: the one being prepared, or the one after the current wave.
-## Missed words lead it.
+## The words of the wave coming next: the one being prepared (as composed), or the one after the
+## current wave. Missed words lead it.
 func scouting_words() -> PackedStringArray:
-	var upcoming: int = wave if phase == &"prepare" else wave + 1
+	if phase == &"prepare":
+		var composed := PackedStringArray()
+		for card: Dictionary in preview():
+			composed.append(str(card["item"]))
+		return composed
+	var upcoming: int = wave + 1
 	if upcoming > waves_total:
 		return PackedStringArray()
 	var out: PackedStringArray = _missed.duplicate()

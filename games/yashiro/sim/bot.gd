@@ -17,6 +17,8 @@ const PREFERRED_BRANCH: Dictionary = {"archer": "a", "onmyoji": "a", "monk": "b"
 
 var policy: String
 var asked: Dictionary = {}
+## Called with each step's events, for tests that watch a whole run.
+var on_events: Callable = Callable()
 var _spec: Dictionary
 var _rng: RandomNumberGenerator
 var _loadout: Loadout
@@ -98,7 +100,10 @@ func play(run: Run, max_seconds: float = 1500.0) -> Dictionary:
 
 
 func _step(run: Run) -> void:
-	for e: Dictionary in run.step():
+	var events: Array[Dictionary] = run.step()
+	if on_events.is_valid():
+		on_events.call(events)
+	for e: Dictionary in events:
 		if str(e["type"]) == "wave_prepare":
 			_spirit_curve.append(run.spirit)
 		elif str(e["type"]) == "leaked":
