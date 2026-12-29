@@ -125,42 +125,116 @@ the weakest standing; `asked` counts questions per item so none passes the serve
 All calls are `await`ed and return a `Dictionary`; failures return `{"error": status, "detail": "…"}`
 and never throw. Nothing else in the game builds URLs.
 
+What `Api` hands back:
+
+- A 2xx JSON object as it is; a 2xx JSON **array** wrapped as `{"items": [...]}` (a `Dictionary`
+  is always returned); an empty 2xx as `{}`.
+- Anything else as `{"error": status, "detail": "…"}`, plus `"body"` (the server's JSON object, e.g.
+  a 409 save conflict or a 410's `reason`) and `"retry_after"` (seconds) on 429.
+- No reply: `error` is `ApiTransport.NETWORK_ERROR` (0). `"sent": false` is added when the request
+  surely never left the device (no server chosen, `HTTPRequest.request()` failed); without it the
+  server may have acted on the request.
+- `unauthorized` is emitted on a 401 to a request that carried the token.
+- The details the client writes itself are translated (`tr()`, keys `CLIENT_*` in
+  `i18n/client.csv`, columns `keys,en,cs`, registered next to `i18n/strings.csv`); a server's
+  `detail` is passed through as it came.
+
 ```gdscript
 # Api (api.gd)
 var base_url: String                         # web: the page's origin; phone: chosen at connect
 var token: String                            # personal token, or the app's sign-in on the web
+signal unauthorized
 func request(method: int, path: String, body: Variant = null) -> Dictionary   # path under /api/ext/v1
+func request_at(server: String, method: int, path: String, body: Variant = null) -> Dictionary  # no token
+static func normalize_base_url(value: String) -> String
 
-# Connect (connect.gd) — the device-code flow, token kept in user://auth.cfg (encrypted with a device key)
+# Connect (connect.gd) — the device-code flow, token kept in user://auth.cfg
 signal connected
 func is_connected_to_server() -> bool
-func start(server: String, device_name: String) -> Dictionary   # {user_code, expires_in}
-func poll_until_done() -> Dictionary                             # {status: "approved"|"expired"|"denied"}
+func instructions() -> String                  # "Open KanTanJi Settings → Apps and tokens …", translated
+func start(server: String, device_name: String) -> Dictionary   # {user_code, expires_in} | error | {status: "cancelled"}
+func poll_until_done() -> Dictionary           # {status: "approved"|"expired"|"denied"|"cancelled"} | error
+func cancel() -> void                          # stop waiting for the code
 func from_web_page() -> bool       # on the web: use the KanTanJi sign-in from localStorage if present
 func sign_out() -> void
 
 # Session (session.gd) — one per run
-func start(size: int = 30) -> Array[ItemInfo]
+var last_error: Dictionary                     # why the last start() returned no items; {} otherwise
+func start(size: int = 30, deck_ids: PackedStringArray = []) -> Array[ItemInfo]
 func ask(item: String, skill: String, form: String) -> Dictionary     # the question (no key)
 func prefetch(item: String, skill: String, form: String) -> void      # ask ahead; ask() returns it at once
+func questions_left(item: String) -> int
 func answer(question_id: String, option_id: String = "", text: String = "") -> Dictionary
 func hint(item: String) -> Dictionary
 func finish() -> Dictionary                                           # rewards, capped, balances
 
 # Shop (shop.gd)
-func catalogue() -> Dictionary                      # items with owned, balances; cached
+func catalogue(refresh: bool = false) -> Dictionary   # items with owned, balances; cached
 func buy(item_id: String) -> Dictionary             # makes its own purchase_id
 func use(item_id: String) -> Dictionary             # makes its own use_id
 func owns(item_id: String) -> int
 
 # SaveGame (save_game.gd) — local copy in user://save.json, synced with the server
 var data: Dictionary
+var dirty: bool                                     # local changes the server has not taken yet
+var last_error: Dictionary                          # the last failed sync; {} after one that worked
 func load_save() -> void
-func store() -> void                                # PUT; on 409 merges (max stars, union of maps) and retries
+func store() -> void                                # PUT; on 409 merges (max stars, union of maps) and retries once
+func record_stars(map_id: String, stars: int) -> void   # these three write user://save.json at once
+func open_map(map_id: String) -> void
+func set_setting(key: String, value: Variant) -> void
 ```
 
 The game's app id is `yashiro`. Session start asks for skills `["meaning", "reading", "recall"]`,
-forms `["choice", "typed"]`, mix `mixed`.
+forms `["choice", "typed"]`, mix `mixed`, and sends **no** `deck_ids`: the server then deals from
+the learner's own decks. `deck_ids` is there for a later deck picker; an empty list is not sent.
+
+**Server address.** Typed without a scheme, `normalize_base_url` picks plain `http` only when the
+host (everything before the first `:` or `/`) is exactly `localhost`, `127.0.0.1` or in
+`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`; everything else gets `https`
+(`localhost.example.com` too). A typed scheme is kept.
+
+**Connecting.** `start()` asks the new server for a code through `request_at` (no token) and leaves
+`Api.base_url`, `Api.token` and `user://auth.cfg` alone; they switch to the new server only when the
+code is approved. So a code that expires, is denied or is `cancel()`led loses nothing, and there is
+nothing to restore. Every `start()`, `cancel()`, `sign_out()` and `poll_until_done()` bumps a
+generation; a poll loop or `start()` that finds it changed after a sleep or a request returns
+`{"status": "cancelled"}` without another request and without touching the newer code. A 410 from the
+poll carries `{"reason": "expired"|"denied"|"collected"}`: `denied` ends as `"denied"`, the rest as
+`"expired"`. No reply keeps polling until the code would expire; 429 slows down by 5 s.
+
+**Questions per item.** `Session` counts a question before sending it (so prefetches side by side
+cannot pass the server's 6) and gives the count back only when nothing was issued: a 429, or
+`"sent": false`. No reply after sending keeps the count, since the server may have issued it.
+
+**Shop ids.** The `purchase_id` / `use_id` of a buy or use waiting for a definite reply is kept in
+`user://shop_pending.json`, written before the request goes out and cleared on a 2xx or 4xx. No
+reply or a 5xx keeps it, so the retry, even after a restart, is the same purchase.
+
+**The save.** `user://save.json` is `{version, dirty, owner, data}`. Only `data` goes to the server:
+
+| `data` key | |
+| --- | --- |
+| `stars` | `{map_id: 0..3}`, the best result per map; a merge keeps the higher |
+| `opened` | `[map_id, …]`, maps the player may enter; a merge keeps the union, sorted |
+| `settings` | `{…}`, e.g. `calm`, `volume`; a merge keeps the side with the newer `settings_at` |
+| `settings_at` | unix seconds of the last settings change |
+| anything else | a merge keeps this device's value, and the other side's keys it lacks |
+
+`owner` is `sha256(base_url + "\n" + display_name)`, the server and the account (`GET /me`) the save
+belongs to. Before the first sync for a token `SaveGame` asks `/me`: a local save of another owner is
+dropped for the server's (never merged into it; unsynced changes in it are lost), one with no owner
+(made before any connection) is taken by the first account, and when `/me` gives no answer nothing
+is synced. `record_stars`, `open_map` and `set_setting` mark the save dirty and write the file at once
+when they change something; `store()` sends it.
+
+**The stored token is only as safe as `user://`.** `user://auth.cfg` is encrypted with a random key
+kept in `user://install.key`, in the same folder. That keeps the token out of a casual look at the
+file and out of a copy of `auth.cfg` alone, nothing more: anyone or anything that can read the
+game's user folder (another program running as the same user, a backup, a rooted phone) can read
+both files and use the token. The token can do what its scopes allow (`practice`, `progress:read`,
+`spend`) until the learner revokes it in KanTanJi *Settings → Apps and tokens*. On the web no token
+is stored by the game; it reads the page's own sign-in.
 
 ## Assets (`assets/`)
 
