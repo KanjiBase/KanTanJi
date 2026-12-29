@@ -84,8 +84,15 @@ func _read(path: String) -> Dictionary:
 	return parsed
 
 
-static func validate(r: Rules, all_maps: Dictionary) -> PackedStringArray:
+## `catalogue_ids`, when given, are the server catalogue's item ids (data/game-catalogs/yashiro.json);
+## every shop id the content names must be one of them. The game does not have the file, so only
+## tests pass it.
+static func validate(r: Rules, all_maps: Dictionary, catalogue_ids: PackedStringArray = PackedStringArray()) -> PackedStringArray:
 	var e := PackedStringArray()
+	if not catalogue_ids.is_empty():
+		for id: String in shop_ids(r):
+			if not catalogue_ids.has(id):
+				e.append("'%s' is not in the server catalogue" % id)
 	for key: String in RULE_KEYS:
 		if not r.game.has(key):
 			e.append("rules.json: missing '%s'" % key)
@@ -126,6 +133,25 @@ static func validate(r: Rules, all_maps: Dictionary) -> PackedStringArray:
 	for id: String in all_maps:
 		_check_map(e, id, all_maps[id], all_maps, r)
 	return e
+
+
+## Every shop item id the content refers to: tower unlocks, second branches, talent ranks, charms
+## and the saisen offering.
+static func shop_ids(r: Rules) -> PackedStringArray:
+	var ids := PackedStringArray()
+	for tower_id: String in r.towers:
+		var item: Variant = r.towers[tower_id].get("shop_item")
+		if item != null:
+			ids.append(str(item))
+		ids.append(Loadout.branch_item(tower_id, "b"))
+	for talent_id: String in r.talents:
+		for rank: int in range(1, int(r.talents[talent_id].get("ranks", 0)) + 1):
+			ids.append(Loadout.talent_item(talent_id, rank))
+	for charm_id: String in r.charms:
+		ids.append(charm_id)
+	if r.rituals.get("saisen") is Dictionary:
+		ids.append(str(r.rituals["saisen"].get("shop_item", "")))
+	return ids
 
 
 static func _check_ids(e: PackedStringArray, file: String, have: Array, want: PackedStringArray) -> void:

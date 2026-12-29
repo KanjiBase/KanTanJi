@@ -1,5 +1,5 @@
 {
-  "saisen": {"shop_item": "ritual.saisen", "bamboo": 10, "spirit": 15},
+  "saisen": {"shop_item": "offering.saisen", "bamboo": 10, "spirit": 15},
   "omikuji": {
     "daikichi": {"spirit": 0.5},
     "kichi": {"spirit": 0.25},
