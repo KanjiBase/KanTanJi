@@ -30,6 +30,7 @@ import type { TranslationKey } from '../src/i18n/index.tsx';
 
 const connectAppSource = readFileSync(new URL('../src/components/ConnectApp.tsx', import.meta.url), 'utf8');
 const settingsSource = readFileSync(new URL('../src/screens/SettingsScreen.tsx', import.meta.url), 'utf8');
+const textFieldSource = readFileSync(new URL('../src/components/TextField.tsx', import.meta.url), 'utf8');
 
 let failures = 0;
 function check(ok: boolean, label: string): void {
@@ -118,6 +119,18 @@ check(asksToSignIn('KQ7M-X4PD', { isAuthenticated: false, isRestoring: false }),
 check(!asksToSignIn('KQ7M-X4PD', { isAuthenticated: true, isRestoring: false }), 'not when signed in');
 check(!asksToSignIn(null, { isAuthenticated: false, isRestoring: false }), 'not without a link');
 check(/asksToSignIn\(linkCode, \{ isAuthenticated, isRestoring \}\)/.test(settingsSource), 'Settings asks through it');
+check(
+  /onCodeSpent=\{\(\) => setSpentCode\(offeredCode\)\}/.test(settingsSource) &&
+    /const linkCode = offeredCode === spentCode \? null : offeredCode;/.test(settingsSource),
+  "Settings forgets the link's code once ConnectApp says it is used up or gone",
+);
+{
+  // Answered (either way) or gone: the code is spent, and Settings must not ask to sign in for it again.
+  const spentCalls = connectAppSource.match(/if \(isLinkCode\((normalized|pending\.code), initialCode\)\) onCodeSpent\?\.\(\)/g) ?? [];
+  check(spentCalls.length === 3, "ConnectApp reports the link's code spent when gone at lookup, after an answer and when gone in the dialog");
+  const close = /const close = \(\) => \{[^}]*\}/.exec(connectAppSource)?.[0] ?? '';
+  check(close !== '' && !close.includes('onCodeSpent'), 'but not when the dialog is merely closed: the link still decides what starts ticked');
+}
 
 console.log('a code that is answered or gone leaves the address');
 const cleared = (search: string, hash: string) => {
@@ -146,6 +159,11 @@ same(problemField(connectProblem('approve', 403)), 'password', 'a wrong password
 same(problemField(connectProblem('lookup', 500)), null, 'a server error at no field');
 check(/errorText=\{codeError\}/.test(connectAppSource), 'the code field shows its error itself');
 check(/errorText=\{passwordError\}/.test(connectAppSource), 'and so does the password field');
+check(
+  /<Text\s+accessibilityLiveRegion="polite"[^>]*>\s*\{errorText\}\s*<\/Text>/.test(textFieldSource) &&
+    !/\{errorText \?\s*\(/.test(textFieldSource),
+  "a field's error region is always there, empty without an error, so a screen reader hears one appear",
+);
 for (const problem of ['unknownCode', 'expired', 'wrongPassword'] as const) {
   const key = `connect.${problem}` as const;
   check(Boolean(en[key]) && Boolean(cs[key]) && en[key] !== cs[key], `${key} is worded in English and Czech`);

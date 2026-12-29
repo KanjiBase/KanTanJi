@@ -102,7 +102,10 @@ export default function SettingsScreen() {
   const { reset, navigate } = useNavigation();
   const route = useRoute<'settings'>();
   //-- A code an outside app's link brought along, to connect it.
-  const linkCode = useMemo(() => route.params?.connect ?? codeInAddress(), [route.params?.connect]);
+  const offeredCode = useMemo(() => route.params?.connect ?? codeInAddress(), [route.params?.connect]);
+  //-- Once answered or gone it is spent: signing out must not ask to sign in for it again.
+  const [spentCode, setSpentCode] = useState<string | null>(null);
+  const linkCode = offeredCode === spentCode ? null : offeredCode;
   //-- Bumped when an app is connected: the token list mounts afresh and shows it.
   const [tokensVersion, setTokensVersion] = useState(0);
   const { isOnline, isForcedOffline, setForcedOffline } = useNetwork();
@@ -505,7 +508,11 @@ export default function SettingsScreen() {
       {user ? (
         <Card>
           <View style={styles.apps}>
-            <ConnectApp initialCode={linkCode} onConnected={() => setTokensVersion((v) => v + 1)} />
+            <ConnectApp
+              initialCode={linkCode}
+              onConnected={() => setTokensVersion((v) => v + 1)}
+              onCodeSpent={() => setSpentCode(offeredCode)}
+            />
             <View style={[styles.appsDivider, { backgroundColor: palette.border }]} />
             <AppTokens key={tokensVersion} />
           </View>
