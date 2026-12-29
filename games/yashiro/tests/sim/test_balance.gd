@@ -3,6 +3,7 @@ extends GutTest
 ## on the real maps; the seeds are fixed so a failure is reproducible with sim/balance.gd.
 
 const SEEDS: Array[int] = [1, 2, 3, 4, 5]
+const MAPS: Array[String] = ["bamboo_grove", "mountain_pass", "castle_town"]
 
 
 func _play(map_id: String, policy: String, rng_seed: int) -> Dictionary:
@@ -71,5 +72,37 @@ func test_no_run_needs_more_than_the_servers_6_questions_per_item() -> void:
 			var r: Run = Run.create(Content.map(map_id), Bot.sample_items(s), l, s)
 			var bot := Bot.new("typical", s, l)
 			bot.play(r)
-			for item: String in bot.asked:
-				assert_lte(int(bot.asked[item]), Tasks.MAX_PER_ITEM)
+			for item: String in r.asked:
+				assert_lte(int(r.asked[item]), Tasks.MAX_PER_ITEM)
+
+
+## The client asks for 30 items; a learner with a small deck may get fewer.
+const SESSION_SIZES: Array[int] = [24, 30]
+
+
+func test_the_question_budget_never_leaves_a_shield_unbreakable() -> void:
+	for size: int in SESSION_SIZES:
+		for map_id: String in MAPS:
+			for policy: String in ["perfect", "typical", "no_break"]:
+				for s: int in SEEDS:
+					var l: Loadout = Loadout.from_owned({})
+					var r: Run = Run.create(Content.map(map_id), Bot.sample_items(s, size), l, s)
+					var bot := Bot.new(policy, s, l)
+					var stuck: Array[String] = []
+					var spent: Array[int] = [0]
+					bot.on_events = func(events: Array[Dictionary]) -> void:
+						for y: Yokai in r.yokai:
+							# The open question was counted when asked and may still break a layer.
+							var left: int = r.questions_left(y.item) + (1 if y.item == bot.open_item else 0)
+							if not y.dead and y.item != "" and y.shield_layers > left:
+								stuck.append("%s at %.1fs: %d layers, %d questions left" % [y.item, r.time, y.shield_layers, r.questions_left(y.item)])
+						for e: Dictionary in events:
+							if str(e["type"]) == "shield_spent":
+								spent[0] += 1
+					bot.play(r)
+					var label: String = "%s %s seed %d, %d items" % [map_id, policy, s, size]
+					assert_eq(stuck, [] as Array[String], label)
+					for item: String in r.asked:
+						assert_lte(int(r.asked[item]), Tasks.MAX_PER_ITEM, label)
+					if policy != "typical":
+						assert_eq(spent[0], 0, label + ": without misses the reserve covers every shield")

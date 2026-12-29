@@ -393,3 +393,34 @@ func test_a_tsuchigumo_that_leaks_releases_its_webs() -> void:
 	assert_eq(F.of_type(events, "leaked").size(), 1)
 	assert_eq(t.webbed_by, 0, "the web goes with the spider")
 	assert_eq(F.of_type(events, "tower_unwebbed").size(), 1)
+
+
+func test_without_a_question_building_and_upgrading_cost_double() -> void:
+	var r: Run = F.run()
+	var cost: int = r.build_cost("p1", "archer")
+	assert_eq(r.build_cost("p1", "archer", true), cost * 2)
+	r.spirit = cost * 2 - 1
+	assert_eq(r.can("build", "p1:archer", true), "no_spirit")
+	assert_eq(r.build("p1", "archer", true), "no_spirit")
+	r.spirit = cost * 2
+	assert_eq(r.build("p1", "archer", true), "")
+	assert_eq(r.spirit, 0)
+	var t: Tower = r.tower_on("p1")
+	var up: int = r.upgrade_cost(t.uid)
+	r.spirit = up * 2
+	assert_eq(r.upgrade(t.uid, "", true), "")
+	assert_eq(r.spirit, 0)
+	assert_eq(t.tier, 2)
+
+
+func test_a_cast_without_a_question_fires_without_the_combo() -> void:
+	var r: Run = F.run()
+	F.empty_wave(r)
+	var t: Tower = F.tower(r, "far", "archer")
+	var y: Yokai = F.place(r, "word:yama", &"kappa", 0, 100.0)
+	for n: int in 3:
+		r.answered(true)
+	t.charge = 1.0
+	assert_eq(r.cast(t.uid, true), "")
+	var base: float = float(Rules.current.tower("archer")["ability"]["damage"])
+	assert_eq(y.max_hp - y.hp, base, "×1, though the combo is ×%s" % r.combo)

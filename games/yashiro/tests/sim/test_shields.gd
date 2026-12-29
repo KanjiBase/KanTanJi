@@ -168,3 +168,34 @@ func test_warded_shields_regrow_unless_fully_broken() -> void:
 	F.steps(r, Rules.current.num("ward_regrow_seconds") + 0.2)
 	assert_eq(y.shield_layers, 2, "a layer left: the broken one grows back")
 	assert_eq(z.shield_layers, 0, "fully broken stays broken")
+
+
+func test_a_yokai_never_carries_more_layers_than_its_word_has_questions_left() -> void:
+	var r: Run = F.run()
+	F.empty_wave(r)
+	for n: int in Tasks.MAX_PER_ITEM - 1:
+		r.asked_about("word:yama")
+	assert_eq(r.questions_left("word:yama"), 1)
+	var y: Yokai = F.place(r, "word:yama", &"kappa", 2, 100.0)
+	assert_eq(y.shield_layers, 1, "one question left: one layer")
+	assert_eq(F.of_type(r._flush(), "shield_spent").size(), 1)
+	r.asked_about("word:yama")
+	assert_eq(y.shield_layers, 1, "the open question can still break it")
+	r.answered(false)
+	r.mark_missed("word:yama")
+	assert_eq(y.shield_layers, 0, "missed with no question left: the shield is spent")
+	assert_eq(int(F.of_type(r._flush(), "shield_spent")[0]["layers_left"]), 0)
+
+
+func test_a_wave_is_composed_within_the_question_budget() -> void:
+	var r: Run = F.run()
+	var word: String = r.planned_words(2)[0]
+	for n: int in Tasks.MAX_PER_ITEM:
+		r.asked_about(word)
+	F.empty_wave(r)
+	var prep: Array[Dictionary] = []
+	while prep.is_empty():
+		prep = F.of_type(r.step(), "wave_prepare")
+	for card: Dictionary in prep[0]["preview"]:
+		if str(card["item"]) == word:
+			assert_eq(int(card["layers"]), 0, "a word with no questions left comes unshielded")

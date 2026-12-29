@@ -22,7 +22,7 @@ const RULE_KEYS: PackedStringArray = [
 	"start_spirit", "start_lives", "prepare_seconds", "shield_cut", "combo_steps", "combo_window",
 	"link_crack", "stars", "wave_clear_spirit", "missed_extra_layers", "rebuild_cost_factor",
 	"answer_charge", "passive_charge", "gold_break_mult", "ward_regrow_seconds", "swift_speed",
-	"night_hidden_damage", "splitting", "wrong_cooldown",
+	"night_hidden_damage", "splitting", "wrong_cooldown", "no_question_cost_mult",
 ]
 const WAVE_COUNT: int = 8
 
