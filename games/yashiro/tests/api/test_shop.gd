@@ -7,6 +7,7 @@ const GET := HTTPClient.METHOD_GET
 const POST := HTTPClient.METHOD_POST
 const BUY_MONK := "/apps/yashiro/shop/tower.monk"
 const USE_CHARM := "/apps/yashiro/items/charm.omamori.yakuyoke/use"
+const PENDING := "user://test_shop_pending.json"
 
 var api: Node
 var fake: FakeTransport
@@ -19,8 +20,20 @@ func before_each() -> void:
 	api.transport = fake
 	api.base_url = "http://test.local"
 	api.token = "ktj_secret"
-	shop = autofree(ShopScript.new())
-	shop.api = api
+	shop = _fresh_shop()
+
+
+func after_each() -> void:
+	if FileAccess.file_exists(PENDING):
+		DirAccess.remove_absolute(PENDING)
+
+
+## Another Shop on the same files: the game after a restart.
+func _fresh_shop() -> Node:
+	var fresh: Node = autofree(ShopScript.new())
+	fresh.api = api
+	fresh.pending_path = PENDING
+	return fresh
 
 
 func _catalogue() -> void:
@@ -118,3 +131,39 @@ func test_use_sends_a_use_id_and_retries_with_it() -> void:
 	assert_eq(reply["owned"], 1.0)
 	assert_eq(_sent_id(1, "use_id"), _sent_id(2, "use_id"))
 	assert_eq(shop.owns("charm.omamori.yakuyoke"), 1)
+
+
+func test_the_id_is_kept_on_disk_before_the_request_goes_out() -> void:
+	fake.delay_frames = 2
+	fake.reply(POST, BUY_MONK, 200, {"owned": 1})
+	shop.buy("tower.monk")
+	var kept: Variant = JSON.parse_string(FileAccess.get_file_as_string(PENDING))
+	assert_eq(kept["purchase"]["tower.monk"], _sent_id(0, "purchase_id"))
+	await wait_frames(4)
+
+
+func test_a_buy_that_got_no_reply_is_retried_with_the_same_id_after_a_restart() -> void:
+	fake.fail(POST, BUY_MONK)
+	fake.reply(POST, BUY_MONK, 200, {"item": "tower.monk", "owned": 1, "spent": 400})
+	fake.reply(POST, BUY_MONK, 200, {"item": "tower.monk", "owned": 1, "spent": 0})
+	await shop.buy("tower.monk")
+	await _fresh_shop().buy("tower.monk")
+	assert_eq(_sent_id(0, "purchase_id"), _sent_id(1, "purchase_id"), "the same purchase after the restart")
+	await _fresh_shop().buy("tower.monk")
+	assert_ne(_sent_id(1, "purchase_id"), _sent_id(2, "purchase_id"), "the settled id is gone from disk")
+
+
+func test_a_use_that_got_no_reply_is_retried_with_the_same_id_after_a_restart() -> void:
+	fake.reply(POST, USE_CHARM, 503)
+	fake.reply(POST, USE_CHARM, 200, {"item": "charm.omamori.yakuyoke", "owned": 1})
+	await shop.use("charm.omamori.yakuyoke")
+	await _fresh_shop().use("charm.omamori.yakuyoke")
+	assert_eq(_sent_id(0, "use_id"), _sent_id(1, "use_id"))
+
+
+func test_a_refused_buy_is_cleared_from_disk() -> void:
+	fake.reply(POST, BUY_MONK, 409, {"detail": "Not enough bamboo."})
+	fake.reply(POST, BUY_MONK, 200, {"owned": 1})
+	await shop.buy("tower.monk")
+	await _fresh_shop().buy("tower.monk")
+	assert_ne(_sent_id(0, "purchase_id"), _sent_id(1, "purchase_id"))

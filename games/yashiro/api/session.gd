@@ -34,11 +34,13 @@ func _ready() -> void:
 		api = get_node("/root/Api")
 
 
-func start(size: int = 30) -> Array[ItemInfo]:
+## Without deck_ids the server deals from the learner's own decks.
+func start(size: int = 30, deck_ids: PackedStringArray = PackedStringArray()) -> Array[ItemInfo]:
 	_reset()
-	var reply: Dictionary = await api.request(HTTPClient.METHOD_POST, "/sessions", {
-		"size": size, "skills": SKILLS, "forms": FORMS, "mix": MIX, "app": APP,
-	})
+	var body := {"size": size, "skills": SKILLS, "forms": FORMS, "mix": MIX, "app": APP}
+	if not deck_ids.is_empty():
+		body["deck_ids"] = Array(deck_ids)
+	var reply: Dictionary = await api.request(HTTPClient.METHOD_POST, "/sessions", body)
 	if reply.has("error"):
 		last_error = reply
 		return items
@@ -120,14 +122,25 @@ static func _retryable(reply: Dictionary) -> bool:
 	return status == ApiTransport.NETWORK_ERROR or status == 429 or status >= 500
 
 
+## Counted before it is sent, so prefetches side by side cannot pass the cap together; given back
+## only when the server surely issued nothing. No reply after sending keeps the count: the
+## question may exist on the server and count towards its cap.
 func _request_question(item: String, skill: String, form: String) -> Dictionary:
 	_asked[item] = _asked.get(item, 0) + 1
-	return await _post("/questions", {"item": item, "skill": skill, "form": form, "options": OPTIONS})
+	var for_session := session_id
+	var reply := await _post("/questions", {"item": item, "skill": skill, "form": form, "options": OPTIONS})
+	if session_id == for_session and _issued_nothing(reply):
+		_asked[item] -= 1
+	return reply
+
+
+static func _issued_nothing(reply: Dictionary) -> bool:
+	return reply.get("error", -1) == 429 or reply.get("sent", true) == false
 
 
 func _post(path: String, body: Variant) -> Dictionary:
 	if session_id == "":
-		return {"error": 404, "detail": "No session is running."}
+		return {"error": 404, "detail": tr("CLIENT_NO_SESSION"), "sent": false}
 	return await api.request(HTTPClient.METHOD_POST, "/sessions/%s%s" % [session_id.uri_encode(), path], body)
 
 

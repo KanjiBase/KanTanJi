@@ -2,15 +2,22 @@ extends GutTest
 
 const ApiScript := preload("res://api/api.gd")
 const FakeTransport := preload("res://tests/api/fake_transport.gd")
+const ClientStrings := preload("res://tests/api/client_strings.gd")
 const POST := HTTPClient.METHOD_POST
 
 
 ## Records the waits instead of sleeping, so polling runs at once.
 class QuickConnect extends "res://api/connect.gd":
 	var slept: Array[float] = []
+	## Runs once, during the next wait: what the player does while the game polls.
+	var during_sleep: Callable
 
 	func _sleep(seconds: float) -> void:
 		slept.append(seconds)
+		if during_sleep.is_valid():
+			var act := during_sleep
+			during_sleep = Callable()
+			act.call()
 
 
 var api: Node
@@ -60,8 +67,11 @@ func test_the_device_name_is_cut_to_what_the_server_takes() -> void:
 
 
 func test_instructions_name_the_settings_page_and_the_code() -> void:
+	var strings := ClientStrings.new()
+	strings.add("en")
 	await _start()
-	assert_eq(conn.instructions(), "Open KanTanJi Settings → Apps and enter the code KQ7M-X4PD")
+	assert_eq(conn.instructions(), "Open KanTanJi Settings → Apps and tokens and enter the code KQ7M-X4PD")
+	strings.remove()
 
 
 func test_start_passes_a_server_error_through() -> void:
@@ -107,6 +117,15 @@ func test_polling_stops_on_410() -> void:
 	assert_eq(fake.paths().count("/connect/poll"), 1)
 
 
+func test_a_410_names_why_the_code_is_gone() -> void:
+	var cases := {"denied": "denied", "expired": "expired", "collected": "expired", "": "expired"}
+	for reason: String in cases:
+		await _start(5)
+		_poll(410, {"detail": "Gone.", "reason": reason} if reason != "" else {"detail": "Gone."})
+		var result: Dictionary = await conn.poll_until_done()
+		assert_eq(result, {"status": cases[reason]}, reason)
+
+
 func test_no_reply_keeps_polling() -> void:
 	await _start(5)
 	fake.fail(POST, "/connect/poll")
@@ -130,6 +149,55 @@ func test_a_denied_reply_ends_polling() -> void:
 	_poll(200, {"status": "denied"})
 	var result: Dictionary = await conn.poll_until_done()
 	assert_eq(result, {"status": "denied"})
+
+
+func test_signing_out_while_polling_ends_the_loop_without_another_request() -> void:
+	await _start(5)
+	_poll(200, {"status": "approved", "token": "ktj_never"})
+	conn.during_sleep = conn.sign_out
+	var result: Dictionary = await conn.poll_until_done()
+	assert_eq(result, {"status": "cancelled"})
+	assert_eq(fake.paths().count("/connect/poll"), 0)
+	assert_eq(api.token, "")
+
+
+func test_cancelling_while_polling_ends_the_loop_without_another_request() -> void:
+	await _start(5)
+	conn.during_sleep = conn.cancel
+	var result: Dictionary = await conn.poll_until_done()
+	assert_eq(result, {"status": "cancelled"})
+	assert_eq(fake.paths().count("/connect/poll"), 0)
+
+
+func test_a_new_start_while_polling_does_not_poll_twice() -> void:
+	await _start(5)
+	fake.reply(POST, "/connect", 200, {"device_code": "dev-2", "user_code": "ABCD-EFGH", "expires_in": 600, "interval": 5})
+	conn.during_sleep = func() -> void: conn.start("localhost:8010", "Yashiro")
+	var first: Dictionary = await conn.poll_until_done()
+	assert_eq(first, {"status": "cancelled"}, "the first loop leaves the new code alone")
+	assert_eq(conn.user_code, "ABCD-EFGH")
+
+	_poll(200, {"status": "approved", "token": "ktj_new"})
+	var second: Dictionary = await conn.poll_until_done()
+	assert_eq(second, {"status": "approved"})
+	assert_eq(fake.paths().count("/connect/poll"), 1)
+	assert_eq(fake.requests[2]["body"], {"device_code": "dev-2"})
+
+
+func test_signing_out_while_a_poll_is_on_its_way_keeps_the_game_signed_out() -> void:
+	await _start(5)
+	fake.delay_frames = 2
+	_poll(200, {"status": "approved", "token": "ktj_late"})
+	var result: Array = [{}]
+	var run := func() -> void: result[0] = await conn.poll_until_done()
+	run.call()
+	assert_eq(fake.paths().count("/connect/poll"), 1, "the poll is on its way")
+	conn.sign_out()
+	for i in 10:
+		await get_tree().process_frame
+	assert_eq(result[0], {"status": "cancelled"})
+	assert_eq(api.token, "")
+	assert_false(FileAccess.file_exists("user://test_auth.cfg"))
 
 
 func test_another_error_ends_polling_with_it() -> void:
@@ -180,6 +248,67 @@ func test_sign_out_forgets_the_token() -> void:
 	assert_eq(api.token, "")
 	assert_false(conn.is_connected_to_server())
 	assert_false(FileAccess.file_exists("user://test_auth.cfg"))
+
+
+func _connected_to_localhost() -> void:
+	await _start(5)
+	_poll(200, {"status": "approved", "token": "ktj_old"})
+	await conn.poll_until_done()
+
+
+func _stored_token() -> String:
+	var other_api: Node = autofree(ApiScript.new())
+	var later: QuickConnect = autofree(QuickConnect.new())
+	later.api = other_api
+	later.auth_path = conn.auth_path
+	later.key_path = conn.key_path
+	later.load_stored()
+	return "%s %s" % [other_api.base_url, other_api.token]
+
+
+func test_starting_a_new_connection_keeps_the_working_one_until_approved() -> void:
+	await _connected_to_localhost()
+	fake.reply(POST, "/connect", 200, {"device_code": "dev-2", "user_code": "ABCD-EFGH", "expires_in": 600, "interval": 5})
+	await conn.start("192.168.1.20:8000", "Yashiro")
+	var sent: Dictionary = fake.requests[2]
+	assert_eq(sent["url"], "http://192.168.1.20:8000/api/ext/v1/connect")
+	assert_eq(fake.header(2, "Authorization"), "", "the old token is not sent to the new server")
+	assert_eq(api.token, "ktj_old")
+	assert_eq(api.base_url, "http://localhost:8010")
+	assert_true(conn.is_connected_to_server())
+	assert_eq(_stored_token(), "http://localhost:8010 ktj_old")
+
+	_poll(200, {"status": "pending"})
+	_poll(200, {"status": "approved", "token": "ktj_new"})
+	await conn.poll_until_done()
+	assert_eq(fake.requests[3]["url"], "http://192.168.1.20:8000/api/ext/v1/connect/poll")
+	assert_eq(fake.header(3, "Authorization"), "")
+	assert_eq(api.token, "ktj_new")
+	assert_eq(api.base_url, "http://192.168.1.20:8000")
+	assert_eq(_stored_token(), "http://192.168.1.20:8000 ktj_new")
+
+
+func test_cancelling_a_new_connection_leaves_the_working_one() -> void:
+	await _connected_to_localhost()
+	fake.reply(POST, "/connect", 200, {"device_code": "dev-2", "user_code": "ABCD-EFGH", "expires_in": 600, "interval": 5})
+	await conn.start("192.168.1.20:8000", "Yashiro")
+	conn.cancel()
+	assert_eq(conn.user_code, "")
+	assert_eq(api.token, "ktj_old")
+	assert_eq(api.base_url, "http://localhost:8010")
+	assert_eq(_stored_token(), "http://localhost:8010 ktj_old")
+	await conn.poll_until_done()
+	assert_eq(fake.paths().count("/connect/poll"), 1, "nothing more is polled")
+	assert_eq(api.token, "ktj_old")
+
+
+func test_a_failed_new_connection_leaves_the_working_one() -> void:
+	await _connected_to_localhost()
+	fake.fail(POST, "/connect")
+	var reply: Dictionary = await conn.start("192.168.1.20:8000", "Yashiro")
+	assert_eq(reply["error"], ApiTransport.NETWORK_ERROR)
+	assert_eq(api.token, "ktj_old")
+	assert_eq(api.base_url, "http://localhost:8010")
 
 
 func test_the_web_page_sign_in_is_used_with_the_page_origin() -> void:

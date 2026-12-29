@@ -15,6 +15,7 @@ const WEB_SESSION_KEY := "@kantanji/session"
 const MAX_NAME_LENGTH := 60
 ## Added to the interval when the server says we polled too fast, as OAuth's slow_down does.
 const SLOW_DOWN_SECONDS := 5.0
+const CANCELLED := {"status": "cancelled"}
 
 var api: Node
 var auth_path: String = AUTH_PATH
@@ -23,6 +24,11 @@ var key_path: String = KEY_PATH
 var user_code: String = ""
 
 var _device_code: String = ""
+## The server the code was asked from; it becomes Api's only once the code is approved.
+var _server: String = ""
+## Bumped whenever the code changes hands, so a start() or poll loop that was overtaken while it
+## awaited stops instead of acting on the newer code.
+var _generation: int = 0
 var _interval: float = 5.0
 var _expires_in: float = 600.0
 
@@ -39,18 +45,23 @@ func is_connected_to_server() -> bool:
 
 ## What to tell the learner while the code waits for approval.
 func instructions() -> String:
-	return "Open KanTanJi Settings → Apps and enter the code %s" % user_code
+	return tr("CLIENT_CONNECT_INSTRUCTIONS") % user_code
 
 
-## Asks the server for a code. Starting over signs out of any earlier connection.
+## Asks the server for a code. A connection that works stays in use until the new one is
+## approved, so a code that expires, is denied or cancelled leaves the game as it was.
+## {"status": "cancelled"} when cancel(), sign_out() or another start() came first.
 func start(server: String, device_name: String) -> Dictionary:
-	sign_out()
-	api.base_url = server
-	var reply: Dictionary = await api.request(HTTPClient.METHOD_POST, "/connect", {
+	cancel()
+	var generation := _generation
+	var reply: Dictionary = await api.request_at(server, HTTPClient.METHOD_POST, "/connect", {
 		"app": APP, "name": device_name.strip_edges().left(MAX_NAME_LENGTH), "scopes": SCOPES,
 	})
+	if generation != _generation:
+		return CANCELLED.duplicate()
 	if reply.has("error"):
 		return reply
+	_server = api.normalize_base_url(server)
 	_device_code = str(reply.get("device_code", ""))
 	user_code = str(reply.get("user_code", ""))
 	_interval = float(reply.get("interval", _interval))
@@ -60,12 +71,20 @@ func start(server: String, device_name: String) -> Dictionary:
 
 ## Polls every `interval` seconds until the code is approved, denied or expired. No reply from
 ## the server is not an answer, so polling goes on until the code would have expired.
+## {"status": "cancelled"} when cancel(), sign_out(), start() or another poll_until_done() took
+## over meanwhile; that loop then ends without another request and leaves the state alone.
 func poll_until_done() -> Dictionary:
+	_generation += 1
+	var generation := _generation
 	var waited := 0.0
 	while _device_code != "" and waited < _expires_in:
 		await _sleep(_interval)
+		if generation != _generation:
+			return CANCELLED.duplicate()
 		waited += _interval
-		var reply: Dictionary = await api.request(HTTPClient.METHOD_POST, "/connect/poll", {"device_code": _device_code})
+		var reply: Dictionary = await api.request_at(_server, HTTPClient.METHOD_POST, "/connect/poll", {"device_code": _device_code})
+		if generation != _generation:
+			return CANCELLED.duplicate()
 		if reply.has("error"):
 			match int(reply["error"]):
 				ApiTransport.NETWORK_ERROR:
@@ -74,13 +93,15 @@ func poll_until_done() -> Dictionary:
 					_interval += SLOW_DOWN_SECONDS
 					continue
 				410:
-					return _done({"status": "expired"})
+					var reason: String = str(reply.get("body", {}).get("reason", ""))
+					return _done({"status": "denied" if reason == "denied" else "expired"})
 				_:
 					return _done(reply)
 		match str(reply.get("status", "")):
 			"pending":
 				continue
 			"approved":
+				api.base_url = _server
 				api.token = str(reply.get("token", ""))
 				_store()
 				_done({})
@@ -113,10 +134,14 @@ func use_web_session(stored: String, origin: String) -> bool:
 	return true
 
 
+## Stops waiting for the code. The connection in use, if any, was never touched.
+func cancel() -> void:
+	_done({})
+
+
 func sign_out() -> void:
+	cancel()
 	api.token = ""
-	user_code = ""
-	_device_code = ""
 	if FileAccess.file_exists(auth_path):
 		DirAccess.remove_absolute(auth_path)
 
@@ -161,7 +186,9 @@ func _install_key() -> String:
 
 
 func _done(result: Dictionary) -> Dictionary:
+	_generation += 1
 	_device_code = ""
+	_server = ""
 	user_code = ""
 	return result
 

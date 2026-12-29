@@ -1,0 +1,12 @@
+keys,en,cs
+CLIENT_CONNECT_INSTRUCTIONS,"Open KanTanJi Settings → Apps and tokens and enter the code %s","Otevřete v KanTanJi Nastavení → Aplikace a tokeny a zadejte kód %s"
+CLIENT_NO_SERVER,"No server chosen.","Není vybrán žádný server."
+CLIENT_NO_REPLY,"No reply from the server.","Server neodpověděl."
+CLIENT_NOT_JSON,"The server sent a reply the game cannot read.","Server poslal odpověď, které hra nerozumí."
+CLIENT_HTTP_STATUS,"The server answered with an error.","Server odpověděl chybou."
+CLIENT_SEND_FAILED,"Could not send the request.","Požadavek se nepodařilo odeslat."
+CLIENT_TIMEOUT,"The server did not answer in time.","Server neodpověděl včas."
+CLIENT_UNREACHABLE,"Could not reach the server.","Na server se nepodařilo připojit."
+CLIENT_BAD_CERTIFICATE,"The server's certificate was not accepted.","Certifikát serveru nebyl přijat."
+CLIENT_REQUEST_FAILED,"The request failed.","Požadavek selhal."
+CLIENT_NO_SESSION,"No round is running.","Žádné kolo právě neběží."

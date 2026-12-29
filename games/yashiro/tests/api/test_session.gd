@@ -40,6 +40,13 @@ func test_start_asks_for_yashiros_skills_forms_and_mix() -> void:
 		"mix": "mixed", "app": "yashiro",
 	})
 	assert_eq(session.session_id, "s1")
+	assert_false(fake.requests[0]["body"].has("deck_ids"), "the server picks the learner's own decks")
+
+
+func test_start_may_name_the_decks() -> void:
+	fake.reply(POST, "/sessions", 200, {"session_id": "s1", "items": []})
+	await session.start(10, PackedStringArray(["genki-1", "genki-2"]))
+	assert_eq(fake.requests[0]["body"]["deck_ids"], ["genki-1", "genki-2"])
 
 
 func test_start_returns_typed_items_with_their_traits() -> void:
@@ -143,6 +150,38 @@ func test_a_failed_prefetch_is_not_cached() -> void:
 	assert_false(session.is_prefetched("word:densha", "meaning", "choice"))
 	var question: Dictionary = await session.ask("word:densha", "meaning", "choice")
 	assert_eq(question["question_id"], "q2")
+
+
+func test_a_question_refused_as_too_many_requests_gives_its_count_back() -> void:
+	await _start()
+	fake.reply(POST, QUESTIONS, 429, {"detail": "Slow down."})
+	var reply: Dictionary = await session.ask("word:densha", "meaning", "choice")
+	assert_eq(reply["error"], 429)
+	assert_eq(session.questions_left("word:densha"), 6)
+
+
+func test_a_question_that_never_left_gives_its_count_back() -> void:
+	await _start()
+	fake.fail_unsent(POST, QUESTIONS)
+	await session.prefetch("word:densha", "meaning", "choice")
+	assert_eq(session.questions_left("word:densha"), 6)
+
+
+func test_a_question_lost_after_sending_keeps_its_count() -> void:
+	await _start()
+	fake.fail(POST, QUESTIONS, "The server did not answer in time.")
+	await session.ask("word:densha", "meaning", "choice")
+	assert_eq(session.questions_left("word:densha"), 5, "the server may have issued it")
+
+
+func test_a_count_given_back_after_a_new_session_does_not_touch_the_new_one() -> void:
+	await _start()
+	fake.delay_frames = 2
+	fake.reply(POST, QUESTIONS, 429, {"detail": "Slow down."})
+	session.prefetch("word:densha", "meaning", "choice")
+	await _start()
+	await wait_frames(4)
+	assert_eq(session.questions_left("word:densha"), 6)
 
 
 func test_a_new_session_drops_the_old_cache() -> void:

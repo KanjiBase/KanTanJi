@@ -22,6 +22,11 @@ func fail(method: int, path: String, detail: String = "offline") -> void:
 	_replies.append({"method": method, "path": path, "reply": {"status": NETWORK_ERROR, "detail": detail}})
 
 
+## The request never left this device, as when HTTPRequest.request() itself fails.
+func fail_unsent(method: int, path: String, detail: String = "could not send") -> void:
+	_replies.append({"method": method, "path": path, "reply": {"status": NETWORK_ERROR, "detail": detail, "sent": false}})
+
+
 func send(method: int, url: String, headers: PackedStringArray, body: String) -> Dictionary:
 	var at := url.find(PREFIX)
 	var path := url.substr(at + PREFIX.length()) if at >= 0 else url
