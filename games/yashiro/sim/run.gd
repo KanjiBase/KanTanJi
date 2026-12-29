@@ -25,6 +25,8 @@ var stats: Dictionary = {
 	"shields_broken": 0, "towers_lost": 0, "abilities_cast": 0, "kills": 0, "leaked": 0,
 	"right": 0, "wrong": 0, "spirit_earned": 0,
 }
+## Item → questions asked about it this session (asked_about). Pass it to Tasks.for_action.
+var asked: Dictionary = {}
 
 var _rules: Rules
 var _loadout: Loadout
@@ -175,18 +177,32 @@ func _begin_prepare(number: int) -> void:
 	wave = number
 	phase = &"prepare"
 	prepare_left = _prepare_seconds
-	var preview: Array = []
-	for item: String in scouting_words():
-		var info: ItemInfo = _items[item]
-		preview.append({"kind": Spawner.kind_for(info, _missed_in_run.has(item)), "item": item})
-	_emit("wave_prepare", {"wave": wave, "seconds": prepare_left, "preview": preview})
+	# Composed now, not at wave start, so the preview cards are the yokai that will come. No shield
+	# can be missed while preparing (the board is empty), so nothing changes the wave after this.
+	_queue = Spawner.compose(wave, _plans[wave - 1], _missed, _items, _rules, _map, _rng)
+	_missed = PackedStringArray()
+	_fit_queue_to_budget()
+	_emit("wave_prepare", {"wave": wave, "seconds": prepare_left, "preview": preview()})
+
+
+## One card per word of the coming (or current) wave's spawn list, in spawn order:
+## {kind, item, layers, count} — count is the bodies (a hitodama swarm has several).
+func preview() -> Array:
+	var cards: Array = []
+	var index: Dictionary = {}
+	for entry: Dictionary in _queue:
+		var item: String = str(entry["item"])
+		if index.has(item):
+			cards[int(index[item])]["count"] += 1
+			continue
+		index[item] = cards.size()
+		cards.append({"kind": entry["kind"], "item": item, "layers": int(entry["layers"]), "count": 1})
+	return cards
 
 
 func _begin_wave() -> void:
 	phase = &"wave"
 	_wave_clock = 0.0
-	_queue = Spawner.compose(wave, _plans[wave - 1], _missed, _items, _rules, _map, _rng)
-	_missed = PackedStringArray()
 	_emit("wave_start", {"wave": wave})
 
 
@@ -231,7 +247,87 @@ func _spawn(entry: Dictionary) -> Yokai:
 	y.position = path_position(y.distance, y.path_index)
 	yokai.append(y)
 	_emit("spawn", {"uid": y.uid})
+	_fit_shields(y)
 	return y
+
+
+# --- the question budget ------------------------------------------------------------------------
+# The server takes Tasks.MAX_PER_ITEM questions about a word per session. A shield layer is broken
+# only by a question about its word, so no yokai may carry more layers than its word has questions
+# left: past that the shield could never be broken and answering would stop being the way through.
+
+## Counts a question asked about the item. The scene calls it for every question it asks the server.
+func asked_about(item: String) -> void:
+	asked[item] = int(asked.get(item, 0)) + 1
+
+
+func questions_left(item: String) -> int:
+	return maxi(0, Tasks.MAX_PER_ITEM - int(asked.get(item, 0)))
+
+
+## Shield layers the word still has to lose: on the board, in the composed wave not yet spawned,
+## and in the planned waves after it (estimated from the word's own yokai kind; a word missed in
+## this wave returns in the next with an extra layer).
+func layers_ahead(item: String) -> int:
+	var info: ItemInfo = _items.get(item)
+	if info == null:
+		return 0
+	var total: int = 0
+	for y: Yokai in yokai:
+		if not y.dead and y.item == item:
+			total += y.shield_layers
+	for entry: Dictionary in _queue:
+		if str(entry["item"]) == item:
+			total += int(entry["layers"])
+	var returning: bool = _missed.has(item)
+	for w: int in range(wave + 1, waves_total + 1):
+		var back: bool = returning and w == wave + 1
+		if back or planned_words(w).has(item):
+			total += Spawner.expected_layers(info, _missed_in_run.has(item), _rules)
+			if back:
+				total += int(_rules.num("missed_extra_layers"))
+	return total
+
+
+func _fit_queue_to_budget() -> void:
+	var left: Dictionary = {}
+	for entry: Dictionary in _queue:
+		var item: String = str(entry["item"])
+		if item == "":
+			continue
+		var budget: int = int(left.get(item, questions_left(item)))
+		entry["layers"] = mini(int(entry["layers"]), budget)
+		left[item] = budget - int(entry["layers"])
+
+
+## Trims shields to the questions their words have left. `only` limits it to one yokai (a spawn,
+## a regrown shield): trimming the others then could take a layer whose question is still open.
+func _fit_shields(only: Yokai = null) -> void:
+	if only != null:
+		if only.item == "" or only.shield_layers <= 0:
+			return
+		var budget: int = questions_left(only.item)
+		for y: Yokai in yokai:
+			if y != only and not y.dead and y.item == only.item:
+				budget -= y.shield_layers
+		_trim_shield(only, maxi(0, budget))
+		return
+	var left: Dictionary = {}
+	for y: Yokai in yokai:
+		if y.dead or y.item == "" or y.shield_layers <= 0:
+			continue
+		var budget: int = int(left.get(y.item, questions_left(y.item)))
+		_trim_shield(y, budget)
+		left[y.item] = budget - y.shield_layers
+
+
+func _trim_shield(y: Yokai, budget: int) -> void:
+	if y.shield_layers <= budget:
+		return
+	y.shield_layers = budget
+	_emit("shield_spent", {"uid": y.uid, "layers_left": y.shield_layers})
+	if y.shield_layers == 0:
+		_release_webs(y.uid)
 
 
 func _take_uid() -> int:
@@ -265,7 +361,8 @@ func _move_yokai(dt: float) -> void:
 		y.position = path_position(y.distance, y.path_index)
 		if y.modifiers.has("warded") and y.timers.has("regrow") and float(y.timers["regrow"]) <= 0.0:
 			y.timers.erase("regrow")
-			if y.shield_layers > 0:
+			# A layer the word has no question left for does not grow back.
+			if y.shield_layers > 0 and y.shield_layers < questions_left(y.item):
 				y.shield_layers += 1
 				_emit("shield_regrown", {"uid": y.uid, "layers": y.shield_layers})
 		if y.distance >= _lengths[y.path_index]:
@@ -278,6 +375,7 @@ func _leak(y: Yokai) -> void:
 	lives = maxi(0, lives - cost)
 	stats["leaked"] = int(stats["leaked"]) + 1
 	_emit("leaked", {"uid": y.uid, "lives_left": lives, "kind": y.kind, "wave": wave})
+	_release_webs(y.uid)
 	if _omiki_ready and lives > 0 and lives < int(_omiki_spec()["below"]):
 		_omiki_ready = false
 		lives = mini(max_lives, lives + int(_omiki_spec()["lives"]))
@@ -465,7 +563,7 @@ func _damage(y: Yokai, base: float, t: Tower, area: bool, ignore_shield: bool = 
 		var cut: float = _rules.num("shield_cut") * (1.0 - y.cracked)
 		amount *= 1.0 - cut
 	y.hp -= amount
-	_emit("hit", {"uid": y.uid, "damage": amount, "shielded": y.shield_layers > 0})
+	_emit("hit", {"uid": y.uid, "damage": amount, "shielded": shielded})
 	if y.kind == &"kitsune" and not y.illusion and y.hp > 0.0:
 		_maybe_illusion(y)
 	if y.hp <= 0.0:
@@ -512,8 +610,7 @@ func _kill(y: Yokai) -> void:
 	_emit("killed", {"uid": y.uid, "spirit": reward})
 	if reward > 0:
 		_add_spirit(reward)
-	if y.kind == &"tsuchigumo":
-		_release_webs(y.uid)
+	_release_webs(y.uid)
 	if y.modifiers.has("splitting"):
 		var split: Dictionary = _rules.game["splitting"]
 		for n: int in int(split["count"]):
@@ -588,17 +685,18 @@ func _apply_stats(t: Tower) -> void:
 # --- commands -----------------------------------------------------------------------------------
 
 ## "" if the action is allowed now, else a reason key. Keys: build "pad" or "pad:tower",
-## upgrade "uid" or "uid:branch", break/cast "uid".
-func can(action: String, key: String) -> String:
+## upgrade "uid" or "uid:branch", break/cast "uid". `without_question` checks the price of doing
+## it with no question (when Tasks.for_action found no word to ask).
+func can(action: String, key: String, without_question: bool = false) -> String:
 	if phase != &"prepare" and phase != &"wave":
 		return "over"
 	if _cooldowns.has(action + ":" + key.get_slice(":", 0)):
 		return "cooldown"
 	match action:
 		"build":
-			return _can_build(key.get_slice(":", 0), key.get_slice(":", 1) if key.contains(":") else "")
+			return _can_build(key.get_slice(":", 0), key.get_slice(":", 1) if key.contains(":") else "", without_question)
 		"upgrade":
-			return _can_upgrade(int(key.get_slice(":", 0)), key.get_slice(":", 1) if key.contains(":") else "")
+			return _can_upgrade(int(key.get_slice(":", 0)), key.get_slice(":", 1) if key.contains(":") else "", without_question)
 		"break":
 			var y: Yokai = find_yokai(int(key))
 			if y == null:
@@ -614,7 +712,7 @@ func can(action: String, key: String) -> String:
 	return "unknown_action"
 
 
-func _can_build(pad_id: String, tower_id: String) -> String:
+func _can_build(pad_id: String, tower_id: String, without_question: bool) -> String:
 	if not _pads.has(pad_id):
 		return "no_pad"
 	var existing: Tower = tower_on(pad_id)
@@ -626,12 +724,12 @@ func _can_build(pad_id: String, tower_id: String) -> String:
 		return "unknown_tower"
 	if not _loadout.has_tower(tower_id):
 		return "not_owned"
-	if spirit < build_cost(pad_id, tower_id):
+	if spirit < build_cost(pad_id, tower_id, without_question):
 		return "no_spirit"
 	return ""
 
 
-func _can_upgrade(uid: int, branch: String) -> String:
+func _can_upgrade(uid: int, branch: String, without_question: bool) -> String:
 	var t: Tower = find_tower(uid)
 	if t == null or t.ruined:
 		return "no_tower"
@@ -644,35 +742,41 @@ func _can_upgrade(uid: int, branch: String) -> String:
 			return "unknown_branch"
 		if not _loadout.has_branch(t.tower_id, branch):
 			return "not_owned"
-	if spirit < upgrade_cost(uid, branch):
+	if spirit < upgrade_cost(uid, branch, without_question):
 		return "no_spirit"
 	return ""
 
 
-func build_cost(pad_id: String, tower_id: String) -> int:
-	var cost: int = int(_rules.tower(tower_id).get("cost", 0))
+func build_cost(pad_id: String, tower_id: String, without_question: bool = false) -> int:
+	var cost: float = float(_rules.tower(tower_id).get("cost", 0))
 	var existing: Tower = tower_on(pad_id)
 	if existing != null and existing.ruined:
-		return int(ceilf(cost * _rules.num("rebuild_cost_factor")))
-	return cost
+		cost *= _rules.num("rebuild_cost_factor")
+	return _price(cost, without_question)
 
 
-func upgrade_cost(uid: int, branch: String = "") -> int:
+func upgrade_cost(uid: int, branch: String = "", without_question: bool = false) -> int:
 	var t: Tower = find_tower(uid)
 	if t == null:
 		return 0
 	var spec: Dictionary = _rules.tower(t.tower_id)
 	if t.tier == 1:
-		return int(spec["tiers"][1]["upgrade_cost"])
+		return _price(float(spec["tiers"][1]["upgrade_cost"]), without_question)
 	var b: String = branch if branch != "" else "a"
-	return int(spec["branches"][b]["upgrade_cost"])
+	return _price(float(spec["branches"][b]["upgrade_cost"]), without_question)
 
 
-func build(pad_id: String, tower_id: String) -> String:
-	var reason: String = can("build", pad_id + ":" + tower_id)
+func _price(cost: float, without_question: bool) -> int:
+	return int(ceilf(cost * (_rules.num("no_question_cost_mult") if without_question else 1.0)))
+
+
+## Builds after a right Build answer, or `without_question` (at no_question_cost_mult × the
+## spirit) when no word has a question to spare.
+func build(pad_id: String, tower_id: String, without_question: bool = false) -> String:
+	var reason: String = can("build", pad_id + ":" + tower_id, without_question)
 	if reason != "":
 		return reason
-	var cost: int = build_cost(pad_id, tower_id)
+	var cost: int = build_cost(pad_id, tower_id, without_question)
 	var old: Tower = tower_on(pad_id)
 	if old != null:
 		towers.erase(old)
@@ -687,24 +791,27 @@ func build(pad_id: String, tower_id: String) -> String:
 	towers.append(t)
 	_apply_stats(t)
 	_add_spirit(-cost)
-	_emit("built", {"tower_uid": t.uid, "pad_id": pad_id, "tower_id": tower_id, "rebuilt": old != null})
+	_emit("built", {"tower_uid": t.uid, "pad_id": pad_id, "tower_id": tower_id, "rebuilt": old != null,
+		"cost": cost, "without_question": without_question})
 	return ""
 
 
-func upgrade(tower_uid: int, branch: String = "") -> String:
+## Upgrades after a right answer, or `without_question` at the higher price, as build().
+func upgrade(tower_uid: int, branch: String = "", without_question: bool = false) -> String:
 	var t: Tower = find_tower(tower_uid)
 	if t != null and t.tier == 2 and branch == "":
 		return "need_branch"
-	var reason: String = can("upgrade", "%d:%s" % [tower_uid, branch] if branch != "" else str(tower_uid))
+	var reason: String = can("upgrade", "%d:%s" % [tower_uid, branch] if branch != "" else str(tower_uid), without_question)
 	if reason != "":
 		return reason
-	var cost: int = upgrade_cost(tower_uid, branch)
+	var cost: int = upgrade_cost(tower_uid, branch, without_question)
 	t.tier += 1
 	if t.tier == 3:
 		t.branch = branch
 	_apply_stats(t)
 	_add_spirit(-cost)
-	_emit("upgraded", {"tower_uid": t.uid, "tier": t.tier, "branch": t.branch})
+	_emit("upgraded", {"tower_uid": t.uid, "tier": t.tier, "branch": t.branch, "cost": cost,
+		"without_question": without_question})
 	return ""
 
 
@@ -724,7 +831,7 @@ func break_shield(yokai_uid: int) -> String:
 	_add_spirit(int(roundf(reward)))
 	if y.modifiers.has("warded") and y.shield_layers > 0:
 		y.timers["regrow"] = _rules.num("ward_regrow_seconds")
-	if y.shield_layers == 0 and y.kind == &"tsuchigumo":
+	if y.shield_layers == 0:
 		_release_webs(y.uid)
 	_crack_family(y)
 	return ""
@@ -745,7 +852,9 @@ func _crack_family(source: Yokai) -> void:
 			_emit("cracked", {"uid": other.uid, "by_uid": source.uid, "family": family})
 
 
-func cast(tower_uid: int) -> String:
+## Fires a charged ability after a right answer, ×combo; `without_question` (no word to spare)
+## fires it at ×1.
+func cast(tower_uid: int, without_question: bool = false) -> String:
 	var reason: String = can("cast", str(tower_uid))
 	if reason != "":
 		return reason
@@ -753,7 +862,7 @@ func cast(tower_uid: int) -> String:
 	var ability: Dictionary = _rules.tower(t.tower_id)["ability"]
 	t.charge = 0.0
 	stats["abilities_cast"] = int(stats["abilities_cast"]) + 1
-	var damage: float = float(ability.get("damage", 0.0)) * combo
+	var damage: float = float(ability.get("damage", 0.0)) * (1.0 if without_question else combo)
 	var hit: Array[Yokai] = []
 	match str(ability["effect"]):
 		"push":
@@ -776,7 +885,8 @@ func cast(tower_uid: int) -> String:
 	return ""
 
 
-## A right answer of this tower's task charges every tower of that kind, scaled by the combo.
+## Charges every tower of that kind, scaled by the combo. The scene applies Tasks.charges() of
+## each right answer, after answered(true) so the new combo counts.
 func charge(tower_id: String, amount: float) -> void:
 	for t: Tower in towers:
 		if t.tower_id == tower_id and not t.ruined:
@@ -790,10 +900,6 @@ func answered(right: bool) -> void:
 		var next: int = mini(_combo_step + 1, COMBO_SPOTS - 1) if _since_right <= _combo_window else 0
 		_since_right = 0.0
 		_set_combo(next)
-		var general: float = _rules.num("answer_charge")
-		for t: Tower in towers:
-			if not t.ruined:
-				t.charge = minf(1.0, t.charge + general * combo * _charge_mult)
 	else:
 		stats["wrong"] = int(stats["wrong"]) + 1
 		_set_combo(0)
@@ -808,13 +914,15 @@ func _set_combo(index: int) -> void:
 		_emit("combo", {"value": combo})
 
 
-## The word returns next wave, leading it, with one more shield layer.
+## After a wrong break answer: the word returns next wave, leading it, with one more shield layer.
+## The miss used a question, so a shield its word can no longer pay for is spent here.
 func mark_missed(item: String) -> void:
 	if not _items.has(item):
 		return
 	_missed_in_run[item] = true
 	if not _missed.has(item):
 		_missed.append(item)
+	_fit_shields()
 
 
 func place_charm(charm_id: String, target: String) -> String:
@@ -934,10 +1042,15 @@ func planned_words(number: int) -> PackedStringArray:
 	return _plans[number - 1]
 
 
-## The words of the wave coming next: the one being prepared, or the one after the current wave.
-## Missed words lead it.
+## The words of the wave coming next: the one being prepared (as composed), or the one after the
+## current wave. Missed words lead it.
 func scouting_words() -> PackedStringArray:
-	var upcoming: int = wave if phase == &"prepare" else wave + 1
+	if phase == &"prepare":
+		var composed := PackedStringArray()
+		for card: Dictionary in preview():
+			composed.append(str(card["item"]))
+		return composed
+	var upcoming: int = wave + 1
 	if upcoming > waves_total:
 		return PackedStringArray()
 	var out: PackedStringArray = _missed.duplicate()

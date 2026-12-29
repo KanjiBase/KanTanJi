@@ -1,9 +1,6 @@
 extends GutTest
 ## Content files load and refer only to real ids.
 
-const SHOP_ID: String = "^(tower\\.[a-z_]+|branch\\.[a-z_]+\\.b|talent\\.[a-z_]+\\.[1-3]|charm\\.[a-z_.]+|ritual\\.[a-z_]+)$"
-
-
 func test_the_shipped_content_has_no_errors() -> void:
 	assert_eq(Content.errors, PackedStringArray())
 	assert_not_null(Rules.current)
@@ -19,24 +16,34 @@ func test_three_maps_open_one_after_another() -> void:
 	assert_true(Content.map("castle_town").has("flying_path"))
 
 
-func test_every_shop_id_follows_the_catalogue_naming() -> void:
-	var re := RegEx.create_from_string(SHOP_ID)
-	var ids: PackedStringArray = []
-	for t: String in Rules.current.towers:
-		var item: Variant = Rules.current.towers[t]["shop_item"]
-		if item != null:
-			ids.append(str(item))
-		ids.append(Loadout.branch_item(t, "b"))
-	for talent: String in Rules.current.talents:
-		for rank: int in range(1, int(Rules.current.talents[talent]["ranks"]) + 1):
-			ids.append(Loadout.talent_item(talent, rank))
-	ids.append_array(PackedStringArray(Rules.current.charms.keys()))
-	ids.append(str(Rules.current.rituals["saisen"]["shop_item"]))
-	for id: String in ids:
-		assert_not_null(re.search(id), id)
-	assert_true(ids.has("tower.monk"))
-	assert_true(ids.has("tower.miko"))
-	assert_true(ids.has("charm.omamori.yakuyoke"))
+## The server's catalogue is the source of shop ids. Read here, in the test: the game fetches it
+## with GET /apps/yashiro/shop and never reads the repo file at runtime.
+func _catalogue_ids() -> PackedStringArray:
+	var path: String = ProjectSettings.globalize_path("res://").path_join("../../data/game-catalogs/yashiro.json")
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	assert_true(parsed is Dictionary, "catalogue at " + path)
+	var ids := PackedStringArray()
+	for entry: Variant in (parsed as Dictionary).get("items", []):
+		ids.append(str((entry as Dictionary)["id"]))
+	return ids
+
+
+func test_every_shop_id_in_content_is_in_the_servers_catalogue() -> void:
+	var ids: PackedStringArray = _catalogue_ids()
+	assert_true(ids.has("offering.saisen"))
+	assert_eq(Content.validate(Rules.current, Content.maps, ids), PackedStringArray())
+
+
+func test_a_shop_id_missing_from_the_catalogue_fails() -> void:
+	var ids: PackedStringArray = _catalogue_ids()
+	var r: Rules = Rules.current.duplicate_rules()
+	r.rituals["saisen"]["shop_item"] = "ritual.saisen"
+	var errors: PackedStringArray = Content.validate(r, Content.maps, ids)
+	assert_true(Array(errors).any(func(e: String) -> bool: return e.contains("ritual.saisen")), str(errors))
+	r = Rules.current.duplicate_rules()
+	r.charms["charm.lucky_cat"] = {"where": "tower", "effect": {}}
+	errors = Content.validate(r, Content.maps, ids)
+	assert_true(Array(errors).any(func(e: String) -> bool: return e.contains("charm.lucky_cat") and e.contains("catalogue")), str(errors))
 
 
 func test_archer_and_onmyoji_are_free() -> void:

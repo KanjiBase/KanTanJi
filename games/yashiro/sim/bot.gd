@@ -16,7 +16,10 @@ const BUILD_ORDER: PackedStringArray = ["archer", "onmyoji", "archer", "monk", "
 const PREFERRED_BRANCH: Dictionary = {"archer": "a", "onmyoji": "a", "monk": "b", "miko": "b"}
 
 var policy: String
-var asked: Dictionary = {}
+## Called with each step's events, for tests that watch a whole run.
+var on_events: Callable = Callable()
+## The item of the question open now, "" when none.
+var open_item: String = ""
 var _spec: Dictionary
 var _rng: RandomNumberGenerator
 var _loadout: Loadout
@@ -24,6 +27,7 @@ var _pad_order: PackedStringArray = PackedStringArray()
 var _spirit_curve: Array[int] = []
 var _questions: int = 0
 var _right: int = 0
+var _unasked: int = 0
 var _leaks: Dictionary = {}
 
 
@@ -37,7 +41,7 @@ func _init(policy_name: String, rng_seed: int, loadout: Loadout) -> void:
 
 
 ## A session like the ext API deals: mostly faded, some known, a few new and often missed.
-static func sample_items(rng_seed: int, size: int = 28) -> Array[ItemInfo]:
+static func sample_items(rng_seed: int, size: int = 30) -> Array[ItemInfo]:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = rng_seed
 	var out: Array[ItemInfo] = []
@@ -85,12 +89,19 @@ func play(run: Run, max_seconds: float = 1500.0) -> Dictionary:
 			idle = float(_spec["react_seconds"])
 			continue
 		waiting = false
-		_ask_and_act(run, plan)
-		idle = 0.0
+		if _ask_and_act(run, plan):
+			idle = 0.0
+		else:
+			_step(run)
+			idle = RECHECK_SECONDS
 	_spirit_curve.append(run.spirit)
+	# While a question is open the battle runs at QUESTION_TIME_SCALE, so the player spends more
+	# time than run.time on each one.
+	var wall: float = run.time + _questions * float(_spec["answer_seconds"]) * (1.0 - QUESTION_TIME_SCALE)
 	return {
 		"policy": policy, "map": run.map_id, "result": String(run.phase), "wave": run.wave,
 		"lives": run.lives, "stars": run.stars, "seconds": snappedf(run.time, 0.1),
+		"wall_seconds": snappedf(wall, 0.1), "without_question": _unasked,
 		"spirit_curve": _spirit_curve, "questions": _questions, "right": _right,
 		"shields_broken": int(run.stats["shields_broken"]), "towers_lost": int(run.stats["towers_lost"]),
 		"abilities": int(run.stats["abilities_cast"]), "towers": run.towers.size(), "leaks": _leaks,
@@ -98,7 +109,10 @@ func play(run: Run, max_seconds: float = 1500.0) -> Dictionary:
 
 
 func _step(run: Run) -> void:
-	for e: Dictionary in run.step():
+	var events: Array[Dictionary] = run.step()
+	if on_events.is_valid():
+		on_events.call(events)
+	for e: Dictionary in events:
 		if str(e["type"]) == "wave_prepare":
 			_spirit_curve.append(run.spirit)
 		elif str(e["type"]) == "leaked":
@@ -106,26 +120,42 @@ func _step(run: Run) -> void:
 			_leaks[key] = int(_leaks.get(key, 0)) + 1
 
 
-func _ask_and_act(run: Run, plan: Dictionary) -> void:
+## Asks the plan's question and acts on the answer, or acts without a question when no word has
+## one to spare. False when nothing could be done.
+func _ask_and_act(run: Run, plan: Dictionary) -> bool:
 	var action: StringName = plan["action"]
-	var question: Dictionary = Tasks.for_action(action, run, plan["context"], asked)
+	var ctx: Dictionary = plan["context"]
+	var question: Dictionary = Tasks.for_action(action, run, ctx, run.asked)
 	if question.is_empty():
-		return
+		var reason: String = "no_question"
+		match action:
+			&"build":
+				reason = run.build(str(ctx["pad_id"]), str(ctx["tower_id"]), true)
+			&"upgrade":
+				reason = run.upgrade(int(ctx["tower_uid"]), str(ctx.get("branch", "")), true)
+			&"cast":
+				reason = run.cast(int(ctx["tower_uid"]), true)
+		if reason == "":
+			_unasked += 1
+		return reason == ""
 	var item: String = str(question["item"])
-	asked[item] = int(asked.get(item, 0)) + 1
+	run.asked_about(item)
 	_questions += 1
+	open_item = item
 	var open_steps: int = int(roundf(float(_spec["answer_seconds"]) * QUESTION_TIME_SCALE / Run.STEP))
 	for n: int in open_steps:
 		_step(run)
 		if run.phase != &"prepare" and run.phase != &"wave":
-			return
+			open_item = ""
+			return true
+	open_item = ""
 	var right: bool = _rng.randf() < float(_spec["accuracy"])
 	run.answered(right)
-	var ctx: Dictionary = plan["context"]
 	if right:
 		_right += 1
-		for tower_id: String in Tasks.towers_charged_by(str(question["skill"]), str(question["form"])):
-			run.charge(tower_id, float(Rules.current.tower(tower_id)["ability"]["charge_per_answer"]))
+		var charges: Dictionary = Tasks.charges(question)
+		for tower_id: String in charges:
+			run.charge(tower_id, float(charges[tower_id]))
 		match action:
 			&"build":
 				run.build(str(ctx["pad_id"]), str(ctx["tower_id"]))
@@ -135,7 +165,7 @@ func _ask_and_act(run: Run, plan: Dictionary) -> void:
 				run.break_shield(int(ctx["yokai_uid"]))
 			&"cast":
 				run.cast(int(ctx["tower_uid"]))
-		return
+		return true
 	var wait: float = Rules.current.num("wrong_cooldown")
 	match action:
 		&"build":
@@ -144,6 +174,7 @@ func _ask_and_act(run: Run, plan: Dictionary) -> void:
 			run.cooldown("upgrade", str(ctx["tower_uid"]), wait)
 		&"break", &"boss":
 			run.mark_missed(item)
+	return true
 
 
 ## What a sensible player does next: stop what is about to leak, spend spirit, cast when it pays,
@@ -178,7 +209,7 @@ func _decide(run: Run) -> Dictionary:
 func _shield_target(run: Run, min_progress: float) -> Yokai:
 	var best: Yokai = null
 	for y: Yokai in run.yokai:
-		if y.shield_layers <= 0 or not Tasks.can_ask(y.item, asked):
+		if y.shield_layers <= 0 or not Tasks.can_ask(y.item, run.asked):
 			continue
 		var p: float = run.progress(y) + (0.2 if y.is_boss() else 0.0)
 		if p < min_progress:
@@ -212,10 +243,17 @@ func _build_plan(run: Run) -> Dictionary:
 	var tower_id: String = BUILD_ORDER[built % BUILD_ORDER.size()]
 	if not _loadout.has_tower(tower_id):
 		tower_id = "archer" if built % 2 == 0 else "onmyoji"
+	# Which word a build asks does not depend on the pad.
+	var asks: bool = _asks(run, &"build", {})
 	for pad_id: String in _pad_order:
-		if run.can("build", pad_id + ":" + tower_id) == "":
+		if run.can("build", pad_id + ":" + tower_id, not asks) == "":
 			return {"action": &"build", "context": {"pad_id": pad_id, "tower_id": tower_id}}
 	return {}
+
+
+## Whether the action has a word to ask; without one it costs more (Run "without_question").
+func _asks(run: Run, action: StringName, context: Dictionary) -> bool:
+	return not Tasks.for_action(action, run, context, run.asked).is_empty()
 
 
 func _upgrade_plan(run: Run) -> Dictionary:
@@ -233,9 +271,10 @@ func _upgrade_plan(run: Run) -> Dictionary:
 		if not _loadout.has_branch(best.tower_id, branch):
 			branch = "a"
 	var key: String = str(best.uid) + (":" + branch if branch != "" else "")
-	if run.can("upgrade", key) != "":
+	var context: Dictionary = {"tower_uid": best.uid, "branch": branch}
+	if run.can("upgrade", key, not _asks(run, &"upgrade", context)) != "":
 		return {}
-	return {"action": &"upgrade", "context": {"tower_uid": best.uid, "branch": branch}}
+	return {"action": &"upgrade", "context": context}
 
 
 ## Pads by how much path lies within a typical tower's reach, best first.

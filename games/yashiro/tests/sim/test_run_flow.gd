@@ -177,3 +177,41 @@ func test_ema_wishes_are_judged_on_a_won_run() -> void:
 	assert_false(r.wish_fulfilled("break_15"))
 	r.stats["shields_broken"] = 15
 	assert_true(r.wish_fulfilled("break_15"))
+
+
+## Each word's first body in spawn order, as preview cards list them.
+func _cards_spawned(r: Run, events: Array[Dictionary], into: Array) -> void:
+	for e: Dictionary in F.of_type(events, "spawn"):
+		var y: Yokai = r.find_yokai(int(e["uid"]))
+		if y == null or y.item == "":
+			continue
+		if into.any(func(c: Dictionary) -> bool: return str(c["item"]) == y.item):
+			continue
+		into.append({"kind": y.kind, "item": y.item, "layers": y.shield_layers})
+
+
+func test_the_prepare_preview_is_exactly_what_the_wave_spawns() -> void:
+	# Castle town: oni promotions on waves 4 and 8, kamaitachi elites, the earth spider as finale.
+	var l: Loadout = Loadout.from_owned({})
+	var r: Run = Run.create(Content.map("castle_town"), Bot.sample_items(3), l, 3)
+	var bot := Bot.new("perfect", 3, l)
+	var previews: Dictionary = {}
+	var spawned: Dictionary = {}
+	var collect: Callable = func(events: Array[Dictionary]) -> void:
+		for e: Dictionary in F.of_type(events, "wave_prepare"):
+			previews[int(e["wave"])] = e["preview"]
+			spawned[int(e["wave"])] = []
+		_cards_spawned(r, events, spawned[r.wave])
+	collect.call(r._flush())
+	bot.on_events = collect
+	bot.play(r)
+	assert_eq(str(r.phase), "won", "the bot clears the map so every wave is checked")
+	var kinds_seen: Dictionary = {}
+	for w: int in previews:
+		var cards: Array = []
+		for c: Dictionary in previews[w]:
+			cards.append({"kind": c["kind"], "item": c["item"], "layers": c["layers"]})
+			kinds_seen[c["kind"]] = true
+		assert_eq(cards, spawned[w], "wave %d" % w)
+	for kind: StringName in [&"oni", &"kamaitachi", &"tsuchigumo"]:
+		assert_true(kinds_seen.has(kind), "the run had a %s to preview" % kind)

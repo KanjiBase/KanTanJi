@@ -25,6 +25,11 @@ static func word_kind(info: ItemInfo) -> StringName:
 	return BY_WORD_KIND.get(info.kind, &"kappa")
 
 
+## Shield layers the word's own yokai carries, before a wave's promotions.
+static func expected_layers(info: ItemInfo, missed: bool, rules: Rules) -> int:
+	return int(rules.kind(kind_for(info, missed)).get("shield_layers", 0))
+
+
 static func weakness(info: ItemInfo) -> int:
 	return int(WEAKNESS.get(info.standing, 2))
 

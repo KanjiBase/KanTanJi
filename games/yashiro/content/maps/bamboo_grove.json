@@ -18,6 +18,5 @@
   "waves": 8,
   "night": false,
   "unlock_after": null,
-  "final_boss": "oni",
-  "tutorial_waves": 2
+  "final_boss": "oni"
 }

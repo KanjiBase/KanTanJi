@@ -12,7 +12,7 @@ landscape, stretched (`canvas_items`, `expand`).
 
 | Folder | What | Depends on |
 | --- | --- | --- |
-| `sim/` | The rules of a battle: pure `RefCounted` classes, no nodes, no I/O, no randomness except a seeded `RandomNumberGenerator`. Deterministic: the same inputs give the same events. | `content/` data only |
+| `sim/` | The rules of a battle: pure `RefCounted` classes, no nodes, no I/O, no randomness except a seeded `RandomNumberGenerator`. Deterministic: the same inputs give the same events. | `content/` data (through `Rules`), `game/loadout.gd`, `game/tasks.gd` |
 | `game/` | Glue that is not drawing: `content.gd` (autoload `Content`, loads `content/*.json`), `tasks.gd` (which question an action asks), `loadout.gd` (what the shop and save add to a run). | `sim/`, `api/` |
 | `api/` | Talking to KanTanJi: autoloads `Api`, `Connect`, `Session`, `Shop`, `SaveGame`. | — |
 | `input/` | `romaji.gd`: romaji → kana, a port of `frontend/src/lib/romaji.ts`, checked against `data/romaji-fixtures.json`. | — |
@@ -42,83 +42,192 @@ scale, 0.4 while a question is open) and calls `run.step()` once per step.
 
 ```gdscript
 class_name Run extends RefCounted
-static func create(map: Dictionary, items: Array[ItemInfo], loadout: Loadout, rng_seed: int) -> Run
+# rules: the balance numbers (sim/rules.gd), Rules.current (installed by the Content autoload) when null.
+static func create(map: Dictionary, items: Array[ItemInfo], loadout: Loadout, rng_seed: int,
+		rules: Rules = null) -> Run
 func step() -> Array[Dictionary]          # advance STEP seconds, return the events of that step
 
 # Commands. Each returns "" on success or a reason key ("no_spirit", "cooldown", "not_owned", …).
-# The scene calls them only after the matching question was answered right (see game/tasks.gd).
-func build(pad_id: String, tower_id: String) -> String
-func upgrade(tower_uid: int, branch: String = "") -> String   # branch "a"/"b" for tier 3
+# The scene calls them only after the matching question was answered right (see game/tasks.gd),
+# or with without_question = true when Tasks.for_action returned {} (no word to spare).
+func build(pad_id: String, tower_id: String, without_question: bool = false) -> String
+func upgrade(tower_uid: int, branch: String = "", without_question: bool = false) -> String  # branch "a"/"b" for tier 3 ("need_branch" without one)
 func break_shield(yokai_uid: int) -> String                    # one layer; also cracks families
-func cast(tower_uid: int) -> String                            # needs a full charge
-func charge(tower_id: String, amount: float) -> void           # a right answer of that tower's task
-func answered(right: bool) -> void                             # feeds the focus combo
-func mark_missed(item: String) -> void                         # the word returns next wave, +1 layer
-func place_charm(charm_id: String, target: String) -> String   # pad/tower uid/path segment
-func cooldown(action: String, key: String, seconds: float) -> void
+func cast(tower_uid: int, without_question: bool = false) -> String  # needs a full charge; ×combo, ×1 without a question
+func charge(tower_id: String, amount: float) -> void           # amount ×combo ×quick mind, every tower of that id
+func answered(right: bool) -> void                             # feeds the focus combo (charges nothing itself)
+func asked_about(item: String) -> void                         # count every question asked of the server
+func mark_missed(item: String) -> void                         # after a wrong break: returns next wave, +1 layer
+func place_charm(charm_id: String, target: String) -> String   # see "place_charm targets"
+func cooldown(action: String, key: String, seconds: float) -> void   # key: pad id (build) or tower uid (upgrade)
 
 # Read-only state for drawing (no setters from outside):
 var phase: StringName            # &"prepare", &"wave", &"won", &"lost"
-var wave: int                    # 1-based; 0 before the first
+var wave: int                    # 1-based, the wave being prepared or fought
+var waves_total: int
 var lives: int
+var max_lives: int
 var spirit: int
 var combo: float                 # 1.0, 1.5, 2.0, 3.0
 var yokai: Array[Yokai]          # alive and on the board
-var towers: Array[Tower]
+var towers: Array[Tower]         # ruins included (ruined = true)
+var time: float                  # battle seconds
+var prepare_left: float
+var stars: int                   # set when won
+var map_id: String
+var charms_left: Dictionary      # charm id → copies (ofuda: uses) still to place
+var stats: Dictionary            # shields_broken, towers_lost, abilities_cast, kills, leaked, right, wrong, spirit_earned
+var asked: Dictionary            # item → questions asked this session; pass it to Tasks.for_action
+func can(action: String, key: String, without_question: bool = false) -> String   # "" if allowed now
+func build_cost(pad_id: String, tower_id: String, without_question: bool = false) -> int
+func upgrade_cost(uid: int, branch: String = "", without_question: bool = false) -> int
+func preview() -> Array          # cards of the composed wave, as in wave_prepare
+func questions_left(item: String) -> int
+func layers_ahead(item: String) -> int   # shield layers the word still has to lose (board, composed wave, planned waves)
 func path_position(distance: float, path_index: int) -> Vector2   # logical pixels
-func can(action: String, key: String) -> String                   # "" if allowed now
+func path_length(path_index: int) -> float
+func path_count() -> int
+func progress(y: Yokai) -> float          # 0..1 along its path
+func pads() -> Dictionary                 # pad id → Vector2
+func find_yokai(uid: int) -> Yokai
+func find_tower(uid: int) -> Tower
+func tower_on(pad_id: String) -> Tower
+func leading_yokai() -> Yokai
+func item_info(item: String) -> ItemInfo
+func items() -> Array[ItemInfo]
+func planned_words(number: int) -> PackedStringArray
+func scouting_words() -> PackedStringArray   # the next wave's words: the composed one while preparing
+func weakest_words() -> PackedStringArray    # missed this run first, then by standing
+func was_missed(item: String) -> bool
+func combo_window() -> float
+func link_crack() -> float
+func wish_fulfilled(wish_id: String) -> bool # an ema wish, judged on a won run
 ```
 
+`can()` keys: `build` → `"pad"` or `"pad:tower"`, `upgrade` → `"uid"` or `"uid:branch"`,
+`break` and `cast` → `"uid"`. Reasons: `over`, `cooldown`, `no_pad`, `occupied`, `unknown_tower`,
+`not_owned`, `no_spirit`, `no_tower`, `max_tier`, `unknown_branch`, `no_target`, `no_shield`,
+`not_charged`, `unknown_action`.
+
+`place_charm` targets, by the charm's `where` in `charms.json`: `tower` → a tower uid as text
+(`"7"`); `pad` → a pad id (morijio); `path` → `"path_index:distance"` (shimenawa, `"0:640"`);
+`yokai` → a yokai uid as text (ofuda, one use each). `shrine` charms (gakugyō, omiki) act from the
+start and return `automatic`. Reasons: `over`, `not_owned`, `no_tower`, `already`, `no_pad`,
+`no_path`, `no_target`.
+
 `Yokai`: `uid, item, kind (StringName: kappa/tengu/kitsune/hitodama/nopperabo/oni/kamaitachi/tsuchigumo),
-path_index, distance, hp, max_hp, shield_layers, cracked (0..1), statuses (Dictionary name → seconds), gold (faded)`.
-`Tower`: `uid, tower_id, pad_id, tier (1..3), branch ("", "a", "b"), hp, max_hp, charge (0..1), charms`.
+path_index, distance, position, hp, max_hp, shield_layers, cracked (0..1), statuses (Dictionary name → seconds),
+gold (faded), illusion, hidden (night), modifiers (warded/swift/splitting), leads (missed word)`.
+`Tower`: `uid, tower_id, pad_id, position, tier (1..3), branch ("", "a", "b"), hp, max_hp, charge (0..1),
+charms, ruined, webbed_by (spider uid, 0 when free), stats (the tier's numbers, overlaid by the branch's)`.
 `ItemInfo`: `item, standing, kind, level, families: PackedStringArray` (straight from the session's
 items, see ext-api.md "Traits").
 
 **Events** are dictionaries with a `type` and fields, emitted in order:
-`wave_prepare {wave, seconds, preview: [{uid?, kind, item}]}`, `wave_start {wave}`,
-`spawn {uid}`, `shot {tower_uid, target_uid, projectile}`, `hit {uid, damage, shielded}`,
-`shield_broken {uid, layers_left}`, `cracked {uid, by_uid, family}`, `killed {uid, spirit}`,
-`leaked {uid, lives_left}`, `tower_hit {tower_uid, damage, by_uid}`, `tower_destroyed {tower_uid, saved_by}`,
-`ability {tower_uid, ability}`, `combo {value}`, `spirit {value, delta}`, `won {stars}`, `lost {}`.
+- wave flow: `wave_prepare {wave, seconds, preview: [{kind, item, layers, count}]}` (the composed
+  wave, so exactly what will spawn), `wave_start {wave}`, `wave_cleared {wave}`, `won {stars}`, `lost {}`
+- yokai: `spawn {uid}`, `hit {uid, damage, shielded}` (`shielded`: the shield cut this hit),
+  `shield_broken {uid, layers_left}`, `shield_regrown {uid, layers}` (warded),
+  `shield_spent {uid, layers_left}` (its word ran out of questions), `cracked {uid, by_uid, family}`,
+  `killed {uid, spirit}`, `leaked {uid, lives_left, kind, wave}`
+- towers: `built {tower_uid, pad_id, tower_id, rebuilt, cost, without_question}`,
+  `upgraded {tower_uid, tier, branch, cost, without_question}`, `shot {tower_uid, target_uid, projectile}`,
+  `tower_hit {tower_uid, damage, by_uid}`, `tower_destroyed {tower_uid, saved_by}` (`saved_by` is the
+  charm id that burned up instead, or ""), `tower_webbed {tower_uid, by_uid}`, `tower_unwebbed {tower_uid}`,
+  `ability {tower_uid, ability}` (a cast, or the bonshō toll `bonsho_toll`)
+- shrine: `combo {value}`, `spirit {value, delta}`, `healed {lives, by_tower}` (kagura suzu),
+  `charm_placed {charm, target}`, `charm_used {charm, lives}` (omiki)
+
 The scene draws from events plus state; it never changes state itself.
 
 **Which yokai a word becomes** (`sim/spawner.gd`, from DESIGN.md "Yokai"): `kind` → kappa (noun),
 tengu (verb), kitsune (adjective), other → kappa; standing `known` → hitodama swarm,
 `new` → nopperabō, `faded` → `gold = true`, `often_missed` → oni (and waves 4 and 8 promote the
-weakest word to oni). Missed words lead the next wave with +1 layer. Level sets health.
+weakest word to oni; the last wave's boss is the map's `final_boss`). Missed words lead the next
+wave with +1 layer. Level sets health. The wave plan (which words each wave carries) is fixed at
+the start; each wave is composed when its Prepare begins, and spawns from that list.
+
+**The question budget.** The server takes `Tasks.MAX_PER_ITEM` (6) questions per item. The scene
+calls `asked_about(item)` for every question it asks and passes `run.asked` to `Tasks.for_action`.
+A yokai never carries more layers than its word has questions left: waves are composed within it,
+spawns are capped, and a wrong break that uses the last question spends the shield
+(`shield_spent`). See "Which question an action asks" for how the rest is kept for breaks.
+
+`sim/bot.gd` plays whole runs with a policy (perfect, typical, no_break, lazy) for the balance
+tests and `sim/balance.gd`; `sim/rules.gd` holds the parsed content (`Rules.current`).
 
 ## Content (`content/`, owned by the sim)
 
-Balance lives in JSON, read by `Content`. Units: logical pixels, seconds, spirit.
+Balance lives in JSON, read by `Content` (which checks every id and number at startup and
+installs `Rules.current`; `Content.errors` lists what is wrong). Units: logical pixels, seconds, spirit.
 
-- `towers.json`: `{"archer": {"cost": 60, "hp": 100, "task": {"skill": "reading", "form": "choice"},
-  "tiers": [{"damage": 8, "rate": 1.6, "range": 260, "upgrade_cost": 0}, {…}, {…}],
-  "branches": {"a": {"id": "tametomo", …stats}, "b": {"id": "hamaya", …}},
-  "ability": {"id": "kaburaya", "charge_per_answer": 0.34, …}, "shop_item": null}, …}`.
-  `shop_item` names the catalogue id that unlocks it (`"tower.monk"`), or null if free.
-- `yokai.json`: per kind: `hp_per_level, speed, shield_layers, area_resist, traits{…}`.
-- `charms.json`: per charm id (matching the catalogue): where it goes and its effect numbers.
-- `maps/<id>.json`: `{"id": "bamboo_grove", "paths": [[[x, y], …]], "pads": [{"id": "p1", "x": …, "y": …}],
-  "shrine": [x, y], "waves": 8, "night": false, "unlock_after": null}`.
-- `waves.json`: per wave number: how many words, which modifiers, boss or not.
+- `rules.json`: run-wide numbers: `start_spirit, start_lives, prepare_seconds, shield_cut,
+  combo_steps [4], combo_window, link_crack [base, rank 1, 2, 3], stars {two, three},
+  wave_clear_spirit, missed_extra_layers, rebuild_cost_factor, answer_charge, passive_charge,
+  gold_break_mult, ward_regrow_seconds, swift_speed, night_hidden_damage, splitting {count, hp_fraction},
+  wrong_cooldown, no_question_cost_mult`.
+- `towers.json`: `{"archer": {"cost": 50, "hp": 100, "projectile": "arrow", "task": {"skill": "reading", "form": "choice"},
+  "tiers": [{"damage": 9, "rate": 1.4, "range": 250, "upgrade_cost": 0}, {…}],
+  "branches": {"a": {"id": "tametomo", "upgrade_cost": 110, …stats}, "b": {"id": "hamaya", …}},
+  "ability": {"id": "kaburaya", "effect": "push", "status": "push", "seconds": 1.5, "charge_per_answer": 0.15, …},
+  "shop_item": null}, …}`. Two tiers; tier 3 is a branch. Branch stats overlay the tier-2 ones
+  (`splash`, `stun`, `pierce_cracked`, `boss_mult`, `targets`, `cracked_mult`, `chain`, `slow`,
+  `stun_every`, `ignore_shield`, `reveal`, `spirit_mult`, `aura_damage`, `aura_charge`,
+  `heal_per_wave`, …). Ability effects:
+  `push`, `bind_area`, `bind_leading`, `sun`. `shop_item` names the catalogue id that unlocks it
+  (`"tower.monk"`), or null if free.
+- `yokai.json`: per kind: `hp_base, hp_per_level, speed, shield_layers, area_resist, lives,
+  kill_spirit, break_spirit, traits{illusion | club | slash | web}` (hitodama also `swarm, swarm_gap`).
+- `charms.json`: per charm id (matching the catalogue): `where` (tower, shrine, yokai, path, pad)
+  and its `effect` numbers.
+- `talents.json`: per talent id: `ranks` and `per_rank` numbers (`start_spirit`, `lives`, `charge`,
+  `prepare_seconds`, `charm_slots`; kanji resonance reads `rules.json` `link_crack`).
+- `rituals.json`: `saisen {shop_item: "offering.saisen", bamboo, spirit}`, `omikuji {fortune id →
+  {spirit | yokai_speed}}`, `ema {wish id → {stat, at_least | at_most}}` (stat from `Run.stats`).
+- `waves.json`: `{"waves": [{"wave", "words", "spacing", "hp_scale", "max_bosses", "boss",
+  "elites", "modifiers": {name: chance}}, …]}`, 8 waves. Waves 1–2 have `max_bosses: 0`, which is
+  what keeps the tutorial waves boss-free on every map.
+- `maps/<id>.json`: `{"id": "bamboo_grove", "paths": [[[x, y], …], …], "spawn_paths": [0, 1],
+  "flying_path": 1, "pads": [{"id": "p1", "x": …, "y": …}], "shrine": [x, y], "waves": 8,
+  "night": false, "unlock_after": null, "final_boss": "oni" | "tsuchigumo", "bridges": [[[x, y], [x, y]], …]}`.
+  `spawn_paths` (default `[0]`) are the paths waves alternate over; tengu take `flying_path` when
+  set; `bridges` are drawn only. 8–10 pads, all above the HUD strip (y ≤ 900).
 
 The shop catalogue (prices, what exists) is **not** here: it is the server's
-`data/game-catalogs/yashiro.json`, fetched with `GET /apps/yashiro/shop`. Content refers to its ids.
+`data/game-catalogs/yashiro.json`, fetched with `GET /apps/yashiro/shop`. Content refers to its ids;
+`Content.validate(rules, maps, catalogue_ids)` checks them, and the tests pass it the catalogue
+file's ids (the game never reads that file).
 
 ## Which question an action asks (`game/tasks.gd`)
 
 ```gdscript
 class_name Tasks extends RefCounted
+const MAX_PER_ITEM: int = 6
 # → {"skill": "meaning", "form": "choice", "item": "word:…"} or {} when no word fits.
 static func for_action(action: StringName, run: Run, context: Dictionary, asked: Dictionary) -> Dictionary
+static func charges(question: Dictionary) -> Dictionary   # tower id → charge for Run.charge after a right answer
+static func boss_stage(y: Yokai) -> int                  # 1 (reading) while > 1 layer, 2 (meaning) for the last
+static func can_ask(item: String, asked: Dictionary) -> bool
+static func reserve(run: Run, item: String) -> int       # questions kept for the word's shields
+static func spare(run: Run, item: String, asked: Dictionary) -> int
 ```
 
 Actions: `&"break"` (context `{yokai_uid}`), `&"build"` (`{pad_id, tower_id}`), `&"upgrade"`
 (`{tower_uid}`; tier 2 → reading choice, tier 3 → reading typed), `&"cast"` (`{tower_uid}`, the
 tower's `task`), `&"boss"` (stage 1 reading choice, stage 2 meaning choice). The table is
-DESIGN.md "Actions and their tasks". Words for build/upgrade come from the next wave first, then
-the weakest standing; `asked` counts questions per item so none passes the server's 6.
+DESIGN.md "Actions and their tasks". `asked` is `run.asked`.
+
+Which word: a break or boss question asks the yokai's own word while the server still takes one.
+Every other question takes only a word with questions to **spare**: 6 − asked − reserve, where the
+reserve is the word's `layers_ahead` plus one for a likely miss. Build and tier 2 take the least
+asked such word of the next wave, then of the weakest; tier 3 the first in `weakest_words()`
+order; a cast the leading yokai's word, then as build. `{}` from build, upgrade or cast means: do
+it with `without_question = true` (double spirit, or a cast at ×1).
+
+After a right answer the scene calls `run.answered(true)`, then `run.charge(id, amount)` for each
+entry of `Tasks.charges(question)`: every tower type gets `answer_charge`, the type whose own task
+it was also its `charge_per_answer`. After a wrong one, `run.answered(false)`, and for a break
+`run.mark_missed(item)`, for build/upgrade `run.cooldown(action, key, rules "wrong_cooldown")`.
 
 ## Talking to KanTanJi (`api/`)
 

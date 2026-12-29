@@ -33,6 +33,7 @@ All tasks are graded by the server, and every choice has 4 options (full credit 
 - **Shields don't make enemies immune:** they cut 75 % of tower damage. Towers can grind shielded yokai down, but from wave 4 on you cannot hold without breaking shields. So answering is the strongest move, never a gate.
 - **Kanji link:** breaking 電車 cracks the shield (−50 %) of every yokai on screen whose word shares a kanji (電話, 電気). A glowing thread and the shared kanji flash between them. This rewards noticing word families.
 - **The answer becomes the shot:** on a right answer, a projectile flies from the chosen option to the target or tower. It is the main moment of feedback.
+- **Question budget:** the server takes at most 6 questions about one word in a session. Each word keeps enough of them for the shields it still has to lose (every layer on the board, in the coming wave and in later waves, plus one for a likely miss). Build, upgrade and cast questions use only words with questions to spare. When no word has any, the action is done without a question: building and upgrading cost **double spirit**, a cast fires without the combo multiplier. A yokai never carries more layers than its word has questions left: a layer that can no longer be asked for is spent (it fades without spirit). So answering stays the strongest way through, and running out of questions never stops the game.
 - One question is open at a time. Tapping another yokai while one is open queues nothing, so the player's focus stays clear.
 
 ## Towers (powers drawn from Japanese myth)
@@ -98,7 +99,7 @@ Map 2 opens after clearing map 1, and map 3 after map 2. Endless mode and a hard
   - *Deep well* (+10 starting spirit a rank)
   - *Sacred ground* (+1 life)
   - *Quick mind* (+10 % ability charge)
-  - *Kanji resonance* (kanji link −50 → −75 → −100 %)
+  - *Kanji resonance* (kanji link −50 % → −65 → −80 → −100 %)
   - *Long dawn* (+3 s Prepare)
   - *Shrine keeper* (1 rank, 300: a third charm slot)
 - **Charms and offerings** (used up, see "The shrine"): omamori 40–60, ofuda 30, shimenawa 50, morijio 40, omiki 60. Kept cheap so they feel like a treat.
