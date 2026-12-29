@@ -26,19 +26,20 @@ Every request sends `Authorization: Bearer <token>`, one of:
 no cookies); `/api/v1` keeps its own origin list.
 
 **Rate limit:** `KANTANJI_EXT_REQUESTS_PER_MINUTE` (240) per token or account; past it, `429` with
-`Retry-After`. Counted in the server process's memory (it runs as one process).
+`Retry-After`. Counted in the server process's memory (it runs as one process); addresses and tokens are counted
+apart, so a flood of addresses cannot push a token's count out.
 
 **Per address** (only `POST /connect`, which has no token yet): the address is the client's, not
 the proxy's. `X-Forwarded-For` is believed only from a peer in `KANTANJI_TRUSTED_PROXIES`
-(addresses or CIDR blocks, comma-separated; default loopback only, `127.0.0.0/8,::1/128`), and then
+(addresses, CIDR blocks or host names, comma-separated; default loopback only, `127.0.0.0/8,::1/128`;
+a host name is looked up again every 30 s, and one that does not resolve trusts nobody), and then
 the client is the rightmost entry that is not itself a trusted proxy (`app/core/client_address.py`).
 An entry that is not an IP address counts as the peer itself, and `X-Real-IP` is not read. What a
 client writes into the header itself counts for nothing. IPv6 clients are counted by their `/64`,
 which one subscriber usually holds whole.
 
-`docker-compose.yml` gives the frontend's nginx a fixed address on the stack's network
-(`KANTANJI_PROXY_ADDRESS`, default `10.231.81.10` in `KANTANJI_NETWORK_SUBNET`, default
-`10.231.81.0/24`) and trusts exactly that address; nginx sets `X-Forwarded-For` to `$remote_addr`,
+`docker-compose.yml` trusts the frontend's nginx by its service name (`127.0.0.1,::1,frontend`), so
+no network or address has to be pinned; nginx sets `X-Forwarded-For` to `$remote_addr`,
 replacing what the client sent. The backend's own port is published on `127.0.0.1:8000` only, so
 from elsewhere every request goes through nginx on `:3000`. Behind another proxy, set
 `KANTANJI_TRUSTED_PROXIES` to that proxy's address; never to a whole private range, or a client on

@@ -5,14 +5,14 @@ Every value can be overridden with an environment variable prefixed with
 Docker image is pointed at its Postgres service.
 """
 
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, PostgresDsn, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.core.client_address import Network, trusted_networks
+from app.core.client_address import TrustedProxies
 
 # .../backend/app/core/config.py -> parents[2] == .../backend
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -213,12 +213,12 @@ class Settings(BaseSettings):
     @field_validator("trusted_proxies")
     @classmethod
     def parse_trusted_proxies(cls, value: str) -> str:
-        trusted_networks(value)
+        TrustedProxies(value)
         return value
 
-    @property
-    def trusted_proxy_networks(self) -> tuple[Network, ...]:
-        return trusted_networks(self.trusted_proxies)
+    @cached_property
+    def trusted_proxy_set(self) -> TrustedProxies:
+        return TrustedProxies(self.trusted_proxies)
 
     @property
     def plants_path(self) -> Path:

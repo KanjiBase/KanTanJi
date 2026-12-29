@@ -36,3 +36,15 @@ def test_the_number_of_keys_is_capped_and_the_oldest_go_first():
     # "a" was the least recently counted, so it went and starts afresh; "c" still counts.
     assert limiter.allow("a", 1, now=5.0)
     assert not limiter.allow("c", 1, now=6.0)
+
+
+def test_a_flood_of_addresses_cannot_push_out_a_tokens_count(monkeypatch):
+    from app.api.ext import limits
+
+    monkeypatch.setattr(limits.connect_limiter, "_max_keys", 3)
+    assert all(limits.limiter.allow("token", 2, now=0.0) for _ in range(2))
+    for n in range(10):
+        limits.connect_limiter.allow(f"198.51.100.{n}", 10, now=1.0)
+    assert not limits.limiter.allow("token", 2, now=2.0)
+    limits.limiter.clear()
+    limits.connect_limiter.clear()

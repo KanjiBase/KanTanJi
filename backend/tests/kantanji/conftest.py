@@ -37,12 +37,14 @@ async def api(monkeypatch, tmp_path):
 @pytest.fixture
 async def ext(api):
     """A client of the external API (``/api/ext/v1``), with its rate limits reset."""
-    from app.api.ext.limits import limiter
+    from app.api.ext.limits import connect_limiter, limiter
 
     limiter.clear()
+    connect_limiter.clear()
     async with httpx.AsyncClient(transport=api._transport, base_url="http://test/api/ext/v1") as client:
         yield client
     limiter.clear()
+    connect_limiter.clear()
 
 
 @pytest.fixture

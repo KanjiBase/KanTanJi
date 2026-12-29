@@ -56,3 +56,6 @@ class RateLimiter:
 
 
 limiter = RateLimiter()
+#: Unauthenticated callers, by address, apart from the token buckets: a flood of
+#: addresses that fills this one must not push a token's count out of memory.
+connect_limiter = RateLimiter()

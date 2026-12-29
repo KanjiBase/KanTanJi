@@ -8,12 +8,21 @@ a trusted proxy wrote. Each proxy appends the address it saw, so the client is
 the rightmost entry not written about a trusted proxy; everything left of it is
 whatever the client claimed. An entry that is not an address at all was not
 written by a proxy of ours, so the peer is counted instead.
+
+A proxy may be named by host name (``frontend``, the compose service): a
+container's address is not fixed, and pinning one would pin the network's
+subnet, which then clashes with every other project made from the same file.
+Names are looked up when needed and kept for ``RESOLVE_SECONDS``; a name that
+does not resolve trusts nobody.
 """
 
 from __future__ import annotations
 
 import ipaddress
-from collections.abc import Sequence
+import re
+import socket
+import time
+from collections.abc import Callable
 
 from starlette.requests import Request
 
@@ -25,9 +34,53 @@ UNKNOWN = "unknown"
 IPV6_GROUP_PREFIX = 64
 
 
-def trusted_networks(value: str) -> tuple[Network, ...]:
-    """``KANTANJI_TRUSTED_PROXIES``: addresses or CIDR blocks, comma-separated."""
-    return tuple(ipaddress.ip_network(part.strip(), strict=False) for part in value.split(",") if part.strip())
+RESOLVE_SECONDS = 30.0
+_HOST_NAME = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
+
+
+def _resolve(host: str) -> set[str]:
+    try:
+        return {info[4][0] for info in socket.getaddrinfo(host, None)}
+    except OSError:
+        return set()
+
+
+class TrustedProxies:
+    """``KANTANJI_TRUSTED_PROXIES``: addresses, CIDR blocks or host names, comma-separated."""
+
+    def __init__(self, value: str, resolve: Callable[[str], set[str]] = _resolve) -> None:
+        networks: list[Network] = []
+        hosts: list[str] = []
+        for part in (part.strip() for part in value.split(",")):
+            if not part:
+                continue
+            try:
+                networks.append(ipaddress.ip_network(part, strict=False))
+            except ValueError:
+                # Something that looks like an address but is not one is a typo, not a host.
+                if not _HOST_NAME.match(part) or part.replace(".", "").replace("/", "").isdigit():
+                    raise ValueError(f"Not an address, block or host name: {part!r}") from None
+                hosts.append(part.lower())
+        self.networks = tuple(networks)
+        self.hosts = tuple(hosts)
+        self._resolve = resolve
+        self._resolved: dict[str, tuple[float, frozenset[Address]]] = {}
+
+    def __contains__(self, address: Address | None) -> bool:
+        if address is None:
+            return False
+        if any(address in network for network in self.networks):
+            return True
+        return any(address in self._addresses(host) for host in self.hosts)
+
+    def _addresses(self, host: str) -> frozenset[Address]:
+        now = time.monotonic()
+        cached = self._resolved.get(host)
+        if cached is not None and now - cached[0] < RESOLVE_SECONDS:
+            return cached[1]
+        found = frozenset(a for a in (_parse(text) for text in self._resolve(host)) if a is not None)
+        self._resolved[host] = (now, found)
+        return found
 
 
 def _parse(text: str) -> Address | None:
@@ -40,11 +93,11 @@ def _parse(text: str) -> Address | None:
     return address
 
 
-def _trusted(address: Address | None, trusted: Sequence[Network]) -> bool:
-    return address is not None and any(address in network for network in trusted)
+def _trusted(address: Address | None, trusted: TrustedProxies) -> bool:
+    return address in trusted
 
 
-def client_address(request: Request, trusted: Sequence[Network]) -> str:
+def client_address(request: Request, trusted: TrustedProxies) -> str:
     peer_text = request.client.host if request.client else UNKNOWN
     peer = _parse(peer_text)
     if not _trusted(peer, trusted):

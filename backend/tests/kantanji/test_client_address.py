@@ -6,11 +6,11 @@ import httpx
 import pytest
 from starlette.requests import Request
 
-from app.core.client_address import address_group, client_address, trusted_networks
+from app.core.client_address import TrustedProxies, _parse, address_group, client_address
 
 GAME = {"app": "yashiro", "name": "Yashiro", "scopes": ["practice"]}
-#: As docker-compose.yml sets it: loopback and the web container's nginx.
-TRUSTED = trusted_networks("127.0.0.0/8,::1/128,172.30.0.10")
+#: Loopback and the web container's nginx, by address.
+TRUSTED = TrustedProxies("127.0.0.0/8,::1/128,172.30.0.10")
 NGINX = "172.30.0.10"
 
 
@@ -75,18 +75,43 @@ def test_ipv6_clients_are_counted_by_their_64(address, group):
     assert address_group(address) == group
 
 
-@pytest.mark.parametrize("value", ["10.0.0.0/8,nonsense", "300.1.1.1"])
+@pytest.mark.parametrize("value", ["10.0.0.0/8,bad host!", "300.1.1.1", "10.0.0.0/33", "10.0.0"])
 def test_a_broken_list_of_proxies_stops_the_server(value):
     with pytest.raises(ValueError):
-        trusted_networks(value)
+        TrustedProxies(value)
 
 
 def test_only_loopback_is_trusted_by_default():
     from app.core.config import Settings
 
-    assert trusted_networks(Settings.model_fields["trusted_proxies"].default) == trusted_networks(
-        "127.0.0.0/8,::1/128"
-    )
+    default = TrustedProxies(Settings.model_fields["trusted_proxies"].default)
+    assert default.networks == TrustedProxies("127.0.0.0/8,::1/128").networks and default.hosts == ()
+
+
+def test_a_proxy_named_by_host_is_trusted_at_the_address_it_resolves_to():
+    trusted = TrustedProxies("127.0.0.1,frontend", resolve=lambda host: {"10.89.0.4"} if host == "frontend" else set())
+    headers = {"X-Forwarded-For": "198.51.100.1"}
+    assert client_address(request("10.89.0.4", headers), trusted) == "198.51.100.1"
+    # Another container on the same network is not the proxy.
+    assert client_address(request("10.89.0.5", headers), trusted) == "10.89.0.5"
+
+
+def test_a_host_that_does_not_resolve_trusts_nobody():
+    trusted = TrustedProxies("frontend", resolve=lambda host: set())
+    assert _parse("10.89.0.4") not in trusted
+    assert client_address(request("10.89.0.4", {"X-Forwarded-For": "198.51.100.1"}), trusted) == "10.89.0.4"
+
+
+def test_a_host_is_looked_up_again_after_a_while(monkeypatch):
+    from app.core import client_address as module
+
+    answers = iter([{"10.89.0.4"}, {"10.89.0.9"}])
+    trusted = TrustedProxies("frontend", resolve=lambda host: next(answers))
+    clock = [1000.0]
+    monkeypatch.setattr(module.time, "monotonic", lambda: clock[0])
+    assert _parse("10.89.0.4") in trusted
+    clock[0] += module.RESOLVE_SECONDS + 1
+    assert _parse("10.89.0.9") in trusted and _parse("10.89.0.4") not in trusted
 
 
 def asking_from(api, peer: str) -> httpx.AsyncClient:

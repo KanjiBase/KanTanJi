@@ -79,7 +79,8 @@ services:
       KANTANJI_SERVE_APP: "true"
       # Only the frontend's nginx may say who the client is (X-Forwarded-For);
       # anything else reaching the backend is counted by its own address.
-      KANTANJI_TRUSTED_PROXIES: ${KANTANJI_PROXY_ADDRESS:-10.231.81.10}
+      # By service name: its address is looked up, so no network has to be pinned.
+      KANTANJI_TRUSTED_PROXIES: "127.0.0.1,::1,frontend"
 
   # Data server only (the mobile API and its seeding are off).
   data:
@@ -99,19 +100,7 @@ services:
       - backend
     ports:
       - "3000:80"
-    networks:
-      default:
-        ipv4_address: ${KANTANJI_PROXY_ADDRESS:-10.231.81.10}
     restart: unless-stopped
-
-networks:
-  default:
-    # A fixed subnet so nginx can keep a fixed address the backend trusts. Set
-    # both variables (shell or .env) when another network already uses it, or
-    # when a second project from this file (another -p) is created beside it.
-    ipam:
-      config:
-        - subnet: ${KANTANJI_NETWORK_SUBNET:-10.231.81.0/24}
 
 volumes:
   kantanji-pgdata:

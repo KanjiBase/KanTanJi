@@ -22,7 +22,7 @@ from app.api.ext.deps import (
     ReadingCaller,
     SpendingCaller,
 )
-from app.api.ext.limits import limiter
+from app.api.ext.limits import connect_limiter
 from app.core.client_address import address_group, client_address
 from app.schemas.connect import ConnectPoll, ConnectPolled, ConnectStart, ConnectStarted
 from app.schemas.game_shop import (
@@ -74,8 +74,8 @@ async def connect(
     settings: SettingsDep,
 ) -> ConnectStarted:
     """Signed in by nobody yet: limited by the caller's address instead."""
-    address = client_address(request, settings.trusted_proxy_networks)
-    if not limiter.allow(f"connect:{address_group(address)}", CONNECTS_PER_MINUTE):
+    address = client_address(request, settings.trusted_proxy_set)
+    if not connect_limiter.allow(address_group(address), CONNECTS_PER_MINUTE):
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many codes asked for. Wait a minute.",
             headers={"Retry-After": "60"},
