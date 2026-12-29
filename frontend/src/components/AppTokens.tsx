@@ -13,6 +13,7 @@ import Checkbox from './Checkbox';
 import Dialog from './Dialog';
 import OptionRow from './OptionRow';
 import TextField from './TextField';
+import { connectProblem } from './connectCode';
 import { SCOPE_KEYS, scopesLabel } from './tokenScopes';
 
 type Access = 'all' | 'practice' | 'read';
@@ -54,6 +55,7 @@ export default function AppTokens() {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [access, setAccess] = useState<Access>('all');
   const [spend, setSpend] = useState(false);
   const [lasting, setLasting] = useState<Lasting>('90');
@@ -80,6 +82,7 @@ export default function AppTokens() {
 
   const create = async () => {
     setError(null);
+    setPasswordError(null);
     setBusy(true);
     try {
       const made = await createToken({
@@ -94,7 +97,12 @@ export default function AppTokens() {
       setSecret(made.secret);
       await refresh();
     } catch (err) {
-      failed(err);
+      // Making a token checks the password as approving a connect does: a wrong one is 403.
+      if (err instanceof ApiError && connectProblem('approve', err.status) === 'wrongPassword') {
+        setPasswordError(t('connect.wrongPassword'));
+      } else {
+        failed(err);
+      }
     } finally {
       setBusy(false);
     }
@@ -143,6 +151,7 @@ export default function AppTokens() {
           online
           onPress={() => {
             setError(null);
+            setPasswordError(null);
             setName('');
             setPassword('');
             setAccess('all');
@@ -184,7 +193,11 @@ export default function AppTokens() {
         <TextField
           label={t('tokens.password')}
           value={password}
-          onChangeText={setPassword}
+          onChangeText={(text) => {
+            setPassword(text);
+            setPasswordError(null);
+          }}
+          errorText={passwordError}
           secureTextEntry
           autoCapitalize="none"
           editable={!busy}

@@ -24,9 +24,11 @@ import {
   isCodeGone,
   isLinkCode,
   normalizeUserCode,
+  problemField,
   withCodeInQuery,
   withoutCode,
   type Address,
+  type ConnectProblem,
   type ConnectStep,
 } from './connectCode';
 import { scopeLabel } from './tokenScopes';
@@ -73,7 +75,9 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
   const { t, language } = useI18n();
   const [code, setCode] = useState(() => (initialCode ? formatCodeInput(initialCode) : ''));
   const [looking, setLooking] = useState(false);
+  //-- Field errors are shown at their field; these Banners hold the rest.
   const [error, setError] = useState<string | null>(null);
+  const [codeError, setCodeError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   //-- The request on screen, under the code it was found by.
   const [pending, setPending] = useState<{ code: string; request: ConnectRequest } | null>(null);
@@ -81,12 +85,13 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
   const [password, setPassword] = useState('');
   const [deciding, setDeciding] = useState<'approve' | 'deny' | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
 
-  const explain = useCallback(
-    (step: ConnectStep, err: unknown): string => {
-      if (!(err instanceof ApiError)) return t('common.unknownError');
+  const refusal = useCallback(
+    (step: ConnectStep, err: unknown): { problem: ConnectProblem | null; message: string } => {
+      if (!(err instanceof ApiError)) return { problem: null, message: t('common.unknownError') };
       const problem = connectProblem(step, err.status);
-      return problem ? t(`connect.${problem}`) : err.message;
+      return { problem, message: problem ? t(`connect.${problem}`) : err.message };
     },
     [t],
   );
@@ -94,10 +99,11 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
   const lookUp = useCallback(
     async (text: string) => {
       setError(null);
+      setCodeError(null);
       setNotice(null);
       const normalized = normalizeUserCode(text);
       if (!normalized) {
-        setError(t('connect.codeShape'));
+        setCodeError(t('connect.codeShape'));
         return;
       }
       setLooking(true);
@@ -107,14 +113,17 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
         setChosen(initialScopes(request.scopes, isLinkCode(normalized, initialCode)));
         setPassword('');
         setDialogError(null);
+        setPasswordError(null);
       } catch (err) {
-        if (err instanceof ApiError && isCodeGone(connectProblem('lookup', err.status))) forgetCodeInAddress();
-        setError(explain('lookup', err));
+        const { problem, message } = refusal('lookup', err);
+        if (isCodeGone(problem)) forgetCodeInAddress();
+        if (problemField(problem) === 'code') setCodeError(message);
+        else setError(message);
       } finally {
         setLooking(false);
       }
     },
-    [explain, initialCode, t],
+    [refusal, initialCode, t],
   );
 
   const close = () => {
@@ -125,6 +134,7 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
   const decide = async (choice: 'approve' | 'deny') => {
     if (!pending) return;
     setDialogError(null);
+    setPasswordError(null);
     setDeciding(choice);
     try {
       if (choice === 'approve') await approveConnect(pending.code, password, chosen);
@@ -136,12 +146,14 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
       setNotice(t(choice === 'approve' ? 'connect.approved' : 'connect.denied', { name }));
       if (choice === 'approve') onConnected();
     } catch (err) {
-      const message = explain(choice, err);
+      const { problem, message } = refusal(choice, err);
       // A code that is gone cannot be answered any more: back to the field, with why.
-      if (err instanceof ApiError && isCodeGone(connectProblem(choice, err.status))) {
+      if (isCodeGone(problem)) {
         setPending(null);
         forgetCodeInAddress();
-        setError(message);
+        setCodeError(message);
+      } else if (problemField(problem) === 'password') {
+        setPasswordError(message);
       } else {
         setDialogError(message);
       }
@@ -170,7 +182,11 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
           <TextField
             label={t('connect.code')}
             value={code}
-            onChangeText={(text) => setCode(formatCodeInput(text))}
+            onChangeText={(text) => {
+              setCode(formatCodeInput(text));
+              setCodeError(null);
+            }}
+            errorText={codeError}
             placeholder="XXXX-XXXX"
             autoCapitalize="characters"
             autoCorrect={false}
@@ -260,7 +276,11 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
         <TextField
           label={t('connect.password')}
           value={password}
-          onChangeText={setPassword}
+          onChangeText={(text) => {
+            setPassword(text);
+            setPasswordError(null);
+          }}
+          errorText={passwordError}
           secureTextEntry
           autoCapitalize="none"
           editable={deciding === null}

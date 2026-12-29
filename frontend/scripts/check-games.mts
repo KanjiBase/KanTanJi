@@ -20,6 +20,7 @@ import {
   isCodeGone,
   isLinkCode,
   normalizeUserCode,
+  problemField,
   withCodeInQuery,
   withoutCode,
 } from '../src/components/connectCode.ts';
@@ -125,6 +126,12 @@ same(connectProblem('approve', 410), 'expired', 'approving a code that ran out m
 same(connectProblem('deny', 404), 'unknownCode', 'denying a code that is gone');
 same(connectProblem('lookup', 403), null, 'a 403 elsewhere keeps the server\'s sentence');
 same(connectProblem('approve', 422), null, 'anything else keeps the server\'s sentence');
+same(problemField(connectProblem('lookup', 404)), 'code', 'an unknown code is told at the code field');
+same(problemField(connectProblem('approve', 410)), 'code', 'so is one that ran out while the dialog was open');
+same(problemField(connectProblem('approve', 403)), 'password', 'a wrong password at the password field');
+same(problemField(connectProblem('lookup', 500)), null, 'a server error at no field');
+check(/errorText=\{codeError\}/.test(connectAppSource), 'the code field shows its error itself');
+check(/errorText=\{passwordError\}/.test(connectAppSource), 'and so does the password field');
 for (const problem of ['unknownCode', 'expired', 'wrongPassword'] as const) {
   const key = `connect.${problem}` as const;
   check(Boolean(en[key]) && Boolean(cs[key]) && en[key] !== cs[key], `${key} is worded in English and Czech`);

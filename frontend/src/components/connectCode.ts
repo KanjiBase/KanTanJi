@@ -114,6 +114,16 @@ export function connectProblem(step: ConnectStep, status: number): ConnectProble
   return null;
 }
 
+/**
+ * The field a refusal is about, so it is told there (and read out with the
+ * field); null for one that belongs to no field.
+ */
+export function problemField(problem: ConnectProblem | null): 'code' | 'password' | null {
+  if (problem === 'unknownCode' || problem === 'expired') return 'code';
+  if (problem === 'wrongPassword') return 'password';
+  return null;
+}
+
 /** Whether a refusal means no one can ever answer the code again. */
 export function isCodeGone(problem: ConnectProblem | null): boolean {
   return problem === 'unknownCode' || problem === 'expired';

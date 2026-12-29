@@ -36,7 +36,11 @@ export default function TextField({ label, errorText, style, ...inputProps }: Pr
           style,
         ]}
       />
-      {errorText ? <Text style={[styles.error, { color: palette.danger }]}>{errorText}</Text> : null}
+      {errorText ? (
+        <Text accessibilityLiveRegion="polite" style={[styles.error, { color: palette.danger }]}>
+          {errorText}
+        </Text>
+      ) : null}
     </View>
   );
 }
