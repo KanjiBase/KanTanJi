@@ -6,11 +6,14 @@ const TOWERS := ["archer", "onmyoji", "monk", "miko"]
 const TIERS := ["t1", "t2", "t3a", "t3b"]
 const YOKAI := ["kappa", "tengu", "kitsune", "hitodama", "nopperabo", "oni", "kamaitachi", "tsuchigumo"]
 const MAPS := ["bamboo_grove", "mountain_pass", "castle_town"]
-const PROPS := ["bamboo", "lantern", "torii", "rock", "house", "bridge"]
+const PROPS := ["bamboo", "lantern", "torii", "rock", "house", "bridge", "pine", "grass"]
+# the shop catalogue's shrine.<upgrade> ids, then the rituals
 const SHRINE_UPGRADES := ["torii", "lanterns", "komainu", "sakura"]
+const RITUALS := ["ema", "omikuji", "saisen"]
 # catalogue ids of DESIGN.md "The shrine: charms and offerings"
 const CHARMS := ["omamori.yakuyoke", "omamori.hissho", "omamori.gakugyo", "ofuda", "shimenawa", "morijio", "omiki"]
 const FX := ["hit", "shatter", "ink", "lightning", "frost", "fire", "stun", "heal"]
+const FX_SOFT := ["smoke", "spark"]
 const SHADERS := ["palette", "washi", "flash", "dissolve"]
 # frames an animation has, by the last part of its id
 const FRAME_COUNTS := {"walk": Vector2i(4, 8), "idle": Vector2i(2, 4)}
@@ -23,7 +26,9 @@ func expected() -> Dictionary:
 		for tier in TIERS:
 			ids["tower.%s.%s" % [t, tier]] = "texture"
 			ids["tower.%s.%s.idle" % [t, tier]] = "frames"
-	for id in ["tower.ruins", "pad", "pad.locked", "yokai.shield", "yokai.gold", "shrine.base"]:
+	for id in ["tower.ruins", "pad", "pad.locked", "yokai.shield", "yokai.shield.cracked", "yokai.gold",
+			"shrine.base", "map.path.dirt", "map.path.stone", "map.fog", "light.point", "light.lantern",
+			"title.background", "title.logo"]:
 		ids[id] = "texture"
 	for k in YOKAI:
 		ids["yokai.%s.walk" % k] = "frames"
@@ -31,16 +36,28 @@ func expected() -> Dictionary:
 		ids["yokai.%s.death" % k] = "texture"
 	for p in ["arrow", "talisman", "bell", "light"]:
 		ids["projectile." + p] = "texture"
-	for f in FX:
+	for f in FX + FX_SOFT:
 		ids["fx." + f] = "texture"
 	for m in MAPS:
 		ids["map.%s.ground" % m] = "texture"
 	for p in PROPS:
 		ids["map.prop." + p] = "texture"
-	for u in SHRINE_UPGRADES:
+	for u in SHRINE_UPGRADES + RITUALS:
 		ids["shrine." + u] = "texture"
-	for u in ["panel", "button", "button.pressed", "icon.spirit", "icon.life", "icon.bamboo", "icon.combo"]:
+	for u in ["panel", "panel.dark", "button", "button.pressed", "button.secondary", "button.disabled",
+			"icon.spirit", "icon.life", "icon.bamboo", "icon.combo",
+			"question.panel", "question.answer", "question.answer.pressed", "question.answer.right",
+			"question.answer.wrong", "radial.ring", "radial.slot", "radial.slot.locked", "radial.lock",
+			"radial.cost", "radial.cancel", "card.frame", "card.selected", "combo.meter", "combo.fill",
+			"banner.wave", "star.on", "star.off"]:
 		ids["ui." + u] = "texture"
+	for letter in ["a", "b", "c", "d"]:
+		ids["ui.question.badge." + letter] = "texture"
+	for t in TOWERS:
+		ids["ui.radial.icon." + t] = "texture"
+		for tier in ["t2", "t3a", "t3b"]:
+			ids["ui.card.%s.%s" % [t, tier]] = "texture"
+	ids["ui.combo.flame"] = "frames"
 	for c in CHARMS:
 		ids["charm." + c] = "texture"
 	ids["font.ui"] = "font"
@@ -77,10 +94,11 @@ func test_the_literal_ids_written_in_architecture_are_all_expected() -> void:
 
 
 func _expand(spec: String) -> PackedStringArray:
-	# "projectile.arrow|talisman" -> projectile.arrow, projectile.talisman
+	# "projectile.arrow|talisman" -> projectile.arrow, projectile.talisman;
+	# "map.path.dirt|stone" -> map.path.dirt, map.path.stone (the alternatives replace the last part)
 	var parts := spec.split("|")
 	var first := parts[0]
-	var prefix := first.substr(0, first.find(".") + 1) if first.contains(".") else ""
+	var prefix := first.substr(0, first.rfind(".") + 1) if first.contains(".") else ""
 	var out := PackedStringArray([first])
 	for i in range(1, parts.size()):
 		out.append(prefix + parts[i])
@@ -202,3 +220,60 @@ func test_particle_scenes_use_cpu_particles_only() -> void:
 		assert_gt(cpu.size(), 0, "%s emits" % id)
 		assert_eq(gpu.size(), 0, "%s has no GPU particles" % id)
 		node.free()
+
+
+func test_particle_roots_take_one_shot_and_the_shatter_a_glyph() -> void:
+	for name in FX + ["gold"]:
+		var node := Assets.scene(StringName("particles." + name)).instantiate()
+		assert_true("one_shot" in node, "particles.%s has one_shot" % name)
+		node.free()
+	var shatter := Assets.scene(&"particles.shatter").instantiate()
+	assert_true("glyph" in shatter, "the shatter takes the kanji to throw")
+	shatter.free()
+
+
+func test_nine_patches_leave_a_middle_to_stretch() -> void:
+	for id in Assets.ids():
+		var m := Assets.patch(StringName(id))
+		if m.is_empty():
+			continue
+		assert_eq(m.size(), 4, "%s has four margins" % id)
+		var size := Assets.texture(StringName(id)).get_size()
+		assert_lt(m[0] + m[2], size.x, "%s: left and right margins fit" % id)
+		assert_lt(m[1] + m[3], size.y, "%s: top and bottom margins fit" % id)
+
+
+func test_repeating_textures_tile_without_a_seam() -> void:
+	# Grounds, paths and fog are drawn tiled; a seam would show as a line every tile.
+	for id in Assets.ids():
+		if not Assets.entry(StringName(id)).get("repeat", false):
+			continue
+		var img := Assets.texture(StringName(id)).get_image()
+		var w := img.get_width()
+		var h := img.get_height()
+		var across := 0.0
+		var inside := 0.0
+		for y in range(0, h, 4):
+			across += _diff(img.get_pixel(w - 1, y), img.get_pixel(0, y))
+			inside += _diff(img.get_pixel(w / 2 - 1, y), img.get_pixel(w / 2, y))
+		assert_lt(across, inside * 2.0 + 1.0, "%s wraps left to right like any other column" % id)
+		if id.begins_with("map.path."):
+			continue  # a path strip tiles along its length only
+		across = 0.0
+		inside = 0.0
+		for x in range(0, w, 4):
+			across += _diff(img.get_pixel(x, h - 1), img.get_pixel(x, 0))
+			inside += _diff(img.get_pixel(x, h / 2 - 1), img.get_pixel(x, h / 2))
+		assert_lt(across, inside * 2.0 + 1.0, "%s wraps top to bottom like any other row" % id)
+
+
+func _diff(a: Color, b: Color) -> float:
+	return absf(a.r - b.r) + absf(a.g - b.g) + absf(a.b - b.b) + absf(a.a - b.a)
+
+
+func test_the_point_light_is_white_and_fades_to_nothing() -> void:
+	var img := Assets.texture(&"light.point").get_image()
+	var c := img.get_pixel(img.get_width() / 2, img.get_height() / 2)
+	assert_gt(c.a, 0.95, "full at the centre")
+	assert_gt(minf(c.r, minf(c.g, c.b)), 0.98, "white, so PointLight2D.color sets the hue")
+	assert_eq(img.get_pixel(0, img.get_height() / 2).a, 0.0, "nothing at the rim")
