@@ -1,0 +1,105 @@
+# Yashiro (社)
+
+A tower defence on KanTanJi's external game API: yokai march on your shrine, each one carrying one
+of your words, and every answer is power (a tower, an upgrade, a broken shield, an ability). What
+the game is: [DESIGN.md](DESIGN.md). How it is built: [ARCHITECTURE.md](ARCHITECTURE.md). The
+server contract: [docs/ext-api.md](../../docs/ext-api.md), section "For games".
+
+Godot **4.8**, Compatibility renderer, landscape 1920×1080 logical.
+
+## Run it
+
+`godot` below is the Godot 4.8 binary (`$GODOT_PATH` on the dev machine; use the `_console`
+build for headless runs on Windows).
+
+```bash
+godot --headless --path games/yashiro --import        # once, and after new assets or strings
+godot --path games/yashiro                            # the game (title → connect → maps → battle)
+godot --path games/yashiro -- --offline               # the game without a server (see below)
+```
+
+Or open `games/yashiro/project.godot` in the editor and press Play. To pass `--offline` from the
+editor, put it in *Project → Project Settings → Editor → Run → Main Run Args* behind `--`.
+
+## Play against a local KanTanJi
+
+1. Start KanTanJi with the app: `docker compose --profile app up --build` (web on
+   <http://localhost:3000>), or run it without Docker as in the main README. Sign in and have at
+   least one deck with words.
+2. Start Yashiro, press **Play**. The connect screen asks for the KanTanJi address
+   (default `http://localhost:3000`; on a phone use the computer's LAN address, e.g.
+   `http://192.168.1.20:3000`) and shows a code such as `KQ7M-X4PD`.
+3. In KanTanJi open **Settings → Apps** (or the link the game shows,
+   `<server>/?connect=<code>#/settings`), enter the code and approve with your password.
+4. The game picks up its token by itself and opens the maps. The token is kept, encrypted, in
+   `user://auth.cfg`; *Settings → Sign out* on the title screen forgets it.
+
+Served by KanTanJi itself on the web (`/games/yashiro/`), the game uses the page's sign-in and
+skips the code.
+
+Each run starts a game session of up to 30 of your words (the server picks the decks), asks
+every question with `POST /questions`, sends every answer to the server for grading, and calls
+`finish` on the results screen, which pays bamboo through the practice payout and the daily game
+cap.
+
+## Offline / dev mode
+
+`-- --offline` (or, in debug builds only, the save setting `dev_offline`) swaps the network for
+`scenes/dev/offline_transport.gd`: a pretend KanTanJi that deals a session from
+`scenes/dev/sample_words.json` (30 words with readings and English/Czech meanings, kanji
+families computed from shared kanji), grades answers locally, gives hints for new words, pays on
+finish under a fake daily cap, and runs the shop against a fake bamboo balance. The real `Api`,
+`Session`, `Shop` and `SaveGame` code runs on top of it unchanged; the save goes to
+`user://save_offline.json`. It is never on by itself in an export.
+
+## Controls
+
+- **Tap a yokai** to break its shield (boss: two stages). **Tap an empty pad** for the build menu,
+  **a tower** for its upgrade card; a gold badge above a tower means its ability is charged, tap it
+  to cast.
+- The question panel slides up while the battle runs on at 40 % (20 % with *Calm*). Answer with a
+  tap, the keys **1–4** or **A–D**; typed answers take romaji and turn into kana as you type.
+  **Esc** or × closes a question you do not want to answer.
+
+## Test
+
+```bash
+godot --headless --path games/yashiro -s addons/gut/gut_cmdln.gd                       # everything
+godot --headless --path games/yashiro -s addons/gut/gut_cmdln.gd -gdir=res://tests/scenes
+```
+
+`tests/scenes/` covers what the scenes decide without drawing: the question panel's state machine
+and keys, which task each tap asks and what a right or wrong answer does, the blending of yokai
+between sim steps, the offline transport, and that every string exists in English and Czech.
+
+## Look at it
+
+Dev scenes in `scenes/dev/` drive themselves, for Movie Maker frames:
+
+```bash
+# a bot plays map 1 offline through the real UI (taps, menus, the question panel)
+godot --path games/yashiro --write-movie shots/battle.png --fixed-fps 30 --quit-after 1800 \
+      res://scenes/dev/battle_demo.tscn -- --offline
+# options after --: map=mountain_pass speed=5 accuracy=0.8 seed=3 log shots=<dir>
+#   shots=<dir> saves one PNG per key moment (prepare, question, shatter, ability, boss, end, results)
+
+# every screen once (title, connect, maps, shrine, results), optionally in Czech
+godot --path games/yashiro --fixed-fps 30 --quit-after 600 res://scenes/dev/screens_demo.tscn \
+      -- --offline shots=<dir> lang=cs
+```
+
+`shots/` is git-ignored. `art_showcase.tscn` shows every asset; `api_probe.tscn` pokes a real server.
+
+## Scenes
+
+| Path | What |
+| --- | --- |
+| `scenes/main.*` | Entry: language, offline switch, the save; swaps one screen at a time. |
+| `scenes/title/`, `connect/`, `maps/`, `results/`, `shrine/` | The screens. The shrine is a minimal shop list for now. |
+| `scenes/battle/battle.*` | One run: steps the sim, draws it, turns taps into questions and right answers into commands. |
+| `scenes/battle/question_flow.gd`, `question_panel.gd` | The panel's state machine and the bottom sheet that shows it. |
+| `scenes/battle/battle_actions.gd` | Tap → task (`game/tasks.gd`) → Run command, and the cost of a wrong answer. |
+| `scenes/battle/board.gd`, `pad_view.gd`, `yokai_view.gd`, `effects.gd`, `hud.gd`, `action_menu.gd` | Drawing: the map, towers, yokai, pooled projectiles and particles, the HUD, the build and upgrade menus. |
+| `scenes/app/` | Settings, the theme, sounds, error sentences. |
+| `scenes/dev/` | Offline mode and the self-driving dev scenes. |
+| `i18n/strings.csv` | UI strings (`keys,en,cs`). `client.csv` (api/ messages) is loaded too when present. |
