@@ -33,6 +33,9 @@
     {"id": "charm.shimenawa", "name": {"en": "Shimenawa (sacred rope)", "cs": "Šimenawa (posvátné lano)"}, "kind": "consumable", "price": 50, "requires": [], "max_stack": 9},
     {"id": "charm.morijio", "name": {"en": "Morijio (salt piles)", "cs": "Moridžio (hromádky soli)"}, "kind": "consumable", "price": 40, "requires": [], "max_stack": 9},
     {"id": "charm.omiki", "name": {"en": "Omiki (offering sake)", "cs": "Omiki (obětní saké)"}, "kind": "consumable", "price": 60, "requires": [], "max_stack": 9},
+    {"id": "charm.suzu", "name": {"en": "Suzu (shrine bell)", "cs": "Suzu (chrámový zvonek)"}, "kind": "consumable", "price": 40, "requires": [], "max_stack": 9},
+    {"id": "charm.kaeshi_fuda", "name": {"en": "Kaeshi-fuda (returning talisman)", "cs": "Kaeši-fuda (talisman návratu)"}, "kind": "consumable", "price": 120, "requires": [], "max_stack": 3},
+    {"id": "charm.kitsune_men", "name": {"en": "Kitsune-men (fox mask)", "cs": "Kicune-men (liščí maska)"}, "kind": "consumable", "price": 30, "requires": [], "max_stack": 9},
 
     {"id": "offering.saisen", "name": {"en": "Saisen (coin offering)", "cs": "Saisen (obětní mince)"}, "kind": "instant", "price": 10, "requires": [], "max_stack": 1},
 

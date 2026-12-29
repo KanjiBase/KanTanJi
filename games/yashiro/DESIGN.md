@@ -105,7 +105,7 @@ Map 2 opens after clearing map 1, and map 3 after map 2. Endless mode and a hard
 - **Charms and offerings** (used up, see "The shrine"): omamori 40–60, ofuda 30, shimenawa 50, morijio 40, omiki 60. Kept cheap so they feel like a treat.
 - **Shrine upgrades** (cosmetic, permanent): torii, lanterns, komainu (lion-dog guardians), a sakura tree, shown on the shrine screen and in battle at the end of the path. 150–400.
 - **Cosmetics:** tower skins, 150–400.
-- The whole catalogue is about 5 000 bamboo, a few weeks of practice plus play at the 150/day game cap. Prices are checked against the garden's prices before release.
+- The permanent items come to about 7 500 bamboo (the talents alone 3 300): a couple of months of practice plus play at the 150/day game cap. Consumables come on top. Prices are checked against the garden's prices before release.
 - Bamboo comes from practice and games. Buying never changes how answers count.
 
 ## Feel ("juice")
@@ -121,3 +121,74 @@ Map 2 opens after clearing map 1, and map 3 after map 2. Endless mode and a hard
 - Every question is a `POST /questions` call and every answer a `POST /answers` call.
 - The server grades and applies the evidence rule; missed words come back.
 - `finish` pays once, through the practice payout and the game cap. The game never sees an answer key before it answers.
+
+## Changes after the first play test (2026-12-29)
+
+The first play test found the game too easy and too unlimited when you answer everything, unclear
+about what you can do and when, and silent about danger to towers. These rules replace anything
+above that disagrees.
+
+### Pacing and limits
+- **Build, upgrade and repair only in Prepare.** Prepare has **no timer**: the player presses
+  *Start wave*. During a wave the only actions are breaking shields, casting and charms.
+- **Calling the next wave early:** once every yokai of a wave has spawned, *Call next wave* starts
+  the next one at once (skipping its Prepare) for bonus spirit: 15 + 5 × the wave number.
+- **Focus (集中) charges for shield breaks.** Opening a break question uses one charge, right or
+  wrong. 3 charges; one comes back every 8 s (6 s at a ×2 combo or more). With no charge, tapping a
+  yokai shows the time to the next one.
+- **Ability cooldowns.** After a cast an ability waits 20–40 s (per tower, in content) before it can
+  charge again.
+- **Rising costs.** Each further tower of the same type costs 25 % more spirit than the last; tier 3
+  costs about twice tier 2.
+- **A missed break heals the yokai to full health.** Its shield stays, and its word still returns
+  next wave.
+
+### Damage types
+Archer and monk deal **physical** damage, onmyōji and miko **spirit** damage. Yokai resist one or
+the other (numbers in `content/yokai.json`): hitodama and yūrei take 25 % of physical damage, kappa
+and nurikabe take 50 % of spirit damage, kitsune take 50 % of area damage. The info card of each
+yokai shows it with two icons, so placement matters.
+
+### Seeing danger to towers
+Towers show a health bar once damaged. A yokai that attacks towers (oni, kamaitachi, rokurokubi)
+shows a warning icon over the tower it is going for a few seconds before it strikes, the tower
+flashes when hit, and a toast names the tower in danger. In Prepare a damaged tower can be
+**repaired** (task: meaning, choice; costs spirit by missing health).
+
+### Telling the player what things do
+Every tower, branch, ability, charm, talent and yokai has an info card (name, one-line role, numbers,
+damage type, the task it asks). Long-press or the *i* button opens it, and the build menu, upgrade
+cards and shop show the short line. A **New word** label sits over nopperabō: its word is shown to
+teach it, and a right answer on it counts half.
+
+### New yokai
+| Yokai | Trait |
+|---|---|
+| **Yūrei 幽霊** (ghost) | the first tower shot passes through it; takes 25 % physical damage |
+| **Rokurokubi ろくろ首** (long neck) | stops to strike a tower from range, then walks on |
+| **Karakasa-obake 唐傘お化け** (umbrella) | hops, skipping short stretches of the path |
+| **Nurikabe 塗壁** (wall) | slow, huge health; yokai behind it cannot pass it; resists spirit damage |
+| **Jorōgumo 絡新婦** (spider woman) | boss of map 6's middle waves; spawns spiderlings (no shield, no word) |
+
+Map wave tables say which of them appear; a word becomes one of them through the wave's special
+slots (the word's own data still sets health).
+
+### New maps
+4. **Summer Festival 夏祭り** (night): two lanes through lantern stalls; fireworks overhead light
+   the board every few seconds and reveal hidden yokai.
+5. **Snowy Temple 雪寺**: ice patches slow yokai; blizzard waves cut tower range by 20 % while they
+   last.
+6. **Rashōmon 羅生門**: the haunted capital's gate; a flying route over the walls, jorōgumo mid-run,
+   and a final gate boss (an oni lord with three shield layers).
+
+Each opens after clearing the one before.
+
+### Bamboo: the game is where practice's bamboo is spent
+Game income stays capped (150 a day). Bamboo from lessons and practice buys game things, and the
+shop gains consumables for before and during a run:
+- **Suzu 鈴** (shrine bell): +2 focus charges for the run (charm slot).
+- **Kaeshi-fuda 返し札** (returning talisman): when the shrine falls, it rises again once with 5 lives.
+- **Kitsune-men 狐面** (fox mask): in Prepare, reroll the next wave's line-up once (other words of
+  the session take its place).
+
+The shrine screen shows charms as objects on a shelf, large, with their info card.

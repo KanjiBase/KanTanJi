@@ -232,6 +232,53 @@ entry of `Tasks.charges(question)`: every tower type gets `answer_charge`, the t
 it was also its `charge_per_answer`. After a wrong one, `run.answered(false)`, and for a break
 `run.mark_missed(item)`, for build/upgrade `run.cooldown(action, key, rules "wrong_cooldown")`.
 
+### Additions after the first play test (contract for the next builders)
+
+See DESIGN.md "Changes after the first play test". New and changed members of `Run`:
+
+```gdscript
+func start_wave() -> String              # only in &"prepare"; Prepare no longer counts down
+func call_next_wave() -> String          # in &"wave" once every yokai of it has spawned; bonus spirit
+var focus: float                         # charges, fractional while regenerating
+var focus_max: int
+func spend_focus() -> String             # called when a break question is asked; "" or "no_focus"
+func focus_ready_in() -> float           # seconds to the next whole charge
+func break_failed(yokai_uid: int) -> void   # a wrong break: heal to full (event healed_full)
+func repair(tower_uid: int, without_question: bool = false) -> String   # Prepare only
+func repair_cost(tower_uid: int) -> int
+func reroll_next_wave() -> String        # kitsune-men, Prepare only
+func build_cost(tower_id: String, without_question: bool = false) -> int   # rises per tower of the type
+# build/upgrade/repair return "not_prepare" during a wave.
+# Tower gains: cooldown_left (ability), damage_type (&"physical" | &"spirit").
+# Yokai gains: resist {physical, spirit, area}; new kinds yurei, rokurokubi, karakasa, nurikabe,
+# jorogumo, kumo (spiderling: no shield, no item — item is "").
+```
+
+New events: `healed_full {uid}`, `focus {value, max}`, `tower_threat {tower_uid, by_uid, seconds}`
+(before an attack lands), `repaired {tower_uid, hp}`, `wave_called {wave, bonus}`,
+`wave_rerolled {wave}`, `revived {lives}`, `fireworks {seconds}` (festival map),
+`blizzard {seconds, range_cut}` (snowy temple). `hit` gains `resisted` (0..1, the share removed by
+the damage type).
+
+New `Tasks` action: `&"repair"` (meaning, choice, a next-wave word).
+
+New content: map files `festival_night`, `snow_temple`, `rashomon` (`unlock_after` chains
+castle_town → festival_night → snow_temple → rashomon); `towers.json` per tower `damage_type`,
+`ability.cooldown`, `cost_growth`; `yokai.json` per kind `resist` and the new kinds; `waves.json`
+or per-map wave tables gain `specials` (yokai kinds for special slots); charms `charm.suzu`,
+`charm.kaeshi_fuda`, `charm.kitsune_men`.
+
+New asset ids: `yokai.<yurei|rokurokubi|karakasa|nurikabe|jorogumo|kumo>.walk` and `.hurt`;
+`map.<festival_night|snow_temple|rashomon>.ground` with props (`map.prop.stall`,
+`map.prop.lantern_string`, `map.prop.snow_temple`, `map.prop.ice`, `map.prop.gate_rashomon`,
+`map.prop.wall`); `particles.fireworks`, `particles.snow`, `particles.rain`;
+`tower.<id>.<tier>.attack` (SpriteFrames); `ui.focus.on|off`, `ui.cooldown`, `ui.threat`,
+`ui.damage.physical|spirit|area`, `ui.card.info`, `ui.label.new`, `ui.button.start_wave`;
+`charm.suzu|kaeshi_fuda|kitsune_men`; `shrine.shelf`; `title.layer.0..3` (parallax).
+
+Translations: each builder keeps its strings in its own CSV under `i18n/` (`strings.csv`,
+`client.csv`, `battle.csv`, `meta.csv`); every `i18n/*.csv` is loaded.
+
 ## Talking to KanTanJi (`api/`)
 
 All calls are `await`ed and return a `Dictionary`; failures return `{"error": status, "detail": "…"}`
