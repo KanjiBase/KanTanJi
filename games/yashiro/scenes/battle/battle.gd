@@ -2,6 +2,11 @@ class_name Battle extends Node2D
 ## One run on one map. Steps the sim at its fixed rate (slowed while a question is open), draws
 ## it from its state and events, and turns taps into questions and right answers into commands.
 ## It never changes the run except through those commands (see battle_actions.gd).
+##
+## Prepare waits for the player's Start wave; building, upgrading and repairing happen only
+## then. During a wave the player breaks shields (each break question spends a focus charge),
+## casts and may call the next wave early once all of this one has come on. A long press (or an
+## i button in a menu) opens the info card of a yokai, tower, branch or charm.
 
 signal finished(summary: Dictionary)
 
@@ -11,6 +16,8 @@ const END_DELAY: float = 2.4
 const YOKAI_POOL: int = 24
 const TAP_YOKAI_RADIUS: float = 78.0
 const TAP_PAD_RADIUS: float = 96.0
+const LONG_PRESS_SECONDS: float = 0.45
+const LONG_PRESS_SLOP: float = 24.0
 ## The flying answer: seconds per 1000 screen px, within these bounds.
 const FLIGHT_SPEED: float = 0.42
 const FLIGHT_MIN: float = 0.28
@@ -19,10 +26,19 @@ const FLIGHTS: int = 3
 ## Each flying answer drags this many fading copies of itself behind it.
 const GHOSTS: int = 2
 const GHOST_LAG: float = 0.045
+## Spirit won flies from where it was won into the HUD counter.
+const COINS: int = 6
+const COIN_RISE_SECONDS: float = 0.35
+const COIN_FLY_SECONDS: float = 0.55
 ## The board is drawn at most this size and below the HUD's strip, so yokai on a path along the
 ## top edge stay clear of the HUD; it is centred in what is left of the screen.
 const BOARD_MAX_SCALE: float = 0.9
 const HUD_STRIP: float = 100.0
+## While a question is open the board slides up so its target stays this far above the sheet.
+const PAN_CLEARANCE: float = 70.0
+const PAN_SPEED: float = 9.0
+const RESISTED_SHOWN: float = 0.5
+const THREAT_TOAST_GAP: float = 2.0
 const ABILITY_FX: Dictionary = {
 	"kaburaya": "hit", "seiman": "lightning", "fudo_rope": "stun", "ama_no_iwato": "fire", "bonsho_toll": "stun",
 }
@@ -40,12 +56,15 @@ var panel: QuestionPanel
 var hud: BattleHud
 var menu: ActionMenu
 var board: Board
+var weather: BoardWeather
 var effects: BattleEffects
 var sounds: SoundBank
 
 var _map: Dictionary = {}
 var _world: Node2D
+var _overlay: Control
 var _board_offset: Vector2 = Vector2.ZERO
+var _pan: float = 0.0
 var _track := PositionTrack.new()
 var _views: Dictionary = {}
 var _pool: Array[YokaiView] = []
@@ -64,6 +83,9 @@ var _glyphs: Dictionary = {}
 var _surfaces: Dictionary = {}
 ## Where the spirit of the next `spirit` event comes from (a broken shield, a kill), or INF.
 var _spirit_from: Vector2 = Vector2.INF
+var _spirit_big: bool = false
+## The damage type of the last tower that shot each yokai, uid → type (for the resisted puff).
+var _shot_type: Dictionary = {}
 var _missed: Dictionary = {}
 var _hints: Dictionary = {}
 var _answers: Dictionary = {"right": 0, "wrong": 0}
@@ -71,10 +93,19 @@ var _flights: Array[Label] = []
 var _ghosts: Array[Label] = []
 var _flight_from: PackedVector2Array = PackedVector2Array()
 var _flight_req: Array[Dictionary] = []
+var _coins: Array[Label] = []
+var _coin_t: PackedFloat32Array = PackedFloat32Array()
+var _coin_from: PackedVector2Array = PackedVector2Array()
+var _coin_next: int = 0
 var _flash: ColorRect
+var _cards: Control
 var _tips_done: Dictionary = {}
 var _leave_armed: float = 0.0
 var _leave: Button
+var _press_at: Vector2 = Vector2.INF
+var _press_time: float = 0.0
+var _press_long: bool = false
+var _threat_toast_left: float = 0.0
 
 
 ## Call before adding to the tree.
@@ -86,6 +117,7 @@ func setup(for_map: String, run_items: Array[ItemInfo], run_loadout: Loadout, se
 
 
 func _ready() -> void:
+	load_battle_strings()
 	if session == null:
 		session = get_node(^"/root/Session")
 	if loadout == null:
@@ -116,6 +148,10 @@ func _ready() -> void:
 	effects = BattleEffects.new()
 	effects.locate = _locate
 	_world.add_child(effects)
+	weather = BoardWeather.new()
+	weather.lighten = board.lighten
+	_world.add_child(weather)
+	weather.setup(map_id)
 	if not board.night:
 		var paper := CanvasLayer.new()
 		paper.layer = 1
@@ -124,8 +160,15 @@ func _ready() -> void:
 
 	hud = BattleHud.new()
 	add_child(_layer(4, hud))
+	hud.start_wave_pressed.connect(_on_start_wave)
+	hud.call_wave_pressed.connect(_on_call_wave)
+	hud.reroll_pressed.connect(_on_reroll)
+	hud.preview_pressed.connect(func(kind: StringName) -> void: open_info(&"yokai", String(kind)))
+	hud.charm_pressed.connect(func(id: String) -> void: open_info(&"charm", id))
+	hud.show_charms(loadout.charms)
 	menu = ActionMenu.new()
 	menu.picked.connect(_on_menu_picked)
+	menu.info.connect(open_info)
 	add_child(_layer(5, menu))
 	panel = QuestionPanel.new()
 	panel.session = session
@@ -133,34 +176,60 @@ func _ready() -> void:
 	panel.closed.connect(_on_panel_closed)
 	panel.failed.connect(_on_question_failed)
 	add_child(_layer(7, panel))
-	var overlay := Control.new()
-	overlay.theme = UiTheme.shared()
-	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_layer(9, overlay))
+	_overlay = Control.new()
+	_overlay.theme = UiTheme.shared()
+	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_layer(9, _overlay))
 	_flash = ColorRect.new()
 	_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_flash.color = Color(1.0, 0.97, 0.85, 0.0)
 	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	overlay.add_child(_flash)
+	_overlay.add_child(_flash)
 	for i: int in FLIGHTS * (GHOSTS + 1):
 		var l := UiTheme.label("", 64, UiTheme.GOLD, 12)
 		l.visible = false
 		l.size = Vector2(420, 80)
 		l.pivot_offset = l.size / 2.0
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		overlay.add_child(l)
+		_overlay.add_child(l)
 		if i < FLIGHTS:
 			_flights.append(l)
 		else:
 			_ghosts.append(l)
 	_flight_from.resize(FLIGHTS)
 	_flight_req.resize(FLIGHTS)
+	for i: int in COINS:
+		var c := UiTheme.label("", 60, UiTheme.GOLD, 12)
+		c.visible = false
+		c.size = Vector2(260, 80)
+		c.pivot_offset = c.size / 2.0
+		c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_overlay.add_child(c)
+		_coins.append(c)
+	_coin_t.resize(COINS)
+	_coin_t.fill(-1.0)
+	_coin_from.resize(COINS)
+	# The info cards open above everything else.
+	_cards = Control.new()
+	_cards.theme = UiTheme.shared()
+	_cards.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_cards.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_layer(11, _cards))
 	_leave = UiTheme.button(tr("battle.leave"), 26)
 	UiTheme.secondary_button(_leave)
 	_leave.pressed.connect(_on_leave)
 	hud.attach_leave(_leave)
 	sounds.music(&"music.battle")
+
+
+## INTEGRATION SHIM: registers i18n/battle.csv until GameSettings loads every i18n/*.csv (the
+## contract in ARCHITECTURE "Additions after the first play test"). Safe to call again.
+static func load_battle_strings() -> void:
+	for lang: String in GameSettings.LANGUAGES:
+		var path: String = "%sbattle.%s.translation" % [GameSettings.I18N_DIR, lang]
+		if ResourceLoader.exists(path):
+			TranslationServer.add_translation(load(path) as Translation)
 
 
 func _layer(index: int, child: Control) -> CanvasLayer:
@@ -176,6 +245,8 @@ func _process(delta: float) -> void:
 		_leave_armed -= delta
 		if _leave_armed <= 0.0:
 			_leave.text = tr("battle.leave")
+	_threat_toast_left = maxf(0.0, _threat_toast_left - delta)
+	RunShim.hold_prepare(run)
 	if _hit_stop > 0.0:
 		_hit_stop -= delta
 	else:
@@ -185,6 +256,7 @@ func _process(delta: float) -> void:
 			_acc -= Run.STEP
 			steps += 1
 			var events: Array[Dictionary] = run.step()
+			events.append_array(RunShim.extra_events(run))
 			_track.record(run.yokai)
 			for e: Dictionary in events:
 				_on_event(e)
@@ -195,17 +267,23 @@ func _process(delta: float) -> void:
 			_acc = 0.0
 	_alpha = _acc / Run.STEP
 	_draw_state(delta)
-	if panel.is_busy() and not panel.flow.request.is_empty():
+	var marked: bool = panel.is_busy() and not panel.flow.request.is_empty()
+	if marked:
 		effects.mark(true, _target_of(panel.flow.request))
 	else:
 		effects.mark(false)
+	_pan_board(delta, _target_of(panel.flow.request) if marked else Vector2.INF)
+	_advance_coins(delta)
 	if _shake > 0.0:
 		_shake = maxf(0.0, _shake - delta * 40.0)
-		_world.position = _board_offset + Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _shake
-	elif _world.position != _board_offset:
-		_world.position = _board_offset
+	_world.position = _board_offset + Vector2(0.0, _pan) + Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _shake
 	if _flash.color.a > 0.0:
 		_flash.color.a = maxf(0.0, _flash.color.a - delta * 1.6)
+	if _press_at != Vector2.INF and not _press_long:
+		_press_time += delta
+		if _press_time >= LONG_PRESS_SECONDS:
+			_press_long = true
+			long_press(board.make_canvas_position_local(_press_at))
 	if _ended:
 		_end_left -= delta
 		if _end_left <= 0.0 and _end_left > -1000.0:
@@ -214,11 +292,14 @@ func _process(delta: float) -> void:
 
 
 func _draw_state(delta: float) -> void:
+	var flying: int = board.flying_path()
 	for y: Yokai in run.yokai:
 		var view: YokaiView = _views.get(y.uid)
 		if view == null:
 			continue
 		view.position = _track.at(y.uid, _alpha)
+		if y.path_index == flying:
+			view.position.y -= Board.FLY_LIFT
 		view.face(_track.heading(y.uid))
 		view.sync(y)
 		view.advance(delta)
@@ -230,6 +311,8 @@ func _draw_state(delta: float) -> void:
 	var hints: bool = _tip_pads()
 	# Cooldown keys are built strings: only ask while some cooldown runs, not every frame per pad.
 	var cooling: bool = run.has_cooldowns()
+	var cut: float = weather.range_cut()
+	var selected: int = menu.selected_tower()
 	for pad_id: String in _pads:
 		var pv: PadView = _pads[pad_id]
 		var t: Tower = run.tower_on(pad_id)
@@ -237,10 +320,42 @@ func _draw_state(delta: float) -> void:
 		if cooling:
 			cool = run.cooldown_left("upgrade", str(t.uid)) if t != null and not t.ruined else run.cooldown_left("build", pad_id)
 		pv.sync(t, cool)
+		var standing: bool = t != null and not t.ruined
+		if standing:
+			pv.sync_ability(RunShim.ability_cooldown(t), RunShim.ability_cooldown_total(t))
+		pv.show_range(standing and (cut > 0.0 or t.uid == selected), t.range_px() if standing else 0.0, cut)
 		pv.show_hint(hints and t == null)
 		pv.advance(delta)
 	var window: float = run.combo_window()
-	hud.sync(run, clampf(1.0 - _since_right / window, 0.0, 1.0))
+	hud.sync(run, clampf(1.0 - _since_right / window, 0.0, 1.0), panel.is_busy())
+
+
+## While a question is open, the board slides up just enough to keep its target above the sheet;
+## it slides back once the sheet is down.
+func _pan_board(delta: float, target_board: Vector2) -> void:
+	var want: float = 0.0
+	if target_board != Vector2.INF:
+		var screen: Vector2 = get_viewport_rect().size
+		var sheet: float = roundf(screen.y * QuestionPanel.HEIGHT_FRACTION)
+		var unpanned: float = (_world.transform * target_board).y - (_world.position.y - _board_offset.y)
+		want = pan_for(unpanned, screen.y - sheet, sheet)
+	_pan = lerpf(_pan, want, minf(1.0, delta * PAN_SPEED))
+	if absf(_pan - want) < 0.5:
+		_pan = want
+
+
+## How far up (negative) the board moves so a target at `target_y` on the screen sits
+## PAN_CLEARANCE above a sheet whose top is at `sheet_top`; 0 when it is clear already. It never
+## moves more than the sheet is high.
+static func pan_for(target_y: float, sheet_top: float, sheet_height: float) -> float:
+	var over: float = target_y - (sheet_top - PAN_CLEARANCE)
+	if over <= 0.0:
+		return 0.0
+	return -minf(over, sheet_height)
+
+
+func board_pan() -> float:
+	return _pan
 
 
 # --- events ---------------------------------------------------------------------------------
@@ -261,12 +376,21 @@ func _on_event(e: Dictionary) -> void:
 		"wave_start":
 			hud.banner(tr("hud.wave_banner") % int(e["wave"]), "")
 			sounds.play(&"sfx.wave")
+			menu.close()
 			_tutorial(&"wave", int(e["wave"]))
+		"wave_called":
+			hud.toast(tr("battle.wave_called") % int(e["bonus"]), 1.8, UiTheme.GOLD)
+			_coin(int(e["bonus"]), BattleHud.wave_button_rect(get_viewport_rect().size).get_center(), true)
+		"wave_rerolled":
+			hud.toast(tr("battle.rerolled"), 1.8, UiTheme.GOLD)
+			sounds.play(&"sfx.chime", -4.0, 1.3)
 		"spawn":
 			_spawned(int(e["uid"]))
 		"shot":
 			var t: Tower = run.find_tower(int(e["tower_uid"]))
 			var target: Variant = _locate(int(e["target_uid"]))
+			if t != null:
+				_shot_type[int(e["target_uid"])] = RunShim.damage_type(t.tower_id)
 			if t != null and target != null:
 				var pv: PadView = _pads.get(t.pad_id)
 				var from: Vector2 = pv.muzzle() if pv != null else t.position
@@ -287,6 +411,8 @@ func _on_event(e: Dictionary) -> void:
 			var v: YokaiView = _views.get(int(e["uid"]))
 			if v != null:
 				effects.burst("frost", v.centre())
+		"healed_full":
+			_healed_full(int(e["uid"]))
 		"cracked":
 			var a: Variant = _locate(int(e["by_uid"]))
 			var b: YokaiView = _views.get(int(e["uid"]))
@@ -297,8 +423,9 @@ func _on_event(e: Dictionary) -> void:
 				sounds.play(&"sfx.chime", -6.0, 1.5)
 		"spirit":
 			if int(e["delta"]) > 0 and _spirit_from != Vector2.INF:
-				effects.number("+%d 霊" % int(e["delta"]), _spirit_from + Vector2(0, -70), UiTheme.GOLD, 40)
+				_coin(int(e["delta"]), to_screen(_spirit_from), _spirit_big)
 			_spirit_from = Vector2.INF
+			_spirit_big = false
 		"killed":
 			_killed(int(e["uid"]), int(e["spirit"]))
 		"leaked":
@@ -308,16 +435,10 @@ func _on_event(e: Dictionary) -> void:
 				v.leak()
 			sounds.play(&"sfx.leak")
 			_shake = maxf(_shake, 6.0)
+		"tower_threat":
+			_tower_threat(int(e["tower_uid"]), int(e["by_uid"]), float(e["seconds"]))
 		"tower_hit":
-			var by: Yokai = run.find_yokai(int(e["by_uid"]))
-			var t: Tower = run.find_tower(int(e["tower_uid"]))
-			if t != null:
-				effects.burst("hit", t.position + Vector2(0, -60), UiTheme.VERMILION)
-			if by != null and by.is_boss():
-				_shake = maxf(_shake, 14.0)
-				sounds.play(&"sfx.stomp")
-			else:
-				sounds.play(&"sfx.tower.hit", -6.0)
+			_tower_hit(int(e["tower_uid"]), int(e["by_uid"]))
 		"tower_destroyed":
 			var t: Tower = run.find_tower(int(e["tower_uid"]))
 			if t != null:
@@ -326,7 +447,14 @@ func _on_event(e: Dictionary) -> void:
 					hud.toast(tr("battle.charm_saved"))
 				else:
 					effects.burst("ink", t.position + Vector2(0, -50))
+					_shake = maxf(_shake, 8.0)
 					sounds.play(&"sfx.tower.destroyed")
+					hud.toast(tr("battle.tower_lost") % tr("tower." + t.tower_id), 2.4, UiTheme.VERMILION)
+		"repaired":
+			var t: Tower = run.find_tower(int(e["tower_uid"]))
+			if t != null:
+				effects.burst("heal", t.position + Vector2(0, -80))
+				sounds.play(&"sfx.upgrade", -4.0)
 		"ability":
 			_ability(int(e["tower_uid"]), str(e["ability"]))
 		"combo":
@@ -342,6 +470,18 @@ func _on_event(e: Dictionary) -> void:
 		"charm_used":
 			hud.toast(tr("battle.omiki"))
 			effects.burst("heal", board.shrine_position + Vector2(-20, -80))
+		"revived":
+			hud.banner(tr("battle.revived"), tr("battle.revived_sub") % int(e["lives"]))
+			effects.burst("heal", board.shrine_position + Vector2(-20, -80))
+			effects.burst("gold", board.shrine_position + Vector2(-20, -120))
+			_flash.color = Color(1.0, 0.97, 0.85, 0.7)
+			sounds.play(&"sfx.ability")
+		"fireworks":
+			weather.fireworks(float(e["seconds"]))
+			sounds.play(&"sfx.lightning", -14.0, 0.6)
+		"blizzard":
+			weather.blizzard(float(e["seconds"]), float(e["range_cut"]))
+			hud.toast(tr("battle.blizzard") % roundi(float(e["range_cut"]) * 100.0), 2.2, UiTheme.FROST)
 		"wave_cleared":
 			if run.phase != &"won":
 				hud.toast(tr("hud.cleared"))
@@ -360,7 +500,23 @@ func _spawned(uid: int) -> void:
 	view.position = y.position
 	_views[uid] = view
 	if y.kind == &"nopperabo" and y.item != "":
+		view.mark_new(tr("battle.new_word"))
+		_explain_new_word()
 		_teach(view, uid, y.item)
+	elif y.kind == &"kumo":
+		var mother: Yokai = _nearest_of(&"jorogumo", y.position)
+		var mv: YokaiView = _views.get(mother.uid) if mother != null else null
+		if mv != null:
+			effects.thread(mv.centre(), view.centre())
+			effects.burst("ink", view.centre(), UiTheme.WASHI)
+
+
+## The first new word of a save gets a sentence on what the label means.
+func _explain_new_word() -> void:
+	if bool(GameSettings.value("seen_new_word", false)):
+		return
+	hud.note(tr("battle.new_word_note"))
+	SaveGame.set_setting("seen_new_word", true)
 
 
 ## A nopperabō shows its word (DESIGN.md "Yokai": it is teaching), from the server's hint.
@@ -391,10 +547,29 @@ func _hit(e: Dictionary) -> void:
 	if damage >= 1.0:
 		effects.number(str(roundi(damage)), view.centre() + Vector2(randf_range(-24, 24), -40),
 			UiTheme.FROST if bool(e["shielded"]) else UiTheme.WASHI, 24 if bool(e["shielded"]) else 30)
+	if shows_resisted(e) and y != null:
+		effects.resisted(view.centre() + Vector2(0, -20), resisted_type(y.kind, _shot_type.get(uid, &"")), tr("battle.resisted"))
 	if bool(e["shielded"]):
 		sounds.play(&"sfx.hit.shielded", -10.0)
 	else:
 		sounds.play(&"sfx.hit", -10.0)
+
+
+## A hit shows the resisted puff when its damage type took away more than half of it.
+static func shows_resisted(hit: Dictionary) -> bool:
+	return float(hit.get("resisted", 0.0)) > RESISTED_SHOWN
+
+
+## The damage type a hit was resisted for: the shooter's, else the kind's strongest resistance.
+static func resisted_type(kind: StringName, shooter_type: Variant) -> StringName:
+	if shooter_type is StringName and shooter_type != &"":
+		return shooter_type
+	var r: Dictionary = RunShim.resist(kind)
+	var best: StringName = &"physical"
+	for k: String in r:
+		if float(r[k]) > float(r[best]):
+			best = StringName(k)
+	return best
 
 
 func _shield_broken(uid: int, layers_left: int) -> void:
@@ -409,6 +584,7 @@ func _shield_broken(uid: int, layers_left: int) -> void:
 		effects.burst("gold", at)
 	sounds.play(&"sfx.shatter")
 	_spirit_from = at
+	_spirit_big = true
 	_hit_stop = HIT_STOP_SECONDS
 	if layers_left > 0:
 		effects.number(tr("battle.layer_left") % layers_left, at + Vector2(0, -90), UiTheme.FROST, 30)
@@ -423,8 +599,19 @@ func _shield_spent(uid: int) -> void:
 	effects.number(tr("battle.shield_spent"), view.centre() + Vector2(0, -90), UiTheme.WASHI, 26)
 
 
+## A missed break heals the yokai to full: a green flash, its bar refilling, and a word for it.
+func _healed_full(uid: int) -> void:
+	var view: YokaiView = _views.get(uid)
+	if view == null:
+		return
+	view.heal_full()
+	effects.burst("heal", view.centre())
+	effects.number(tr("battle.healed_full"), view.centre() + Vector2(0, -110), YokaiView.HEAL_GREEN, 34)
+
+
 func _killed(uid: int, spirit: int) -> void:
 	var view: YokaiView = _views.get(uid)
+	_shot_type.erase(uid)
 	if view == null:
 		return
 	_retire(uid)
@@ -441,6 +628,38 @@ func _retire(uid: int) -> void:
 		return
 	_views.erase(uid)
 	_dying.append(view)
+
+
+## A yokai is about to strike a tower: the warning over the tower and a toast naming it.
+func _tower_threat(tower_uid: int, _by_uid: int, seconds: float) -> void:
+	var t: Tower = run.find_tower(tower_uid)
+	if t == null or t.ruined:
+		return
+	var pv: PadView = _pads.get(t.pad_id)
+	if pv != null:
+		pv.threaten(seconds)
+	if _threat_toast_left <= 0.0:
+		_threat_toast_left = THREAT_TOAST_GAP
+		hud.toast(tr("battle.tower_threat") % tr("tower." + t.tower_id), 1.8, UiTheme.VERMILION)
+		sounds.play(&"sfx.chime", -2.0, 0.7)
+
+
+func _tower_hit(tower_uid: int, by_uid: int) -> void:
+	var by: Yokai = run.find_yokai(by_uid)
+	var t: Tower = run.find_tower(tower_uid)
+	if t != null:
+		effects.burst("hit", t.position + Vector2(0, -60), UiTheme.VERMILION)
+		var pv: PadView = _pads.get(t.pad_id)
+		if pv != null:
+			pv.struck()
+		var view: YokaiView = _views.get(by_uid)
+		if view != null and by != null and by.kind == &"rokurokubi":
+			view.strike(t.position)
+	if by != null and by.is_boss():
+		_shake = maxf(_shake, 14.0)
+		sounds.play(&"sfx.stomp")
+	else:
+		sounds.play(&"sfx.tower.hit", -6.0)
 
 
 func _ability(tower_uid: int, ability: String) -> void:
@@ -485,17 +704,83 @@ func summary() -> Dictionary:
 	}
 
 
+# --- spirit flying home ---------------------------------------------------------------------
+
+## Spirit won: "+N 霊" pops up where it was won (big for a broken shield), then flies into the
+## HUD counter, which swells when it lands.
+func _coin(amount: int, from_screen: Vector2, big: bool) -> void:
+	var i: int = _coin_next
+	_coin_next = (_coin_next + 1) % COINS
+	var c: Label = _coins[i]
+	c.text = "+%d 霊" % amount
+	c.add_theme_font_size_override(&"font_size", 64 if big else 40)
+	c.position = from_screen - c.size / 2.0
+	c.scale = Vector2.ONE * 0.6
+	c.modulate = Color.WHITE
+	c.visible = true
+	_coin_from[i] = from_screen
+	_coin_t[i] = 0.0
+
+
+func _advance_coins(delta: float) -> void:
+	var home: Vector2 = hud.spirit_anchor()
+	for i: int in COINS:
+		if _coin_t[i] < 0.0:
+			continue
+		_coin_t[i] += delta
+		var c: Label = _coins[i]
+		var t: float = _coin_t[i]
+		var from: Vector2 = _coin_from[i]
+		if t < COIN_RISE_SECONDS:
+			var k: float = t / COIN_RISE_SECONDS
+			c.position = from + Vector2(0, -60.0 * k) - c.size / 2.0
+			c.scale = Vector2.ONE * (0.6 + 0.6 * sin(k * PI * 0.5))
+			continue
+		var k: float = minf(1.0, (t - COIN_RISE_SECONDS) / COIN_FLY_SECONDS)
+		var eased: float = k * k
+		var start: Vector2 = from + Vector2(0, -60.0)
+		var control: Vector2 = start.lerp(home, 0.5) + Vector2(0, -120.0)
+		c.position = start.lerp(control, eased).lerp(control.lerp(home, eased), eased) - c.size / 2.0
+		c.scale = Vector2.ONE * lerpf(1.2, 0.45, eased)
+		if k >= 1.0:
+			_coin_t[i] = -1.0
+			c.visible = false
+			hud.pulse_spirit()
+			sounds.play(&"sfx.combo", -10.0, 1.6)
+
+
+func coins_flying() -> int:
+	var n: int = 0
+	for t: float in _coin_t:
+		if t >= 0.0:
+			n += 1
+	return n
+
+
 # --- taps -----------------------------------------------------------------------------------
 
 func _unhandled_input(event: InputEvent) -> void:
 	var mb := event as InputEventMouseButton
-	if mb == null or not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
+	if mb != null and mb.button_index == MOUSE_BUTTON_LEFT:
+		get_viewport().set_input_as_handled()
+		if mb.pressed:
+			_press_at = mb.position
+			_press_time = 0.0
+			_press_long = false
+		elif _press_at != Vector2.INF:
+			var was_long: bool = _press_long
+			var at: Vector2 = _press_at
+			_press_at = Vector2.INF
+			if not was_long:
+				tap(board.make_canvas_position_local(at))
 		return
-	get_viewport().set_input_as_handled()
-	tap(board.make_input_local(mb).position)
+	var motion := event as InputEventMouseMotion
+	if motion != null and _press_at != Vector2.INF and motion.position.distance_to(_press_at) > LONG_PRESS_SLOP:
+		_press_long = true
 
 
 ## A tap at a board position: a yokai breaks its shield, a pad offers towers, a tower its upgrade.
+## Building, upgrading and repairing wait for Prepare; in a wave the pad says so.
 func tap(at: Vector2) -> void:
 	if _ended:
 		return
@@ -516,14 +801,49 @@ func tap(at: Vector2) -> void:
 		return
 	var pv: PadView = _pads[pad_id]
 	var t: Tower = run.tower_on(pad_id)
+	var preparing: bool = run.phase == &"prepare"
 	if t != null and not t.ruined:
 		if pv.badge_contains(at):
 			ask(&"cast", {"tower_uid": t.uid}, tr("act.cast") % tr("ability." + str(Rules.current.tower(t.tower_id)["ability"]["id"])))
 			return
-		var no_question: bool = _offer(&"upgrade", {"tower_uid": t.uid})
+		if not preparing and t.charge < 1.0:
+			pv.say_locked(tr("pad.between_waves"))
+			return
+		var no_question: bool = _offer(&"upgrade", {"tower_uid": t.uid}) if preparing else false
 		menu.open_tower(run, loadout, t, to_screen(pv.position), run.cooldown_left("upgrade", str(t.uid)), no_question)
 		return
+	if not preparing:
+		pv.say_locked(tr("pad.between_waves"))
+		return
 	menu.open_build(run, loadout, pad_id, to_screen(pv.position), _offer(&"build", {"pad_id": pad_id}))
+
+
+## A long press: the info card of what is under it (a yokai, a tower, or the towers a pad offers).
+func long_press(at: Vector2) -> void:
+	if _ended or panel.is_busy():
+		return
+	var y: Yokai = yokai_at(at)
+	if y != null:
+		open_info(&"yokai", String(y.kind))
+		return
+	var pad_id: String = pad_at(at)
+	if pad_id == "":
+		return
+	var t: Tower = run.tower_on(pad_id)
+	if t != null and not t.ruined:
+		if t.tier >= 3 and t.branch != "":
+			open_info(&"branch", str(Rules.current.tower(t.tower_id)["branches"][t.branch]["id"]))
+		else:
+			open_info(&"tower", t.tower_id)
+
+
+func open_info(kind: StringName, id: String) -> void:
+	InfoCardShim.open(_cards, kind, id)
+
+
+## Where info cards open (above everything else).
+func info_layer() -> Control:
+	return _cards
 
 
 func yokai_at(at: Vector2) -> Yokai:
@@ -556,11 +876,16 @@ func pad_at(at: Vector2) -> String:
 
 
 ## Asks the question of an action, or says why it cannot be done now. With no word to spare,
-## a build, upgrade or cast happens at once without a question (at its higher price).
+## a build, upgrade, repair or cast happens at once without a question (at its higher price).
 func ask(action: StringName, context: Dictionary, label: String) -> bool:
 	var req: Dictionary = actions.ask(action, context, run.asked)
 	if req.has("refused"):
-		hud.toast(tr("reason." + str(req["refused"])))
+		var reason: String = str(req["refused"])
+		if reason == "no_focus":
+			hud.focus_refused()
+			hud.toast(tr("battle.no_focus") % ceili(RunShim.focus_ready_in(run)), 1.4, UiTheme.FROST)
+		else:
+			hud.toast(tr("reason." + reason))
 		return false
 	req["label"] = label
 	_tips_done[action] = true
@@ -593,6 +918,31 @@ func _on_question_requested(item: String) -> void:
 
 func _on_question_returned(item: String) -> void:
 	run.unasked(item)
+
+
+func _on_start_wave() -> void:
+	if panel.is_busy():
+		return
+	menu.close()
+	var reason: String = RunShim.start_wave(run)
+	if reason != "":
+		hud.toast(tr("reason." + reason))
+
+
+func _on_call_wave() -> void:
+	if panel.is_busy():
+		return
+	var reason: String = RunShim.call_next_wave(run)
+	if reason != "":
+		hud.toast(tr("reason." + reason))
+
+
+func _on_reroll() -> void:
+	if panel.is_busy():
+		return
+	var reason: String = RunShim.reroll_next_wave(run)
+	if reason != "":
+		hud.toast(tr("reason." + reason))
 
 
 # --- answers --------------------------------------------------------------------------------
@@ -669,8 +1019,8 @@ func _flight_done(slot: int) -> void:
 		_flight_label(slot, k).visible = false
 
 
-## What a miss costs, shown where it happened: the yokai shudders and its word will return, the
-## pad or tower rests, or the charge waits.
+## What a miss costs, shown where it happened: the yokai shudders, heals and its word will return;
+## the pad or tower rests; or the charge waits.
 func _missed_here(req: Dictionary) -> void:
 	var at: Vector2 = _target_of(req)
 	effects.burst("ink", at, UiTheme.VERMILION)
@@ -680,8 +1030,8 @@ func _missed_here(req: Dictionary) -> void:
 			var view: YokaiView = _views.get(int(req["context"].get("yokai_uid", 0)))
 			if view != null:
 				view.shudder()
-			hud.toast(tr("battle.missed_break"))
-		&"build", &"upgrade":
+			hud.toast(tr("battle.missed_break_heals"), 2.2)
+		&"build", &"upgrade", &"repair":
 			hud.toast(tr("battle.missed_cooldown") % ceili(Rules.current.num("wrong_cooldown")))
 		&"cast":
 			hud.toast(tr("battle.missed_cast"))
@@ -757,7 +1107,7 @@ func _layout_board() -> void:
 	var fit: Rect2 = board_fit(get_viewport().get_visible_rect().size)
 	_world.scale = fit.size
 	_board_offset = fit.position
-	_world.position = _board_offset
+	_world.position = _board_offset + Vector2(0.0, _pan)
 
 
 ## Where the board goes on a screen of that size: position = offset, size = scale (both axes).
@@ -788,6 +1138,14 @@ func _locate(uid: int) -> Variant:
 	return view.centre()
 
 
+func _nearest_of(kind: StringName, at: Vector2) -> Yokai:
+	var best: Yokai = null
+	for y: Yokai in run.yokai:
+		if y.kind == kind and (best == null or y.position.distance_to(at) < best.position.distance_to(at)):
+			best = y
+	return best
+
+
 func _new_view() -> YokaiView:
 	var v := YokaiView.new()
 	v.visible = false
@@ -808,7 +1166,7 @@ func _tip_pads() -> bool:
 	return Content.map(map_id).get("tutorial_waves", 0) > 0 and run.wave == 1 and run.towers.is_empty()
 
 
-## Map 1's first waves teach the three moves: build, break, upgrade (DESIGN.md "Onboarding").
+## Map 1's first waves teach the moves: build, start the wave, break, upgrade (DESIGN.md "Onboarding").
 func _tutorial(moment: StringName, wave: int) -> void:
 	if wave > int(_map.get("tutorial_waves", 0)):
 		hud.tip("")

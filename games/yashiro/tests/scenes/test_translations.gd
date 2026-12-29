@@ -12,16 +12,21 @@ const DYNAMIC: Dictionary = {
 }
 
 
+## Every scene table: strings.csv and each builder's own CSV under i18n/ (client.csv is the api's).
 func _table() -> Dictionary:
 	var out: Dictionary = {}
-	var file := FileAccess.open(STRINGS, FileAccess.READ)
-	var header: PackedStringArray = file.get_csv_line()
-	assert_eq(header, PackedStringArray(["keys", "en", "cs"]))
-	while not file.eof_reached():
-		var row: PackedStringArray = file.get_csv_line()
-		if row.size() == 1 and row[0] == "":
+	for name: String in DirAccess.get_files_at("res://i18n/"):
+		if not name.ends_with(".csv") or name == "client.csv":
 			continue
-		out[row[0]] = row
+		var file := FileAccess.open("res://i18n/" + name, FileAccess.READ)
+		var header: PackedStringArray = file.get_csv_line()
+		assert_eq(header, PackedStringArray(["keys", "en", "cs"]), name)
+		while not file.eof_reached():
+			var row: PackedStringArray = file.get_csv_line()
+			if row.size() == 1 and row[0] == "":
+				continue
+			assert_false(out.has(row[0]), "%s in %s is in one table only" % [row[0], name])
+			out[row[0]] = row
 	return out
 
 

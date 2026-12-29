@@ -1,9 +1,15 @@
 class_name BattleHud extends Control
-## Spirit, lives, the wave, the focus combo meter with its flame, the wave banner, the Prepare
-## phase's cards of the coming wave (each yokai with its shield layers and how many come), short
-## toasts and tutorial tips. It lays itself out from the viewport, so any width and 4:3 fit.
+## Spirit, lives, the wave and its focus charges, the combo meter with its flame, the wave banner,
+## the Prepare strip of the coming wave, the wave buttons (Start wave in Prepare, Call next wave
+## once a wave has all come on, the kitsune-men reroll), the equipped charms, toasts, tips and the
+## one-time notes. It lays itself out from the viewport, so any width and 4:3 fit.
 
-const CARD_SIZE := Vector2(150, 196)
+signal start_wave_pressed
+signal call_wave_pressed
+signal reroll_pressed
+signal preview_pressed(kind: StringName)
+signal charm_pressed(charm_id: String)
+
 const MARGIN: float = 16.0
 const PLATE_H: float = 80.0
 const LEFT_W: float = 520.0
@@ -11,7 +17,11 @@ const WAVE_W: float = 400.0
 const COMBO_W: float = 380.0
 const LEAVE_W: float = 140.0
 const BANNER_SIZE := Vector2(1000, 170)
-const MAX_RINGS_ON_CARD: int = 4
+const WAVE_BUTTON := Vector2(380, 112)
+const REROLL_BUTTON := Vector2(250, 84)
+const CHARM_ICON: float = 60.0
+const SPIRIT_PULSE: float = 0.45
+const FOCUS_SHAKE: float = 0.5
 
 var _left: Control
 var _mid: Control
@@ -23,18 +33,24 @@ var _combo: Label
 var _meter: NinePatchRect
 var _fill: NinePatchRect
 var _flame: AnimatedSprite2D
+var _focus: FocusPips
 var _banner_box: Control
 var _banner_plate: TextureRect
 var _banner: Label
 var _banner_sub: Label
 var _banner_tween: Tween
-var _cards: HBoxContainer
-var _cards_box: Control
-var _cards_title: Label
-var _countdown: ProgressBar
+var _strip: WaveStrip
+var _buttons: Control
+var _start: Button
+var _call: Button
+var _reroll: Button
+var _charms: VBoxContainer
 var _toast: Label
 var _toast_left: float = 0.0
 var _tip: Label
+var _note: PanelContainer
+var _note_text: Label
+var _note_left: float = 0.0
 var _leave: Control
 var _spirit_value: int = -1
 var _lives_value: int = -1
@@ -44,13 +60,13 @@ var _pop_spirit: float = 0.0
 var _pop_lives: float = 0.0
 var _shown_phase: StringName = &""
 var _shown_wave: int = -1
-var _shield_texture: Texture2D
+var _shown_bonus: int = -1
+var _has_preview: bool = false
 
 
 func _ready() -> void:
 	theme = UiTheme.shared()
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_shield_texture = Assets.texture(&"yokai.shield")
 	_left = _plate(Vector2(LEFT_W, PLATE_H))
 	_icon(_left, &"ui.icon.spirit", Vector2(52, 40))
 	_spirit = UiTheme.label("0", 48, UiTheme.GOLD, 8)
@@ -63,13 +79,15 @@ func _ready() -> void:
 	_left.add_child(_lives)
 
 	_mid = _plate(Vector2(WAVE_W, PLATE_H))
-	_wave = UiTheme.label("", 40, UiTheme.WASHI, 8)
+	_wave = UiTheme.label("", 32, UiTheme.WASHI, 8)
 	_wave.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_wave.size = Vector2(WAVE_W, 60)
-	_wave.position = Vector2(0, 2)
+	_wave.size = Vector2(WAVE_W, 44)
+	_wave.position = Vector2(0, 0)
 	_mid.add_child(_wave)
-	_countdown = _bar(Vector2(40, 58), Vector2(WAVE_W - 80, 12), UiTheme.GOLD)
-	_mid.add_child(_countdown)
+	_focus = FocusPips.new()
+	_focus.position = Vector2(30, 44)
+	_focus.size = Vector2(WAVE_W - 60, 30)
+	_mid.add_child(_focus)
 
 	_right = _plate(Vector2(COMBO_W, PLATE_H))
 	_flame = AnimatedSprite2D.new()
@@ -90,19 +108,28 @@ func _ready() -> void:
 	_fill.size = _meter.size
 	_right.add_child(_fill)
 
-	_cards_box = Control.new()
-	_cards_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_cards_box)
-	_cards_title = UiTheme.label(tr("hud.next_wave"), 28, UiTheme.WASHI, 8)
-	_cards_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_cards_box.add_child(_cards_title)
-	_cards = HBoxContainer.new()
-	_cards.alignment = BoxContainer.ALIGNMENT_CENTER
-	_cards.position = Vector2(0, 42)
-	_cards.add_theme_constant_override(&"separation", 14)
-	_cards.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_cards_box.add_child(_cards)
-	_cards_box.visible = false
+	_strip = WaveStrip.new()
+	_strip.visible = false
+	_strip.card_pressed.connect(func(kind: StringName) -> void: preview_pressed.emit(kind))
+	add_child(_strip)
+
+	_buttons = Control.new()
+	_buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_buttons)
+	_start = _wave_button(tr("hud.start_wave"), 40)
+	_start.pressed.connect(func() -> void: start_wave_pressed.emit())
+	_call = _wave_button("", 30)
+	_call.pressed.connect(func() -> void: call_wave_pressed.emit())
+	_reroll = UiTheme.button(tr("hud.reroll"), 26)
+	UiTheme.secondary_button(_reroll)
+	_reroll.size = REROLL_BUTTON
+	_reroll.visible = false
+	_reroll.pressed.connect(func() -> void: reroll_pressed.emit())
+	_buttons.add_child(_reroll)
+	_charms = VBoxContainer.new()
+	_charms.add_theme_constant_override(&"separation", 10)
+	_charms.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_charms)
 
 	_banner_box = Control.new()
 	_banner_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -140,6 +167,18 @@ func _ready() -> void:
 	_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_tip.visible = false
 	add_child(_tip)
+	_note = PanelContainer.new()
+	_note.visible = false
+	_note.mouse_filter = Control.MOUSE_FILTER_STOP
+	_note.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
+			_note.visible = false
+			_note_left = 0.0)
+	add_child(_note)
+	_note_text = UiTheme.label("", 28, UiTheme.INK)
+	_note_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_note_text.custom_minimum_size = Vector2(720, 0)
+	_note.add_child(_note_text)
 	get_viewport().size_changed.connect(_on_viewport_resized)
 	layout(get_viewport_rect().size)
 
@@ -155,8 +194,8 @@ func _on_viewport_resized() -> void:
 	layout(get_viewport_rect().size)
 
 
-## Places everything for a viewport of that size: plates along the top edge, the banner, toasts and
-## cards centred, the tip near the bottom.
+## Places everything for a viewport of that size: plates along the top edge, the Prepare strip
+## and the wave buttons along the bottom, the charms down the left margin (outside the board).
 func layout(screen: Vector2) -> void:
 	position = Vector2.ZERO
 	size = screen
@@ -168,21 +207,32 @@ func layout(screen: Vector2) -> void:
 	var left_end: float = MARGIN * 3.0 + LEFT_W + LEAVE_W
 	var mid_x: float = clampf((screen.x - WAVE_W) / 2.0, left_end, _right.position.x - MARGIN - WAVE_W)
 	_mid.position = Vector2(mid_x, 8)
-	_cards_box.position = Vector2(0, 112)
-	_cards_box.size = Vector2(screen.x, CARD_SIZE.y + 60)
-	_cards_title.size = Vector2(screen.x, 40)
-	_cards.size = Vector2(screen.x, CARD_SIZE.y)
+	_strip.layout(screen)
+	_buttons.position = Vector2.ZERO
+	_buttons.size = screen
+	var wave_rect: Rect2 = wave_button_rect(screen)
+	for b: Button in [_start, _call]:
+		b.position = wave_rect.position
+		b.size = wave_rect.size
+	_reroll.position = Vector2(MARGIN + CHARM_ICON + MARGIN * 2.0, screen.y - REROLL_BUTTON.y - MARGIN)
+	_charms.position = Vector2(MARGIN + 4.0, 8.0 + PLATE_H + 40.0)
 	_banner_box.position = Vector2((screen.x - BANNER_SIZE.x) / 2.0, screen.y * 0.3)
 	_toast.position = Vector2(0, screen.y * 0.52)
 	_toast.size = Vector2(screen.x, 60)
-	_tip.position = Vector2(0, screen.y - 90.0)
+	_tip.position = Vector2(0, screen.y - WaveStrip.band(screen).size.y - 64.0)
 	_tip.size = Vector2(screen.x, 56)
+	_note.position = Vector2((screen.x - 760.0) / 2.0, 8.0 + PLATE_H + 24.0)
 
 
-func sync(run: Run, combo_left: float) -> void:
+## Start wave and Call next wave share the bottom-right corner, clear of the strip's cards.
+static func wave_button_rect(screen: Vector2) -> Rect2:
+	return Rect2(screen.x - WAVE_BUTTON.x - MARGIN, screen.y - WAVE_BUTTON.y - MARGIN, WAVE_BUTTON.x, WAVE_BUTTON.y)
+
+
+func sync(run: Run, combo_left: float, busy: bool = false) -> void:
 	if run.spirit != _spirit_value:
 		if _spirit_value >= 0 and run.spirit > _spirit_value:
-			_pop_spirit = 0.25
+			_pop_spirit = maxf(_pop_spirit, 0.25)
 		_spirit_value = run.spirit
 		_spirit.text = str(run.spirit)
 	if run.lives != _lives_value:
@@ -203,20 +253,46 @@ func sync(run: Run, combo_left: float) -> void:
 		# A nine-patch narrower than its two side margins would fold over itself.
 		var min_w: float = float(_fill.patch_margin_left + _fill.patch_margin_right)
 		_fill.size.x = maxf(min_w, _meter.size.x * left)
+	_focus.show_focus(RunShim.focus(run), RunShim.focus_max(run))
+	var preparing: bool = run.phase == &"prepare"
 	if run.phase != _shown_phase or run.wave != _shown_wave:
 		_shown_phase = run.phase
 		_shown_wave = run.wave
-		_wave.text = tr("hud.prepare" if run.phase == &"prepare" else "hud.wave") % [run.wave, run.waves_total]
-		_countdown.visible = run.phase == &"prepare"
-		_cards_box.visible = run.phase == &"prepare" and _cards.get_child_count() > 0
-	if run.phase == &"prepare":
-		_countdown.value = clampf(run.prepare_left / maxf(1.0, Rules.current.num("prepare_seconds")), 0.0, 1.0)
+		_wave.text = tr("hud.prepare" if preparing else "hud.wave") % [run.wave, run.waves_total]
+		_strip.visible = preparing and _has_preview
+		_shown_bonus = -1
+	_start.visible = preparing
+	_start.disabled = busy
+	var can_call: bool = RunShim.can_call_next_wave(run)
+	_call.visible = can_call
+	_call.disabled = busy
+	if can_call and RunShim.call_bonus(run) != _shown_bonus:
+		_shown_bonus = RunShim.call_bonus(run)
+		_call.text = tr("hud.call_wave") % _shown_bonus
+	_reroll.visible = preparing and int(run.charms_left.get("charm.kitsune_men", 0)) > 0
+	_reroll.disabled = busy
+
+
+## The equipped charms down the left margin; a tap opens a charm's info card.
+func show_charms(charm_ids: PackedStringArray) -> void:
+	for c: Node in _charms.get_children():
+		c.queue_free()
+	for id: String in charm_ids:
+		var b := TextureButton.new()
+		b.texture_normal = Assets.texture(StringName(id))
+		b.ignore_texture_size = true
+		b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+		b.custom_minimum_size = Vector2(CHARM_ICON, CHARM_ICON)
+		b.tooltip_text = id
+		b.pressed.connect(func() -> void: charm_pressed.emit(id))
+		_charms.add_child(b)
 
 
 func _process(delta: float) -> void:
 	if _pop_spirit > 0.0:
 		_pop_spirit = maxf(0.0, _pop_spirit - delta)
 		_spirit.scale = Vector2.ONE * (1.0 + _pop_spirit)
+		_spirit.add_theme_color_override(&"font_color", Color.WHITE if _pop_spirit > 0.3 else UiTheme.GOLD)
 	if _pop_lives > 0.0:
 		_pop_lives = maxf(0.0, _pop_lives - delta)
 		_lives.add_theme_color_override(&"font_color", UiTheme.VERMILION if _pop_lives > 0.0 else UiTheme.WASHI)
@@ -225,6 +301,10 @@ func _process(delta: float) -> void:
 		_toast.modulate.a = clampf(_toast_left / 0.3, 0.0, 1.0)
 		if _toast_left <= 0.0:
 			_toast.visible = false
+	if _note_left > 0.0:
+		_note_left -= delta
+		if _note_left <= 0.0:
+			_note.visible = false
 
 
 ## The spirit counter on the screen, where gained spirit flies to.
@@ -232,16 +312,44 @@ func spirit_anchor() -> Vector2:
 	return _left.position + _spirit.position + Vector2(40, 36)
 
 
-## The coming wave as cards: each yokai's picture and name, a gold glow for faded words, its
-## shield layers as rings, and how many come.
+## Gained spirit arrived: the counter swells and glows.
+func pulse_spirit() -> void:
+	_pop_spirit = SPIRIT_PULSE
+
+
+func is_spirit_pulsing() -> bool:
+	return _pop_spirit > 0.0
+
+
+## A tap that needed a focus charge: the pips shake red.
+func focus_refused() -> void:
+	_focus.refuse(FOCUS_SHAKE)
+
+
+func focus_pips() -> FocusPips:
+	return _focus
+
+
+func strip() -> WaveStrip:
+	return _strip
+
+
+func start_button() -> Button:
+	return _start
+
+
+func call_button() -> Button:
+	return _call
+
+
+func reroll_button() -> Button:
+	return _reroll
+
+
 func show_preview(preview: Array) -> void:
-	for c: Node in _cards.get_children():
-		c.queue_free()
-	for entry: Variant in preview:
-		var e: Dictionary = entry
-		_cards.add_child(_card(StringName(e.get("kind", &"kappa")), bool(e.get("gold", false)),
-			int(e.get("layers", 0)), int(e.get("count", 1))))
-	_cards_box.visible = _shown_phase == &"prepare" and not preview.is_empty()
+	_strip.show_preview(preview)
+	_has_preview = not preview.is_empty()
+	_strip.visible = _shown_phase == &"prepare" and _has_preview
 
 
 func banner(text: String, sub: String = "") -> void:
@@ -264,11 +372,16 @@ func banner(text: String, sub: String = "") -> void:
 	_banner_tween.tween_callback(func() -> void: _banner_box.visible = false)
 
 
-func toast(text: String, seconds: float = 1.6) -> void:
+func toast(text: String, seconds: float = 1.6, color: Color = UiTheme.WASHI) -> void:
 	_toast.text = text
+	_toast.add_theme_color_override(&"font_color", color)
 	_toast.visible = true
 	_toast.modulate.a = 1.0
 	_toast_left = seconds
+
+
+func toast_text() -> String:
+	return _toast.text if _toast.visible else ""
 
 
 func tip(text: String) -> void:
@@ -276,66 +389,27 @@ func tip(text: String) -> void:
 	_tip.visible = text != ""
 
 
-func _card(kind: StringName, gold: bool, layers: int, count: int) -> Control:
-	var card := PanelContainer.new()
-	card.custom_minimum_size = CARD_SIZE
-	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var inner := Control.new()
-	inner.custom_minimum_size = CARD_SIZE - Vector2(20, 20)
-	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(inner)
-	var frames: SpriteFrames = Assets.frames(StringName("yokai.%s.walk" % kind))
-	var pic := TextureRect.new()
-	pic.texture = frames.get_frame_texture(&"default", 0)
-	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	pic.position = Vector2(-4, -14)
-	pic.size = Vector2(CARD_SIZE.x - 12, 120)
-	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if gold:
-		var glow := TextureRect.new()
-		glow.texture = Assets.texture(&"yokai.gold")
-		glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		glow.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		glow.position = pic.position
-		glow.size = pic.size
-		glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		inner.add_child(glow)
-	inner.add_child(pic)
-	if layers > 0:
-		# The pale shield art vanishes on washi, so the layers sit on an indigo tab.
-		var tab := Panel.new()
-		var box := StyleBoxFlat.new()
-		box.bg_color = UiTheme.INDIGO
-		box.set_corner_radius_all(14)
-		tab.add_theme_stylebox_override(&"panel", box)
-		var shown: int = mini(layers, MAX_RINGS_ON_CARD)
-		tab.size = Vector2(14 + shown * 28 + 14, 42)
-		tab.position = Vector2(-4, -6)
-		tab.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		inner.add_child(tab)
-		for i: int in shown:
-			var ring := TextureRect.new()
-			ring.texture = _shield_texture
-			ring.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			ring.size = Vector2(38, 38)
-			ring.position = Vector2(4 + i * 28, 2)
-			ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			tab.add_child(ring)
-	if count > 1:
-		var many := UiTheme.label("×%d" % count, 30, UiTheme.VERMILION, 6)
-		many.add_theme_color_override(&"font_outline_color", UiTheme.WASHI)
-		many.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		many.size = Vector2(CARD_SIZE.x - 24, 40)
-		many.position = Vector2(0, 74)
-		inner.add_child(many)
-	var name := UiTheme.label(tr("yokai." + String(kind)), 22, UiTheme.INK)
-	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name.size = Vector2(CARD_SIZE.x - 20, 30)
-	name.position = Vector2(0, 130)
-	name.clip_text = true
-	inner.add_child(name)
-	return card
+## A longer explanation on washi under the top bar, until tapped or `seconds` pass.
+func note(text: String, seconds: float = 9.0) -> void:
+	_note_text.text = text
+	_note.visible = true
+	_note_left = seconds
+
+
+func note_text() -> String:
+	return _note_text.text if _note.visible else ""
+
+
+func _wave_button(text: String, font_size: int) -> Button:
+	var b := UiTheme.button(text, font_size)
+	if Assets.has(&"ui.button.start_wave"):
+		var box := StyleBoxTexture.new()
+		box.texture = Assets.texture(&"ui.button.start_wave")
+		for state: StringName in [&"normal", &"hover", &"focus", &"pressed"]:
+			b.add_theme_stylebox_override(state, box)
+	b.visible = false
+	_buttons.add_child(b)
+	return b
 
 
 func _plate(plate_size: Vector2) -> NinePatchRect:
@@ -370,20 +444,51 @@ func _icon(parent: Control, id: StringName, centre: Vector2) -> void:
 	parent.add_child(t)
 
 
-static func _bar(at: Vector2, bar_size: Vector2, fill: Color) -> ProgressBar:
-	var b := ProgressBar.new()
-	b.position = at
-	b.size = bar_size
-	b.min_value = 0.0
-	b.max_value = 1.0
-	b.show_percentage = false
-	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(UiTheme.INK, 0.6)
-	bg.set_corner_radius_all(6)
-	var fg := StyleBoxFlat.new()
-	fg.bg_color = fill
-	fg.set_corner_radius_all(6)
-	b.add_theme_stylebox_override(&"background", bg)
-	b.add_theme_stylebox_override(&"fill", fg)
-	return b
+## The focus charges (集中) as pips: whole charges lit, the next one filling as it comes back.
+class FocusPips extends Control:
+	const PIP: float = 11.0
+	const STEP: float = 30.0
+
+	var value: float = -1.0
+	var most: int = 0
+	var _refuse_left: float = 0.0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func show_focus(focus: float, focus_max: int) -> void:
+		if absf(focus - value) < 0.01 and focus_max == most:
+			return
+		value = focus
+		most = focus_max
+		queue_redraw()
+
+	func lit() -> int:
+		return int(floorf(value + 0.0001))
+
+	func refuse(seconds: float) -> void:
+		_refuse_left = seconds
+		queue_redraw()
+
+	func _process(delta: float) -> void:
+		if _refuse_left > 0.0:
+			_refuse_left = maxf(0.0, _refuse_left - delta)
+			queue_redraw()
+
+	func _draw() -> void:
+		var font: Font = get_theme_default_font()
+		draw_string(font, Vector2(0, 23), "集中", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, UiTheme.WASHI)
+		var shake: float = sin(_refuse_left * 60.0) * 5.0 * (_refuse_left / 0.5)
+		var x0: float = 66.0 + shake
+		for i: int in most:
+			var c := Vector2(x0 + i * STEP, 15)
+			draw_circle(c, PIP + 2.0, UiTheme.INK)
+			if i < lit():
+				draw_circle(c, PIP, UiTheme.FROST)
+				draw_circle(c + Vector2(-3, -3), PIP * 0.35, Color(1, 1, 1, 0.7))
+			else:
+				draw_circle(c, PIP, UiTheme.VERMILION.darkened(0.5) if _refuse_left > 0.0 else UiTheme.INDIGO)
+				if i == lit():
+					var part: float = value - float(lit())
+					if part > 0.0:
+						draw_arc(c, PIP - 2.0, -PI / 2.0, -PI / 2.0 + TAU * part, 20, UiTheme.FROST, 4.0)

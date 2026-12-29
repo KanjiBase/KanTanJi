@@ -1,7 +1,10 @@
 class_name YokaiView extends Node2D
-## One yokai on the board, pooled: the walking sprite (its hurt frame on a hit, its death frame
-## dissolving on a kill), one shield ring per layer, the gold glow of a faded word, statuses, and
-## a health bar once it is hurt. Reads a Yokai; never changes it.
+## One yokai on the board, pooled: a soft shadow, the walking sprite (its hurt frame on a hit, its
+## death frame dissolving on a kill), one shield ring per layer centred on the kind's own shield
+## anchor, the gold glow of a faded word, statuses, a health bar once it is hurt (refilling green
+## when a missed break heals it), the New word label of a nopperabo, and the kinds' own moves:
+## the karakasa's hops, the rokurokubi's neck strike, the nurikabe's wall. Reads a Yokai; never
+## changes it.
 
 const SMALL_SCALE: float = 1.0
 const BOSS_SCALE: float = 0.85
@@ -17,17 +20,23 @@ const SHUDDER_SECONDS: float = 0.35
 const MAX_RINGS: int = 4
 ## Each ring inside the last is this much smaller (ARCHITECTURE.md "Assets", shields).
 const RING_STEP: float = 0.14
+const HEAL_SECONDS: float = 0.8
+const STRIKE_SECONDS: float = 0.45
+const HOP_HEIGHT: float = 26.0
+const HEAL_GREEN := Color("#7fe08a")
 
 var uid: int = 0
 var kind: StringName = &""
 var dying: bool = false
 
+var _shadow: Sprite2D
 var _body: AnimatedSprite2D
 ## The hurt and death frames: one still sprite on the walk's canvas and anchor.
 var _still: Sprite2D
 var _glow: Sprite2D
 var _rings: Array[Sprite2D] = []
 var _teach: Label
+var _new_label: Label
 var _flash: ShaderMaterial
 var _dissolve: ShaderMaterial
 var _hurt_texture: Texture2D
@@ -51,11 +60,21 @@ var _death_total: float = DEATH_SECONDS
 var _spin: float = 0.0
 var _shudder_left: float = 0.0
 var _scale: float = SMALL_SCALE
+var _heal_left: float = 0.0
+var _heal_from: float = 1.0
+var _strike_left: float = 0.0
+var _strike_to: Vector2 = Vector2.ZERO
+var _walk_time: float = 0.0
+var _hops: bool = false
+var _wall: bool = false
 
 
 func _init() -> void:
 	_shield_texture = Assets.texture(&"yokai.shield")
 	_cracked_texture = Assets.texture(&"yokai.shield.cracked")
+	_shadow = Sprite2D.new()
+	_shadow.texture = PadView.SoftShadow.texture()
+	add_child(_shadow)
 	_glow = Sprite2D.new()
 	_glow.texture = Assets.texture(&"yokai.gold")
 	_glow.modulate = Color(1, 1, 1, 0.85)
@@ -86,6 +105,12 @@ func _init() -> void:
 	_teach.size = Vector2(320, 76)
 	_teach.visible = false
 	add_child(_teach)
+	_new_label = UiTheme.label("", 22, UiTheme.INK, 6)
+	_new_label.add_theme_color_override(&"font_outline_color", UiTheme.GOLD)
+	_new_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_new_label.size = Vector2(160, 30)
+	_new_label.visible = false
+	add_child(_new_label)
 
 
 func setup(y: Yokai) -> void:
@@ -111,11 +136,15 @@ func setup(y: Yokai) -> void:
 		_scale *= 0.85
 	_body.scale = Vector2(_scale, _scale)
 	_still.scale = _body.scale
-	var centre := Vector2(0, -CENTRE_HEIGHT * _scale * (1.9 if y.is_boss() else 1.0))
+	var shield: Vector3 = shield_spec(walk, y.is_boss(), _scale)
+	var centre := Vector2(shield.x, shield.y)
 	_glow.position = centre
 	_glow.scale = Vector2(_scale, _scale) * (1.5 if y.is_boss() else 1.0)
 	_glow.visible = y.gold
-	var stack: float = _scale * (1.6 if y.is_boss() else 1.0) * 1.15
+	var canvas: float = float(_body.sprite_frames.get_frame_texture(&"default", 0).get_width())
+	_shadow.scale = Vector2(canvas / 64.0 * 0.9, canvas / 64.0 * 0.3) * _scale
+	_shadow.position = Vector2(0, -2)
+	var stack: float = shield.z / (_shield_texture.get_width() * 0.5)
 	for i: int in MAX_RINGS:
 		var ring: Sprite2D = _rings[i]
 		ring.position = centre
@@ -124,6 +153,12 @@ func setup(y: Yokai) -> void:
 		ring.modulate = Color(1, 1, 1, 1.0 - 0.12 * i)
 	_teach.visible = false
 	_teach.position = Vector2(-_teach.size.x / 2.0, centre.y * 2.0 - 92)
+	_new_label.visible = false
+	_new_label.position = Vector2(-_new_label.size.x / 2.0, centre.y * 2.0 - 40.0)
+	_hops = kind == &"karakasa"
+	_wall = kind == &"nurikabe"
+	_heal_left = 0.0
+	_strike_left = 0.0
 	_hp = -1.0
 	_layers = -1
 	_most_layers = 0
@@ -141,6 +176,52 @@ func setup(y: Yokai) -> void:
 func teach(text: String) -> void:
 	_teach.text = text
 	_teach.visible = text != ""
+	_new_label.position.y = _teach.position.y - 32.0 if _teach.visible else _rings[0].position.y * 2.0 - 40.0
+
+
+## The New word label over a nopperabō: its word is shown to teach it.
+func mark_new(text: String) -> void:
+	_new_label.text = text
+	_new_label.visible = text != ""
+
+
+func new_label() -> String:
+	return _new_label.text if _new_label.visible else ""
+
+
+## Where the shield stack sits and how big it is, from the kind's walk entry in the manifest:
+## `shield_anchor` [x, y] in texture pixels and `shield_radius` in pixels (the art builder's
+## per-kind numbers). Without them, a point 42 % up from the feet and a ring sized to the body.
+## → Vector3(centre x, centre y relative to the feet, radius), at the view's scale.
+static func shield_spec(walk: StringName, boss: bool, view_scale: float) -> Vector3:
+	var e: Dictionary = Assets.entry(walk)
+	var feet: Vector2 = Assets.anchor(walk)
+	var a: Array = e.get("shield_anchor", [])
+	if a.size() == 2 and e.has("shield_radius"):
+		var at: Vector2 = (Vector2(float(a[0]), float(a[1])) - feet) * view_scale
+		return Vector3(at.x, at.y, float(e["shield_radius"]) * view_scale)
+	var height: float = feet.y if feet.y > 0.0 else 118.0
+	var radius: float = height * (0.62 if not boss else 0.52)
+	return Vector3(0.0, -height * 0.42 * view_scale, radius * view_scale)
+
+
+## A missed break: the yokai heals to full, its bar refilling green.
+func heal_full() -> void:
+	if dying:
+		return
+	_heal_from = clampf(_hp / maxf(_max_hp, 0.01), 0.0, 1.0)
+	_heal_left = HEAL_SECONDS
+	queue_redraw()
+
+
+func is_healing() -> bool:
+	return _heal_left > 0.0
+
+
+## A rokurokubi strikes a tower from range: its neck stretches out to it and back.
+func strike(target: Vector2) -> void:
+	_strike_to = target - position
+	_strike_left = STRIKE_SECONDS
 
 
 func centre() -> Vector2:
@@ -232,6 +313,9 @@ func die() -> void:
 		ring.visible = false
 	_glow.visible = false
 	_teach.visible = false
+	_new_label.visible = false
+	_heal_left = 0.0
+	modulate = Color.WHITE
 	_hp = _max_hp
 	queue_redraw()
 
@@ -241,6 +325,7 @@ func leak() -> void:
 	_death_left = LEAK_SECONDS
 	_death_total = LEAK_SECONDS
 	_teach.visible = false
+	_new_label.visible = false
 
 
 ## Animates flashes, the hurt frame and death; false once a dying view is done and may go back to
@@ -264,6 +349,18 @@ func advance(delta: float) -> bool:
 	if _held and not dying:
 		_spin += delta * 5.0
 		queue_redraw()
+	if _heal_left > 0.0:
+		_heal_left = maxf(0.0, _heal_left - delta)
+		modulate = Color.WHITE.lerp(Color(0.7, 1.6, 0.75), _heal_left / HEAL_SECONDS)
+		queue_redraw()
+	if _strike_left > 0.0:
+		_strike_left = maxf(0.0, _strike_left - delta)
+		queue_redraw()
+	if _hops and not dying and not _held:
+		_walk_time += delta * _body.speed_scale
+		var hop: float = -absf(sin(_walk_time * 3.2)) * HOP_HEIGHT
+		_body.position.y = hop
+		_still.position.y = hop
 	if dying:
 		_death_left -= delta
 		if _still.material == _dissolve and _still.visible:
@@ -280,14 +377,31 @@ func _draw() -> void:
 	if dying:
 		return
 	var top: float = _rings[0].position.y * 2.0 - 8.0
+	if _wall:
+		# The wall holds the path: a dark band across it that the yokai behind cannot pass.
+		draw_rect(Rect2(Vector2(30, -96) * _scale, Vector2(12, 100) * _scale), Color(UiTheme.INK, 0.4))
+	if _strike_left > 0.0:
+		var t: float = 1.0 - absf(1.0 - 2.0 * (1.0 - _strike_left / STRIKE_SECONDS))
+		var neck_from: Vector2 = _rings[0].position
+		var head: Vector2 = neck_from.lerp(_strike_to + Vector2(0, -90), t)
+		draw_line(neck_from, head, UiTheme.WASHI.darkened(0.2), 12.0)
+		draw_line(neck_from, head, UiTheme.SAKURA, 6.0)
+		draw_circle(head, 18.0, UiTheme.WASHI)
+		draw_circle(head + Vector2(5, -3), 3.0, UiTheme.INK)
 	if _held:
 		for i: int in 3:
 			var a: float = _spin + TAU * i / 3.0
 			draw_circle(Vector2(cos(a) * 30.0, top - 4.0 + sin(a) * 8.0), 6.0, UiTheme.GOLD)
-	if _hp < _max_hp and _hp > 0.0:
+	if (_hp < _max_hp and _hp > 0.0) or _heal_left > 0.0:
 		var w: float = BAR_WIDTH * (_scale / SMALL_SCALE)
 		var r := Rect2(-w / 2.0, top, w, 9.0)
 		draw_rect(r.grow(3.0), UiTheme.INK)
 		draw_rect(r, UiTheme.INDIGO)
 		var frac: float = clampf(_hp / _max_hp, 0.0, 1.0)
-		draw_rect(Rect2(r.position, Vector2(w * frac, r.size.y)), UiTheme.VERMILION if frac < 0.35 else UiTheme.BAMBOO)
+		if _heal_left > 0.0:
+			var k: float = 1.0 - _heal_left / HEAL_SECONDS
+			frac = lerpf(_heal_from, 1.0, minf(1.0, k * 2.0))
+			draw_rect(r.grow(7.0), Color(HEAL_GREEN, 0.5 * (1.0 - k)))
+			draw_rect(Rect2(r.position, Vector2(w * frac, r.size.y)), HEAL_GREEN)
+		else:
+			draw_rect(Rect2(r.position, Vector2(w * frac, r.size.y)), UiTheme.VERMILION if frac < 0.35 else UiTheme.BAMBOO)

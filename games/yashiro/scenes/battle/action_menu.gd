@@ -1,20 +1,26 @@
 class_name ActionMenu extends Control
 ## What a tap on a pad or tower offers: on an empty pad or ruins, the radial build menu (every
-## tower in a slot with its cost, a lock on those not bought); on a tower, its upgrade card (tier
-## 2, then a card per branch with the branch's art) and its ability when charged. Picking emits
-## `picked(action, context, label)`; the battle asks it. When no word has a question to spare the
-## prices shown are the doubled ones, with a note saying so.
+## tower in a slot with its name, role and cost, a lock on those not bought); on a tower, its
+## upgrade card (tier 2, then a card per branch with the branch's art and role), a repair card
+## when it is damaged, and its ability when charged. Building, upgrading and repairing happen in
+## Prepare only, so in a wave a tower offers its ability alone. Prices rise with each tower of a
+## type, marked with ▲. Every slot and card has an i button (`info(kind, id)`); picking emits
+## `picked(action, context, label)` and the battle asks it. When no word has a question to spare
+## the prices shown are the doubled ones, with a note saying so.
 
 signal picked(action: StringName, context: Dictionary, label: String)
+signal info(kind: StringName, id: String)
 
 const RADIUS: float = 150.0
 const SLOT := Vector2(112, 112)
 const CARD := Vector2(224, 308)
 const CARD_GAP: float = 18.0
 const EDGE: float = 24.0
+const INFO_BUTTON := Vector2(40, 40)
 
 var _root: Control
 var _open_for: String = ""
+var _selected: int = 0
 ## The open menu's buttons by what they do ("build:archer", "upgrade", "upgrade:a", "cast").
 var _by_key: Dictionary = {}
 
@@ -35,8 +41,14 @@ func open_for() -> String:
 	return _open_for
 
 
+## The uid of the tower whose card is open (its range is drawn), 0 when none.
+func selected_tower() -> int:
+	return _selected
+
+
 func close() -> void:
 	_open_for = ""
+	_selected = 0
 	_by_key.clear()
 	for c: Node in _root.get_children():
 		c.queue_free()
@@ -53,49 +65,86 @@ func open_build(run: Run, loadout: Loadout, pad_id: String, at: Vector2, no_ques
 		var id: String = ids[i]
 		var angle: float = -PI / 2.0 + TAU * i / maxf(1.0, ids.size())
 		var at_slot: Vector2 = centre + Vector2(cos(angle), sin(angle)) * RADIUS
-		var reason: String = run.can("build", pad_id + ":" + id, no_question)
+		var reason: String = RunShim.can(run, "build", pad_id + ":" + id, no_question)
 		var owned: bool = loadout.has_tower(id)
-		var b := _slot(id, owned, run.build_cost(pad_id, id, no_question), reason)
+		var cost: int = RunShim.build_cost(run, pad_id, id, no_question)
+		var b := _slot(id, owned, cost, reason, risen(run, pad_id, id, cost, no_question))
 		b.position = at_slot - SLOT / 2.0
 		var label: String = tr("act.build") % tr("tower." + id)
 		b.pressed.connect(func() -> void: picked.emit(&"build", {"pad_id": pad_id, "tower_id": id}, label))
 		_by_key["build:" + id] = b
 		_root.add_child(b)
+		var name := UiTheme.label(tr("tower." + id), 20, UiTheme.WASHI, 6)
+		name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name.size = Vector2(170, 26)
+		name.position = at_slot + Vector2(-85, SLOT.y * 0.5 + 34.0)
+		name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_root.add_child(name)
+		_root.add_child(_info_button(&"tower", id, at_slot + Vector2(SLOT.x * 0.5 - 6.0, -SLOT.y * 0.5 - 6.0)))
 	var cancel := TextureButton.new()
 	cancel.texture_normal = Assets.texture(&"ui.radial.cancel")
 	cancel.size = Vector2(72, 72)
 	cancel.position = centre - cancel.size / 2.0
 	cancel.pressed.connect(close)
 	_root.add_child(cancel)
+	_note(tr("menu.hold_for_info"), centre + Vector2(0, RADIUS + SLOT.y * 0.5 + 76.0))
 	if no_question:
-		_note(tr("menu.no_question"), centre + Vector2(0, RADIUS + SLOT.y * 0.5 + 40.0))
+		_note(tr("menu.no_question"), centre + Vector2(0, RADIUS + SLOT.y * 0.5 + 116.0))
 
 
-## Tier 1: one card for tier 2. Tier 2: a card per branch (a second branch not bought is locked).
-## A charged tower also offers its ability.
+## Whether this build costs more than the tower's first one: a ▲ marks the rise.
+static func risen(run: Run, pad_id: String, tower_id: String, cost: int, no_question: bool) -> bool:
+	var base: float = float(Rules.current.tower(tower_id).get("cost", 0))
+	var existing: Tower = run.tower_on(pad_id)
+	if existing != null and existing.ruined:
+		base *= Rules.current.num("rebuild_cost_factor")
+	if no_question:
+		base *= Rules.current.num("no_question_cost_mult")
+	return float(cost) > ceilf(base)
+
+
+## In Prepare: tier 1 offers one card for tier 2, tier 2 a card per branch (a second branch not
+## bought is locked), and a damaged tower a repair card. A charged tower also offers its ability,
+## the one thing a tower offers during a wave.
 func open_tower(run: Run, loadout: Loadout, t: Tower, at: Vector2, cooldown_left: float, no_question: bool = false) -> void:
 	close()
 	_open_for = "tower:%d" % t.uid
+	_selected = t.uid
 	var cards: Array[Control] = []
-	if t.tier == 1:
+	var preparing: bool = run.phase == &"prepare"
+	if preparing and t.tier == 1:
 		var b := _card(StringName("ui.card.%s.t2" % t.tower_id), tr("menu.tier2"), run.upgrade_cost(t.uid, "", no_question),
-			run.can("upgrade", str(t.uid), no_question))
+			RunShim.can(run, "upgrade", str(t.uid), no_question), tr("role.tier2"))
 		var label: String = tr("act.upgrade") % tr("tower." + t.tower_id)
 		b.pressed.connect(func() -> void: picked.emit(&"upgrade", {"tower_uid": t.uid}, label))
+		b.add_child(_info_button(&"tower", t.tower_id, Vector2(CARD.x - 24.0, 24.0)))
 		_by_key["upgrade"] = b
 		cards.append(b)
-	elif t.tier == 2:
+	elif preparing and t.tier == 2:
 		for branch: String in ["a", "b"]:
 			var spec: Dictionary = Rules.current.tower(t.tower_id)["branches"][branch]
-			var name: String = tr("branch." + str(spec["id"]))
-			var reason: String = run.can("upgrade", "%d:%s" % [t.uid, branch], no_question)
+			var branch_id: String = str(spec["id"])
+			var name: String = tr("branch." + branch_id)
+			var reason: String = RunShim.can(run, "upgrade", "%d:%s" % [t.uid, branch], no_question)
 			if not loadout.has_branch(t.tower_id, branch):
 				reason = "not_owned"
-			var b := _card(StringName("ui.card.%s.t3%s" % [t.tower_id, branch]), name, run.upgrade_cost(t.uid, branch, no_question), reason)
+			var b := _card(StringName("ui.card.%s.t3%s" % [t.tower_id, branch]), name, run.upgrade_cost(t.uid, branch, no_question),
+				reason, tr("role.branch." + branch_id))
 			var label: String = tr("act.branch") % name
 			b.pressed.connect(func() -> void: picked.emit(&"upgrade", {"tower_uid": t.uid, "branch": branch}, label))
+			b.add_child(_info_button(&"branch", branch_id, Vector2(CARD.x - 24.0, 24.0)))
 			_by_key["upgrade:" + branch] = b
 			cards.append(b)
+	if preparing and t.hp < t.max_hp:
+		var cost: int = RunShim.repair_cost(run, t.uid) * (int(Rules.current.num("no_question_cost_mult")) if no_question else 1)
+		var fix := UiTheme.button(tr("menu.repair") % cost, 28)
+		fix.size = Vector2(CARD.x, 96)
+		var reason: String = RunShim.can(run, "repair", str(t.uid), no_question)
+		fix.disabled = reason != ""
+		var label: String = tr("act.repair") % tr("tower." + t.tower_id)
+		fix.pressed.connect(func() -> void: picked.emit(&"repair", {"tower_uid": t.uid}, label))
+		_by_key["repair"] = fix
+		cards.append(fix)
 	if t.charge >= 1.0:
 		var ability: String = str(Rules.current.tower(t.tower_id)["ability"]["id"])
 		var cast := UiTheme.button(tr("ability." + ability), 30)
@@ -106,7 +155,7 @@ func open_tower(run: Run, loadout: Loadout, t: Tower, at: Vector2, cooldown_left
 		_by_key["cast"] = cast
 		cards.append(cast)
 	if cards.is_empty():
-		var full := UiTheme.label(tr("menu.max_tier"), 30, UiTheme.WASHI, 8)
+		var full := UiTheme.label(tr("menu.max_tier") if preparing else tr("menu.between_waves"), 30, UiTheme.WASHI, 8)
 		full.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		full.size = Vector2(CARD.x + 80, 48)
 		cards.append(full)
@@ -136,8 +185,20 @@ func press(key: String) -> bool:
 	return true
 
 
-## A tower's slot of the radial menu: its icon, a lock when not bought, its price under it.
-func _slot(id: String, owned: bool, cost: int, reason: String) -> TextureButton:
+## The small i in a corner of a slot or card: its info card.
+func _info_button(kind: StringName, id: String, centre: Vector2) -> Button:
+	var b := UiTheme.button("i", 22)
+	UiTheme.secondary_button(b)
+	b.size = INFO_BUTTON
+	b.position = centre - INFO_BUTTON / 2.0
+	b.pressed.connect(func() -> void: info.emit(kind, id))
+	_by_key["info:%s:%s" % [kind, id]] = b
+	return b
+
+
+## A tower's slot of the radial menu: its icon, a lock when not bought, its price under it (▲ when
+## it has risen with the towers of its type already built).
+func _slot(id: String, owned: bool, cost: int, reason: String, cost_risen: bool = false) -> TextureButton:
 	var b := TextureButton.new()
 	b.texture_normal = Assets.texture(&"ui.radial.slot" if owned else &"ui.radial.slot.locked")
 	b.size = SLOT
@@ -149,7 +210,7 @@ func _slot(id: String, owned: bool, cost: int, reason: String) -> TextureButton:
 		b.modulate = Color(0.7, 0.7, 0.72)
 	var pill := _fit(Assets.texture(&"ui.radial.cost"), Rect2(SLOT.x / 2.0 - 48.0, SLOT.y - 12.0, 96, 44))
 	b.add_child(pill)
-	var price := UiTheme.label(str(cost) if owned else tr("menu.locked"), 24 if owned else 16,
+	var price := UiTheme.label((str(cost) + ("▲" if cost_risen else "")) if owned else tr("menu.locked"), 24 if owned else 16,
 		UiTheme.WASHI if reason != "no_spirit" else UiTheme.SAKURA, 4)
 	price.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	price.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -160,8 +221,9 @@ func _slot(id: String, owned: bool, cost: int, reason: String) -> TextureButton:
 	return b
 
 
-## An upgrade card: the tier's art in the window, the name and price in the plain lower third.
-func _card(art: StringName, title: String, cost: int, reason: String) -> TextureButton:
+## An upgrade card: the tier's art in the window, the name, its role and the price in the plain
+## lower third.
+func _card(art: StringName, title: String, cost: int, reason: String, role: String = "") -> TextureButton:
 	var b := TextureButton.new()
 	b.texture_normal = Assets.texture(art)
 	b.ignore_texture_size = true
@@ -177,16 +239,23 @@ func _card(art: StringName, title: String, cost: int, reason: String) -> Texture
 	b.mouse_exited.connect(func() -> void: selected.visible = false)
 	var name := UiTheme.label(title, 24, UiTheme.INK)
 	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name.size = Vector2(CARD.x - 20, 34)
-	name.position = Vector2(10, CARD.y * 0.71)
+	name.size = Vector2(CARD.x - 20, 32)
+	name.position = Vector2(10, CARD.y * 0.69)
 	name.clip_text = true
 	b.add_child(name)
+	if role != "":
+		var line := UiTheme.label(role, 16, Color(UiTheme.INK, 0.8))
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		line.size = Vector2(CARD.x - 20, 22)
+		line.position = Vector2(10, CARD.y * 0.69 + 31.0)
+		line.clip_text = true
+		b.add_child(line)
 	var price := UiTheme.label("霊 %d" % cost, 24, UiTheme.VERMILION if reason != "no_spirit" else UiTheme.INK)
 	if reason == "not_owned":
 		price.text = tr("menu.locked")
 	price.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	price.size = Vector2(CARD.x - 20, 34)
-	price.position = Vector2(10, CARD.y * 0.71 + 36.0)
+	price.size = Vector2(CARD.x - 20, 32)
+	price.position = Vector2(10, CARD.y * 0.69 + 54.0)
 	b.add_child(price)
 	return b
 
