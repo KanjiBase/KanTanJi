@@ -23,6 +23,8 @@ var key_path: String = KEY_PATH
 var user_code: String = ""
 
 var _device_code: String = ""
+## The server the code was asked from; it becomes Api's only once the code is approved.
+var _server: String = ""
 var _interval: float = 5.0
 var _expires_in: float = 600.0
 
@@ -42,15 +44,16 @@ func instructions() -> String:
 	return "Open KanTanJi Settings → Apps and enter the code %s" % user_code
 
 
-## Asks the server for a code. Starting over signs out of any earlier connection.
+## Asks the server for a code. A connection that works stays in use until the new one is
+## approved, so a code that expires, is denied or cancelled leaves the game as it was.
 func start(server: String, device_name: String) -> Dictionary:
-	sign_out()
-	api.base_url = server
-	var reply: Dictionary = await api.request(HTTPClient.METHOD_POST, "/connect", {
+	cancel()
+	var reply: Dictionary = await api.request_at(server, HTTPClient.METHOD_POST, "/connect", {
 		"app": APP, "name": device_name.strip_edges().left(MAX_NAME_LENGTH), "scopes": SCOPES,
 	})
 	if reply.has("error"):
 		return reply
+	_server = api.normalize_base_url(server)
 	_device_code = str(reply.get("device_code", ""))
 	user_code = str(reply.get("user_code", ""))
 	_interval = float(reply.get("interval", _interval))
@@ -65,7 +68,7 @@ func poll_until_done() -> Dictionary:
 	while _device_code != "" and waited < _expires_in:
 		await _sleep(_interval)
 		waited += _interval
-		var reply: Dictionary = await api.request(HTTPClient.METHOD_POST, "/connect/poll", {"device_code": _device_code})
+		var reply: Dictionary = await api.request_at(_server, HTTPClient.METHOD_POST, "/connect/poll", {"device_code": _device_code})
 		if reply.has("error"):
 			match int(reply["error"]):
 				ApiTransport.NETWORK_ERROR:
@@ -81,6 +84,7 @@ func poll_until_done() -> Dictionary:
 			"pending":
 				continue
 			"approved":
+				api.base_url = _server
 				api.token = str(reply.get("token", ""))
 				_store()
 				_done({})
@@ -113,10 +117,14 @@ func use_web_session(stored: String, origin: String) -> bool:
 	return true
 
 
+## Stops waiting for the code. The connection in use, if any, was never touched.
+func cancel() -> void:
+	_done({})
+
+
 func sign_out() -> void:
+	cancel()
 	api.token = ""
-	user_code = ""
-	_device_code = ""
 	if FileAccess.file_exists(auth_path):
 		DirAccess.remove_absolute(auth_path)
 
@@ -162,6 +170,7 @@ func _install_key() -> String:
 
 func _done(result: Dictionary) -> Dictionary:
 	_device_code = ""
+	_server = ""
 	user_code = ""
 	return result
 

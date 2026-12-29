@@ -6,6 +6,7 @@ extends Node
 ## (status ApiTransport.NETWORK_ERROR when no reply came), plus "retry_after" (seconds) on 429
 ## and "body" when the server sent a JSON object. A 2xx JSON array comes back as {"items": […]}.
 
+## The token was refused: the game is signed out of base_url.
 signal unauthorized
 
 const PREFIX := "/api/ext/v1"
@@ -26,17 +27,29 @@ func _init() -> void:
 
 
 func request(method: int, path: String, body: Variant = null) -> Dictionary:
-	if base_url == "":
+	return await _send(base_url, token, method, path, body)
+
+
+## A request to another server, without the token: connecting there while this one keeps working.
+func request_at(server: String, method: int, path: String, body: Variant = null) -> Dictionary:
+	return await _send(normalize_base_url(server), "", method, path, body)
+
+
+func _send(server: String, bearer: String, method: int, path: String, body: Variant) -> Dictionary:
+	if server == "":
 		return {"error": ApiTransport.NETWORK_ERROR, "detail": "No server chosen."}
 	var headers := PackedStringArray(["Accept: application/json"])
 	var payload := ""
 	if body != null:
 		headers.append("Content-Type: application/json")
 		payload = JSON.stringify(body)
-	if token != "":
-		headers.append("Authorization: Bearer " + token)
-	var reply: Dictionary = await transport.send(method, base_url + PREFIX + path, headers, payload)
-	return _interpret(reply)
+	if bearer != "":
+		headers.append("Authorization: Bearer " + bearer)
+	var reply: Dictionary = await transport.send(method, server + PREFIX + path, headers, payload)
+	var result := _interpret(reply)
+	if result.get("error", -1) == 401 and bearer != "":
+		unauthorized.emit()
+	return result
 
 
 func _interpret(reply: Dictionary) -> Dictionary:
@@ -60,8 +73,6 @@ func _interpret(reply: Dictionary) -> Dictionary:
 		var after := _header(reply.get("headers", PackedStringArray()), "retry-after")
 		if after.is_valid_int():
 			error["retry_after"] = after.to_int()
-	if status == 401:
-		unauthorized.emit()
 	return error
 
 

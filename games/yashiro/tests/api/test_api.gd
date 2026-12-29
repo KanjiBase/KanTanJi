@@ -162,6 +162,17 @@ func test_401_tells_the_game_it_is_signed_out() -> void:
 	assert_signal_emitted(api, "unauthorized")
 
 
+func test_request_at_goes_to_another_server_without_the_token() -> void:
+	watch_signals(api)
+	fake.reply(HTTPClient.METHOD_POST, "/connect", 401, {"detail": "No."})
+	var reply: Dictionary = await api.request_at("192.168.1.20:8000", HTTPClient.METHOD_POST, "/connect", {})
+	assert_eq(reply["error"], 401)
+	assert_eq(fake.requests[0]["url"], "http://192.168.1.20:8000/api/ext/v1/connect")
+	assert_eq(fake.header(0, "Authorization"), "")
+	assert_signal_not_emitted(api, "unauthorized", "the token in use was not the one refused")
+	assert_eq(api.base_url, "http://test.local")
+
+
 func test_uuid_v4_has_the_version_and_variant_bits() -> void:
 	var regex := RegEx.create_from_string("^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 	var seen := {}

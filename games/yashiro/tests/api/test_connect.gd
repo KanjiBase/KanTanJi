@@ -182,6 +182,67 @@ func test_sign_out_forgets_the_token() -> void:
 	assert_false(FileAccess.file_exists("user://test_auth.cfg"))
 
 
+func _connected_to_localhost() -> void:
+	await _start(5)
+	_poll(200, {"status": "approved", "token": "ktj_old"})
+	await conn.poll_until_done()
+
+
+func _stored_token() -> String:
+	var other_api: Node = autofree(ApiScript.new())
+	var later: QuickConnect = autofree(QuickConnect.new())
+	later.api = other_api
+	later.auth_path = conn.auth_path
+	later.key_path = conn.key_path
+	later.load_stored()
+	return "%s %s" % [other_api.base_url, other_api.token]
+
+
+func test_starting_a_new_connection_keeps_the_working_one_until_approved() -> void:
+	await _connected_to_localhost()
+	fake.reply(POST, "/connect", 200, {"device_code": "dev-2", "user_code": "ABCD-EFGH", "expires_in": 600, "interval": 5})
+	await conn.start("192.168.1.20:8000", "Yashiro")
+	var sent: Dictionary = fake.requests[2]
+	assert_eq(sent["url"], "http://192.168.1.20:8000/api/ext/v1/connect")
+	assert_eq(fake.header(2, "Authorization"), "", "the old token is not sent to the new server")
+	assert_eq(api.token, "ktj_old")
+	assert_eq(api.base_url, "http://localhost:8010")
+	assert_true(conn.is_connected_to_server())
+	assert_eq(_stored_token(), "http://localhost:8010 ktj_old")
+
+	_poll(200, {"status": "pending"})
+	_poll(200, {"status": "approved", "token": "ktj_new"})
+	await conn.poll_until_done()
+	assert_eq(fake.requests[3]["url"], "http://192.168.1.20:8000/api/ext/v1/connect/poll")
+	assert_eq(fake.header(3, "Authorization"), "")
+	assert_eq(api.token, "ktj_new")
+	assert_eq(api.base_url, "http://192.168.1.20:8000")
+	assert_eq(_stored_token(), "http://192.168.1.20:8000 ktj_new")
+
+
+func test_cancelling_a_new_connection_leaves_the_working_one() -> void:
+	await _connected_to_localhost()
+	fake.reply(POST, "/connect", 200, {"device_code": "dev-2", "user_code": "ABCD-EFGH", "expires_in": 600, "interval": 5})
+	await conn.start("192.168.1.20:8000", "Yashiro")
+	conn.cancel()
+	assert_eq(conn.user_code, "")
+	assert_eq(api.token, "ktj_old")
+	assert_eq(api.base_url, "http://localhost:8010")
+	assert_eq(_stored_token(), "http://localhost:8010 ktj_old")
+	await conn.poll_until_done()
+	assert_eq(fake.paths().count("/connect/poll"), 1, "nothing more is polled")
+	assert_eq(api.token, "ktj_old")
+
+
+func test_a_failed_new_connection_leaves_the_working_one() -> void:
+	await _connected_to_localhost()
+	fake.fail(POST, "/connect")
+	var reply: Dictionary = await conn.start("192.168.1.20:8000", "Yashiro")
+	assert_eq(reply["error"], ApiTransport.NETWORK_ERROR)
+	assert_eq(api.token, "ktj_old")
+	assert_eq(api.base_url, "http://localhost:8010")
+
+
 func test_the_web_page_sign_in_is_used_with_the_page_origin() -> void:
 	watch_signals(conn)
 	var stored := JSON.stringify({"token": "jwt.abc", "user": {"username": "aiko"}})
