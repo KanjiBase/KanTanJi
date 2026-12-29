@@ -1,9 +1,13 @@
 /**
- * Checks connecting an outside game by its code (`src/components/connectCode.ts`).
- * The server's side of connecting: docs/ext-api.md, "Connecting a game".
+ * Checks connecting an outside game by its code (`src/components/connectCode.ts`)
+ * and that the web app's service worker leaves the games under /games/ alone
+ * (`workbox-config.js`). The server's side of connecting: docs/ext-api.md,
+ * "Connecting a game".
  *
  *   npm run check:games        # no server needed
  */
+
+import { createRequire } from 'node:module';
 
 import { cs } from '../src/i18n/cs.ts';
 import { en } from '../src/i18n/en.ts';
@@ -62,6 +66,20 @@ for (const problem of ['unknownCode', 'expired', 'wrongPassword'] as const) {
   const key = `connect.${problem}` as const;
   check(Boolean(en[key]) && Boolean(cs[key]) && en[key] !== cs[key], `${key} is worded in English and Czech`);
 }
+
+console.log('the service worker and /games/');
+const workbox = createRequire(import.meta.url)('../workbox-config.js') as {
+  navigateFallbackDenylist: RegExp[];
+  globIgnores?: string[];
+};
+const fallsBack = (path: string) => !workbox.navigateFallbackDenylist.some((rule) => rule.test(path));
+check(!fallsBack('/games/yashiro/'), '/games/yashiro/ is never answered with the app');
+check(!fallsBack('/games/yashiro/index.html'), 'nor a file of it');
+check(!fallsBack('/games'), 'nor /games itself');
+check(fallsBack('/'), 'the app\'s own start still is');
+check(fallsBack('/gamesroom'), 'and a path that only begins with "games"');
+check(!fallsBack('/api/v1/me') && !fallsBack('/db/'), 'the API and KanjiBase stay excluded');
+check((workbox.globIgnores ?? []).includes('games/**'), 'a game exported into dist/ is not precached');
 
 if (failures > 0) {
   console.log(`\n${failures} check(s) failed.`);
