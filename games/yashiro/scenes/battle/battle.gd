@@ -95,6 +95,7 @@ func _ready() -> void:
 	run = Run.create(_map, items, loadout, rng_seed)
 	actions = BattleActions.new(run)
 	session.question_requested.connect(_on_question_requested)
+	session.question_returned.connect(_on_question_returned)
 
 	sounds = SoundBank.new()
 	add_child(sounds)
@@ -588,6 +589,10 @@ func _offer(action: StringName, context: Dictionary) -> bool:
 
 func _on_question_requested(item: String) -> void:
 	run.asked_about(item)
+
+
+func _on_question_returned(item: String) -> void:
+	run.unasked(item)
 
 
 # --- answers --------------------------------------------------------------------------------

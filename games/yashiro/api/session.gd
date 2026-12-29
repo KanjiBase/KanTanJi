@@ -15,6 +15,9 @@ const MAX_QUESTIONS_PER_ITEM := 6
 ## A question request is about to go to the server (an ask() that found nothing prefetched, or a
 ## prefetch). The battle counts it in Run.asked.
 signal question_requested(item: String)
+## That request surely issued nothing (429, or it was never sent): the count goes back, here and
+## in Run.asked, or the battle would think the item has fewer questions left than it has.
+signal question_returned(item: String)
 
 var api: Node
 var session_id: String = ""
@@ -140,6 +143,7 @@ func _request_question(item: String, skill: String, form: String) -> Dictionary:
 	var reply := await _post("/questions", {"item": item, "skill": skill, "form": form, "options": OPTIONS})
 	if for_generation == _generation and _issued_nothing(reply):
 		_asked[item] -= 1
+		question_returned.emit(item)
 	return reply
 
 

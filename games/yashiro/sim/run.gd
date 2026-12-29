@@ -261,6 +261,11 @@ func asked_about(item: String) -> void:
 	asked[item] = int(asked.get(item, 0)) + 1
 
 
+## A question counted by asked_about that the server never issued.
+func unasked(item: String) -> void:
+	asked[item] = maxi(0, int(asked.get(item, 0)) - 1)
+
+
 func questions_left(item: String) -> int:
 	return maxi(0, Tasks.MAX_PER_ITEM - int(asked.get(item, 0)))
 

@@ -215,3 +215,14 @@ func test_the_prepare_preview_is_exactly_what_the_wave_spawns() -> void:
 		assert_eq(cards, spawned[w], "wave %d" % w)
 	for kind: StringName in [&"oni", &"kamaitachi", &"tsuchigumo"]:
 		assert_true(kinds_seen.has(kind), "the run had a %s to preview" % kind)
+
+
+func test_a_question_never_issued_gives_its_count_back() -> void:
+	var r: Run = F.run()
+	r.asked_about("word:yama")
+	r.asked_about("word:yama")
+	r.unasked("word:yama")
+	assert_eq(r.questions_left("word:yama"), Tasks.MAX_PER_ITEM - 1)
+	r.unasked("word:yama")
+	r.unasked("word:yama")
+	assert_eq(r.questions_left("word:yama"), Tasks.MAX_PER_ITEM, "never below zero asked")

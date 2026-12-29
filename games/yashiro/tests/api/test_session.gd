@@ -272,3 +272,16 @@ func test_every_question_sent_is_announced_once() -> void:
 	await session.ask("word:densha", "meaning", "choice")
 	await session.ask("word:taberu", "meaning", "choice")
 	assert_eq(announced, ["word:densha", "word:taberu"] as Array[String], "the prefetched question is not announced again")
+
+
+func test_a_question_the_server_never_issued_is_given_back_to_the_listener() -> void:
+	await _start()
+	var counted: Dictionary = {}
+	session.question_requested.connect(func(item: String) -> void: counted[item] = int(counted.get(item, 0)) + 1)
+	session.question_returned.connect(func(item: String) -> void: counted[item] = int(counted.get(item, 0)) - 1)
+	fake.reply(POST, QUESTIONS, 429, {"detail": "Too many requests."})
+	await session.ask("word:densha", "meaning", "choice")
+	assert_eq(int(counted.get("word:densha", 0)), 0, "the 429 issued nothing, so the listener's count is back to 0")
+	fake.reply(POST, QUESTIONS, 200, _question("q1"))
+	await session.ask("word:densha", "meaning", "choice")
+	assert_eq(int(counted.get("word:densha", 0)), 1)
