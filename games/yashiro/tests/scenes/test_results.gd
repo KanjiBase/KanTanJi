@@ -3,6 +3,7 @@ extends GutTest
 ## started meanwhile would race the finish of this one.
 
 const RESULTS: PackedScene = preload("res://scenes/results/results.tscn")
+const ResultsScript := preload("res://scenes/results/results.gd")
 const ApiScript := preload("res://api/api.gd")
 const FakeTransport := preload("res://tests/api/fake_transport.gd")
 
@@ -52,3 +53,20 @@ func test_again_and_maps_wait_for_the_finish_reply() -> void:
 	await wait_process_frames(8)
 	for b: Button in buttons:
 		assert_false(b.disabled, b.text + " once the reply is in")
+
+
+func _fake_hint(item: String) -> Dictionary:
+	await get_tree().process_frame
+	if item == "word:gone":
+		return {"error": 422}
+	return {"surface": item, "reading": "よみ", "meaning": "meaning of " + item}
+
+
+func test_the_new_words_met_are_listed_with_what_they_mean() -> void:
+	var items: Array[ItemInfo] = []
+	for entry: Array in [["word:1", "new"], ["word:2", "known"], ["word:3", "new"], ["word:gone", "new"]]:
+		items.append(ItemInfo.from_session({"item": entry[0], "standing": entry[1], "traits": {"kind": "noun", "level": 1, "families": []}}))
+	var met: Array = await ResultsScript.new_words(items, _fake_hint)
+	assert_eq(met.size(), 2, "only the new words, and only those the server explains")
+	assert_eq(str(met[0]["surface"]), "word:1")
+	assert_eq(str(met[1]["meaning"]), "meaning of word:3")

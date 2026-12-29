@@ -3,8 +3,6 @@ class_name GameSettings extends RefCounted
 
 const LANGUAGES: PackedStringArray = ["en", "cs"]
 const I18N_DIR: String = "res://i18n/"
-## The game's tables: strings.csv (scenes) and client.csv (api/ messages), each imported per language.
-const TABLES: PackedStringArray = ["strings", "client"]
 const DEFAULT_SERVER: String = "http://localhost:3000"
 ## Time scale of the battle while a question is open (DESIGN.md "The game never stops").
 const QUESTION_SCALE: float = 0.4
@@ -40,17 +38,23 @@ static func apply_language() -> void:
 	TranslationServer.set_locale(language())
 
 
-## Registers every imported table once. A table not written yet (no CSV) is skipped quietly.
+## Registers every table in i18n/ once: each `<table>.csv` there is imported as one
+## `<table>.<lang>.translation` per language, and every builder keeps its strings in its own table.
 static func load_translations() -> void:
-	for table: String in TABLES:
-		for lang: String in LANGUAGES:
-			var path: String = "%s%s.%s.translation" % [I18N_DIR, table, lang]
-			if not ResourceLoader.exists(path):
-				continue
-			var t: Translation = load(path)
-			if t != null:
-				# The server keeps a set, so registering the cached resource again changes nothing.
-				TranslationServer.add_translation(t)
+	for path: String in translation_paths():
+		var t: Translation = load(path)
+		if t != null:
+			# The server keeps a set, so registering the cached resource again changes nothing.
+			TranslationServer.add_translation(t)
+
+
+static func translation_paths() -> PackedStringArray:
+	var out := PackedStringArray()
+	for file: String in DirAccess.get_files_at(I18N_DIR):
+		if file.ends_with(".translation") and LANGUAGES.has(file.get_basename().get_extension()):
+			out.append(I18N_DIR + file)
+	out.sort()
+	return out
 
 
 static func calm() -> bool:

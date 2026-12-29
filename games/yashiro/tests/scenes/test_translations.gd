@@ -1,7 +1,8 @@
 extends GutTest
-## Every UI string exists in English and Czech, and every key the scenes ask for is in the table.
+## Every UI string exists in English and Czech, and every key the scenes ask for is in one of the
+## tables (every i18n/*.csv is loaded; each builder keeps its own).
 
-const STRINGS := "res://i18n/strings.csv"
+const I18N := "res://i18n/"
 const SCENES := "res://scenes/"
 ## Keys built at run time from data ids: prefix → the ids it is used with.
 const DYNAMIC: Dictionary = {
@@ -12,17 +13,48 @@ const DYNAMIC: Dictionary = {
 }
 
 
-func _table() -> Dictionary:
+func _tables() -> PackedStringArray:
+	var out := PackedStringArray()
+	for f: String in DirAccess.get_files_at(I18N):
+		if f.ends_with(".csv"):
+			out.append(I18N + f)
+	return out
+
+
+func _read(path: String) -> Dictionary:
 	var out: Dictionary = {}
-	var file := FileAccess.open(STRINGS, FileAccess.READ)
+	var file := FileAccess.open(path, FileAccess.READ)
 	var header: PackedStringArray = file.get_csv_line()
-	assert_eq(header, PackedStringArray(["keys", "en", "cs"]))
+	assert_eq(header, PackedStringArray(["keys", "en", "cs"]), path)
 	while not file.eof_reached():
 		var row: PackedStringArray = file.get_csv_line()
 		if row.size() == 1 and row[0] == "":
 			continue
 		out[row[0]] = row
 	return out
+
+
+func _table() -> Dictionary:
+	var out: Dictionary = {}
+	for path: String in _tables():
+		out.merge(_read(path))
+	return out
+
+
+func test_no_key_is_in_two_tables() -> void:
+	var seen: Dictionary = {}
+	for path: String in _tables():
+		for key: String in _read(path):
+			assert_false(seen.has(key), "%s is in %s and %s" % [key, seen.get(key, ""), path])
+			seen[key] = path
+
+
+func test_every_table_is_loaded() -> void:
+	var loaded: PackedStringArray = GameSettings.translation_paths()
+	for path: String in _tables():
+		for lang: String in GameSettings.LANGUAGES:
+			var t: String = "%s.%s.translation" % [path.get_basename(), lang]
+			assert_true(loaded.has(t), t + " is registered")
 
 
 func test_every_key_has_english_and_czech() -> void:
@@ -78,6 +110,9 @@ func test_both_languages_load_and_differ() -> void:
 	var cs: Translation = load("res://i18n/strings.cs.translation")
 	assert_eq(en.get_message(&"title.play"), &"Play")
 	assert_eq(cs.get_message(&"title.play"), &"Hrát")
+	TranslationServer.set_locale("cs")
+	assert_eq(TranslationServer.translate("card.close"), "Zavřít", "meta.csv is registered too")
+	TranslationServer.set_locale("en")
 
 
 func test_the_language_defaults_to_the_systems_when_we_have_it() -> void:

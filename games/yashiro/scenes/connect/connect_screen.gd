@@ -13,55 +13,78 @@ var _state: Label
 var _busy: bool = false
 
 
+var _title: Label
+var _intro: Label
+var _server_label: Label
+var _back: Button
+
+const MARGIN: float = 96.0
+
+
+## Where each part goes, from the viewport size: a column as wide as the screen allows, the code
+## in the middle of what is left.
+static func layout_rects(screen: Vector2) -> Dictionary:
+	var w: float = screen.x - 2 * MARGIN
+	var field_w: float = minf(900.0, w - 420.0)
+	var mid: float = maxf(490.0, screen.y * 0.45)
+	return {
+		"title": Rect2(MARGIN, 40, w, 120),
+		"intro": Rect2(MARGIN, 190, w, 100),
+		"server_label": Rect2(MARGIN, 310, w, 44),
+		"server": Rect2(MARGIN, 360, field_w, 84),
+		"start": Rect2(MARGIN + field_w + 30, 360, 380, 84),
+		"code": Rect2(MARGIN, mid, w, 200),
+		"link": Rect2(MARGIN, mid + 210, w, 110),
+		"state": Rect2(MARGIN, mid + 330, w, 60),
+		"back": Rect2(MARGIN, screen.y - 48 - 84, 260, 84),
+	}
+
+
 func _ready() -> void:
 	UiTheme.fill_screen(self)
 	UiTheme.paper(self)
-	var title := UiTheme.title_label(tr("connect.title"), 96, UiTheme.INK)
-	title.position = Vector2(120, 50)
-	add_child(title)
-	var intro := UiTheme.label(tr("connect.intro"), 32, UiTheme.INDIGO)
-	intro.position = Vector2(124, 200)
-	intro.size = Vector2(1500, 90)
-	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	add_child(intro)
-
-	add_child(_at(UiTheme.label(tr("connect.server"), 30), Vector2(124, 320)))
+	_title = UiTheme.title_label(tr("connect.title"), 96, UiTheme.INK)
+	add_child(_title)
+	_intro = UiTheme.label(tr("connect.intro"), 32, UiTheme.INDIGO)
+	_intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(_intro)
+	_server_label = UiTheme.label(tr("connect.server"), 30)
+	add_child(_server_label)
 	_server = LineEdit.new()
 	_server.text = GameSettings.server()
-	_server.position = Vector2(120, 366)
-	_server.size = Vector2(900, 84)
 	_server.add_theme_font_size_override(&"font_size", 36)
 	_server.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_URL
 	add_child(_server)
 	_start = UiTheme.button(tr("connect.get_code"), 36)
-	_start.position = Vector2(1050, 366)
-	_start.size = Vector2(380, 84)
 	_start.pressed.connect(_on_start)
 	add_child(_start)
-
 	_code = UiTheme.label("", 150, UiTheme.VERMILION, 12)
-	_code.position = Vector2(120, 490)
-	_code.size = Vector2(1680, 200)
 	_code.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(_code)
 	_link = UiTheme.label("", 34, UiTheme.INK)
-	_link.position = Vector2(120, 700)
-	_link.size = Vector2(1680, 110)
 	_link.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_link.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	add_child(_link)
 	_state = UiTheme.label("", 34, UiTheme.INDIGO)
-	_state.position = Vector2(120, 830)
-	_state.size = Vector2(1680, 60)
 	_state.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(_state)
+	_back = UiTheme.button(tr("common.back"), 34)
+	UiTheme.secondary_button(_back)
+	_back.pressed.connect(_on_back)
+	add_child(_back)
+	layout(get_viewport_rect().size)
+	get_viewport().size_changed.connect(func() -> void: layout(get_viewport_rect().size))
 
-	var back := UiTheme.button(tr("common.back"), 34)
-	UiTheme.secondary_button(back)
-	back.position = Vector2(120, 950)
-	back.size = Vector2(260, 84)
-	back.pressed.connect(_on_back)
-	add_child(back)
+
+func layout(screen: Vector2) -> void:
+	size = screen
+	var r: Dictionary = layout_rects(screen)
+	var parts: Dictionary = {"title": _title, "intro": _intro, "server_label": _server_label, "server": _server,
+		"start": _start, "code": _code, "link": _link, "state": _state, "back": _back}
+	for key: String in parts:
+		var c: Control = parts[key]
+		c.position = (r[key] as Rect2).position
+		c.size = (r[key] as Rect2).size
 
 
 ## The link that opens KanTanJi's Settings with the code filled in.
@@ -132,8 +155,3 @@ static func is_cancelled(reply: Dictionary) -> bool:
 func _done() -> void:
 	_busy = false
 	_start.disabled = false
-
-
-static func _at(c: Control, p: Vector2) -> Control:
-	c.position = p
-	return c

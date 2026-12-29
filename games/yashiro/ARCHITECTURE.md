@@ -652,7 +652,47 @@ bamboo `#5f8f3e`, gold `#e0b341`, ink `#22201d`, sakura `#f2b8c6`, frost `#9fd3e
 ## Scenes (`scenes/`)
 
 `main.gd` swaps one screen at a time (title → connect → maps → battle → results, and the shrine);
-each screen's root is a `Control` sized to the viewport. Screens that wait on the server keep the
+each screen's root is a `Control` sized to the viewport. Every menu screen (title, connect, maps,
+shrine, results, and the help overlay) places its parts with a static `layout_rects(size)` and
+runs it again on the viewport's `size_changed`; `tests/scenes/test_screen_layout.gd` checks that
+the parts stay on screen and apart at 1920×1080, 2400×1080 and 1920×1440. A wrapping `Label` gets
+its width from the layout (and its wrap mode before its size): with none it asks for one word a
+line and grows its container off the screen.
+
+### Menus, the shrine and shared UI
+
+- **Title** (`scenes/title/`): the dusk in parallax layers `title.layer.0..3` drifting on slow
+  sines (`Title.drift(layer, t)`, never more than its overscan), the logo, Play, Shrine, *How to
+  play* and Settings. `HelpOverlay` (`scenes/common/help_overlay.gd`) shows one illustrated card
+  per thing to know and opens by itself until the save has `help_seen`.
+- **Maps** (`scenes/maps/`): all six maps in a 3-column grid, each with its ground and path as a
+  thumbnail, kanji, name, a line about it (`mapinfo.*`), the best stars, and "clear X first" while
+  locked. A map opens when the one it names in `unlock_after` has a star or is in `opened`.
+- **Shrine** (`scenes/shrine/`): `ShrineView` draws the hall with the upgrades owned; the shop is a
+  shelf (`shrine.shelf`) by section (towers, branches, talents as a 3-rank tree, charms, shrine,
+  skins), each item large with its art, name, short line, price and owned count. Tapping an item
+  opens its info card with *Buy · price*, which asks once more before `Shop.buy`. The rituals:
+  omikuji (free once a day, a bad one tied to the rack), ema (a wish), saisen (`offering.saisen`
+  through `Shop.buy`). The charms for the next run fill `Loadout.charm_slots()` slots.
+- **What the shrine keeps** (`ShrineState`, save key `shrine`): `{charms: [id, …], wish, saisen,
+  omikuji: {day, fortune, tied, spent}}`. `Main.play` turns it into the run's `Loadout`
+  (`loadout_for(owned, today)`: charms as far as owned and within the slots, the saisen, today's
+  untied, unspent fortune, the wish), spends each charm taken along with `Shop.use`
+  (`Main.use_charms`; one the server will not spend stays home), then marks the saisen and the
+  fortune used (`run_started`).
+- **Info card** (`scenes/common/info_card.gd`): `InfoCard.open(parent, kind, id)` for kinds
+  `tower`, `branch`, `ability`, `yokai`, `charm`, `talent` and `item` (shrine upgrades, skins, the
+  saisen); `open_with_action(…, text, confirm)` adds a button that emits `action_pressed` after the
+  confirm tap. `InfoCard.facts(kind, id, rules)` says what the card shows without drawing: name and
+  role keys (`card.<kind>.<id>.name|role` in `i18n/meta.csv`, a charm's id without `charm.`), the
+  art id, numbers read from content (cost, health, damage, rate, range, damage type icon
+  `ui.damage.<type>`, ability cooldown, cost growth; a yokai's health by level, speed, shields,
+  lives and what it resists from `resist`, or `area_resist`; a charm's place and effect; a talent's
+  effect per rank), and the tasks it asks (DESIGN.md "Actions and their tasks").
+  `InfoCard.catalogue_card(item_id)` maps a shop item to its card. Every id in content and the
+  catalogue has a card text in English and Czech (`test_info_card.gd`).
+- **Results** also list the new words the run met, with reading and meaning, from `Session.hint`
+  for each session item of standing `new`, asked before `Session.finish()`. Screens that wait on the server keep the
 player from racing it: results enables **Again** and **Maps** only once `Session.finish()` has
 replied, and the connect screen calls `Connect.cancel()` on **Back** and ignores a reply of
 `{"status": "cancelled"}` (whoever cancelled decides what happens next).
@@ -716,9 +756,12 @@ moves smoothly.
 ### Offline mode
 
 `-- --offline` (or the debug-only save setting `dev_offline`) installs
-`scenes/dev/offline_transport.gd` under `Api`: a pretend server with `sample_words.json`
-(families computed as the real server does: one id per distinct kanji, in order), local grading,
-hints, a payout under a fake cap and a fake shop. Everything above `Api` runs unchanged; the save
+`scenes/dev/offline_transport.gd` under `Api`: a pretend server with `sample_words.json` (about
+270 N5–N4 words; families computed as the real server does: one id per distinct kanji, in order),
+sessions dealt by the queue rule, distractors from the whole sample (same kind and similar length
+first, drawn at random from the closest, never the same option text twice), local grading, hints,
+a payout under a fake cap and a fake shop selling `shop_catalogue.json`, a copy of
+`data/game-catalogs/yashiro.json` that a test keeps equal to it. Everything above `Api` runs unchanged; the save
 goes to `user://save_offline.json`. `scenes/dev/battle_demo.tscn` lets a bot play through the real
 UI for Movie Maker (`map=`, `speed=`, `accuracy=`, `seed=`, `shots=`, `log`); a window size other
 than the project's is set with an `override.cfg` (Movie Maker keeps the project's window size and
