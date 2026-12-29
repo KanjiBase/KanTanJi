@@ -90,6 +90,11 @@ godot --path games/yashiro --fixed-fps 30 --quit-after 600 res://scenes/dev/scre
 
 `shots/` is git-ignored. `art_showcase.tscn` shows every asset; `api_probe.tscn` pokes a real server.
 
+Movie Maker keeps the project's window size (1280×720) and ignores `--resolution`. To film another
+shape, put an `override.cfg` next to `project.godot` for the run (and delete it after), e.g.
+`window/size/window_width_override=1600` and `…_height_override=720` under `[display]` for a 20:9
+phone (the same layout as 2400×1080), or 960×720 for 4:3.
+
 ## Scenes
 
 | Path | What |

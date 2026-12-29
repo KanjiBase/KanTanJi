@@ -6,7 +6,8 @@ the game *is* lives in [DESIGN.md](DESIGN.md); the server contract in
 
 Godot **4.8** (`.godot-version`), GDScript with static types everywhere (`var x: int`,
 `func f() -> void`), the Compatibility renderer (web and older phones). Logical screen 1920×1080,
-landscape, stretched (`canvas_items`, `expand`).
+landscape, stretched (`canvas_items`, `expand`): other aspects grow the viewport, and scenes lay
+out from its size (see "Scenes").
 
 ## Layout and owners
 
@@ -60,6 +61,8 @@ func asked_about(item: String) -> void                         # count every que
 func mark_missed(item: String) -> void                         # after a wrong break: returns next wave, +1 layer
 func place_charm(charm_id: String, target: String) -> String   # see "place_charm targets"
 func cooldown(action: String, key: String, seconds: float) -> void   # key: pad id (build) or tower uid (upgrade)
+func cooldown_left(action: String, key: String) -> float  # seconds left, 0 when none
+func has_cooldowns() -> bool
 
 # Read-only state for drawing (no setters from outside):
 var phase: StringName            # &"prepare", &"wave", &"won", &"lost"
@@ -268,6 +271,7 @@ func from_web_page() -> bool       # on the web: use the KanTanJi sign-in from l
 func sign_out() -> void
 
 # Session (session.gd) — one per run
+signal question_requested(item: String)        # a question is about to be sent (ask or prefetch)
 var last_error: Dictionary                     # why the last start() returned no items; {} otherwise
 func start(size: int = 30, deck_ids: PackedStringArray = []) -> Array[ItemInfo]
 func ask(item: String, skill: String, form: String) -> Dictionary     # the question (no key)
@@ -315,6 +319,10 @@ poll carries `{"reason": "expired"|"denied"|"collected"}`: `denied` ends as `"de
 **Questions per item.** `Session` counts a question before sending it (so prefetches side by side
 cannot pass the server's 6) and gives the count back only when nothing was issued: a 429, or
 `"sent": false`. No reply after sending keeps the count, since the server may have issued it.
+
+**One session at a time.** Every `start()` and every finish that ends the session bumps a
+generation. A reply that comes back for an older generation (a prefetch, a question's count given
+back, a `finish()`) leaves the current session alone: a late finish never ends the next run.
 
 **Shop ids.** The `purchase_id` / `use_id` of a buy or use waiting for a definite reply is kept in
 `user://shop_pending.json`, written before the request goes out and cleared on a 2xx or 4xx. No
@@ -433,6 +441,81 @@ Ids, by what uses them:
 Palette (ink and paper): indigo night `#1f2a44`, washi `#f3ead8`, vermilion `#d8432e`,
 bamboo `#5f8f3e`, gold `#e0b341`, ink `#22201d`, sakura `#f2b8c6`, frost `#9fd3e6`.
 
+## Scenes (`scenes/`)
+
+`main.gd` swaps one screen at a time (title → connect → maps → battle → results, and the shrine);
+each screen's root is a `Control` sized to the viewport. Screens that wait on the server keep the
+player from racing it: results enables **Again** and **Maps** only once `Session.finish()` has
+replied, and the connect screen calls `Connect.cancel()` on **Back** and ignores a reply of
+`{"status": "cancelled"}` (whoever cancelled decides what happens next).
+
+### Layout
+
+The logical screen is 1920×1080 with `canvas_items` / `expand`: on a wider screen the viewport
+grows wider (2400×1080 on a 20:9 phone), on 4:3 taller (1920×1440). Nothing in the battle assumes
+1920: `QuestionPanel.layout(size)`, `BattleHud.layout(size)` and `Battle.board_fit(size)` place
+everything from the viewport size, and run again on the viewport's `size_changed`.
+
+| Layer (CanvasLayer) | What | Where |
+| --- | --- | --- |
+| world (no layer) | `Board` (ground, paths, props, pads, yokai, night lights and fog) and `BattleEffects`, under one `Node2D` | scaled by `board_fit`: at most 0.9, centred below the HUD's 100 px strip; ground and paths bleed 720 px past the map so wide or tall screens show no void |
+| 1 | the washi overlay (day maps) | full screen |
+| 4 | `BattleHud`: spirit and lives, Leave, the wave, the combo meter, banner, preview cards, toasts, tips | plates along the top edge, the combo plate at the right edge |
+| 5 | `ActionMenu`: the radial build menu, upgrade and branch cards | around the tapped pad, kept on screen |
+| 7 | `QuestionPanel`: the bottom sheet | full width, 40 % of the height; prompt column 36 %, answers in a 2×2 grid |
+| 9 | the flying answers and the ability flash | full screen |
+
+### Actions, tasks and the run
+
+`scenes/battle/battle_actions.gd` is the only place a tap becomes a question and an answer a
+command; it holds no state of its own beyond the menu's offered tasks.
+
+1. **Tap.** A yokai → `&"break"` (`Tasks` turns a boss into `&"boss"`); a charged tower's badge →
+   `&"cast"`; an empty pad or ruins → the build menu; a tower → its upgrade card.
+2. **Menu opens.** `BattleActions.offer(action, context, run.asked)` picks the task once per
+   kind of question (any build; an upgrade by the tier it leads to) and the battle prefetches its
+   question. Picking then asks exactly that task, and reopening a menu offers the same one while
+   its question waits in the Session's cache, so opening a menu never spends a question. Casts
+   and breaks are asked on the tap.
+3. **No word to spare.** `offer()` / `ask()` return no task for a build, upgrade or cast: the
+   menu shows the doubled price (`run.build_cost(…, true)`, `run.upgrade_cost(…, true)`, checked
+   with `run.can(…, true)`) with a note, and the pick is done at once with
+   `without_question = true` (a cast at ×1). A break with no question left is refused
+   (`no_word`).
+4. **Ask.** `BattleActions.ask()` → `{action, context, task, without_question}` or
+   `{refused: reason}`; the panel opens with it. Every question the Session sends is counted in
+   the run: `Session.question_requested(item)` → `run.asked_about(item)` (a prefetched question
+   once, when it is sent).
+5. **Answer.** `settle(req, right)`: `run.answered(right)`; when right, `run.charge(id, amount)`
+   for each entry of `Tasks.charges(task)`; when wrong, `run.cooldown(…)` for build and upgrade or
+   `run.mark_missed(item)` for a break. A right answer flies to its target and `apply(req)` runs
+   the command when it lands (`build`, `upgrade`, `break_shield`, `cast`); a reason it could not
+   any more (the yokai is gone) becomes a toast.
+6. **Draw.** The battle draws from `run` state and the step's events only; pads read
+   `run.cooldown_left()` (asked only while `run.has_cooldowns()`), `shield_spent` fades a layer
+   with a note, `wave_prepare` cards show each yokai's `layers` and `count`.
+
+### Time
+
+`Battle._process` adds `delta × panel.time_scale(calm) × speed` to an accumulator and calls
+`run.step()` per `Run.STEP` (at most 6 a frame). The panel's scale is 1 while it is closed and
+`GameSettings.question_scale()` (0.4, or 0.2 with *Calm*) from the tap until it closes, loading
+included. A shield break freezes the sim for 40 ms (hit-stop). The panel's own timers (right
+0.6 s, wrong 1.2 s) and every effect run in real time, so feedback never slows down with the
+battle. Yokai are drawn between the last two steps (`PositionTrack`), so a slowed battle still
+moves smoothly.
+
+### Offline mode
+
+`-- --offline` (or the debug-only save setting `dev_offline`) installs
+`scenes/dev/offline_transport.gd` under `Api`: a pretend server with `sample_words.json`
+(families computed as the real server does: one id per distinct kanji, in order), local grading,
+hints, a payout under a fake cap and a fake shop. Everything above `Api` runs unchanged; the save
+goes to `user://save_offline.json`. `scenes/dev/battle_demo.tscn` lets a bot play through the real
+UI for Movie Maker (`map=`, `speed=`, `accuracy=`, `seed=`, `shots=`, `log`); a window size other
+than the project's is set with an `override.cfg` (Movie Maker keeps the project's window size and
+ignores `--resolution`).
+
 ## Tests
 
 - `tests/sim/`: every rule in DESIGN.md that matters has a test (shields cut damage 75 %, kanji link
@@ -442,3 +525,8 @@ bamboo `#5f8f3e`, gold `#e0b341`, ink `#22201d`, sakura `#f2b8c6`, frost `#9fd3e
 - `tests/input/`: every case in `data/romaji-fixtures.json`.
 - `tests/api/`: request building and error mapping, against a fake transport (no network).
 - `tests/game/`: `Tasks.for_action` follows the table; content files load and refer to real ids.
+- `tests/scenes/`: what the scenes decide without drawing: taps → tasks → commands (including the
+  menu's offered task and actions without a question), the question panel's states, keys and
+  layout at 1920×1080, 2400×1080 and 4:3, the HUD's and board's layout, pads and yokai views
+  (art rebuilt only on change, shield rings, hurt and death frames), results waiting for the
+  payout, the offline server, and every string in English and Czech.
