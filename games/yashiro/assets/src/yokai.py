@@ -437,7 +437,7 @@ SHADOWS = {"kappa": (0, 30, 7, 0.22), "tengu": (8, 25, 6, 0.22), "kitsune": (18,
 LEAN = {"hurt": (-3, -12), "death": (-6, -20)}
 
 
-def frame(kind: str, i: int, pose: str = "walk") -> Svg:
+def frame(kind: str, i: int, pose: str = "walk", glows: bool = True, shadows: bool = True) -> Svg:
     """One sprite of a yokai: walk frame i, or the hurt or death pose (from walk frame 0).
 
     The hurt frame keeps the ground shadow upright under the leaning body. The death sprite has
@@ -447,15 +447,17 @@ def frame(kind: str, i: int, pose: str = "walk") -> Svg:
     w, h, fx, fy = spec[:4]
     k = spec[4] if len(spec) > 4 else 1.0
     s = YokaiSvg(w, h, pose)
+    s.glows = glows
+    s.shadows = shadows
     with s.at(fx, fy, k):
         if pose == "walk":
             fn(s, i / FRAMES)
         else:
-            if pose == "hurt":
+            if pose == "hurt" and shadows:
                 x, rx, ry, op = SHADOWS[kind]
                 s.shadow(x, 0, rx, ry, op)
             s.shadows = False
-            s.glows = pose == "hurt"
+            s.glows = glows and pose == "hurt"
             dx, rot = LEAN[pose]
             with s.at(dx, 0, rot=rot):
                 fn(s, 0.0)
