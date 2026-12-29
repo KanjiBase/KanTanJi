@@ -12,6 +12,8 @@ const SHRINE_UPGRADES := ["torii", "lanterns", "komainu", "sakura"]
 const CHARMS := ["omamori.yakuyoke", "omamori.hissho", "omamori.gakugyo", "ofuda", "shimenawa", "morijio", "omiki"]
 const FX := ["hit", "shatter", "ink", "lightning", "frost", "fire", "stun", "heal"]
 const SHADERS := ["palette", "washi", "flash", "dissolve"]
+# frames an animation has, by the last part of its id
+const FRAME_COUNTS := {"walk": Vector2i(4, 8), "idle": Vector2i(2, 4)}
 
 
 ## ARCHITECTURE.md's list with its placeholders filled in, as {id: type}.
@@ -20,10 +22,13 @@ func expected() -> Dictionary:
 	for t in TOWERS:
 		for tier in TIERS:
 			ids["tower.%s.%s" % [t, tier]] = "texture"
+			ids["tower.%s.%s.idle" % [t, tier]] = "frames"
 	for id in ["tower.ruins", "pad", "pad.locked", "yokai.shield", "yokai.gold", "shrine.base"]:
 		ids[id] = "texture"
 	for k in YOKAI:
 		ids["yokai.%s.walk" % k] = "frames"
+		ids["yokai.%s.hurt" % k] = "texture"
+		ids["yokai.%s.death" % k] = "texture"
 	for p in ["arrow", "talisman", "bell", "light"]:
 		ids["projectile." + p] = "texture"
 	for f in FX:
@@ -97,9 +102,9 @@ func test_ids_resolve_without_placeholders() -> void:
 			"texture":
 				assert_true(Assets.texture(sid) is Texture2D, id)
 			"frames":
-				var sf := Assets.frames(sid)
-				var n := sf.get_frame_count(&"default")
-				assert_between(n, 4, 8, "%s has 4-8 frames" % id)
+				var n := Assets.frames(sid).get_frame_count(&"default")
+				var span: Vector2i = FRAME_COUNTS.get(id.get_extension(), Vector2i(2, 8))
+				assert_between(n, span.x, span.y, "%s has %d-%d frames" % [id, span.x, span.y])
 			"sound":
 				assert_true(Assets.sound(sid) is AudioStreamOggVorbis, id)
 			"font":
@@ -127,11 +132,36 @@ func test_a_missing_id_gives_a_magenta_placeholder_and_is_recorded_once() -> voi
 
 func test_anchors_put_sprites_on_their_feet() -> void:
 	for id: String in expected():
-		if id.begins_with("tower.") or id.begins_with("yokai.") and id.ends_with(".walk"):
-			var a := Assets.anchor(StringName(id))
-			var size := Assets.frames(StringName(id)).get_frame_texture(&"default", 0).get_size() \
-					if id.ends_with(".walk") else Assets.texture(StringName(id)).get_size()
-			assert_true(a.y > size.y * 0.75 and a.y <= size.y, "%s anchor is near the bottom" % id)
+		if not (id.begins_with("tower.") or id.begins_with("yokai.") and id.get_extension() in ["walk", "hurt", "death"]):
+			continue
+		var a := Assets.anchor(StringName(id))
+		var size := _size(id)
+		assert_true(a.y > size.y * 0.75 and a.y <= size.y, "%s anchor is near the bottom" % id)
+
+
+func test_hurt_and_death_swap_in_place_of_the_walk() -> void:
+	for k in YOKAI:
+		var walk := StringName("yokai.%s.walk" % k)
+		for pose in ["hurt", "death"]:
+			var id := "yokai.%s.%s" % [k, pose]
+			assert_eq(Assets.anchor(StringName(id)), Assets.anchor(walk), "%s stands where the walk does" % id)
+			assert_eq(_size(id), _size(String(walk)), "%s has the walk's canvas" % id)
+
+
+func test_tower_idle_starts_on_the_still_sprite() -> void:
+	# A scene can show the texture first and start the idle loop later without a jump.
+	for t in TOWERS:
+		for tier in TIERS:
+			var still := "tower.%s.%s" % [t, tier]
+			var idle := still + ".idle"
+			assert_eq(Assets.paths(StringName(idle))[0], Assets.paths(StringName(still))[0], idle)
+			assert_eq(Assets.anchor(StringName(idle)), Assets.anchor(StringName(still)), idle)
+
+
+func _size(id: String) -> Vector2:
+	if Assets.entry(StringName(id)).get("type", "") == "frames":
+		return Assets.frames(StringName(id)).get_frame_texture(&"default", 0).get_size()
+	return Assets.texture(StringName(id)).get_size()
 
 
 func test_fonts_show_kana_czech_and_the_kanji_of_the_design() -> void:
