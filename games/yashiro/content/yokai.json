@@ -1,0 +1,15 @@
+{
+  "kappa": {"hp_base": 50, "hp_per_level": 15, "speed": 54, "shield_layers": 2, "area_resist": 0.0, "lives": 1, "kill_spirit": 8, "break_spirit": 10, "traits": {}},
+  "tengu": {"hp_base": 35, "hp_per_level": 10, "speed": 85, "shield_layers": 1, "area_resist": 0.0, "lives": 1, "kill_spirit": 7, "break_spirit": 10, "traits": {}},
+  "kitsune": {"hp_base": 40, "hp_per_level": 12, "speed": 65, "shield_layers": 1, "area_resist": 0.5, "lives": 1, "kill_spirit": 8, "break_spirit": 10,
+    "traits": {"illusion": {"hp_fraction": 0.3, "cooldown": 4.0, "max": 3, "ahead": 30}}},
+  "hitodama": {"hp_base": 14, "hp_per_level": 4, "speed": 72, "shield_layers": 0, "area_resist": 0.0, "lives": 1, "kill_spirit": 3, "break_spirit": 0,
+    "swarm": [3, 5], "swarm_gap": 0.35, "traits": {}},
+  "nopperabo": {"hp_base": 45, "hp_per_level": 10, "speed": 40, "shield_layers": 1, "area_resist": 0.0, "lives": 1, "kill_spirit": 8, "break_spirit": 10, "traits": {}},
+  "oni": {"hp_base": 260, "hp_per_level": 60, "speed": 36, "shield_layers": 2, "area_resist": 0.0, "lives": 3, "kill_spirit": 40, "break_spirit": 20,
+    "traits": {"club": {"range": 170, "interval": 3.5, "damage": 35}}},
+  "kamaitachi": {"hp_base": 45, "hp_per_level": 10, "speed": 110, "shield_layers": 1, "area_resist": 0.0, "lives": 1, "kill_spirit": 12, "break_spirit": 12,
+    "traits": {"slash": {"range": 110, "damage": 20}}},
+  "tsuchigumo": {"hp_base": 320, "hp_per_level": 70, "speed": 34, "shield_layers": 2, "area_resist": 0.0, "lives": 3, "kill_spirit": 50, "break_spirit": 25,
+    "traits": {"web": {"range": 360, "interval": 6.0, "count": 2, "rate_mult": 0.5}}}
+}
