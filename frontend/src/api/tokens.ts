@@ -29,3 +29,25 @@ export function createToken(token: NewToken): Promise<{ token: PersonalToken; se
 export function revokeToken(id: string): Promise<void> {
   return apiRequest(`/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
+
+/**
+ * An outside app waiting to be connected by its code (docs/ext-api.md,
+ * "Connecting a game"). `expires_at`: when the code runs out.
+ */
+export type ConnectRequest = { app: string; name: string; scopes: TokenScope[]; expires_at: string };
+
+const connectPath = (code: string) => `/tokens/connect/${encodeURIComponent(code)}`;
+
+/** `code`: as `normalizeUserCode` writes it. */
+export function getConnectRequest(code: string): Promise<ConnectRequest> {
+  return apiRequest(connectPath(code));
+}
+
+/** Makes the app its token. `scopes` may leave some of the request's out, never add one. */
+export function approveConnect(code: string, password: string, scopes: TokenScope[]): Promise<void> {
+  return apiRequest(connectPath(code), { method: 'POST', body: { password, scopes } });
+}
+
+export function denyConnect(code: string): Promise<void> {
+  return apiRequest(connectPath(code), { method: 'DELETE' });
+}

@@ -16,6 +16,7 @@ import DeckBuilderScreen from '../screens/DeckBuilderScreen';
 import DeckEditorScreen from '../screens/DeckEditorScreen';
 import DeckScreen from '../screens/DeckScreen';
 import DeckImportScreen from '../screens/DeckImportScreen';
+import GamesScreen from '../screens/GamesScreen';
 import GardenScreen from '../screens/GardenScreen';
 import HomeScreen from '../screens/HomeScreen';
 import LoginScreen from '../screens/LoginScreen';
@@ -116,7 +117,10 @@ export type RouteParamList = {
    * author.
    */
   stats: { classroomId: string; studentId: string } | { testId: string } | undefined;
-  settings: undefined;
+  /** `connect`: the code an outside app shows, to connect it (a link from the app opens it so). */
+  settings: { connect?: string } | undefined;
+  /** Games that play with your words, and how to get them. */
+  games: undefined;
 };
 
 export type RouteName = keyof RouteParamList;
@@ -165,6 +169,8 @@ export const ROUTES: Record<RouteName, RouteDefinition> = {
   cards: { component: CardCollectionScreen, requiresAuth: true },
   // A round is paid by the server when it ends.
   karuta: { component: KarutaScreen, requiresAuth: true, requiresOnline: true },
+  // Opens offline; the buttons that need the server say so.
+  games: { component: GamesScreen, requiresAuth: true },
   // Worked out on the server from every graded answer. Your own (no params)
   // opens offline on the copy the last sync saved; a student's and a test's
   // need the server.
@@ -246,6 +252,7 @@ const MENU_GROUPS: MenuGroup[] = [
     items: [
       { route: 'garden', labelKey: 'nav.garden' },
       { route: 'cards', labelKey: 'nav.cards' },
+      { route: 'games', labelKey: 'games.nav' },
       { route: 'settings', labelKey: 'nav.settings' },
     ],
   },

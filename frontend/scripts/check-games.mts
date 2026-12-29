@@ -1,0 +1,88 @@
+/**
+ * Checks connecting an outside game by its code (`src/components/connectCode.ts`)
+ * and that the web app's service worker leaves the games under /games/ alone
+ * (`workbox-config.js`). The server's side of connecting: docs/ext-api.md,
+ * "Connecting a game".
+ *
+ *   npm run check:games        # no server needed
+ */
+
+import { createRequire } from 'node:module';
+
+import { cs } from '../src/i18n/cs.ts';
+import { en } from '../src/i18n/en.ts';
+import {
+  connectCodeInLink,
+  connectProblem,
+  formatCodeInput,
+  normalizeUserCode,
+} from '../src/components/connectCode.ts';
+
+let failures = 0;
+function check(ok: boolean, label: string): void {
+  if (!ok) failures += 1;
+  console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${label}`);
+}
+function same(actual: unknown, expected: unknown, label: string): void {
+  const ok = actual === expected;
+  check(ok, ok ? label : `${label}\n          got:      ${String(actual)}\n          expected: ${String(expected)}`);
+}
+
+console.log('the code as typed');
+same(normalizeUserCode('KQ7M-X4PD'), 'KQ7M-X4PD', 'as the app shows it');
+same(normalizeUserCode('kq7mx4pd'), 'KQ7M-X4PD', 'without the dash, in lower case');
+same(normalizeUserCode('  Kq7m - x4Pd '), 'KQ7M-X4PD', 'with spaces around and inside');
+same(normalizeUserCode('KQ7 MX4 PD'), 'KQ7M-X4PD', 'grouped some other way');
+same(normalizeUserCode('KQ7M-X4P'), null, 'one character short');
+same(normalizeUserCode('KQ7M-X4PDA'), null, 'one character too many');
+same(normalizeUserCode(''), null, 'nothing');
+same(normalizeUserCode('KQ7M.X4PD'), null, 'a character a code never has between its halves');
+same(normalizeUserCode('KQ7M-X4PĎ'), null, 'a letter outside A–Z');
+
+console.log('the field while typing');
+same(formatCodeInput('kq7m'), 'KQ7M', 'the first half gets no dash yet');
+same(formatCodeInput('kq7mx'), 'KQ7M-X', 'the dash comes with the second half');
+same(formatCodeInput('KQ7M-'), 'KQ7M', 'deleting back over the dash works');
+same(formatCodeInput('kq7m x4pd'), 'KQ7M-X4PD', 'a pasted code with a space');
+same(formatCodeInput('KQ7M-X4PD-ZZ'), 'KQ7M-X4PD', 'anything past 8 characters is cut off');
+same(normalizeUserCode(formatCodeInput('kq7m x4pd')), 'KQ7M-X4PD', 'what the field shows is a code the server knows');
+
+console.log('a link that opens Settings');
+same(connectCodeInLink('?connect=KQ7M-X4PD', '#/settings'), 'KQ7M-X4PD', 'in the query, before the hash');
+same(connectCodeInLink('', '#/settings?connect=kq7mx4pd'), 'KQ7M-X4PD', 'in the hash, as typed by hand');
+same(connectCodeInLink('?utm_source=x&connect=KQ7M-X4PD', '#/settings'), 'KQ7M-X4PD', 'beside other parameters');
+same(connectCodeInLink('', '#/settings'), null, 'none');
+same(connectCodeInLink('?connect=', '#/settings'), null, 'an empty one');
+
+console.log('what a refusal tells the learner');
+same(connectProblem('lookup', 404), 'unknownCode', 'looking up an unknown code');
+same(connectProblem('lookup', 410), 'expired', 'looking up an expired, denied or used code');
+same(connectProblem('approve', 403), 'wrongPassword', 'approving with a wrong password');
+same(connectProblem('approve', 410), 'expired', 'approving a code that ran out meanwhile');
+same(connectProblem('deny', 404), 'unknownCode', 'denying a code that is gone');
+same(connectProblem('lookup', 403), null, 'a 403 elsewhere keeps the server\'s sentence');
+same(connectProblem('approve', 422), null, 'anything else keeps the server\'s sentence');
+for (const problem of ['unknownCode', 'expired', 'wrongPassword'] as const) {
+  const key = `connect.${problem}` as const;
+  check(Boolean(en[key]) && Boolean(cs[key]) && en[key] !== cs[key], `${key} is worded in English and Czech`);
+}
+
+console.log('the service worker and /games/');
+const workbox = createRequire(import.meta.url)('../workbox-config.js') as {
+  navigateFallbackDenylist: RegExp[];
+  globIgnores?: string[];
+};
+const fallsBack = (path: string) => !workbox.navigateFallbackDenylist.some((rule) => rule.test(path));
+check(!fallsBack('/games/yashiro/'), '/games/yashiro/ is never answered with the app');
+check(!fallsBack('/games/yashiro/index.html'), 'nor a file of it');
+check(!fallsBack('/games'), 'nor /games itself');
+check(fallsBack('/'), 'the app\'s own start still is');
+check(fallsBack('/gamesroom'), 'and a path that only begins with "games"');
+check(!fallsBack('/api/v1/me') && !fallsBack('/db/'), 'the API and KanjiBase stay excluded');
+check((workbox.globIgnores ?? []).includes('games/**'), 'a game exported into dist/ is not precached');
+
+if (failures > 0) {
+  console.log(`\n${failures} check(s) failed.`);
+  process.exit(1);
+}
+console.log('\nall connect and games checks passed');

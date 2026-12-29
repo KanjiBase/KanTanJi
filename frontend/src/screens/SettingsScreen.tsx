@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import AppTokens from '../components/AppTokens';
+import ConnectApp, { codeInAddress } from '../components/ConnectApp';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
@@ -13,7 +14,7 @@ import TextField from '../components/TextField';
 import { ApiError } from '../api/client';
 import { strokesLicence } from '../api/strokes';
 import { useAuth } from '../context/AuthContext';
-import { useNavigation } from '../navigation/NavigationContext';
+import { useNavigation, useRoute } from '../navigation/NavigationContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useScript } from '../context/ScriptContext';
 import { useSync, type SyncPolicy, type SyncProblem } from '../context/SyncContext';
@@ -97,7 +98,12 @@ export default function SettingsScreen() {
   const meaningLanguages = useMeaningLanguages();
   const { mode, setMode, themeName, setThemeName } = useAppTheme();
   const { user, setDisplayName, changePassword, deleteAccount } = useAuth();
-  const { reset } = useNavigation();
+  const { reset, navigate } = useNavigation();
+  const route = useRoute<'settings'>();
+  //-- A code an outside app's link brought along, to connect it.
+  const linkCode = useMemo(() => route.params?.connect ?? codeInAddress(), [route.params?.connect]);
+  //-- Bumped when an app is connected: the token list mounts afresh and shows it.
+  const [tokensVersion, setTokensVersion] = useState(0);
   const { isOnline, isForcedOffline, setForcedOffline } = useNetwork();
   const sync = useSync();
 
@@ -202,6 +208,15 @@ export default function SettingsScreen() {
         <Text style={[styles.pageTitle, { color: palette.text }]}>{t('settings.title')}</Text>
         <Text style={[styles.muted, { color: palette.textMuted }]}>{t('settings.subtitle')}</Text>
       </View>
+
+      {linkCode && !user ? (
+        <Card>
+          <View style={styles.section}>
+            <Banner>{t('connect.signInFirst')}</Banner>
+            <Button label={t('nav.signIn')} onPress={() => navigate('login', { redirectTo: 'settings' })} />
+          </View>
+        </Card>
+      ) : null}
 
       <Card>
         <View style={styles.section}>
@@ -488,7 +503,11 @@ export default function SettingsScreen() {
 
       {user ? (
         <Card>
-          <AppTokens />
+          <View style={styles.apps}>
+            <ConnectApp initialCode={linkCode} onConnected={() => setTokensVersion((v) => v + 1)} />
+            <View style={[styles.appsDivider, { backgroundColor: palette.border }]} />
+            <AppTokens key={tokensVersion} />
+          </View>
         </Card>
       ) : null}
 
@@ -644,6 +663,8 @@ const styles = StyleSheet.create({
   titleBlock: { gap: spacing.xs },
   pageTitle: { fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
   section: { gap: spacing.lg },
+  apps: { gap: spacing.xl },
+  appsDivider: { height: StyleSheet.hairlineWidth },
   sectionTitle: { fontSize: 20, fontWeight: '700' },
   foldHead: {
     flexDirection: 'row',

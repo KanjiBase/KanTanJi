@@ -1,0 +1,287 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { ApiError } from '../api/client';
+import {
+  approveConnect,
+  denyConnect,
+  getConnectRequest,
+  type ConnectRequest,
+  type TokenScope,
+} from '../api/tokens';
+import { useNetwork } from '../context/NetworkContext';
+import { useI18n, type TranslationKey } from '../i18n';
+import { radius, spacing, useTheme } from '../theme';
+import Banner from './Banner';
+import Button from './Button';
+import Checkbox from './Checkbox';
+import Dialog from './Dialog';
+import TextField from './TextField';
+import {
+  connectCodeInLink,
+  connectProblem,
+  formatCodeInput,
+  normalizeUserCode,
+  type ConnectStep,
+} from './connectCode';
+
+const SCOPE_KEYS: Record<TokenScope, TranslationKey> = {
+  practice: 'connect.scopePractice',
+  'progress:read': 'connect.scopeProgress',
+  spend: 'connect.scopeSpend',
+};
+
+/** The code in the page's address, on the web; it outlives signing in, which rewrites the hash. */
+export function codeInAddress(): string | null {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
+  return connectCodeInLink(window.location.search, window.location.hash);
+}
+
+/** Once the request is answered, a reload must not offer the spent code again. */
+function forgetCodeInAddress(): void {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has('connect')) return;
+  params.delete('connect');
+  const search = params.toString();
+  const hash = window.location.hash.replace(/\?.*$/, '');
+  window.history.replaceState(null, '', `${window.location.pathname}${search ? `?${search}` : ''}${hash}`);
+}
+
+type Props = {
+  /** A code a link brought along: looked up at once. */
+  initialCode?: string | null;
+  /** The app has its token now, so the list of tokens has one more. */
+  onConnected: () => void;
+};
+
+/**
+ * Connecting an outside app (a game on a phone) by the code it shows: the app
+ * never sees the password, and the learner sees what it asks for before saying
+ * yes (docs/ext-api.md, "Connecting a game").
+ */
+export default function ConnectApp({ initialCode, onConnected }: Props) {
+  const { palette } = useTheme();
+  const { t, language } = useI18n();
+  const { isOnline } = useNetwork();
+  const [code, setCode] = useState(() => (initialCode ? formatCodeInput(initialCode) : ''));
+  const [looking, setLooking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  //-- The request on screen, under the code it was found by.
+  const [pending, setPending] = useState<{ code: string; request: ConnectRequest } | null>(null);
+  const [chosen, setChosen] = useState<TokenScope[]>([]);
+  const [password, setPassword] = useState('');
+  const [deciding, setDeciding] = useState<'approve' | 'deny' | null>(null);
+  const [dialogError, setDialogError] = useState<string | null>(null);
+
+  const explain = useCallback(
+    (step: ConnectStep, err: unknown): string => {
+      if (!(err instanceof ApiError)) return t('common.unknownError');
+      const problem = connectProblem(step, err.status);
+      return problem ? t(`connect.${problem}`) : err.message;
+    },
+    [t],
+  );
+
+  const lookUp = useCallback(
+    async (text: string) => {
+      setError(null);
+      setNotice(null);
+      const normalized = normalizeUserCode(text);
+      if (!normalized) {
+        setError(t('connect.codeShape'));
+        return;
+      }
+      setLooking(true);
+      try {
+        const request = await getConnectRequest(normalized);
+        setPending({ code: normalized, request });
+        setChosen(request.scopes);
+        setPassword('');
+        setDialogError(null);
+      } catch (err) {
+        setError(explain('lookup', err));
+      } finally {
+        setLooking(false);
+      }
+    },
+    [explain, t],
+  );
+
+  // A link from the app's screen: show its request without a second tap, once
+  // per link, so coming back online does not reopen a request already answered.
+  const linkLookedUp = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialCode || !isOnline || linkLookedUp.current === initialCode) return;
+    linkLookedUp.current = initialCode;
+    setCode(formatCodeInput(initialCode));
+    void lookUp(initialCode);
+  }, [initialCode, isOnline, lookUp]);
+
+  const close = () => setPending(null);
+
+  const decide = async (choice: 'approve' | 'deny') => {
+    if (!pending) return;
+    setDialogError(null);
+    setDeciding(choice);
+    try {
+      if (choice === 'approve') await approveConnect(pending.code, password, chosen);
+      else await denyConnect(pending.code);
+      const name = pending.request.name;
+      setPending(null);
+      setCode('');
+      forgetCodeInAddress();
+      setNotice(t(choice === 'approve' ? 'connect.approved' : 'connect.denied', { name }));
+      if (choice === 'approve') onConnected();
+    } catch (err) {
+      const message = explain(choice, err);
+      // A code that is gone cannot be answered any more: back to the field, with why.
+      if (err instanceof ApiError && (err.status === 404 || err.status === 410)) {
+        setPending(null);
+        setError(message);
+      } else {
+        setDialogError(message);
+      }
+    } finally {
+      setDeciding(null);
+    }
+  };
+
+  const toggle = (scope: TokenScope) =>
+    setChosen((current) => (current.includes(scope) ? current.filter((s) => s !== scope) : [...current, scope]));
+
+  const until = (iso: string) =>
+    new Date(iso).toLocaleTimeString(language === 'cs' ? 'cs-CZ' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
+
+  const request = pending?.request ?? null;
+
+  return (
+    <View style={styles.section}>
+      <Text style={[styles.title, { color: palette.text }]}>{t('connect.title')}</Text>
+      <Text style={[styles.muted, { color: palette.textMuted }]}>{t('connect.intro')}</Text>
+      {notice ? <Banner tone="success">{notice}</Banner> : null}
+      {error ? <Banner tone="error">{error}</Banner> : null}
+
+      <View style={styles.entry}>
+        <View style={styles.field}>
+          <TextField
+            label={t('connect.code')}
+            value={code}
+            onChangeText={(text) => setCode(formatCodeInput(text))}
+            placeholder="XXXX-XXXX"
+            autoCapitalize="characters"
+            autoCorrect={false}
+            autoComplete="off"
+            maxLength={9}
+            editable={!looking}
+            onSubmitEditing={() => void lookUp(code)}
+            returnKeyType="go"
+            style={styles.codeInput}
+          />
+        </View>
+        <Button
+          label={t('connect.find')}
+          online
+          loading={looking}
+          disabled={!code}
+          onPress={() => void lookUp(code)}
+        />
+      </View>
+
+      <Dialog
+        visible={request !== null}
+        title={request ? t('connect.requestTitle', { name: request.name }) : ''}
+        subtitle={request ? t('connect.requestApp', { app: request.app }) : undefined}
+        onClose={close}
+        footer={
+          <>
+            <Button
+              label={t('connect.deny')}
+              variant="secondary"
+              online
+              loading={deciding === 'deny'}
+              disabled={deciding !== null}
+              onPress={() => void decide('deny')}
+              style={styles.dialogAction}
+            />
+            <Button
+              label={t('connect.approve')}
+              online
+              loading={deciding === 'approve'}
+              disabled={deciding !== null || !password || chosen.length === 0}
+              onPress={() => void decide('approve')}
+              style={styles.dialogAction}
+            />
+          </>
+        }
+      >
+        {dialogError ? <Banner tone="error">{dialogError}</Banner> : null}
+        <Text style={[styles.subheading, { color: palette.textMuted }]}>{t('connect.mayDo')}</Text>
+        <View style={styles.scopes}>
+          {(request?.scopes ?? []).map((scope) => {
+            const ticked = chosen.includes(scope);
+            return (
+              <Pressable
+                key={scope}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: ticked }}
+                onPress={() => toggle(scope)}
+                style={[styles.scope, { borderColor: palette.border }]}
+              >
+                <Checkbox state={ticked ? 'checked' : 'unchecked'} />
+                <Text style={[styles.scopeLabel, { color: palette.text }]}>
+                  {/* A scope newer than this app is named as the server names it. */}
+                  {SCOPE_KEYS[scope] ? t(SCOPE_KEYS[scope]) : scope}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        {request && chosen.length === 0 ? (
+          <Text style={[styles.meta, { color: palette.danger }]}>{t('connect.pickOne')}</Text>
+        ) : null}
+        <Text style={[styles.meta, { color: palette.textMuted }]}>{t('connect.cannot')}</Text>
+        {request ? (
+          <Text style={[styles.meta, { color: palette.textMuted }]}>
+            {t('connect.codeUntil', { time: until(request.expires_at) })}
+          </Text>
+        ) : null}
+        <TextField
+          label={t('connect.password')}
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry
+          autoCapitalize="none"
+          editable={deciding === null}
+          onSubmitEditing={() => {
+            if (password && chosen.length > 0) void decide('approve');
+          }}
+        />
+      </Dialog>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  section: { gap: spacing.lg },
+  title: { fontSize: 20, fontWeight: '700' },
+  muted: { fontSize: 15, lineHeight: 22 },
+  entry: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: spacing.sm },
+  field: { flexGrow: 1, flexBasis: 200 },
+  codeInput: { fontFamily: 'monospace', fontSize: 18, letterSpacing: 2 },
+  subheading: { fontSize: 12, fontWeight: '700', letterSpacing: 0.6, textTransform: 'uppercase' },
+  scopes: { gap: spacing.sm },
+  scope: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+  },
+  scopeLabel: { flex: 1, fontSize: 15 },
+  meta: { fontSize: 13, lineHeight: 18 },
+  dialogAction: { flexGrow: 1, flexBasis: 120 },
+});
