@@ -11,12 +11,16 @@ from __future__ import annotations
 import math
 
 from ink import (BAMBOO, BRONZE, DETAIL, FROST, GOLD, INDIGO, INK, OCHRE, PAPER, SAKURA, SKIN,
-                 SLATE, STRAW, VERMILION, WASHI, WOOD, Svg, circle, deep, ellipse, light, mix,
+                 SLATE, STONE, STRAW, VERMILION, WASHI, WOOD, Svg, circle, deep, ellipse, light, mix,
                  path, poly, rect, shade)
 
 FRAMES = 6
 SMALL = (128, 128, 64, 118)
 BIG = (224, 224, 112, 212, 1.35)
+# the nurikabe: a wall, bigger than a small yokai but not a boss
+LARGE = (160, 160, 80, 150, 1.0)
+# the rokurokubi strike: the walk's feet at the lower left, room for the neck up and to the right
+STRIKE_CANVAS = (256, 256, 64, 246, 1.0)
 
 
 class YokaiSvg(Svg):
@@ -387,6 +391,309 @@ def tsuchigumo(s: Svg, t: float) -> None:
         s.solid(poly([(30, -33), (31, -27), (33, -33)]), PAPER, rim=0, line=1.5)
 
 
+# -- after the first play test ------------------------------------------------------------
+def _onibi(s: Svg, x: float, y: float, k: float = 1.0) -> None:
+    """A small ghost flame (onibi), outlined in indigo like every spirit."""
+    s.glow(x, y - 4 * k, 16 * k, FROST, 0.7)
+    s.solid(path(f"M{x},{y + 4 * k} Q{x - 7 * k},{y - 2 * k} {x - 1 * k},{y - 14 * k} "
+                 f"Q{x + 1 * k},{y - 6 * k} {x + 4 * k},{y - 8 * k} Q{x + 8 * k},{y} {x},{y + 4 * k} Z"),
+            light(FROST), rim=0, line=2, ink=INDIGO)
+
+
+def yurei(s: Svg, t: float) -> None:
+    """The drowned-white ghost: burial kimono, the forehead triangle, hair over one eye, limp hands
+    held forward, and no feet: the robe trails off into a wisp. Outlined in indigo (a spirit)."""
+    p = t * math.tau
+    sw = math.sin(p)
+    s.shadow(0, 0, 20, 5, 0.12)
+    fy = -10 + sw * 4
+    robe = mix(PAPER, FROST, 0.22)
+    pale = mix(SKIN, FROST, 0.45)
+    _onibi(s, -34 + sw * 3, -84 + math.cos(p) * 4, 0.9)
+    with s.at(0, fy):
+        # hair falls down the back, behind everything
+        s.solid(path("M-15,-98 Q-26,-70 -24,-40 Q-14,-46 -8,-58 Q2,-60 10,-62 Q16,-80 14,-96 Z"), INK, rim=0, line=2.5)
+        tail = (f"M-14,-74 Q-24,-50 -22,-30 Q-24,-16 {-36 + sw * 6},-6 Q-22,-8 -12,-14 "
+                f"Q-10,-4 {-20 + sw * 5},6 Q2,-2 10,-20 Q20,-36 16,-74 Z")
+        s.solid(path(tail), robe, rim=4, lit=PAPER, ink=INDIGO)
+        s.line(f"M-6,-60 Q-4,-34 {-12 + sw * 3},-12", 2, mix(robe, INDIGO, 0.3), 0.7)
+        s.line("M-12,-72 L2,-54 L14,-72", 2.5, INDIGO)
+        s.solid(rect(-14, -50, 30, 5, 1.5), mix(robe, INDIGO, 0.18), rim=0, line=2, ink=INDIGO)
+        # both sleeves reach forward; the hands hang from the wrists
+        droop = math.cos(p) * 2
+        s.solid(path(f"M4,-70 Q24,-72 34,{-62 + droop} L34,{-46 + droop} Q26,{-42 + droop} 22,-50 L8,-54 Z"),
+                robe, rim=3, lit=PAPER, ink=INDIGO)
+        for dx in (0, 6):
+            s.solid(path(f"M{31 + dx},{-58 + droop} q6,3 5,12 q-4,1 -6,-4 q-2,-4 1,-8 Z"), pale, rim=0, line=2,
+                    ink=INDIGO)
+        s.solid(circle(2, -84, 14), pale, rim=3, lit=PAPER, ink=INDIGO)
+        # the hitaikakushi on the brow and the curtain of hair over the left eye
+        s.solid(poly([(-6, -97), (8, -97), (1, -88)]), PAPER, rim=0, line=2, ink=INDIGO)
+        s.solid(path("M-13,-92 Q-6,-100 4,-96 Q-2,-86 -2,-74 Q-8,-62 -14,-56 Q-16,-74 -13,-92 Z"), INK, rim=0,
+                line=2)
+        _eye(s, 8, -83, 4.2, 1.2, INDIGO)
+        s.line("M4,-74 Q8,-72 11,-74", 1.8, INDIGO)
+
+
+def rokurokubi(s: Svg, t: float, reach: float = 0.0) -> None:
+    """A woman in a sakura kimono whose neck keeps going. reach 0 walks with the head bobbing on
+    a short curve of neck; reach 1 is the strike, the head flung far up and forward."""
+    with s.at(0, 0, 0.84):
+        _rokurokubi(s, t, reach)
+
+
+def _rokurokubi(s: Svg, t: float, reach: float) -> None:
+    p = t * math.tau
+    sw = math.sin(p)
+    s.shadow(0, 0, 28, 7)
+    kimono = mix(VERMILION, SAKURA, 0.45)
+    bob = -abs(sw) * 1.5
+    for side, ph in ((-1, sw), (1, -sw)):
+        x = side * 7 + ph * 4
+        s.solid(rect(x - 7, -6, 14, 5, 1.5), WOOD, rim=0, line=3)
+    with s.at(0, bob):
+        hem = sw * 3
+        # the far sleeve hangs behind; the kimono flares at the hem
+        swing = sw * 3
+        s.solid(path(f"M-10,-58 Q-30,-56 {-32 - swing},-34 L{-30 - swing},-14 Q{-22 - swing},-10 -18,-22 L-12,-40 Z"),
+                shade(kimono), rim=3, lit=kimono)
+        s.solid(path(f"M-25,-2 Q-21,-34 -13,-58 Q0,-64 13,-58 Q21,-34 {25 + hem},-2 Q0,3 -25,-2 Z"), kimono,
+                rim=5, lit=light(kimono))
+        for x, y in ((-10, -18), (8, -26), (-4, -40), (12, -12)):
+            blossom_mark(s, x, y)
+        s.solid(rect(-16, -40, 32, 9, 2), GOLD, rim=2, line=3)
+        s.line("M-16,-36 L16,-36", 1.5, deep(GOLD), 0.7)
+        s.line("M-6,-60 L0,-50 L6,-60", 2.5, PAPER)
+        # the near arm raises a folding fan: it gives the small figure a second shape
+        fan = math.sin(p) * 4
+        s.solid(path(f"M6,-56 Q22,-60 28,{-70 + fan} L34,{-64 + fan} Q26,-48 10,-44 Z"), light(kimono), rim=2.5,
+                lit=PAPER)
+        with s.at(32, -72 + fan, rot=-20 + fan):
+            s.solid(path("M0,0 L-14,-22 Q0,-30 14,-22 Z"), VERMILION, rim=2, lit=light(VERMILION), line=3)
+            s.line("M0,0 L-7,-25 M0,0 L0,-27 M0,0 L7,-25", 1.4, GOLD, 0.9)
+        s.solid(circle(30, -68 + fan, 3.6), SKIN, rim=0, line=2.5)
+        # the neck: a curve from the collar to wherever the head is
+        hx = 6 + sw * 3 + reach * 168
+        hy = -96 - math.cos(p * 2) * 2 - reach * 92
+        c1x, c1y = 2 - reach * 10, -78 - reach * 40
+        c2x, c2y = hx - 12 - reach * 40, hy + 18 + reach * 10
+        neck = f"M0,-58 C{c1x},{c1y} {c2x},{c2y} {hx},{hy + 10}"
+        s.line(neck, 15, INK)
+        s.line(neck, 9.5, SKIN)
+        s.line(neck, 3, light(SKIN), 0.7)
+        with s.at(hx, hy, rot=reach * 12 + sw * 3):
+            s.solid(path("M-16,-4 Q-20,-24 -4,-30 Q14,-32 16,-14 Q20,-6 14,4 L-14,4 Z"), INK, rim=0, line=3)
+            s.solid(circle(1, 0, 14), SKIN, rim=3, lit=PAPER)
+            s.solid(ellipse(-2, -28, 12, 8), INK, rim=0, line=3)
+            s.solid(path("M-16,-8 Q-8,-18 4,-14 Q12,-16 16,-6 Q8,-12 2,-10 Q-8,-12 -16,-8 Z"), INK, rim=0, line=2.5)
+            s.line("M6,-30 L22,-38", 3.5, INK)
+            s.line("M6,-30 L22,-38", 1.8, GOLD)
+            s.solid(circle(23, -39, 3), VERMILION, rim=0, line=2)
+            _eye(s, 0, -1, 3.6, 1.6)
+            _eye(s, 10, -1, 3.2, 1.4)
+            if reach > 0.8:
+                s.solid(path("M2,7 Q7,14 12,7 Q7,9 2,7 Z"), mix(VERMILION, INK, 0.4), rim=0, line=2)
+            else:
+                s.line("M3,8 Q7,10 11,7", 2.2, VERMILION)
+            s.flat(ellipse(-7, 5, 3.4, 2), SAKURA, opacity=0.8)
+
+
+def blossom_mark(s: Svg, x: float, y: float) -> None:
+    """A tiny five-dot blossom on cloth."""
+    for i in range(5):
+        a = math.radians(i * 72 - 90)
+        s.flat(circle(x + math.cos(a) * 2.6, y + math.sin(a) * 2.6, 1.7), PAPER, opacity=0.85)
+
+
+def karakasa(s: Svg, t: float, spread: float = 0.0, lift: float | None = None) -> None:
+    """The one-eyed paper umbrella on its single leg, hopping. spread 0 is closed; 1 opens the
+    canopy into a dome for the long hop over the path (the scene raises the sprite itself)."""
+    p = t * math.tau
+    hop = -abs(math.sin(p)) * 12 if lift is None else lift
+    squash = 1.0 - max(0.0, math.cos(p * 2)) * 0.06 if lift is None else 1.0
+    s.shadow(0, 0, 22 + spread * 18, 5, 0.22 + hop * 0.006)
+    canopy = mix(VERMILION, OCHRE, 0.3)
+    leg_len = 28 - spread * 12
+    with s.at(0, hop):
+        # the handle is the leg; a geta on its one foot
+        knee = math.sin(p) * 4 * (1 - spread)
+        _limb(s, f"M0,-30 Q{6 + knee},{-30 + leg_len * 0.5} 0,{-30 + leg_len}", WOOD, 6)
+        s.solid(rect(-9, -30 + leg_len, 18, 5, 1.5), WOOD, rim=0, line=3)
+        s.solid(rect(-6, -25 + leg_len, 3, 4, 0.5), WOOD, rim=0, line=2)
+        s.solid(rect(3, -25 + leg_len, 3, 4, 0.5), WOOD, rim=0, line=2)
+        with s.at(0, -30, 1.0, rot=math.sin(p) * 4 * (1 - spread)):
+            w = 24 + spread * 34
+            h = 82 - spread * 34
+            # scalloped hem between the ribs
+            ribs = 5 + int(spread * 3)
+            hem = []
+            for i in range(ribs * 2 + 1):
+                u = i / (ribs * 2)
+                x = -w + 2 * w * u
+                hem.append((x, (2 if i % 2 else -3) - spread * 2))
+            d = f"M{-w},{-3} Q{-w * 0.9},{-h * 0.62} 0,{-h} Q{w * 0.9},{-h * 0.62} {w},{-3} "
+            d += " ".join(f"L{x:.1f},{y:.1f}" for x, y in reversed(hem)) + " Z"
+            with s.at(0, 0, squash):
+                s.solid(path(d), canopy, rim=5, lit=light(canopy))
+                for i in range(1, ribs):
+                    x = -w + 2 * w * i / ribs
+                    s.line(f"M{x * 0.12:.1f},{-h + 6} Q{x * 0.7:.1f},{-h * 0.5:.1f} {x:.1f},-2", 2, deep(canopy), 0.6)
+                s.solid(rect(-w * 0.85, -h * 0.32, w * 1.7, 6, 2), PAPER, rim=0, line=2.5)
+                s.solid(path(f"M-3,{-h + 2} L0,{-h - 12} L3,{-h + 2} Z"), WOOD, rim=0, line=2.5)
+                # one big eye and a long tongue
+                ey = -h * 0.56
+                if not _shut(s, 2, ey, 9, INK):
+                    s.solid(ellipse(2, ey, 10, 11), PAPER, rim=0, line=3)
+                    s.flat(circle(4, ey + 1, 5.5), INK)
+                    s.flat(circle(6, ey - 2, 1.8), PAPER)
+                tongue = math.sin(p * 2) * 3
+                s.solid(path(f"M-4,{-h * 0.36 + 6} Q6,{-h * 0.36 + 4} 12,{-h * 0.36 + 8} "
+                             f"Q18,{-h * 0.36 + 18 + tongue} 10,{-h * 0.36 + 24 + tongue} "
+                             f"Q8,{-h * 0.36 + 14} 0,{-h * 0.36 + 10} Z"), mix(VERMILION, SAKURA, 0.35),
+                        rim=1.5, line=2.5)
+            # little arms from the sides
+            for side in (-1, 1):
+                wave_ = math.sin(p + side) * 6
+                _limb(s, f"M{side * (w * 0.82)},-16 q{side * 10},{-4 + wave_} {side * 14},{4 + wave_}", WOOD, 4)
+
+
+def nurikabe(s: Svg, t: float) -> None:
+    """The wall that walks: a plastered slab under a strip of roof tiles, with a sleepy face,
+    stubby arms and legs. Slow, so it sways more than it steps."""
+    p = t * math.tau
+    sw = math.sin(p)
+    s.shadow(0, 0, 54, 9)
+    plaster = mix(WASHI, STONE, 0.35)
+    for side, ph in ((-1, sw), (1, -sw)):
+        lift = max(0.0, ph) * 4
+        x = side * 22 + ph * 4
+        s.solid(path(f"M{x - 11},{-lift} L{x - 9},{-16 - lift} L{x + 9},{-16 - lift} L{x + 11},{-lift} Z"),
+                shade(plaster), rim=2, line=4)
+    with s.at(0, -abs(sw) * 2, rot=sw * 2):
+        s.solid(path("M-50,-12 L-46,-118 L46,-118 L50,-12 Q0,-6 -50,-12 Z"), plaster, rim=7, lit=PAPER)
+        # bands of plaster and a skirting of stones
+        s.solid(path("M-50,-34 L50,-34 L50,-12 Q0,-6 -50,-12 Z"), mix(STONE, plaster, 0.3), rim=3)
+        for x in range(-42, 50, 16):
+            s.line(f"M{x},-32 L{x + 2},-14", 2, deep(STONE), 0.6)
+        s.line("M-30,-108 L-24,-92 L-30,-80 M34,-60 L28,-48 L36,-40", 2.5, deep(plaster), 0.6)
+        moss = mix(BAMBOO, plaster, 0.25)
+        s.solid(path("M-50,-40 Q-42,-50 -30,-44 Q-24,-36 -16,-36 L-16,-34 L-50,-34 Z"), moss, rim=0, line=2.5)
+        # roof tiles on the cap
+        s.solid(path("M-58,-114 Q0,-128 58,-114 L52,-124 Q0,-136 -52,-124 Z"), SLATE, rim=3, lit=light(SLATE))
+        for x in range(-48, 52, 12):
+            s.line(f"M{x},-126 L{x + 1},-116", 2, light(SLATE), 0.6)
+        s.solid(rect(-30, -136, 60, 6, 2), mix(SLATE, INK, 0.3), rim=0, line=3)
+        # the face, low and broad
+        if not _shut(s, -16, -74, 7, INK):
+            s.solid(path("M-26,-76 Q-16,-84 -6,-76 Q-16,-72 -26,-76 Z"), PAPER, rim=0, line=2.5)
+            s.flat(circle(-14, -77, 3.2), INK)
+        if not _shut(s, 18, -74, 7, INK):
+            s.solid(path("M8,-76 Q18,-84 28,-76 Q18,-72 8,-76 Z"), PAPER, rim=0, line=2.5)
+            s.flat(circle(20, -77, 3.2), INK)
+        s.line("M-28,-88 L-6,-86 M8,-86 L30,-88", 4, INK)
+        s.solid(path("M-18,-58 Q2,-48 22,-58 Q2,-54 -18,-58 Z"), mix(VERMILION, INK, 0.4), rim=0, line=2.5)
+        s.flat(ellipse(-30, -64, 6, 3), SAKURA, opacity=0.6)
+        s.flat(ellipse(32, -64, 6, 3), SAKURA, opacity=0.6)
+        for side in (-1, 1):
+            push = math.sin(p + side) * 3
+            _limb(s, f"M{side * 46},-60 q{side * 12},{6 + push} {side * 14},{18 + push}", plaster, 9)
+            s.solid(circle(side * 60, -42 + push, 6), plaster, rim=1.5, line=3)
+
+
+def _spider_legs(s: Svg, p: float, hx: float, hy: float, reaches: list[tuple[float, float]], col: str,
+                 width: float, rise: float, bands: str | None = None) -> None:
+    """Thin jointed legs from one hip point, stepping in two alternating sets."""
+    for r, ph in reaches:
+        lift = max(0.0, math.sin(p + ph)) * 6
+        fx = hx + r + math.cos(p + ph) * 4
+        kx, ky = hx + r * 0.55, hy - rise
+        d = f"M{hx},{hy} Q{kx - r * 0.1},{ky - 4} {kx},{ky} L{fx},{-lift}"
+        _limb(s, d, col, width)
+        if bands:
+            for u in (0.35, 0.7):
+                bx = kx + (fx - kx) * u
+                by = ky + (-lift - ky) * u
+                s.flat(circle(bx, by, width * 0.55), bands)
+
+
+def jorogumo(s: Svg, t: float) -> None:
+    """The spider woman: a pale lady in a web-patterned kimono riding a banded gold-and-ink
+    abdomen, eight long striped legs, threads of silk from her fingers."""
+    p = t * math.tau
+    s.shadow(0, 0, 54, 9)
+    leg = mix(INK, INDIGO, 0.3)
+    far = [(-62, math.pi), (-34, 0.0), (26, math.pi), (54, 0.0)]
+    _spider_legs(s, p + math.pi, -4, -40, [(r * 0.75, ph) for r, ph in far], shade(leg), 3.5, 22)
+    bob = -abs(math.sin(p * 2)) * 2
+    with s.at(0, bob):
+        # the abdomen, behind and below her
+        abd = mix(GOLD, OCHRE, 0.25)
+        s.solid(ellipse(-30, -42, 34, 26), abd, rim=6, lit=light(abd))
+        for i, x in enumerate((-50, -38, -26, -14)):
+            s.line(f"M{x},-64 Q{x - 6},-42 {x},-18", 5 if i % 2 == 0 else 3, INK, 0.9)
+        s.solid(ellipse(-44, -40, 6, 9), VERMILION, rim=0, line=2.5)
+        _spider_legs(s, p, -2, -36, far, leg, 5, 30, GOLD)
+        # her kimono, sitting where the spider's head would be
+        kimono = mix(INDIGO, INK, 0.2)
+        s.solid(path("M-16,-30 Q-22,-58 -10,-80 Q4,-86 16,-80 Q26,-58 22,-30 Q4,-24 -16,-30 Z"), kimono, rim=5,
+                lit=light(kimono))
+        s.solid(path("M-6,-82 L2,-66 L10,-82 Z"), PAPER, rim=0, line=2.5)
+        for d in ("M2,-80 L2,-34", "M2,-62 L-14,-48 M2,-62 L18,-50 M2,-48 L-12,-36 M2,-48 L16,-36",
+                  "M-8,-56 Q2,-52 12,-56 M-10,-44 Q2,-40 14,-44"):
+            s.line(d, 1.5, PAPER, 0.55)
+        s.solid(rect(-14, -60, 32, 7, 2), VERMILION, rim=0, line=3)
+        # arms forward, a thread of silk from each hand
+        for dy, ln in ((-70, 0.0), (-62, 1.0)):
+            hx = 32 + ln * 6
+            _limb(s, f"M10,{dy} Q22,{dy - 4} {hx},{dy - 10}", kimono, 7)
+            s.solid(circle(hx + 2, dy - 11, 4), mix(SKIN, WASHI, 0.4), rim=0, line=2.5)
+            s.line(f"M{hx + 4},{dy - 12} Q{hx + 24},{dy - 30 + math.sin(p) * 6} {hx + 30},{dy + 20}", 1.4, PAPER, 0.8)
+        # the head: long black hair, gold pins, red eyes
+        s.solid(path("M-14,-90 Q-24,-70 -18,-52 L-6,-60 Q-8,-74 -4,-84 Z"), INK, rim=0, line=3)
+        s.solid(circle(2, -94, 14), mix(SKIN, WASHI, 0.4), rim=3, lit=PAPER)
+        s.solid(path("M-14,-96 Q-12,-114 4,-112 Q18,-110 16,-94 Q10,-104 2,-102 Q-6,-104 -14,-96 Z"), INK, rim=0,
+                line=2.5)
+        s.solid(ellipse(0, -114, 10, 6), INK, rim=0, line=2.5)
+        for a in (-30, 20):
+            with s.at(0, -114, rot=a):
+                s.line("M0,0 L18,-4", 3, INK)
+                s.line("M0,0 L18,-4", 1.6, GOLD)
+                s.solid(circle(19, -4, 2.6), GOLD, rim=0, line=1.6)
+        _eye(s, -2, -93, 3.4, 1.3, VERMILION)
+        _eye(s, 8, -93, 3.2, 1.2, VERMILION)
+        s.line("M1,-84 Q4,-82 7,-84", 2, VERMILION)
+        # two small spider eyes on her brow: she is not what she seems
+        s.flat(circle(0, -103, 1.5), VERMILION)
+        s.flat(circle(6, -103, 1.5), VERMILION)
+
+
+def kumo(s: Svg, t: float) -> None:
+    """A spiderling of the jorogumo: a banded gold-and-ink abdomen like its mother's, a round
+    head with two big eyes, skittering on legs that stay behind the body so it reads small."""
+    with s.at(0, 0, 0.8):
+        _kumo(s, t)
+
+
+def _kumo(s: Svg, t: float) -> None:
+    p = t * math.tau * 2
+    s.shadow(0, 0, 26, 5)
+    leg = mix(INK, INDIGO, 0.3)
+    reaches = [(-36, 0.0), (-22, math.pi), (18, 0.0), (32, math.pi)]
+    _spider_legs(s, p + math.pi, 0, -18, [(r * 0.8, ph) for r, ph in reaches], shade(leg), 4, 16)
+    _spider_legs(s, p, 2, -18, reaches, leg, 5, 24)
+    bob = -abs(math.sin(p)) * 2
+    with s.at(0, bob):
+        abd = mix(GOLD, OCHRE, 0.25)
+        s.solid(ellipse(-12, -26, 20, 16), abd, rim=4, lit=light(abd))
+        for x, w in ((-24, 4), (-14, 3), (-4, 3)):
+            s.line(f"M{x},-40 Q{x - 4},-26 {x},-12", w, INK, 0.9)
+        body = mix(INK, INDIGO, 0.35)
+        s.solid(circle(14, -26, 14), body, rim=4, lit=light(body))
+        _eye(s, 12, -29, 6.5, 1.8)
+        _eye(s, 25, -29, 5.6, 1.6)
+        s.line("M14,-15 L16,-11 M23,-15 L21,-11", 2.5, PAPER)
+
+
 # -- overlays ----------------------------------------------------------------------------
 def shield(cracked: bool) -> Svg:
     s = Svg(128, 128)
@@ -426,24 +733,52 @@ KINDS = {
     "kamaitachi": (kamaitachi, SMALL, 14),
     "oni": (oni, BIG, 7),
     "tsuchigumo": (tsuchigumo, BIG, 9),
+    "yurei": (yurei, SMALL, 6),
+    "rokurokubi": (rokurokubi, SMALL, 7),
+    "karakasa": (karakasa, SMALL, 9),
+    "nurikabe": (nurikabe, LARGE, 5),
+    "jorogumo": (jorogumo, BIG, 8),
+    "kumo": (kumo, SMALL, 14),
 }
 
 
 # where each kind's ground shadow sits, in its own space: (x, rx, ry, opacity)
 SHADOWS = {"kappa": (0, 30, 7, 0.22), "tengu": (8, 25, 6, 0.22), "kitsune": (18, 29, 5, 0.22),
            "hitodama": (0, 14, 4, 0.12), "nopperabo": (0, 26, 6, 0.22), "kamaitachi": (-2, 37, 6, 0.22),
-           "oni": (0, 40, 9, 0.22), "tsuchigumo": (0, 50, 9, 0.22)}
+           "oni": (0, 40, 9, 0.22), "tsuchigumo": (0, 50, 9, 0.22), "yurei": (0, 20, 5, 0.12),
+           "rokurokubi": (0, 24, 6, 0.22), "karakasa": (0, 22, 5, 0.22), "nurikabe": (0, 54, 9, 0.22),
+           "jorogumo": (0, 54, 9, 0.22), "kumo": (0, 21, 4, 0.22)}
 # the hurt frame recoils away from the hit; the death sprite slumps further back
 LEAN = {"hurt": (-3, -12), "death": (-6, -20)}
 
+# The shield rings' centre and radius in each kind's drawing space (feet at 0, 0, before the
+# canvas scale): the middle of the body and a radius that takes in its silhouette, so the rings
+# sit around the yokai rather than at a fixed height. Tails, foxfire and blades may poke out.
+SHIELD = {"kappa": (0, -50, 52), "tengu": (6, -50, 50), "kitsune": (16, -40, 46), "hitodama": (0, -62, 38),
+          "nopperabo": (6, -56, 56), "kamaitachi": (0, -36, 50), "oni": (2, -70, 72), "tsuchigumo": (-4, -42, 58),
+          "yurei": (0, -60, 50), "rokurokubi": (2, -50, 48), "karakasa": (0, -56, 52), "nurikabe": (0, -66, 70),
+          "jorogumo": (-6, -62, 66), "kumo": (4, -22, 28)}
+
+# Extra poses some kinds have, on their own canvas: (draw(s, i), frames, fps, loop, canvas spec).
+STRIKE = [0.2, 0.6, 1.0, 1.0, 0.45]
+HOP = [(0.0, 4.0), (0.35, -6.0), (1.0, -10.0), (1.0, -10.0), (0.4, -2.0)]
+POSES = {
+    "rokurokubi": {"strike": (lambda s, i: rokurokubi(s, 0.0, STRIKE[i]), len(STRIKE), 10, False, STRIKE_CANVAS)},
+    "karakasa": {"hop": (lambda s, i: karakasa(s, 0.0, HOP[i][0], HOP[i][1]), len(HOP), 10, False, SMALL)},
+}
+
 
 def frame(kind: str, i: int, pose: str = "walk", glows: bool = True, shadows: bool = True) -> Svg:
-    """One sprite of a yokai: walk frame i, or the hurt or death pose (from walk frame 0).
+    """One sprite of a yokai: walk frame i, the hurt or death pose (from walk frame 0), or frame
+    i of one of its POSES.
 
     The hurt frame keeps the ground shadow upright under the leaning body. The death sprite has
     no shadow and no glows, so the dissolve shader breaks up only the body.
     """
     fn, spec, _fps = KINDS[kind]
+    extra = POSES.get(kind, {}).get(pose)
+    if extra:
+        spec = extra[4]
     w, h, fx, fy = spec[:4]
     k = spec[4] if len(spec) > 4 else 1.0
     s = YokaiSvg(w, h, pose)
@@ -452,6 +787,8 @@ def frame(kind: str, i: int, pose: str = "walk", glows: bool = True, shadows: bo
     with s.at(fx, fy, k):
         if pose == "walk":
             fn(s, i / FRAMES)
+        elif extra:
+            extra[0](s, i)
         else:
             if pose == "hurt" and shadows:
                 x, rx, ry, op = SHADOWS[kind]
@@ -464,6 +801,14 @@ def frame(kind: str, i: int, pose: str = "walk", glows: bool = True, shadows: bo
     return s
 
 
+def shield_spot(kind: str) -> tuple[list[float], float]:
+    """The shield centre in texture pixels (on the walk's canvas) and its radius, from SHIELD."""
+    _fn, spec, _fps = KINDS[kind]
+    k = spec[4] if len(spec) > 4 else 1.0
+    cx, cy, r = SHIELD[kind]
+    return [round(spec[2] + cx * k, 1), round(spec[3] + cy * k, 1)], round(r * k, 1)
+
+
 def build(out: str) -> dict:
     entries = {}
     for kind, (_fn, spec, fps) in KINDS.items():
@@ -473,16 +818,27 @@ def build(out: str) -> dict:
             rel = f"sprites/yokai/{kind}_{i}.svg"
             frame(kind, i).save(f"{out}/{rel}")
             paths.append(rel)
+        centre, radius = shield_spot(kind)
         entries[f"yokai.{kind}.walk"] = {"type": "frames", "frames": paths, "fps": fps, "loop": True,
-                                         "anchor": anchor}
+                                         "anchor": anchor, "shield": centre, "shield_radius": radius}
         for pose in ("hurt", "death"):
             rel = f"sprites/yokai/{kind}_{pose}.svg"
             frame(kind, 0, pose).save(f"{out}/{rel}")
             entries[f"yokai.{kind}.{pose}"] = {"type": "texture", "path": rel, "anchor": anchor}
+        for pose, (_draw, n, pfps, loop, pspec) in POSES.get(kind, {}).items():
+            ppaths = []
+            for i in range(n):
+                rel = f"sprites/yokai/{kind}_{pose}_{i}.svg"
+                frame(kind, i, pose).save(f"{out}/{rel}")
+                ppaths.append(rel)
+            entries[f"yokai.{kind}.{pose}"] = {"type": "frames", "frames": ppaths, "fps": pfps, "loop": loop,
+                                               "anchor": [pspec[2], pspec[3]]}
     shield(False).save(f"{out}/sprites/yokai/shield.svg")
     shield(True).save(f"{out}/sprites/yokai/shield_cracked.svg")
     gold_glow().save(f"{out}/sprites/yokai/gold.svg")
-    entries["yokai.shield"] = {"type": "texture", "path": "sprites/yokai/shield.svg", "anchor": [64, 64]}
-    entries["yokai.shield.cracked"] = {"type": "texture", "path": "sprites/yokai/shield_cracked.svg", "anchor": [64, 64]}
+    # the ring art's own radius, so a scene scales a ring by a yokai's shield_radius / this one
+    ring = {"anchor": [64, 64], "shield": [64, 64], "shield_radius": 56}
+    entries["yokai.shield"] = {"type": "texture", "path": "sprites/yokai/shield.svg", **ring}
+    entries["yokai.shield.cracked"] = {"type": "texture", "path": "sprites/yokai/shield_cracked.svg", **ring}
     entries["yokai.gold"] = {"type": "texture", "path": "sprites/yokai/gold.svg", "anchor": [80, 80]}
     return entries

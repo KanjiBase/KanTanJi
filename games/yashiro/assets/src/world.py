@@ -190,6 +190,13 @@ def path_strip(kind: str, seed: int, w: int = 512, h: int = 128) -> Image.Image:
         worn = np.array(_rgb(mix(OCHRE, INK, 0.3)), dtype=float)
         ruts = sum(np.exp(-((y - c) / 0.035) ** 2) for c in (0.36, 0.64)) * (0.6 + 0.4 * noise2d)
         col = col * (1 - ruts[..., None] * 0.1) + worn * ruts[..., None] * 0.1
+    elif kind == "snow":
+        # trodden snow: greyer and bluer than the fresh snow either side, with two worn ruts
+        col = colourize(noise2d, [(0.0, mix(FROST, STONE, 0.45)), (0.55, mix(WASHI, FROST, 0.45)),
+                                  (0.8, mix(PAPER, FROST, 0.3))])
+        worn = np.array(_rgb(mix(FROST, INDIGO, 0.35)), dtype=float)
+        ruts = sum(np.exp(-((y - c) / 0.04) ** 2) for c in (0.38, 0.62)) * (0.6 + 0.4 * noise2d)
+        col = col * (1 - ruts[..., None] * 0.16) + worn * ruts[..., None] * 0.16
     else:
         col = colourize(noise2d, [(0.0, mix(STONE, WASHI, 0.15)), (0.5, mix(STONE, WASHI, 0.3)),
                                   (0.85, light(STONE))])
@@ -571,6 +578,10 @@ SHRINE = {"base": shrine_base, "torii": lambda: torii(300, 260, True), "lanterns
           "saisen": saisen_box}
 
 
+# where the glowing props hold their light, in texture pixels, for a night board's PointLight2Ds
+LIGHTS = {"lantern": [[50, 69]], "shrine.lanterns": [[70, 86], [120, 86], [170, 86]]}
+
+
 def _bottom_anchor(s: Svg) -> list[int]:
     return [s.w // 2, s.h - 10]
 
@@ -599,9 +610,13 @@ def build(out: str) -> dict:
         rel = f"sprites/props/{name}.svg"
         s.save(f"{out}/{rel}")
         entries[f"map.prop.{name}"] = {"type": "texture", "path": rel, "anchor": _bottom_anchor(s)}
+        if name in LIGHTS:
+            entries[f"map.prop.{name}"]["lights"] = LIGHTS[name]
     for name, fn in SHRINE.items():
         s = fn()
         rel = f"sprites/shrine/{name}.svg"
         s.save(f"{out}/{rel}")
         entries[f"shrine.{name}"] = {"type": "texture", "path": rel, "anchor": _bottom_anchor(s)}
+        if f"shrine.{name}" in LIGHTS:
+            entries[f"shrine.{name}"]["lights"] = LIGHTS[f"shrine.{name}"]
     return entries

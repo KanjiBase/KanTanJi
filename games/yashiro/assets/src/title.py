@@ -13,7 +13,7 @@ from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 
-from ink import (BAMBOO, FROST, GOLD, INDIGO, INK, PAPER, SAKURA, VERMILION, WASHI, Svg, circle,
+from ink import (BAMBOO, FROST, GOLD, INDIGO, INK, PAPER, SAKURA, STONE, VERMILION, WASHI, Svg, circle,
                  ellipse, light, mix, path, poly, rect)
 from towers import blossom
 from world import lantern, shrine_base, torii
@@ -166,9 +166,156 @@ def logo() -> Svg:
     return s
 
 
+# -- parallax layers ----------------------------------------------------------------------
+# Four layers, 2400 wide so a 20:9 phone is covered; the 1920 middle is the composition. Layer 0
+# is opaque; the others are transparent above their outline. A scene moves layer i by about
+# (i + 1) / 4 of the camera's drift.
+LW = 2400
+OX = (LW - W) / 2
+
+
+def _sky_band(s: Svg, y: float, colour: str, amp: float, seed: float) -> None:
+    pts = [(0, H)]
+    for i in range(31):
+        x = i * LW / 30
+        pts.append((x, y + math.sin(x / 260 + seed) * amp + math.sin(x / 97 + seed * 2) * amp * 0.3))
+    pts.append((LW, H))
+    s.flat(poly(pts), colour)
+
+
+def _cloud_bank(s: Svg, cx: float, cy: float, w: float, colour: str, edge: str) -> None:
+    """A long, low cloud in soft lobes with a flat underside, lit on top by the moon."""
+    n = max(3, int(w / 90))
+    d = f"M{cx - w / 2 - 20},{cy} "
+    for i in range(n):
+        u = i / (n - 1)
+        x = cx - w / 2 + w * u
+        r = 30 + 26 * math.sin(u * math.pi) + (i % 2) * 10
+        y = cy - r * 0.55
+        d += f"Q{x - r},{y - r * 0.6} {x},{y - r * 0.5} Q{x + r},{y - r * 0.6} {x + r * 0.9},{cy} "
+    d += f"L{cx + w / 2 + 20},{cy} Q{cx},{cy + 14} {cx - w / 2 - 20},{cy} Z"
+    s.solid(path(d), colour, rim=5, lit=edge, line=0)
+
+
+def layer_sky() -> Svg:
+    s = Svg(LW, H)
+    sky = [(0, mix(INDIGO, INK, 0.25)), (180, mix(INDIGO, INK, 0.05)), (330, INDIGO), (460, mix(INDIGO, SAKURA, 0.28)),
+           (560, mix(INDIGO, SAKURA, 0.5)), (640, mix(SAKURA, GOLD, 0.35)), (700, mix(GOLD, WASHI, 0.4))]
+    s.flat(rect(0, 0, LW, H), sky[0][1])
+    for i, (y, c) in enumerate(sky[1:]):
+        _sky_band(s, y, c, 14, i * 1.7)
+    for i in range(70):
+        x = (i * 397) % LW
+        y = (i * 131) % 420
+        s.flat(circle(x, y, 1.2 + (i % 3) * 0.7), mix(WASHI, FROST, 0.3), opacity=0.5 + (i % 4) * 0.1)
+    mx, my = OX + 1620, 250  # right of the logo, which sits top centre
+    s.glow(mx, my, 420, mix(GOLD, WASHI, 0.5), 0.4)
+    s.glow(mx, my, 170, PAPER, 0.6)
+    s.solid(circle(mx, my, 92), mix(WASHI, GOLD, 0.25), rim=6, lit=PAPER, line=0, shade_to=mix(WASHI, SAKURA, 0.35))
+    for x, y, r in ((mx - 30, my - 20, 16), (mx + 26, my + 18, 11), (mx - 8, my + 40, 8)):
+        s.flat(circle(x, y, r), mix(WASHI, STONE, 0.25), opacity=0.35)
+    for cx, cy, w in ((OX + 1560, 370, 460), (OX + 160, 250, 560), (OX + 1820, 480, 520), (OX - 120, 430, 480),
+                      (OX + 640, 480, 360), (OX + 2120, 200, 420)):
+        _cloud_bank(s, cx, cy, w, mix(INDIGO, SAKURA, 0.38), mix(SAKURA, WASHI, 0.35))
+    return s
+
+
+def _wide_ridge(s: Svg, base: float, peaks: list[tuple[float, float]], colour: str) -> None:
+    pts = [(-20, H), (-20, base)] + [(x, base - h) for x, h in peaks] + [(LW + 20, base), (LW + 20, H)]
+    s.solid(poly(pts), colour, rim=0, line=0)
+
+
+def layer_mountains() -> Svg:
+    s = Svg(LW, H)
+    _wide_ridge(s, 780, [(80, 70), (260, 150), (520, 110), (760, 230), (980, 120), (1240, 200), (1500, 130),
+                         (1760, 250), (2000, 140), (2240, 190), (2400, 100)], mix(INDIGO, SAKURA, 0.42))
+    # snow on the tallest peak: the far ridge's one light shape
+    s.solid(path("M1712,560 L1760,530 L1808,560 Q1792,556 1780,566 Q1768,554 1754,568 Q1740,558 1712,560 Z"),
+            mix(WASHI, SAKURA, 0.3), rim=0, line=0)
+    _wide_ridge(s, 830, [(40, 60), (300, 130), (620, 70), (900, 150), (1180, 80), (1460, 120), (1720, 70),
+                         (1980, 140), (2240, 90), (2400, 60)], mix(INDIGO, SAKURA, 0.22))
+    return s
+
+
+def layer_shrine() -> Svg:
+    s = Svg(LW, H)
+    hill = mix(INDIGO, BAMBOO, 0.25)
+    s.solid(path(f"M{OX + 600},1080 Q{OX + 780},800 {OX + 1240},760 Q{OX + 1660},780 {LW + 40},920 L{LW + 40},1080 Z"),
+            hill, rim=0, line=4)
+    for x, h in ((910, 260), (980, 300), (1560, 290), (1640, 240), (1700, 300), (1980, 280), (2060, 230)):
+        _cedar(s, OX + x, 830 + (x % 3) * 4, h * 0.85, mix(hill, INK, 0.35))
+    s.glow(OX + 1240, 730, 260, GOLD, 0.25)
+    s.embed(shrine_base(), OX + 1240 - 160 * 1.15, 808 - 290 * 1.15, 1.15)
+    for i in range(8):
+        y = 832 + i * 31
+        w = 90 + i * 22
+        s.solid(rect(OX + 1240 - w / 2 + i * -18, y, w, 16, 3), mix(WASHI, INDIGO, 0.45), rim=0, line=3)
+    for x, y, k in ((1030, 960, 0.8), (1380, 900, 0.7), (1080, 880, 0.6), (1440, 1010, 0.9)):
+        s.glow(OX + x, y - 80 * k, 70 * k, GOLD, 0.55)
+        s.embed(lantern(), OX + x - 50 * k, y - 160 * k, k)
+    near = mix(INDIGO, INK, 0.35)
+    s.solid(path(f"M-20,1080 L-20,860 Q{OX + 200},830 {OX + 420},870 Q{OX + 620},910 {OX + 820},890 "
+                 f"Q{OX + 980},880 {OX + 1080},1080 Z"), near, rim=0, line=4)
+    _yokai(s, "kitsune", OX + 640, 906, 1.2, frame=2)
+    _yokai(s, "oni", OX + 800, 902, 1.45, eyes=[(-6 * 1.35, -105 * 1.35), (10 * 1.35, -105 * 1.35)])
+    _yokai(s, "kappa", OX + 950, 920, 1.15, eyes=[(2, -70), (17, -70)])
+    _yokai(s, "karakasa", OX + 1040, 1000, 1.1, frame=1, eyes=[(2, -86)])
+    _yokai(s, "tsuchigumo", OX + 1780, 1000, 1.3, flip=True, eyes=[(22 * 1.35, -44 * 1.35), (32 * 1.35, -44 * 1.35)])
+    _yokai(s, "tengu", OX + 1720, 520, 1.2, flip=True, frame=3)
+    _yokai(s, "tengu", OX + 1560, 450, 0.8, flip=True, frame=0)
+    for x, y, k in ((300, 640, 1.0), (380, 560, 0.7), (1500, 600, 0.8), (760, 520, 0.6), (220, 760, 0.8),
+                    (2000, 640, 0.9)):
+        s.embed(_wisp(), OX + x - 20 * k, y - 30 * k, k)
+    s.embed(torii(230, 210, rope=True), OX - 30, 1080 - 210 * 2.6 + 26, 2.6)
+    return s
+
+
+def layer_front() -> Svg:
+    """The foreground: bamboo at both edges, hanging lanterns, a sakura branch and petals."""
+    from places import chochin
+    s = Svg(LW, H)
+    stalks = ((40, -0.03, 46, 0.45), (120, 0.02, 38, 0.35), (190, -0.01, 30, 0.5),
+              (LW - 60, 0.03, 48, 0.45), (LW - 150, -0.02, 36, 0.35), (LW - 230, 0.01, 28, 0.5))
+    for x, lean, w, dark in stalks:
+        col = mix(BAMBOO, INK, dark)
+        dx = lean * H
+        s.solid(path(f"M{x - w / 2},{H + 10} L{x - w / 2 + dx},-20 L{x + w / 2 + dx},-20 L{x + w / 2},{H + 10} Z"),
+                col, rim=6, lit=light(col))
+        for j, y in enumerate(range(H - 120, 0, -160)):
+            cx = x + dx * (H - y) / H
+            s.line(f"M{cx - w / 2 - 2},{y} Q{cx},{y + 8} {cx + w / 2 + 2},{y}", 6, INK)
+            side = 1 if (j + int(x)) % 2 else -1
+            lx = cx + side * w / 2
+            s.solid(path(f"M{lx},{y - 4} Q{lx + side * 50},{y - 40} {lx + side * 110},{y - 20} "
+                         f"Q{lx + side * 50},{y - 6} {lx},{y - 4} Z"), mix(col, GOLD, 0.15), rim=3, line=4)
+    for x, y, r in ((330, 190, 34), (430, 120, 26), (LW - 360, 170, 34), (LW - 460, 110, 26)):
+        s.line(f"M{x},0 L{x},{y - r * 1.9}", 4, INK)
+        chochin(s, x, y, r)
+    branch = (f"M{LW + 40},-10 Q{LW - 100},60 {LW - 180},40 Q{LW - 260},30 {LW - 340},90 "
+              f"M{LW - 100},60 Q{LW - 120},130 {LW - 200},170")
+    s.line(branch, 22, INK)
+    s.line(branch, 14, mix(VERMILION, INK, 0.55))
+    for x, y, r in ((LW - 320, 90, 16), (LW - 260, 50, 14), (LW - 180, 40, 17), (LW - 120, 20, 15),
+                    (LW - 200, 170, 16), (LW - 150, 120, 14), (LW - 60, 50, 16), (LW - 360, 120, 12)):
+        blossom(s, x, y, r)
+    for x, y, rot in ((1400, 200, 20), (1180, 330, -30), (980, 160, 50), (1520, 470, 10), (860, 400, -10),
+                      (1300, 520, 40), (700, 260, 70), (1880, 320, -40), (400, 640, 15), (1650, 700, -25)):
+        with s.at(OX + x, y, rot=rot):
+            s.solid(ellipse(0, 0, 9, 5), SAKURA, rim=0, line=2.5)
+    return s
+
+
+LAYERS = [layer_sky, layer_mountains, layer_shrine, layer_front]
+
+
 def build(out: str) -> dict:
     os.makedirs(f"{out}/sprites/title", exist_ok=True)
     background().save(f"{out}/sprites/title/background.svg")
     logo().save(f"{out}/sprites/title/logo.svg")
-    return {"title.background": {"type": "texture", "path": "sprites/title/background.svg"},
-            "title.logo": {"type": "texture", "path": "sprites/title/logo.svg"}}
+    entries = {"title.background": {"type": "texture", "path": "sprites/title/background.svg"},
+               "title.logo": {"type": "texture", "path": "sprites/title/logo.svg"}}
+    for i, fn in enumerate(LAYERS):
+        rel = f"sprites/title/layer_{i}.svg"
+        fn().save(f"{out}/{rel}")
+        entries[f"title.layer.{i}"] = {"type": "texture", "path": rel}
+    return entries

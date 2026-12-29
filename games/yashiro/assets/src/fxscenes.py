@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ink import FROST, GOLD, INK, SAKURA, VERMILION
+from ink import BAMBOO, FROST, GOLD, INK, SAKURA, VERMILION
 
 WHITE = "#ffffff"
 SOFT = ("smoke", "spark")  # Kenney PNGs; the rest are our SVGs
@@ -74,6 +74,35 @@ SCENES = {
     ],
 }
 
+# Fireworks: bursts in the palette's colours at different heights; with different lifetimes they
+# go off one after another while looping, and all at once as a one-shot volley.
+_BURSTS = [((-420, -260), VERMILION, 1.7), ((260, -340), GOLD, 2.1), ((-60, -140), SAKURA, 1.9),
+           ((520, -120), FROST, 2.3), ((-640, -60), BAMBOO, 2.0), ((80, -420), GOLD, 2.5)]
+SCENES["fireworks"] = []
+for (_x, _y), _c, _life in _BURSTS:
+    SCENES["fireworks"].append(
+        ("firework", True, dict(amount=64, lifetime=_life, explosiveness=1.0, spread=180.0, velocity=(220, 400),
+                                damping=(80, 130), gravity=(0, 70), offset=(_x, _y), scale=(0.9, 1.5),
+                                scale_curve=(1.0, 0.25)),
+         [(0, WHITE, 1), (0.25, _c, 1), (0.8, _c, 0.7), (1, _c, 0)]))
+    SCENES["fireworks"].append(
+        ("spark", True, dict(amount=8, lifetime=_life, explosiveness=1.0, spread=180.0, velocity=(0, 30),
+                             offset=(_x, _y), scale=(2.5, 4.0)),
+         [(0, WHITE, 1), (0.12, _c, 0.6), (0.3, _c, 0), (1, _c, 0)]))  # a flash in step with its burst
+# Weather: a band 2600 px wide falling about 1100 px from the root, already full when shown.
+SCENES["snow"] = [
+    ("snow", True, dict(amount=240, lifetime=11.0, preprocess=11.0, spread=12.0, direction=(0.1, 1),
+                        velocity=(60, 120), gravity=(8, 4), emission_rect=(1300, 10), angular=(-40, 40),
+                        scale=(0.35, 0.9)),
+     [(0, WHITE, 0), (0.08, WHITE, 0.95), (0.85, WHITE, 0.9), (1, WHITE, 0)]),
+]
+SCENES["rain"] = [
+    ("rain", True, dict(amount=300, lifetime=1.0, preprocess=1.0, spread=2.0, direction=(-0.22, 1),
+                        velocity=(1000, 1250), emission_rect=(1400, 10), offset=(120, 0), align=True,
+                        scale=(0.6, 1.1)),
+     [(0, FROST, 0), (0.1, WHITE, 0.55), (0.9, FROST, 0.45), (1, FROST, 0)]),
+]
+
 GLYPH_LABEL = """[node name="Glyph" type="Label" parent="."]
 offset_left = -60.0
 offset_top = -70.0
@@ -102,6 +131,10 @@ def _emitter(i: int, tex: str, additive: bool, p: dict) -> list[str]:
     lines += [f"amount = {p['amount']}", f"lifetime = {p['lifetime']}",
               f"explosiveness = {p.get('explosiveness', 0.0)}", "randomness = 0.2",
               f'texture = ExtResource("tex_{tex}")']
+    if "preprocess" in p:
+        lines.append(f"preprocess = {p['preprocess']}")
+    if p.get("align"):
+        lines.append("particle_flag_align_y = true")
     if "sphere" in p:
         lines += ["emission_shape = 1", f"emission_sphere_radius = {p['sphere']}"]
     elif "sphere_surface" in p:

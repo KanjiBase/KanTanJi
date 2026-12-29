@@ -1,5 +1,6 @@
 """UI pieces (nine-patch panels and buttons, icons, the question sheet, the radial build menu,
-upgrade cards, combo, wave banner, stars), charms and projectiles."""
+upgrade cards, combo, wave banner, stars, focus, cooldown, threat, damage types, info card,
+health bars) and projectiles. Charms are in charms.py."""
 
 from __future__ import annotations
 
@@ -7,7 +8,7 @@ import math
 
 from ink import (BAMBOO, BRONZE, FROST, GOLD, INDIGO, INK, OCHRE, PAPER, SAKURA, SLATE, STONE,
                  VERMILION, WASHI, WOOD, Svg, circle, deep, ellipse, light, mix, path, poly, rect,
-                 shade, star_points)
+                 pentagram_d, shade, star_points)
 from people import arrow, bow, gohei, ofuda, shide, staff
 from towers import STRAW_ROPE, flame_shape, shimenawa
 
@@ -71,72 +72,6 @@ def icon_combo() -> Svg:
     s.glow(48, 56, 44, GOLD, 0.45)
     s.solid(flame_shape(48, 86, 52, 76, 4), VERMILION, rim=5, lit=GOLD)
     s.solid(flame_shape(48, 84, 26, 44, 2), GOLD, rim=3, lit=PAPER)
-    return s
-
-
-# -- charms (96x128) ----------------------------------------------------------------------
-def omamori(color: str, mark: str) -> Svg:
-    s = Svg(96, 128)
-    s.flat(ellipse(48, 120, 30, 5), INDIGO, opacity=0.2)
-    s.line("M48,26 Q36,8 48,4 Q60,8 48,26", 5, INK)
-    s.line("M48,26 Q36,8 48,4 Q60,8 48,26", 2.5, GOLD)
-    s.solid(path("M18,40 Q18,22 48,22 Q78,22 78,40 L78,112 Q78,118 72,118 L24,118 Q18,118 18,112 Z"), color, rim=6,
-            lit=light(color))
-    s.line("M24,48 L72,48 M24,108 L72,108", 2.5, GOLD, 0.9)
-    s.solid(path("M38,22 Q48,32 58,22 Q52,30 48,36 Q44,30 38,22 Z"), GOLD, rim=0, line=2.5)
-    cx, cy = 48, 78
-    if mark == "ward":
-        for i in range(6):
-            a = math.radians(i * 60)
-            s.solid(ellipse(cx + math.cos(a) * 9, cy + math.sin(a) * 9, 6, 6), light(GOLD), rim=0, line=2)
-        s.flat(circle(cx, cy, 5), GOLD)
-    elif mark == "victory":
-        s.solid(poly([(cx, cy - 18), (cx + 6, cy - 4), (cx + 18, cy - 4), (cx + 8, cy + 5), (cx + 12, cy + 18),
-                      (cx, cy + 10), (cx - 12, cy + 18), (cx - 8, cy + 5), (cx - 18, cy - 4), (cx - 6, cy - 4)]),
-                GOLD, rim=2, line=2.5)
-    else:  # study: an open book
-        s.solid(path(f"M{cx - 20},{cy - 10} Q{cx - 10},{cy - 16} {cx},{cy - 10} L{cx},{cy + 14} "
-                     f"Q{cx - 10},{cy + 8} {cx - 20},{cy + 14} Z"), PAPER, rim=1.5, line=2.5)
-        s.solid(path(f"M{cx + 20},{cy - 10} Q{cx + 10},{cy - 16} {cx},{cy - 10} L{cx},{cy + 14} "
-                     f"Q{cx + 10},{cy + 8} {cx + 20},{cy + 14} Z"), PAPER, rim=1.5, line=2.5)
-    return s
-
-
-def charm_ofuda() -> Svg:
-    s = Svg(96, 128)
-    s.flat(ellipse(48, 120, 26, 5), INDIGO, opacity=0.2)
-    with s.at(48, 64):
-        s.solid(rect(-20, -54, 40, 108, 3), PAPER, rim=4, line=5)
-        s.flat(circle(0, -36, 10), VERMILION)
-        s.line("M0,-18 L0,40 M-10,-6 L10,-2 M-8,14 L8,18 M-12,30 Q0,26 12,32", 4, INK)
-    return s
-
-
-def charm_shimenawa() -> Svg:
-    s = Svg(128, 96)
-    shimenawa(s, 8, 120, 30, 12, 3)
-    return s
-
-
-def charm_morijio() -> Svg:
-    s = Svg(96, 96)
-    s.flat(ellipse(48, 88, 36, 6), INDIGO, opacity=0.2)
-    s.solid(ellipse(48, 76, 38, 10), mix(WOOD, WASHI, 0.25), rim=3, lit=light(WOOD))
-    s.solid(path("M24,76 L44,18 Q48,12 52,18 L72,76 Q48,84 24,76 Z"), PAPER, rim=5, lit="#ffffff")
-    for x, y in ((40, 50), (54, 40), (52, 64), (38, 68)):
-        s.flat(circle(x, y, 1.8), mix(PAPER, STONE, 0.5))
-    return s
-
-
-def charm_omiki() -> Svg:
-    s = Svg(96, 128)
-    s.flat(ellipse(48, 120, 36, 6), INDIGO, opacity=0.2)
-    for x in (30, 66):
-        s.solid(path(f"M{x - 6},26 L{x + 6},26 L{x + 7},40 Q{x + 18},56 {x + 16},96 Q{x + 14},116 {x},116 "
-                     f"Q{x - 14},116 {x - 16},96 Q{x - 18},56 {x - 7},40 Z"), PAPER, rim=5, lit="#ffffff")
-        s.solid(path(f"M{x - 9},28 Q{x},12 {x + 9},28 L{x + 7},36 L{x - 7},36 Z"), PAPER, rim=1.5, line=3)
-        s.line(f"M{x - 8},34 L{x + 8},34", 3, VERMILION)
-        s.solid(rect(x - 8, 70, 16, 22, 2), GOLD, rim=0, line=2.5)
     return s
 
 
@@ -398,6 +333,141 @@ def star(on: bool) -> Svg:
     return s
 
 
+# -- after the first play test ---------------------------------------------------------------
+def focus_pip(on: bool) -> Svg:
+    """64x64, centre: one focus (集中) charge. Lit: a gold flame in a vermilion ring; spent: the
+    empty ring, dim, so a row of pips reads as charges left."""
+    s = Svg(64, 64)
+    if on:
+        s.glow(32, 34, 30, GOLD, 0.55)
+        s.solid(circle(32, 32, 24), VERMILION, rim=3, lit=light(VERMILION), line=4)
+        s.solid(flame_shape(32, 46, 22, 32, 2), GOLD, rim=2.5, lit=PAPER, line=3)
+    else:
+        s.solid(circle(32, 32, 24), mix(INDIGO, INK, 0.3), rim=0, line=4, ink=mix(WASHI, INK, 0.45))
+        s.solid(flame_shape(32, 46, 22, 32, 2), "none", rim=0, line=2.5, ink=mix(WASHI, INK, 0.45))
+    return s
+
+
+def cooldown_ring() -> Svg:
+    """128x128, centre: the ring a TextureProgressBar fills radially as an ability recharges;
+    draw it once dim under the bar and once full in the bar."""
+    s = Svg(128, 128)
+    s.solid(circle(64, 64, 50), "none", rim=0, line=18)
+    s.solid(circle(64, 64, 50), "none", rim=0, line=11, ink=PAPER)
+    for i in range(12):
+        a = math.radians(i * 30)
+        s.line(f"M{64 + math.cos(a) * 44:.1f},{64 + math.sin(a) * 44:.1f} "
+               f"L{64 + math.cos(a) * 56:.1f},{64 + math.sin(a) * 56:.1f}", 1.6, mix(PAPER, INK, 0.3), 0.7)
+    return s
+
+
+def threat() -> Svg:
+    """96x96, centre: shown over a tower a yokai is about to strike: a vermilion warning plaque
+    (a diamond) with an exclamation mark drawn as strokes, and claw slashes behind it."""
+    s = Svg(96, 96)
+    s.glow(48, 48, 48, VERMILION, 0.45)
+    for i in range(3):
+        x = 18 + i * 12
+        s.line(f"M{x},14 Q{x + 16},40 {x + 30},78", 5, INK, 0.85)
+    s.solid(poly([(48, 8), (88, 48), (48, 88), (8, 48)]), VERMILION, rim=5, lit=light(VERMILION), line=5)
+    s.solid(poly([(48, 20), (76, 48), (48, 76), (20, 48)]), "none", rim=0, line=2.5, ink=mix(VERMILION, WASHI, 0.6))
+    s.line("M48,30 L48,52", 9, WASHI)
+    s.flat(circle(48, 65, 5.5), WASHI)
+    return s
+
+
+def damage_icon(kind: str) -> Svg:
+    """64x64, centre: the damage types on a yokai's and a tower's info card. Physical: a steel
+    arrowhead on washi; spirit: a pentagram and ghost flame on indigo; area: a burst on
+    vermilion."""
+    s = Svg(64, 64)
+    if kind == "physical":
+        s.solid(circle(32, 32, 28), PAPER, rim=3, lit="#ffffff", line=4)
+        s.line("M14,50 L34,30", 6, WOOD)
+        s.solid(poly([(30, 20), (48, 16), (44, 34), (38, 28), (36, 26)]), STONE, rim=2, lit=light(STONE), line=3)
+        s.solid(poly([(12, 44), (20, 52), (14, 54), (10, 50)]), VERMILION, rim=0, line=2.5)
+    elif kind == "spirit":
+        s.solid(circle(32, 32, 28), INDIGO, rim=3, lit=light(INDIGO), line=4)
+        s.line(pentagram_d(32, 34, 20), 2.2, GOLD, 0.8)
+        s.solid(path("M24,40 Q22,26 30,14 Q30,24 36,26 Q38,20 40,18 Q46,32 40,42 Q36,48 32,48 Q26,47 24,40 Z"), FROST,
+                rim=2, lit=PAPER, ink=INDIGO, line=2.5)
+    else:
+        s.solid(circle(32, 32, 28), VERMILION, rim=3, lit=light(VERMILION), line=4)
+        for r, w in ((20, 3), (12, 2.5)):
+            s.solid(circle(32, 32, r), "none", rim=0, line=w, ink=GOLD)
+        s.flat(poly(star_points(32, 32, 10, 4, 8)), PAPER)
+    return s
+
+
+def info_card() -> Svg:
+    """192x256, nine-patch 40 left/right, 76 top, 40 bottom: the info card of a tower, yokai,
+    charm or talent. The vermilion header takes the name; an i seal sits in the corner."""
+    s = Svg(192, 256)
+    s.flat(rect(8, 12, 180, 240, 14), INDIGO, opacity=0.25)
+    s.solid(rect(4, 6, 180, 240, 14), WASHI, rim=0, line=5)
+    s.solid(path("M6,22 Q6,8 20,8 L168,8 Q182,8 182,22 L182,60 L6,60 Z"), VERMILION, rim=0, line=0)
+    s.line("M6,60 L182,60", 4)
+    s.line("M14,66 L174,66", 2, mix(WASHI, INK, 0.3))
+    s.solid(rect(12, 72, 164, 166, 8), "none", rim=0, line=2, ink=mix(WASHI, INK, 0.2))
+    for x, y, sx, sy in ((4, 246, 1, -1), (184, 246, -1, -1)):
+        s.line(f"M{x + sx * 9},{y + sy * 30} L{x + sx * 9},{y + sy * 9} L{x + sx * 30},{y + sy * 9}", 4, VERMILION)
+    s.solid(circle(166, 34, 14), WASHI, rim=0, line=3)
+    s.line("M166,30 L166,42", 4, VERMILION)
+    s.flat(circle(166, 25, 2.6), VERMILION)
+    return s
+
+
+def new_label() -> Svg:
+    """160x56, nine-patch 34 left/right, 16 top/bottom: the "New word" tag over a nopperabō.
+    A gold ribbon with notched ends; the scene writes the words on it."""
+    s = Svg(160, 56)
+    d = "M4,10 L156,10 L144,28 L156,46 L4,46 L16,28 Z"
+    s.flat(path(d.replace("M4,10", "M6,14", 1)), INDIGO, opacity=0.3)
+    s.solid(path(d), GOLD, rim=3, lit=light(GOLD), line=4)
+    s.line("M24,16 L136,16", 2, PAPER, 0.8)
+    s.line("M24,40 L136,40", 1.6, deep(GOLD), 0.6)
+    return s
+
+
+def start_wave_button(pressed: bool = False) -> Svg:
+    """360x128, nine-patch 128 left, 40 right, 34 top, 44 bottom: the big Start wave button, a
+    taiko drum in the left margin (never stretched), the label written on the right."""
+    s = Svg(360, 128)
+    lip = 0 if pressed else 10
+    top = 6 + (10 - lip)
+    s.flat(rect(8, top + 8, 348, 104, 24), INDIGO, opacity=0.25)
+    s.solid(rect(4, top, 348, 104, 24), deep(VERMILION), rim=0, line=6)
+    s.solid(rect(4, top, 348, 104 - lip, 24), VERMILION, rim=0, line=6)
+    s.line(f"M30,{top + 14} L326,{top + 14}", 4, light(VERMILION), 0.8)
+    cy = top + (104 - lip) / 2
+    s.solid(ellipse(66, cy, 40, 36), mix(WOOD, INK, 0.1), rim=4, lit=light(WOOD), line=5)
+    s.solid(ellipse(66, cy, 28, 26), mix(WASHI, GOLD, 0.2), rim=0, line=3.5)
+    s.line(f"M54,{cy + 6} Q66,{cy - 16} 80,{cy}", 4.5, VERMILION)
+    s.flat(circle(54, cy + 6, 4), VERMILION)
+    for a in range(0, 360, 45):
+        r = math.radians(a)
+        s.flat(circle(66 + math.cos(r) * 34, cy + math.sin(r) * 31, 2.6), GOLD)
+    s.line(f"M104,{cy - 30} L120,{cy - 44} M106,{cy + 30} L122,{cy + 44}", 6, INK)
+    s.line(f"M104,{cy - 30} L120,{cy - 44} M106,{cy + 30} L122,{cy + 44}", 3, mix(WOOD, WASHI, 0.4))
+    return s
+
+
+def health(part: str) -> Svg:
+    """96x28, nine-patch 14 left/right, 10 top/bottom: a tower's health bar. "back" is the ink
+    track, "fill" bamboo green, "danger" vermilion (swap when a strike is coming or health is
+    low). Lay the fill over the back at the health's width."""
+    s = Svg(96, 28)
+    if part == "back":
+        s.solid(rect(3, 3, 90, 22, 11), mix(INDIGO, INK, 0.4), rim=0, line=4)
+        s.line("M14,9 L82,9", 2, light(INDIGO), 0.5)
+    else:
+        col = BAMBOO if part == "fill" else VERMILION
+        s.solid(rect(6, 6, 84, 16, 8), col, rim=0, line=0)
+        s.flat(rect(6, 14, 84, 8, 4), mix(col, INK, 0.2))
+        s.line("M14,10 L82,10", 2.5, light(col), 0.9)
+    return s
+
+
 ENTRIES = {
     "ui.panel": ("ui/panel.svg", lambda: panel(WASHI, VERMILION), {"patch": [28, 28, 28, 28]}),
     "ui.panel.dark": ("ui/panel_dark.svg", lambda: panel(INDIGO, GOLD), {"patch": [28, 28, 28, 28]}),
@@ -409,13 +479,6 @@ ENTRIES = {
     "ui.icon.life": ("ui/icon_life.svg", icon_life, {}),
     "ui.icon.bamboo": ("ui/icon_bamboo.svg", icon_bamboo, {}),
     "ui.icon.combo": ("ui/icon_combo.svg", icon_combo, {}),
-    "charm.omamori.yakuyoke": ("charms/omamori_yakuyoke.svg", lambda: omamori(VERMILION, "ward"), {}),
-    "charm.omamori.hissho": ("charms/omamori_hissho.svg", lambda: omamori(INDIGO, "victory"), {}),
-    "charm.omamori.gakugyo": ("charms/omamori_gakugyo.svg", lambda: omamori(BAMBOO, "study"), {}),
-    "charm.ofuda": ("charms/ofuda.svg", charm_ofuda, {}),
-    "charm.shimenawa": ("charms/shimenawa.svg", charm_shimenawa, {}),
-    "charm.morijio": ("charms/morijio.svg", charm_morijio, {}),
-    "charm.omiki": ("charms/omiki.svg", charm_omiki, {}),
     "projectile.arrow": ("projectiles/arrow.svg", proj_arrow, {}),
     "projectile.talisman": ("projectiles/talisman.svg", proj_talisman, {}),
     "projectile.bell": ("projectiles/bell.svg", proj_bell, {}),
@@ -445,6 +508,23 @@ for _tid in ("archer", "onmyoji", "monk", "miko"):
     ENTRIES[f"ui.radial.icon.{_tid}"] = (f"ui/radial_icon_{_tid}.svg", lambda t=_tid: tower_icon(t), {})
     for _tier in ("t2", "t3a", "t3b"):
         ENTRIES[f"ui.card.{_tid}.{_tier}"] = (f"ui/cards/{_tid}_{_tier}.svg", lambda t=_tid, r=_tier: card(t, r), {})
+ENTRIES.update({
+    "ui.focus.on": ("ui/focus_on.svg", lambda: focus_pip(True), {}),
+    "ui.focus.off": ("ui/focus_off.svg", lambda: focus_pip(False), {}),
+    "ui.cooldown": ("ui/cooldown.svg", cooldown_ring, {}),
+    "ui.threat": ("ui/threat.svg", threat, {}),
+    "ui.damage.physical": ("ui/damage_physical.svg", lambda: damage_icon("physical"), {}),
+    "ui.damage.spirit": ("ui/damage_spirit.svg", lambda: damage_icon("spirit"), {}),
+    "ui.damage.area": ("ui/damage_area.svg", lambda: damage_icon("area"), {}),
+    "ui.card.info": ("ui/card_info.svg", info_card, {"patch": [40, 76, 40, 40]}),
+    "ui.label.new": ("ui/label_new.svg", new_label, {"patch": [34, 16, 34, 16]}),
+    "ui.button.start_wave": ("ui/button_start_wave.svg", start_wave_button, {"patch": [128, 34, 40, 44]}),
+    "ui.button.start_wave.pressed": ("ui/button_start_wave_pressed.svg", lambda: start_wave_button(True),
+                                     {"patch": [128, 34, 40, 44]}),
+    "ui.health.back": ("ui/health_back.svg", lambda: health("back"), {"patch": [14, 10, 14, 10]}),
+    "ui.health.fill": ("ui/health_fill.svg", lambda: health("fill"), {"patch": [14, 10, 14, 10]}),
+    "ui.health.danger": ("ui/health_danger.svg", lambda: health("danger"), {"patch": [14, 10, 14, 10]}),
+})
 COMBO_FRAMES = 4
 
 
