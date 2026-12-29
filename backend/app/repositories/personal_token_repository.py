@@ -70,12 +70,27 @@ class PersonalTokenRepository:
     async def delete(self, user_id: str, token_id: uuid.UUID) -> bool:
         """``False`` when the account has no such token."""
         row = models.PersonalToken
-        result = await self._session.execute(delete(row).where(row.id == token_id, row.user_id == uuid.UUID(user_id)))
+        mine = (row.id == token_id) & (row.user_id == uuid.UUID(user_id))
+        await self._lock_connect_requests(mine)
+        result = await self._session.execute(delete(row).where(mine))
         return bool(result.rowcount)
 
     async def delete_all(self, user_id: str) -> None:
+        mine = models.PersonalToken.user_id == uuid.UUID(user_id)
+        await self._lock_connect_requests(mine)
+        await self._session.execute(delete(models.PersonalToken).where(mine))
+
+    async def _lock_connect_requests(self, tokens) -> None:
+        """The connect requests that made these tokens, before the tokens go.
+
+        Deleting a token clears ``connect_requests.token_id`` (``ON DELETE SET
+        NULL``), which locks the request after the token. A poll locks the
+        request and then writes the token; taken in that order here too, the
+        two queue instead of deadlocking.
+        """
+        made = select(models.PersonalToken.id).where(tokens)
         await self._session.execute(
-            delete(models.PersonalToken).where(models.PersonalToken.user_id == uuid.UUID(user_id))
+            select(models.ConnectRequest.id).where(models.ConnectRequest.token_id.in_(made)).with_for_update()
         )
 
     async def by_hash(self, token_hash: str) -> StoredToken | None:

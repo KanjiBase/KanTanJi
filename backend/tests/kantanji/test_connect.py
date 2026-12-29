@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 
 from app.db import models
 from app.db.session import session_scope
@@ -184,3 +186,45 @@ async def test_a_game_must_say_who_it_is(api, ext, fields):
 async def test_an_address_asks_for_ten_codes_a_minute(api, ext):
     statuses = [(await ext.post("/connect", json=GAME)).status_code for _ in range(11)]
     assert statuses == [201] * 10 + [429]
+
+
+async def waiting_on_a_lock() -> None:
+    """Until a statement about tokens or connect requests waits for a lock."""
+    for _ in range(200):
+        async with session_scope() as db:
+            waiting = await db.scalar(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
+                    " AND wait_event_type = 'Lock'"
+                    " AND (query ILIKE '%personal_tokens%' OR query ILIKE '%connect_requests%')"
+                )
+            )
+        if waiting:
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("nothing waited for a lock")
+
+
+async def test_revoking_takes_the_connect_request_before_the_token(api, ext, register):
+    """A poll locks the request, then rewrites the token's key. Revoking the
+    token must queue for the request first too: holding the token while it
+    waits for the request (to clear its token_id) deadlocks against the poll."""
+    auth = await register("student")
+    code = await ask_code(ext)
+    await approve(api, auth, code["user_code"])
+    [listed] = (await api.get("/tokens", headers=auth)).json()["tokens"]
+    token_id = uuid.UUID(listed["id"])
+
+    async with session_scope() as polling:
+        await polling.execute(
+            select(models.ConnectRequest.id).where(models.ConnectRequest.token_id == token_id).with_for_update()
+        )
+        revoking = asyncio.create_task(api.delete(f"/tokens/{token_id}", headers=auth))
+        await waiting_on_a_lock()
+        async with session_scope() as other:
+            free = await other.scalar(
+                select(models.PersonalToken.id).where(models.PersonalToken.id == token_id).with_for_update(nowait=True)
+            )
+            assert free == token_id
+            await other.rollback()
+    assert (await revoking).status_code == 204
