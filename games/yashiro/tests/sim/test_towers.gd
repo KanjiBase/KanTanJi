@@ -31,6 +31,18 @@ func test_a_cooldown_blocks_the_pad_after_a_wrong_answer() -> void:
 	assert_eq(r.build("p1", "archer"), "")
 
 
+func test_cooldown_left_counts_down_with_the_steps() -> void:
+	var r: Run = F.run()
+	assert_eq(r.cooldown_left("build", "p1"), 0.0)
+	r.cooldown("build", "p1", 3.0)
+	F.steps(r, 1.0)
+	assert_almost_eq(r.cooldown_left("build", "p1"), 2.0, Run.STEP)
+	assert_eq(r.cooldown_left("build", "p2"), 0.0, "only that pad")
+	assert_eq(r.cooldown_left("upgrade", "p1"), 0.0, "only that action")
+	F.steps(r, 2.1)
+	assert_eq(r.cooldown_left("build", "p1"), 0.0)
+
+
 func test_upgrades_go_tier_2_then_a_branch() -> void:
 	var r: Run = F.run()
 	r.spirit = 1000
