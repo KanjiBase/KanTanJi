@@ -82,6 +82,14 @@
    "type": "texture",
    "path": "fx/textures/stun.svg"
   },
+  "light.lantern": {
+   "type": "texture",
+   "path": "sprites/light/lantern.png"
+  },
+  "light.point": {
+   "type": "texture",
+   "path": "sprites/light/point.png"
+  },
   "map.bamboo_grove.ground": {
    "type": "texture",
    "path": "maps/bamboo_grove_ground.png",
@@ -90,6 +98,11 @@
   "map.castle_town.ground": {
    "type": "texture",
    "path": "maps/castle_town_ground.png",
+   "repeat": true
+  },
+  "map.fog": {
+   "type": "texture",
+   "path": "maps/fog.png",
    "repeat": true
   },
   "map.mountain_pass.ground": {

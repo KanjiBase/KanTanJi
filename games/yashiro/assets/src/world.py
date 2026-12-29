@@ -56,75 +56,207 @@ def wrap_draw(img: Image.Image, fn) -> None:
             fn(d, ox, oy)
 
 
+def _rgba(c: str, a: float) -> tuple[int, int, int, int]:
+    return _rgb(c) + (round(a * 255),)
+
+
+def _leaf_points(x: float, y: float, length: float, width: float, angle: float, n: int = 10):
+    """An almond (a fallen leaf or a bamboo leaf) along `angle`, as a polygon."""
+    c, s = math.cos(angle), math.sin(angle)
+    local = []
+    for side in (1, -1):
+        for i in range(n + 1):
+            u = i / n if side > 0 else 1 - i / n
+            local.append(((u - 0.5) * length, side * math.sin(u * math.pi) ** 0.8 * width / 2))
+    return [(x + lx * c - ly * s, y + lx * s + ly * c) for lx, ly in local]
+
+
+def _stone_points(x: float, y: float, r: float, rng: np.random.Generator, n: int = 9):
+    radii = r * (0.8 + 0.35 * rng.random(n))
+    return [(x + math.cos(math.tau * i / n) * radii[i], y + math.sin(math.tau * i / n) * radii[i] * 0.7)
+            for i in range(n)]
+
+
+def _scatter(rng: np.random.Generator, mask: np.ndarray, count: int, size: int) -> list[tuple[float, float]]:
+    """count points over the tile, denser where the (periodic) mask is high: decals come in drifts."""
+    out: list[tuple[float, float]] = []
+    while len(out) < count:
+        x, y = rng.uniform(0, size), rng.uniform(0, size)
+        if rng.random() < mask[int(y) % mask.shape[0], int(x) % mask.shape[1]] ** 2:
+            out.append((x, y))
+    return out
+
+
+SS = 2  # decals are drawn at twice the size and scaled down, for clean edges
+
+
 def ground(seed: int, stops: list[tuple[float, str]], speck: str, speck2: str, tufts: str | None,
-           size: int = 512) -> Image.Image:
+           decals: dict, size: int = 1024) -> Image.Image:
+    """A seamless ground tile. At 1024 px it repeats about twice across the board; broad tone
+    drifts and drifts of decals (stones, tufts, fallen leaves) hide even that. Contrast stays low
+    so yokai and towers are the loudest thing on screen.
+    """
     v = periodic_noise(size, 1.25, seed)
     fine = periodic_noise(size, 0.6, seed + 1)
-    base = colourize(np.clip(v * 0.85 + fine * 0.15, 0, 1), stops)
+    broad = periodic_noise(size, 2.2, seed + 7)
+    base = colourize(np.clip(v * 0.7 + broad * 0.18 + fine * 0.12, 0, 1), stops)
     grain = periodic_noise(size, 0.15, seed + 2)
-    base *= (0.96 + 0.06 * grain)[..., None]
-    img = Image.fromarray(np.clip(base, 0, 255).astype(np.uint8), "RGB")
+    base *= (0.965 + 0.05 * grain + 0.04 * (broad - 0.5))[..., None]
+    img = Image.fromarray(np.clip(base, 0, 255).astype(np.uint8), "RGB").resize((size * SS, size * SS),
+                                                                                 Image.BILINEAR)
     rng = np.random.default_rng(seed + 3)
-    sp = _rgb(speck) + (110,)
-    sp2 = _rgb(speck2) + (150,)
-    marks = [(rng.uniform(0, size), rng.uniform(0, size), rng.uniform(1.2, 3.2), rng.random() < 0.5)
-             for _ in range(260)]
+    mask = periodic_noise(size, 1.6, seed + 11)
+    big = size * SS
+
+    sp, sp2 = _rgba(speck, 0.4), _rgba(speck2, 0.55)
+    marks = [(x * SS, y * SS, rng.uniform(1.2, 3.0) * SS, rng.random() < 0.5)
+             for x, y in _scatter(rng, 1 - mask * 0.5, 900, size)]
 
     def specks(d, ox, oy):
         for x, y, r, alt in marks:
             d.ellipse([x + ox - r, y + oy - r * 0.7, x + ox + r, y + oy + r * 0.7], fill=sp2 if alt else sp)
 
     wrap_draw(img, specks)
+
+    stone_fill = decals.get("stone")
+    if stone_fill:
+        stones = [(x * SS, y * SS, rng.uniform(4, 11) * SS) for x, y in _scatter(rng, mask, decals.get("stones", 70), size)]
+        shapes = [_stone_points(x, y, r, rng) for x, y, r in stones]
+        sh, fill, lit = _rgba(INDIGO, 0.16), _rgba(stone_fill, 0.85), _rgba(light(stone_fill), 0.5)
+        edge = _rgba(mix(stone_fill, INK, 0.5), 0.5)
+
+        def pebbles(d, ox, oy):
+            for (x, y, r), pts_ in zip(stones, shapes):
+                d.ellipse([x + ox - r * 1.1, y + oy - r * 0.2, x + ox + r * 1.2, y + oy + r * 0.9], fill=sh)
+                p = [(px + ox, py + oy) for px, py in pts_]
+                d.polygon(p, fill=fill, outline=edge, width=SS)
+                d.ellipse([x + ox - r * 0.55, y + oy - r * 0.5, x + ox, y + oy - r * 0.15], fill=lit)
+
+        wrap_draw(img, pebbles)
+
+    for kind in ("leaf", "bamboo_leaf"):
+        colours = decals.get(kind)
+        if not colours:
+            continue
+        n = decals.get(kind + "s", 90)
+        leaves = []
+        for x, y in _scatter(rng, mask, n, size):
+            if kind == "leaf":
+                ln, wd = rng.uniform(7, 12), rng.uniform(4, 7)
+            else:
+                ln, wd = rng.uniform(18, 28), rng.uniform(3.5, 5)
+            col = colours[int(rng.integers(len(colours)))]
+            leaves.append((_leaf_points(x * SS, y * SS, ln * SS, wd * SS, rng.uniform(0, math.pi)), col))
+
+        def draw_leaves(d, ox, oy, leaves=leaves):
+            for pts_, col in leaves:
+                d.polygon([(px + ox, py + oy) for px, py in pts_], fill=_rgba(col, 0.75),
+                          outline=_rgba(mix(col, INK, 0.45), 0.45), width=SS)
+
+        wrap_draw(img, draw_leaves)
+
     if tufts:
-        tc = _rgb(tufts) + (170,)
-        tf = [(rng.uniform(0, size), rng.uniform(0, size), rng.uniform(5, 10)) for _ in range(90)]
+        tc = _rgba(tufts, 0.6)
+        tc2 = _rgba(mix(tufts, WASHI, 0.25), 0.55)
+        tf = [(x * SS, y * SS, rng.uniform(6, 11) * SS, int(rng.integers(3, 6)))
+              for x, y in _scatter(rng, mask, decals.get("tufts", 260), size)]
 
         def grass(d, ox, oy):
-            for x, y, hgt in tf:
-                for dx in (-3, 0, 3):
-                    d.line([x + ox + dx * 0.4, y + oy, x + ox + dx, y + oy - hgt + abs(dx)], fill=tc, width=2)
+            for x, y, hgt, n in tf:
+                for i in range(n):
+                    dx = (i - (n - 1) / 2) * 2.2 * SS
+                    d.line([x + ox + dx * 0.3, y + oy, x + ox + dx * 1.4, y + oy - hgt + abs(dx) * 0.8],
+                           fill=tc if i % 2 else tc2, width=SS + 1)
 
         wrap_draw(img, grass)
-    return img
+    return img.resize((size, size), Image.LANCZOS)
 
 
-def path_strip(kind: str, seed: int, w: int = 256, h: int = 128) -> Image.Image:
-    """A horizontal strip for a Line2D in tile mode: seamless along x, soft edges on y."""
+def path_strip(kind: str, seed: int, w: int = 512, h: int = 128) -> Image.Image:
+    """A horizontal strip for a Line2D in tile mode: seamless along x, worn soft edges on y.
+
+    The path is trodden earth (or flagstones) whose edge thins out into the ground: no ink line,
+    a darker band of packed earth just inside, then a ragged fade with stray pebbles.
+    """
     rng = np.random.default_rng(seed)
-    n = periodic_noise(w, 1.1, seed)
-    n = np.tile(n, (math.ceil(h / w) + 1, 1))[:h, :w]
-    if kind == "dirt":
-        col = colourize(n, [(0.0, mix(WASHI, OCHRE, 0.45)), (0.55, mix(WASHI, OCHRE, 0.3)), (0.8, mix(WASHI, GOLD, 0.2))])
-    else:
-        col = colourize(n, [(0.0, mix(STONE, INDIGO, 0.2)), (0.5, STONE), (0.85, light(STONE))])
+    noise2d = periodic_noise(w, 1.1, seed)[:h, :]
     y = np.arange(h)[:, None] / (h - 1)
-    edge_wobble = (periodic_noise(w, 1.6, seed + 5)[0][None, :] - 0.5) * 0.08
-    dist = np.abs(y - 0.5) * 2 + edge_wobble
-    alpha = np.clip((0.92 - dist) / 0.08, 0, 1)
-    rim = np.clip(1 - np.abs(dist - 0.82) / 0.07, 0, 1)
-    ink = np.array(_rgb(mix(INK, OCHRE if kind == "dirt" else INDIGO, 0.3)), dtype=float)
-    col = col * (1 - rim[..., None] * 0.55) + ink * rim[..., None] * 0.55
-    rgba = np.dstack([np.clip(col, 0, 255), alpha * 255]).astype(np.uint8)
-    img = Image.fromarray(rgba, "RGBA")
-    d = ImageDraw.Draw(img, "RGBA")
+    wobble = ((periodic_noise(w, 1.8, seed + 5)[0][None, :] - 0.5) * 0.16
+              + (periodic_noise(w, 0.9, seed + 6)[3][None, :] - 0.5) * 0.08)
+    dist = np.abs(y - 0.5) * 2 + wobble
     if kind == "dirt":
-        pc = _rgb(mix(STONE, INK, 0.2))
-        for _ in range(40):
-            x, yy, r = rng.uniform(0, w), rng.uniform(h * 0.25, h * 0.75), rng.uniform(1.5, 4)
-            for ox in (-w, 0, w):
-                d.ellipse([x + ox - r, yy - r * 0.7, x + ox + r, yy + r * 0.7], fill=pc + (200,))
+        col = colourize(noise2d, [(0.0, mix(WASHI, OCHRE, 0.42)), (0.55, mix(WASHI, OCHRE, 0.3)),
+                                  (0.8, mix(WASHI, GOLD, 0.2))])
+        worn = np.array(_rgb(mix(OCHRE, INK, 0.3)), dtype=float)
+        ruts = sum(np.exp(-((y - c) / 0.035) ** 2) for c in (0.36, 0.64)) * (0.6 + 0.4 * noise2d)
+        col = col * (1 - ruts[..., None] * 0.1) + worn * ruts[..., None] * 0.1
     else:
-        lc = _rgb(mix(STONE, INK, 0.45)) + (200,)
-        rows = [(h * 0.2, h * 0.5), (h * 0.5, h * 0.8)]
+        col = colourize(noise2d, [(0.0, mix(STONE, WASHI, 0.15)), (0.5, mix(STONE, WASHI, 0.3)),
+                                  (0.85, light(STONE))])
+        worn = np.array(_rgb(mix(STONE, OCHRE, 0.3)), dtype=float)
+    band = np.clip(1 - np.abs(dist - 0.74) / 0.16, 0, 1) ** 1.5 * (0.3 if kind == "dirt" else 0.2)
+    col = col * (1 - band[..., None]) + worn * band[..., None]
+    grit = periodic_noise(w, 0.3, seed + 9)[:h, :]
+    alpha = np.clip((0.96 - dist) / 0.2 + (grit - 0.5) * 0.9, 0, 1)
+    alpha = alpha * alpha * (3 - 2 * alpha)
+    rgba = np.dstack([np.clip(col, 0, 255), alpha * 255]).astype(np.uint8)
+    img = Image.fromarray(rgba, "RGBA").resize((w * SS, h * SS), Image.BILINEAR)
+    d = ImageDraw.Draw(img, "RGBA")
+    pebble, edge = mix(STONE, INK, 0.15), mix(STONE, INK, 0.55)
+    if kind == "stone":
+        lc = _rgba(mix(STONE, INK, 0.45), 0.75)
+        rows = [(0.24, 0.5), (0.5, 0.76)]
         for ri, (y0, y1) in enumerate(rows):
             x = (ri * 40) % 64
             while x < w + 64:
                 for ox in (-w, 0):
-                    d.line([x + ox, y0, x + ox, y1], fill=lc, width=3)
+                    d.line([(x + ox) * SS, y0 * h * SS, (x + ox) * SS, y1 * h * SS], fill=lc, width=3 * SS)
                 x += 64
-            d.line([0, y1, w, y1], fill=lc, width=3)
-        d.line([0, h * 0.2, w, h * 0.2], fill=lc, width=3)
-    return img
+            d.line([0, y1 * h * SS, w * SS, y1 * h * SS], fill=lc, width=3 * SS)
+        d.line([0, 0.24 * h * SS, w * SS, 0.24 * h * SS], fill=lc, width=3 * SS)
+    for _ in range(90):
+        x = rng.uniform(0, w)
+        side = rng.choice([-1, 1])
+        if rng.random() < 0.5:  # stray pebbles out at the ragged edge
+            yy = 0.5 + side * rng.uniform(0.34, 0.46)
+        else:
+            yy = rng.uniform(0.22, 0.78)
+        r = rng.uniform(1.4, 3.6)
+        for ox in (-w, 0, w):
+            box = [(x + ox - r) * SS, (yy * h - r * 0.7) * SS, (x + ox + r) * SS, (yy * h + r * 0.7) * SS]
+            d.ellipse(box, fill=_rgba(pebble, 0.85), outline=_rgba(edge, 0.6), width=SS)
+    return img.resize((w, h), Image.LANCZOS)
+
+
+def light_point(size: int = 256) -> Image.Image:
+    """The texture for a PointLight2D: white, full at the centre, smooth to nothing at the rim."""
+    y, x = np.mgrid[0:size, 0:size]
+    r = np.hypot(x - (size - 1) / 2, y - (size - 1) / 2) / (size / 2)
+    a = np.clip(1 - r, 0, 1) ** 2
+    rgba = np.dstack([np.full((size, size, 3), 255.0), a * 255]).astype(np.uint8)
+    return Image.fromarray(rgba, "RGBA")
+
+
+def lantern_glow(size: int = 256) -> Image.Image:
+    """The halo drawn over a lit lantern (additive): a warm core fading out through gold."""
+    y, x = np.mgrid[0:size, 0:size]
+    r = np.hypot(x - (size - 1) / 2, y - (size - 1) / 2) / (size / 2)
+    core = np.array(_rgb(PAPER), dtype=float)
+    warm = np.array(_rgb(GOLD), dtype=float)
+    t = np.clip(r / 0.45, 0, 1)[..., None]
+    col = core * (1 - t) + warm * t
+    a = np.clip(1 - r, 0, 1) ** 2.2 * 0.9
+    rgba = np.dstack([col, a * 255]).astype(np.uint8)
+    return Image.fromarray(rgba, "RGBA")
+
+
+def fog(size: int = 512, seed: int = 41) -> Image.Image:
+    """Night mist that tiles both ways, to scroll slowly over the board: white, alpha in drifts."""
+    v = periodic_noise(size, 1.7, seed) * 0.75 + periodic_noise(size, 1.0, seed + 1) * 0.25
+    a = np.clip((v - 0.38) / 0.45, 0, 1)
+    a = a * a * (3 - 2 * a) * 0.7
+    rgba = np.dstack([np.full((size, size, 3), 255.0), a * 255]).astype(np.uint8)
+    return Image.fromarray(rgba, "RGBA")
 
 
 # -- props --------------------------------------------------------------------------------
@@ -404,16 +536,31 @@ def saisen_box() -> Svg:
     return s
 
 
+_GROVE = mix(BAMBOO, WASHI, 0.48)
+_PASS = mix(INDIGO, BAMBOO, 0.32)
+_TOWN = mix(WASHI, OCHRE, 0.32)
+# Decal colours are the ground's own tone pulled a little toward a palette colour, so they add
+# texture without adding contrast.
 GROUNDS = {
-    "bamboo_grove": dict(seed=11, stops=[(0.0, mix(BAMBOO, WASHI, 0.36)), (0.45, mix(BAMBOO, WASHI, 0.48)),
-                                         (0.75, mix(BAMBOO, WASHI, 0.58)), (0.92, mix(WASHI, BAMBOO, 0.34))],
-                         speck=mix(BAMBOO, INK, 0.3), speck2=mix(WASHI, GOLD, 0.3), tufts=mix(BAMBOO, INDIGO, 0.15)),
-    "mountain_pass": dict(seed=23, stops=[(0.0, mix(INDIGO, BAMBOO, 0.24)), (0.45, mix(INDIGO, BAMBOO, 0.32)),
-                                          (0.75, mix(INDIGO, BAMBOO, 0.4)), (0.92, mix(INDIGO, FROST, 0.22))],
-                          speck=mix(INDIGO, INK, 0.4), speck2=mix(INDIGO, FROST, 0.35), tufts=mix(INDIGO, BAMBOO, 0.55)),
-    "castle_town": dict(seed=37, stops=[(0.0, mix(WASHI, OCHRE, 0.42)), (0.45, mix(WASHI, OCHRE, 0.32)),
-                                        (0.75, mix(WASHI, OCHRE, 0.24)), (0.92, mix(WASHI, STONE, 0.3))],
-                        speck=mix(STONE, INK, 0.25), speck2=PAPER, tufts=None),
+    "bamboo_grove": dict(seed=11, stops=[(0.0, mix(BAMBOO, WASHI, 0.38)), (0.45, _GROVE),
+                                         (0.75, mix(BAMBOO, WASHI, 0.56)), (0.92, mix(WASHI, BAMBOO, 0.36))],
+                         speck=mix(BAMBOO, INK, 0.3), speck2=mix(WASHI, GOLD, 0.3), tufts=mix(BAMBOO, INDIGO, 0.15),
+                         decals={"stone": mix(_GROVE, STONE, 0.55), "stones": 50,
+                                 "bamboo_leaf": [mix(_GROVE, STRAW, 0.55), mix(_GROVE, GOLD, 0.35),
+                                                 mix(_GROVE, BAMBOO, 0.5)], "bamboo_leafs": 170,
+                                 "tufts": 240}),
+    "mountain_pass": dict(seed=23, stops=[(0.0, mix(INDIGO, BAMBOO, 0.25)), (0.45, _PASS),
+                                          (0.75, mix(INDIGO, BAMBOO, 0.38)), (0.92, mix(INDIGO, FROST, 0.22))],
+                          speck=mix(INDIGO, INK, 0.4), speck2=mix(INDIGO, FROST, 0.35), tufts=mix(INDIGO, BAMBOO, 0.55),
+                          decals={"stone": mix(_PASS, STONE, 0.45), "stones": 110,
+                                  "leaf": [mix(_PASS, OCHRE, 0.4), mix(_PASS, VERMILION, 0.3)], "leafs": 90,
+                                  "tufts": 200}),
+    "castle_town": dict(seed=37, stops=[(0.0, mix(WASHI, OCHRE, 0.4)), (0.45, _TOWN),
+                                        (0.75, mix(WASHI, OCHRE, 0.25)), (0.92, mix(WASHI, STONE, 0.3))],
+                        speck=mix(STONE, INK, 0.25), speck2=PAPER, tufts=mix(_TOWN, BAMBOO, 0.45),
+                        decals={"stone": mix(_TOWN, STONE, 0.6), "stones": 90,
+                                "leaf": [mix(_TOWN, SAKURA, 0.6), mix(_TOWN, VERMILION, 0.3)], "leafs": 70,
+                                "tufts": 60}),
 }
 
 PROPS = {"bamboo": bamboo, "lantern": lantern, "torii": torii, "rock": rock, "house": house,
@@ -440,6 +587,13 @@ def build(out: str) -> dict:
         rel = f"maps/path_{kind}.png"
         path_strip(kind, seed).save(f"{out}/{rel}", optimize=True)
         entries[f"map.path.{kind}"] = {"type": "texture", "path": rel, "repeat": True}
+    fog().save(f"{out}/maps/fog.png", optimize=True)
+    entries["map.fog"] = {"type": "texture", "path": "maps/fog.png", "repeat": True}
+    os.makedirs(f"{out}/sprites/light", exist_ok=True)
+    light_point().save(f"{out}/sprites/light/point.png", optimize=True)
+    lantern_glow().save(f"{out}/sprites/light/lantern.png", optimize=True)
+    entries["light.point"] = {"type": "texture", "path": "sprites/light/point.png"}
+    entries["light.lantern"] = {"type": "texture", "path": "sprites/light/lantern.png"}
     for name, fn in PROPS.items():
         s = fn()
         rel = f"sprites/props/{name}.svg"
