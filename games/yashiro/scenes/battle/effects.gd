@@ -1,0 +1,249 @@
+class_name BattleEffects extends Node2D
+## Everything that flies or bursts on the board, all pooled so a busy wave allocates nothing:
+## projectiles from `shot` events, particle bursts, the kanji glyph of a shattered shield,
+## floating numbers, kanji-link threads and lightning.
+
+const PROJECTILES: int = 48
+const LABELS: int = 24
+const LINES: int = 12
+const BURSTS_PER_KIND: int = 6
+const PARTICLE_KINDS: PackedStringArray = ["hit", "shatter", "ink", "lightning", "frost", "fire", "stun", "heal", "gold"]
+const FLIGHT_SECONDS: Dictionary = {"arrow": 0.16, "talisman": 0.3, "bell": 0.34, "light": 0.2, "lightning": 0.08}
+
+## Where a yokai is drawn now (uid → board position), or null when gone. Set by the battle.
+var locate: Callable
+
+var _shots: Array[Sprite2D] = []
+var _shot_from: PackedVector2Array = PackedVector2Array()
+var _shot_to: PackedVector2Array = PackedVector2Array()
+var _shot_target: PackedInt32Array = PackedInt32Array()
+var _shot_t: PackedFloat32Array = PackedFloat32Array()
+var _shot_len: PackedFloat32Array = PackedFloat32Array()
+var _shot_arc: PackedFloat32Array = PackedFloat32Array()
+var _shot_spin: PackedFloat32Array = PackedFloat32Array()
+var _shot_next: int = 0
+var _labels: Array[Label] = []
+var _label_t: PackedFloat32Array = PackedFloat32Array()
+var _label_vy: PackedFloat32Array = PackedFloat32Array()
+var _label_life: PackedFloat32Array = PackedFloat32Array()
+var _label_next: int = 0
+var _lines: Array[Line2D] = []
+var _line_t: PackedFloat32Array = PackedFloat32Array()
+var _line_life: PackedFloat32Array = PackedFloat32Array()
+var _line_next: int = 0
+var _bursts: Dictionary = {}
+var _burst_next: Dictionary = {}
+var _textures: Dictionary = {}
+
+
+func _ready() -> void:
+	for id: String in ["arrow", "talisman", "bell", "light"]:
+		_textures[id] = Assets.texture(StringName("projectile." + id))
+	for i: int in PROJECTILES:
+		var s := Sprite2D.new()
+		s.visible = false
+		s.scale = Vector2(0.8, 0.8)
+		add_child(s)
+		_shots.append(s)
+	_shot_from.resize(PROJECTILES)
+	_shot_to.resize(PROJECTILES)
+	_shot_target.resize(PROJECTILES)
+	_shot_t.resize(PROJECTILES)
+	_shot_len.resize(PROJECTILES)
+	_shot_arc.resize(PROJECTILES)
+	_shot_spin.resize(PROJECTILES)
+	_shot_t.fill(-1.0)
+	for kind: String in PARTICLE_KINDS:
+		var list: Array[Node2D] = []
+		var packed: PackedScene = Assets.scene(StringName("particles." + kind))
+		for i: int in BURSTS_PER_KIND:
+			var fx := packed.instantiate() as Node2D
+			add_child(fx)
+			_quiet(fx)
+			list.append(fx)
+		_bursts[kind] = list
+		_burst_next[kind] = 0
+	for i: int in LINES:
+		var line := Line2D.new()
+		line.visible = false
+		line.width = 7.0
+		line.joint_mode = Line2D.LINE_JOINT_ROUND
+		line.begin_cap_mode = Line2D.LINE_CAP_ROUND
+		line.end_cap_mode = Line2D.LINE_CAP_ROUND
+		var mat := CanvasItemMaterial.new()
+		mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+		line.material = mat
+		line.points = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
+		add_child(line)
+		_lines.append(line)
+	_line_t.resize(LINES)
+	_line_life.resize(LINES)
+	_line_t.fill(-1.0)
+	for i: int in LABELS:
+		var l := UiTheme.label("", 30, UiTheme.WASHI, 8)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.size = Vector2(240, 120)
+		l.pivot_offset = l.size / 2.0
+		l.visible = false
+		add_child(l)
+		_labels.append(l)
+	_label_t.resize(LABELS)
+	_label_vy.resize(LABELS)
+	_label_life.resize(LABELS)
+	_label_t.fill(-1.0)
+
+
+## A shot from a tower that homes on its target's drawn position.
+func shoot(projectile: String, from: Vector2, target_uid: int, to: Vector2) -> void:
+	if projectile == "lightning":
+		bolt(from, to)
+		return
+	var i: int = _shot_next
+	_shot_next = (_shot_next + 1) % PROJECTILES
+	var s: Sprite2D = _shots[i]
+	s.texture = _textures.get(projectile, _textures["arrow"])
+	s.position = from
+	s.visible = true
+	s.modulate = Color.WHITE
+	_shot_from[i] = from
+	_shot_to[i] = to
+	_shot_target[i] = target_uid
+	_shot_t[i] = 0.0
+	_shot_len[i] = float(FLIGHT_SECONDS.get(projectile, 0.2))
+	_shot_arc[i] = 60.0 if projectile == "bell" else (20.0 if projectile == "talisman" else 0.0)
+	_shot_spin[i] = 12.0 if projectile == "talisman" else 0.0
+
+
+func burst(kind: String, at: Vector2, tint: Color = Color.WHITE) -> void:
+	var list: Array = _bursts.get(kind, [])
+	if list.is_empty():
+		return
+	var n: int = int(_burst_next[kind])
+	_burst_next[kind] = (n + 1) % list.size()
+	var fx: Node2D = list[n]
+	fx.position = at
+	fx.modulate = tint
+	for child: Node in fx.get_children():
+		if child is CPUParticles2D:
+			(child as CPUParticles2D).restart()
+
+
+## The kanji of a broken shield flies out of the burst.
+func glyph(text: String, at: Vector2) -> void:
+	var l: Label = _take_label(text, at + Vector2(0, -30), 1.0, -120.0)
+	l.add_theme_font_override(&"font", Assets.font(&"brush"))
+	l.add_theme_font_size_override(&"font_size", 120)
+	l.add_theme_color_override(&"font_color", UiTheme.INK)
+	l.add_theme_color_override(&"font_outline_color", UiTheme.WASHI)
+	l.scale = Vector2(0.6, 0.6)
+
+
+func number(text: String, at: Vector2, color: Color, size: int = 30) -> void:
+	var l: Label = _take_label(text, at, 0.75, -70.0)
+	l.remove_theme_font_override(&"font")
+	l.add_theme_font_size_override(&"font_size", size)
+	l.add_theme_color_override(&"font_color", color)
+	l.add_theme_color_override(&"font_outline_color", UiTheme.INK)
+	l.scale = Vector2.ONE
+
+
+## The glowing thread of a kanji link between two yokai.
+func thread(from: Vector2, to: Vector2) -> void:
+	var line: Line2D = _take_line(0.7)
+	line.default_color = UiTheme.GOLD
+	line.width = 6.0
+	for k: int in 6:
+		var t: float = k / 5.0
+		line.set_point_position(k, from.lerp(to, t) + Vector2(0, -sin(t * PI) * 40.0))
+
+
+func bolt(from: Vector2, to: Vector2) -> void:
+	var line: Line2D = _take_line(0.14)
+	line.default_color = UiTheme.FROST.lerp(Color.WHITE, 0.4)
+	line.width = 5.0
+	var normal: Vector2 = (to - from).orthogonal().normalized()
+	for k: int in 6:
+		var t: float = k / 5.0
+		var jag: float = 0.0 if k == 0 or k == 5 else randf_range(-22.0, 22.0)
+		line.set_point_position(k, from.lerp(to, t) + normal * jag)
+	burst("lightning", to)
+
+
+func _process(delta: float) -> void:
+	for i: int in PROJECTILES:
+		if _shot_t[i] < 0.0:
+			continue
+		_shot_t[i] += delta
+		var target: Variant = locate.call(_shot_target[i]) if locate.is_valid() else null
+		if target != null:
+			_shot_to[i] = target
+		var k: float = minf(1.0, _shot_t[i] / _shot_len[i])
+		var s: Sprite2D = _shots[i]
+		var p: Vector2 = _shot_from[i].lerp(_shot_to[i], k) + Vector2(0, -sin(k * PI) * _shot_arc[i])
+		if _shot_spin[i] > 0.0:
+			s.rotation += _shot_spin[i] * delta
+		else:
+			s.rotation = (p - s.position).angle() if p != s.position else s.rotation
+		s.position = p
+		if k >= 1.0:
+			_shot_t[i] = -1.0
+			s.visible = false
+	for i: int in LABELS:
+		if _label_t[i] < 0.0:
+			continue
+		_label_t[i] += delta
+		var l: Label = _labels[i]
+		l.position.y += _label_vy[i] * delta
+		var life: float = _label_life[i]
+		var t: float = _label_t[i] / life
+		if l.scale.x < 1.2 and t < 0.3:
+			l.scale = Vector2.ONE * minf(1.25, l.scale.x + delta * 3.0)
+		l.modulate.a = 1.0 if t < 0.55 else maxf(0.0, 1.0 - (t - 0.55) / 0.45)
+		if t >= 1.0:
+			_label_t[i] = -1.0
+			l.visible = false
+	for i: int in LINES:
+		if _line_t[i] < 0.0:
+			continue
+		_line_t[i] += delta
+		var line: Line2D = _lines[i]
+		line.modulate.a = maxf(0.0, 1.0 - _line_t[i] / _line_life[i])
+		if _line_t[i] >= _line_life[i]:
+			_line_t[i] = -1.0
+			line.visible = false
+
+
+func _take_label(text: String, at: Vector2, life: float, rise: float) -> Label:
+	var i: int = _label_next
+	_label_next = (_label_next + 1) % LABELS
+	var l: Label = _labels[i]
+	l.text = text
+	l.position = at - l.size / 2.0
+	l.modulate = Color.WHITE
+	l.visible = true
+	_label_t[i] = 0.0
+	_label_vy[i] = rise
+	_label_life[i] = life
+	return l
+
+
+func _take_line(life: float) -> Line2D:
+	var i: int = _line_next
+	_line_next = (_line_next + 1) % LINES
+	var line: Line2D = _lines[i]
+	line.visible = true
+	line.modulate = Color.WHITE
+	_line_t[i] = 0.0
+	_line_life[i] = life
+	return line
+
+
+## A pooled effect waits silent until burst() restarts it: one-shot particles, no glyph of its own.
+static func _quiet(fx: Node2D) -> void:
+	for child: Node in fx.get_children():
+		if child is CPUParticles2D:
+			var p := child as CPUParticles2D
+			p.one_shot = true
+			p.emitting = false
+		elif child is CanvasItem:
+			(child as CanvasItem).visible = false
