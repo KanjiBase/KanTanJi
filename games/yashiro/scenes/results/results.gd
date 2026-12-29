@@ -7,6 +7,7 @@ var main: Node
 var _summary: Dictionary = {}
 var _rewards: Label
 var _again: Button
+var _maps: Button
 
 
 func _ready() -> void:
@@ -70,12 +71,13 @@ func show_summary(summary: Dictionary) -> void:
 		_again.disabled = true
 		main.play(str(_summary.get("map_id", "bamboo_grove"))))
 	add_child(_again)
-	var maps := UiTheme.button(tr("results.maps"), 36)
-	UiTheme.secondary_button(maps)
-	maps.position = Vector2(520, 920)
-	maps.size = Vector2(320, 110)
-	maps.pressed.connect(func() -> void: main.go_maps())
-	add_child(maps)
+	_maps = UiTheme.button(tr("results.maps"), 36)
+	UiTheme.secondary_button(_maps)
+	_maps.disabled = true
+	_maps.position = Vector2(520, 920)
+	_maps.size = Vector2(320, 110)
+	_maps.pressed.connect(func() -> void: main.go_maps())
+	add_child(_maps)
 	_record(summary)
 	_finish()
 
@@ -108,10 +110,12 @@ func _record(summary: Dictionary) -> void:
 
 
 func _finish() -> void:
-	# A new run may start only after this one is paid: Session keeps one session at a time.
+	# Leaving waits until this run is paid: Session keeps one session at a time, and a run started
+	# from the maps would otherwise race the finish.
 	var reply: Dictionary = await Session.finish()
 	_rewards.text = rewards_text(reply)
 	_again.disabled = false
+	_maps.disabled = false
 
 
 static func rewards_text(reply: Dictionary) -> String:
