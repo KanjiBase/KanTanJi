@@ -169,7 +169,7 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
             label={t('connect.code')}
             value={code}
             onChangeText={(text) => setCode(formatCodeInput(text))}
-            placeholder="KQ7M-X4PD"
+            placeholder="XXXX-XXXX"
             autoCapitalize="characters"
             autoCorrect={false}
             autoComplete="off"
@@ -191,8 +191,8 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
 
       <Dialog
         visible={request !== null}
-        title={request ? t('connect.requestTitle', { app: request.app }) : ''}
-        subtitle={request ? t('connect.requestFrom', { name: request.name }) : undefined}
+        title={request ? t('connect.requestTitle', { name: request.name }) : ''}
+        subtitle={request ? t('connect.requestApp', { app: request.app }) : undefined}
         onClose={close}
         footer={
           <>
