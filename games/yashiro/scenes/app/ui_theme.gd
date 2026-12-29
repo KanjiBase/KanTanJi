@@ -66,6 +66,30 @@ static func build() -> Theme:
 	return t
 
 
+## A NinePatchRect of a panel asset, its margins from the manifest.
+static func nine_patch(id: StringName) -> NinePatchRect:
+	var n := NinePatchRect.new()
+	n.texture = Assets.texture(id)
+	var m: Array = Assets.patch(id)
+	if m.size() == 4:
+		n.patch_margin_left = m[0]
+		n.patch_margin_top = m[1]
+		n.patch_margin_right = m[2]
+		n.patch_margin_bottom = m[3]
+	return n
+
+
+## A picture that keeps its aspect inside the rect it is given.
+static func picture(texture: Texture2D, min_size: Vector2 = Vector2.ZERO) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = texture
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.custom_minimum_size = min_size
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return t
+
+
 static func secondary_button(b: Button) -> void:
 	var box := _box(&"ui.button.secondary")
 	for state: StringName in [&"normal", &"hover", &"focus"]:

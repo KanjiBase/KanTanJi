@@ -1,10 +1,17 @@
 class_name OfflineTransport extends ApiTransport
 ## A pretend KanTanJi for playing and screenshots without a server (dev only, `-- --offline`).
 ## It answers the ext API routes the game uses from scenes/dev/sample_words.json: sessions,
-## questions, local grading, hints, finish, the shop with a fake balance, saves and connecting.
-## The real Api, Session and Shop code runs on top of it unchanged.
+## questions, local grading, hints, finish, the shop (scenes/dev/shop_catalogue.json, a copy of the
+## server's data/game-catalogs/yashiro.json, since an export cannot read outside res://) with a fake
+## balance, saves and connecting. The real Api, Session and Shop code runs on top of it unchanged.
 
 const SAMPLE_PATH: String = "res://scenes/dev/sample_words.json"
+const CATALOGUE_PATH: String = "res://scenes/dev/shop_catalogue.json"
+## The server's queue rule (docs/ext-api.md): about 60 % due, 30 % known, 10 % new.
+const DEAL_SHARES: Dictionary = {"due": 0.6, "known": 0.3, "new": 0.1}
+## Distractors are drawn at random from this many times the options needed among the closest
+## candidates (same kind, similar length), so the same options do not come back every time.
+const DISTRACTOR_POOL: int = 4
 const PREFIX: String = "/api/ext/v1"
 const BAMBOO_PER_RIGHT: int = 5
 
@@ -28,7 +35,7 @@ var _save: Dictionary = {"version": 0, "data": {}}
 var _purchases: Dictionary = {}
 
 
-func _init(rng_seed: int = 7, path: String = SAMPLE_PATH) -> void:
+func _init(rng_seed: int = 7, path: String = SAMPLE_PATH, catalogue_path: String = CATALOGUE_PATH) -> void:
 	_rng.seed = rng_seed
 	var doc: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	assert(doc is Dictionary, "cannot read " + path)
@@ -46,7 +53,9 @@ func _init(rng_seed: int = 7, path: String = SAMPLE_PATH) -> void:
 		_words.append(w)
 	balance = int(doc.get("balance", 500))
 	daily_cap = int(doc.get("daily_cap", 150))
-	_shop = doc.get("shop", [])
+	var shop_doc: Variant = JSON.parse_string(FileAccess.get_file_as_string(catalogue_path))
+	assert(shop_doc is Dictionary, "cannot read " + catalogue_path)
+	_shop = shop_doc["items"]
 
 
 func send(method: int, url: String, _headers: PackedStringArray, body: String) -> Dictionary:
@@ -106,7 +115,7 @@ func answer_for(question_id: String) -> Dictionary:
 	var q: Dictionary = _questions.get(question_id, {})
 	if q.is_empty():
 		return {}
-	var w: Dictionary = _word(str(q["item"]))
+	var w: Dictionary = word(str(q["item"]))
 	return {"option_id": q["correct"], "text": w["reading"], "romaji": w["romaji"]}
 
 
@@ -126,10 +135,8 @@ func _start(input: Dictionary) -> Dictionary:
 	_session = "offline-%d" % _session_count
 	_questions.clear()
 	_answers.clear()
-	var size: int = mini(int(input.get("size", 10)), _words.size())
 	var items: Array = []
-	for i: int in size:
-		var w: Dictionary = _words[i]
+	for w: Dictionary in deal(int(input.get("size", 10))):
 		items.append({"item": w["item"], "standing": w["standing"],
 			"traits": {"kind": w["kind"], "level": w["level"], "families": Array(w["families"])}})
 	return _ok({"session_id": _session, "expires_at": "offline", "items": items})
@@ -137,7 +144,7 @@ func _start(input: Dictionary) -> Dictionary:
 
 func _question(input: Dictionary) -> Dictionary:
 	var item: String = str(input.get("item", ""))
-	var w: Dictionary = _word(item)
+	var w: Dictionary = word(item)
 	if w.is_empty():
 		return _error(422, "The item is not in the session.")
 	var skill: String = str(input.get("skill", "meaning"))
@@ -154,7 +161,7 @@ func _question(input: Dictionary) -> Dictionary:
 	var options: Array = []
 	var correct: String = ""
 	if form == "choice":
-		var pool: Array[Dictionary] = _distractors(w, int(input.get("options", 4)) - 1)
+		var pool: Array[Dictionary] = distractors(w, int(input.get("options", 4)) - 1, skill)
 		pool.append(w)
 		_shuffle(pool)
 		for n: int in pool.size():
@@ -174,7 +181,7 @@ func _answer(input: Dictionary) -> Dictionary:
 	var q: Dictionary = _questions.get(qid, {})
 	if q.is_empty():
 		return _error(404, "No such question.")
-	var w: Dictionary = _word(str(q["item"]))
+	var w: Dictionary = word(str(q["item"]))
 	var right: bool
 	if str(q["form"]) == "choice":
 		right = str(input.get("option_id", "")) == str(q["correct"])
@@ -188,7 +195,7 @@ func _answer(input: Dictionary) -> Dictionary:
 
 
 func _hint(input: Dictionary) -> Dictionary:
-	var w: Dictionary = _word(str(input.get("item", "")))
+	var w: Dictionary = word(str(input.get("item", "")))
 	if w.is_empty() or str(w["standing"]) != "new":
 		return _error(422, "Hints are only for new words.")
 	return _ok({"item": w["item"], "surface": w["surface"], "reading": w["reading"], "meaning": _meaning(w)})
@@ -253,7 +260,7 @@ func _balances() -> Array:
 	return [{"currency": "bamboo", "amount": balance}]
 
 
-func _word(item: String) -> Dictionary:
+func word(item: String) -> Dictionary:
 	for w: Dictionary in _words:
 		if str(w["item"]) == item:
 			return w
@@ -273,21 +280,67 @@ func _option_text(w: Dictionary, skill: String) -> String:
 	return str(w["surface"])
 
 
-## Distractors of the same kind first, as the server picks them.
-func _distractors(w: Dictionary, count: int) -> Array[Dictionary]:
-	var same: Array[Dictionary] = []
-	var other: Array[Dictionary] = []
+## Up to `count` other words for a choice. Their option texts differ from each other and from the
+## word's own (速い and 早い share はやい), the same kind and a similar length are preferred, and
+## which of the close ones come is random.
+func distractors(w: Dictionary, count: int, skill: String) -> Array[Dictionary]:
+	var own: String = _option_text(w, skill)
+	var scored: Array = []
 	for c: Dictionary in _words:
-		if c == w:
+		var text: String = _option_text(c, skill)
+		if c == w or text == own:
 			continue
-		if str(c["kind"]) == str(w["kind"]):
-			same.append(c)
-		else:
-			other.append(c)
-	_shuffle(same)
-	_shuffle(other)
-	same.append_array(other)
-	return same.slice(0, count)
+		var score: float = absf(text.length() - own.length()) + _rng.randf() * 2.0
+		if str(c["kind"]) != str(w["kind"]):
+			score += 10.0
+		scored.append([score, c])
+	scored.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
+	var pool: Array = scored.slice(0, count * DISTRACTOR_POOL)
+	_shuffle(pool)
+	pool.append_array(scored.slice(count * DISTRACTOR_POOL))
+	var out: Array[Dictionary] = []
+	var seen: Dictionary = {own: true}
+	for entry: Array in pool:
+		var c: Dictionary = entry[1]
+		var text: String = _option_text(c, skill)
+		if seen.has(text):
+			continue
+		seen[text] = true
+		out.append(c)
+		if out.size() == count:
+			break
+	return out
+
+
+## The words of a session of `size`, mixed by the server's queue rule; a group that runs short is
+## filled from the others.
+func deal(size: int) -> Array[Dictionary]:
+	var groups: Dictionary = {"due": [], "known": [], "new": []}
+	for w: Dictionary in _words:
+		(groups[_group(str(w["standing"]))] as Array).append(w)
+	var out: Array[Dictionary] = []
+	var rest: Array = []
+	for g: String in groups:
+		var list: Array = groups[g]
+		_shuffle(list)
+		var take: int = roundi(size * float(DEAL_SHARES[g]))
+		for w: Dictionary in list.slice(0, take):
+			out.append(w)
+		rest.append_array(list.slice(take))
+	_shuffle(rest)
+	for w: Dictionary in rest:
+		if out.size() >= size:
+			break
+		out.append(w)
+	out.resize(mini(out.size(), size))
+	_shuffle(out)
+	return out
+
+
+static func _group(standing: String) -> String:
+	if standing == "known" or standing == "new":
+		return standing
+	return "due"
 
 
 func _shuffle(list: Array) -> void:

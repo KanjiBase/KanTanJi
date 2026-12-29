@@ -46,14 +46,23 @@ cap.
 
 `-- --offline` (or, in debug builds only, the save setting `dev_offline`) swaps the network for
 `scenes/dev/offline_transport.gd`: a pretend KanTanJi that deals a session from
-`scenes/dev/sample_words.json` (30 words with readings and English/Czech meanings, kanji
-families computed from shared kanji), grades answers locally, gives hints for new words, pays on
-finish under a fake daily cap, and runs the shop against a fake bamboo balance. The real `Api`,
+`scenes/dev/sample_words.json` (about 270 JLPT N5–N4 nouns, verbs and adjectives with readings,
+romaji and English/Czech meanings, levels 1–5 and a mix of standings including new, faded and
+often-missed words; kanji families computed from shared kanji). A session is dealt by the server's
+queue rule (60 % due, 30 % known, 10 % new); a choice's distractors come from the whole sample,
+prefer the same kind and a similar length, never repeat an option text (速い and 早い share
+はやい) and change from question to question. It grades answers locally, gives hints for new words,
+pays on finish under a fake daily cap, and runs the shop against a fake bamboo balance from
+`scenes/dev/shop_catalogue.json`, a copy of the server's `data/game-catalogs/yashiro.json` (an
+export cannot read outside `res://`; a test checks the two sell the same items at the same
+prices). After a sample edit, `test_offline_transport.gd` checks that every romaji types its
+reading. The real `Api`,
 `Session`, `Shop` and `SaveGame` code runs on top of it unchanged; the save goes to
 `user://save_offline.json`. It is never on by itself in an export.
 
 ## Controls
 
+- **How to play** on the title shows the basics with pictures (also by itself the first time).
 - **Tap a yokai** to break its shield (boss: two stages). **Tap an empty pad** for the build menu,
   **a tower** for its upgrade card; a gold badge above a tower means its ability is charged, tap it
   to cast.
@@ -70,7 +79,9 @@ godot --headless --path games/yashiro -s addons/gut/gut_cmdln.gd -gdir=res://tes
 
 `tests/scenes/` covers what the scenes decide without drawing: the question panel's state machine
 and keys, which task each tap asks and what a right or wrong answer does, the blending of yokai
-between sim steps, the offline transport, and that every string exists in English and Czech.
+between sim steps, the offline transport, the menus' layout on every screen shape, that every
+tower, yokai, charm, talent and shop item has an info card in both languages with its numbers from
+content, the shrine's loadout and rituals, and that every string exists in English and Czech.
 
 ## Look at it
 
@@ -83,9 +94,10 @@ godot --path games/yashiro --write-movie shots/battle.png --fixed-fps 30 --quit-
 # options after --: map=mountain_pass speed=5 accuracy=0.8 seed=3 log shots=<dir>
 #   shots=<dir> saves one PNG per key moment (prepare, question, shatter, ability, boss, end, results)
 
-# every screen once (title, connect, maps, shrine, results), optionally in Czech
-godot --path games/yashiro --fixed-fps 30 --quit-after 600 res://scenes/dev/screens_demo.tscn \
-      -- --offline shots=<dir> lang=cs
+# every screen once (help, title, connect, maps, the shrine's shelf, talents and omikuji, three
+# info cards, results), optionally in Czech
+godot --path games/yashiro --write-movie shots/m.png --fixed-fps 30 --quit-after 1500 \
+      res://scenes/dev/screens_demo.tscn -- --offline shots=<dir> lang=cs
 ```
 
 `shots/` is git-ignored. `art_showcase.tscn` shows every asset; `api_probe.tscn` pokes a real server.
@@ -100,20 +112,22 @@ phone (the same layout as 2400×1080), or 960×720 for 4:3.
 | Path | What |
 | --- | --- |
 | `scenes/main.*` | Entry: language, offline switch, the save; swaps one screen at a time. |
-| `scenes/title/`, `connect/`, `maps/`, `results/`, `shrine/` | The screens. The shrine is a minimal shop list for now. |
+| `scenes/title/`, `connect/`, `maps/`, `results/` | The screens, each laid out from the viewport (`layout_rects(size)`, tested at 1920×1080, 2400×1080 and 4:3). The title drifts its dusk layers; the maps show all six with stars and what to clear first; results list the words missed and the new words met. |
+| `scenes/shrine/` | The shrine between runs: your shrine with its upgrades (`shrine_view.gd`), the rituals, the charms for the next run, and the shop as a shelf by section with the talents as a small tree. `shrine_state.gd` keeps the setup for the next run in the save. |
+| `scenes/common/` | Shared UI: `InfoCard` (what any tower, branch, ability, yokai, charm, talent or item does), `HelpOverlay` (how to play, shown once). |
 | `scenes/battle/battle.*` | One run: steps the sim, draws it, turns taps into questions and right answers into commands. |
 | `scenes/battle/question_flow.gd`, `question_panel.gd` | The panel's state machine and the bottom sheet that shows it. |
 | `scenes/battle/battle_actions.gd` | Tap → task (`game/tasks.gd`) → Run command, and the cost of a wrong answer. |
 | `scenes/battle/board.gd`, `pad_view.gd`, `yokai_view.gd`, `effects.gd`, `hud.gd`, `action_menu.gd` | Drawing: the map, towers, yokai, pooled projectiles and particles, the HUD, the build and upgrade menus. |
 | `scenes/app/` | Settings, the theme, sounds, error sentences. |
 | `scenes/dev/` | Offline mode and the self-driving dev scenes. |
-| `i18n/strings.csv` | UI strings (`keys,en,cs`). `client.csv` (api/ messages) is loaded too when present. |
+| `i18n/*.csv` | UI strings (`keys,en,cs`), one table per area (`strings.csv`, `client.csv` for api/ messages, `meta.csv` for menus, shrine and info cards, …); every table in the folder is loaded, and a key lives in one table only. |
 
 ## Strings and translations
 
 The CSVs in `i18n/` are the source. Godot's CSV importer turns each into one
 `<table>.<lang>.translation` per language next to it (`strings.en.translation`, …), and
-`GameSettings.load_translations()` registers those at start. They are git-ignored: `--import`
+`GameSettings.load_translations()` registers every one it finds in `i18n/` at start. They are git-ignored: `--import`
 makes them, and an export runs the importer itself and packs them (checked with Godot 4.8: a
 `--export-pack` from a checkout without them stores `res://i18n/*.translation` in the pack, and the
 game loads them from there; the CSVs themselves are not packed). So after editing a CSV, run

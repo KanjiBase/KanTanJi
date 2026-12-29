@@ -57,20 +57,37 @@ func go_shrine() -> void:
 	_show(SHRINE)
 
 
-## Starts a run: the loadout from what the shop says is owned, then a session of words.
+## Starts a run: the loadout from what the shop says is owned and what was set up at the shrine,
+## then a session of words. The charms taken along are used up once the session is there.
 func play(map_id: String) -> void:
 	var catalogue: Dictionary = await Shop.catalogue(true)
 	var owned: Dictionary = {} if catalogue.has("error") else Loadout.owned_from_catalogue(catalogue)
-	var loadout := Loadout.from_owned(owned)
+	var shrine := ShrineState.current()
+	var loadout: Loadout = shrine.loadout_for(owned, ShrineState.today())
 	var items: Array[ItemInfo] = await Session.start(SESSION_SIZE)
 	if items.is_empty():
 		go_maps(ErrorText.describe(Session.last_error))
 		return
+	await use_charms(loadout, Shop)
+	shrine.run_started(loadout)
+	shrine.store()
+	SaveGame.store()
 	var battle := BATTLE.instantiate() as Battle
 	battle.setup(map_id, items, loadout, int(Time.get_unix_time_from_system()))
 	battle.finished.connect(go_results)
 	sounds.stop_music()
 	_replace(battle)
+
+
+## Spends one copy of each charm in the loadout through `shop` (the Shop autoload); one the server
+## will not spend (none left, no reply) does not go along.
+static func use_charms(loadout: Loadout, shop: Node) -> void:
+	var kept := PackedStringArray()
+	for charm_id: String in loadout.charms:
+		var reply: Dictionary = await shop.use(charm_id)
+		if not reply.has("error"):
+			kept.append(charm_id)
+	loadout.charms = kept
 
 
 func go_results(summary: Dictionary) -> void:
