@@ -129,8 +129,9 @@ func _ask_and_act(run: Run, plan: Dictionary) -> void:
 	var ctx: Dictionary = plan["context"]
 	if right:
 		_right += 1
-		for tower_id: String in Tasks.towers_charged_by(str(question["skill"]), str(question["form"])):
-			run.charge(tower_id, float(Rules.current.tower(tower_id)["ability"]["charge_per_answer"]))
+		var charges: Dictionary = Tasks.charges(question)
+		for tower_id: String in charges:
+			run.charge(tower_id, float(charges[tower_id]))
 		match action:
 			&"build":
 				run.build(str(ctx["pad_id"]), str(ctx["tower_id"]))

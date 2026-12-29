@@ -789,7 +789,8 @@ func cast(tower_uid: int) -> String:
 	return ""
 
 
-## A right answer of this tower's task charges every tower of that kind, scaled by the combo.
+## Charges every tower of that kind, scaled by the combo. The scene applies Tasks.charges() of
+## each right answer, after answered(true) so the new combo counts.
 func charge(tower_id: String, amount: float) -> void:
 	for t: Tower in towers:
 		if t.tower_id == tower_id and not t.ruined:
@@ -803,10 +804,6 @@ func answered(right: bool) -> void:
 		var next: int = mini(_combo_step + 1, COMBO_SPOTS - 1) if _since_right <= _combo_window else 0
 		_since_right = 0.0
 		_set_combo(next)
-		var general: float = _rules.num("answer_charge")
-		for t: Tower in towers:
-			if not t.ruined:
-				t.charge = minf(1.0, t.charge + general * combo * _charge_mult)
 	else:
 		stats["wrong"] = int(stats["wrong"]) + 1
 		_set_combo(0)

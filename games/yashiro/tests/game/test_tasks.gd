@@ -124,10 +124,35 @@ func test_casting_skips_illusions_without_a_word() -> void:
 	assert_eq(str(Tasks.for_action(&"cast", r, {"tower_uid": t.uid}, {})["item"]), "word:yama")
 
 
-func test_each_question_kind_charges_the_tower_whose_task_it_is() -> void:
-	assert_eq(Tasks.towers_charged_by("reading", "choice"), PackedStringArray(["archer"]))
-	assert_eq(Tasks.towers_charged_by("meaning", "choice"), PackedStringArray(["onmyoji"]))
-	assert_eq(Tasks.towers_charged_by("recall", "typed"), PackedStringArray(["monk"]))
-	assert_eq(Tasks.towers_charged_by("recall", "choice"), PackedStringArray(["miko"]))
-	assert_eq(Tasks.towers_charged_by("reading", "typed"), PackedStringArray())
+func _own_charge(tower_id: String) -> float:
+	return float(Rules.current.tower(tower_id)["ability"]["charge_per_answer"])
+
+
+func test_a_right_answer_charges_its_tasks_tower_and_every_tower_a_little() -> void:
+	var general: float = Rules.current.num("answer_charge")
+	var owners: Dictionary = {"reading/choice": "archer", "meaning/choice": "onmyoji", "recall/typed": "monk", "recall/choice": "miko"}
+	for task: String in owners:
+		var q: Dictionary = {"skill": task.get_slice("/", 0), "form": task.get_slice("/", 1), "item": "word:yama"}
+		var charges: Dictionary = Tasks.charges(q)
+		assert_eq(charges.size(), Rules.current.towers.size(), task)
+		for tower_id: String in Rules.current.towers:
+			var want: float = general + (_own_charge(tower_id) if tower_id == owners[task] else 0.0)
+			assert_almost_eq(float(charges[tower_id]), want, 0.0001, "%s → %s" % [task, tower_id])
+	var typed: Dictionary = Tasks.charges({"skill": "reading", "form": "typed", "item": "word:yama"})
+	for tower_id: String in typed:
+		assert_almost_eq(float(typed[tower_id]), general, 0.0001, "no tower casts with a typed reading")
+
+
+func test_applying_the_charges_is_all_a_right_answer_adds() -> void:
+	var r: Run = _wave_run()
+	var archer: Tower = F.tower(r, "p1", "archer")
+	var onmyoji: Tower = F.tower(r, "p2", "onmyoji")
+	r.answered(true)
+	assert_eq(archer.charge, 0.0, "the combo alone charges nothing")
+	var charges: Dictionary = Tasks.charges({"skill": "reading", "form": "choice", "item": "word:yama"})
+	for tower_id: String in charges:
+		r.charge(tower_id, float(charges[tower_id]))
+	var general: float = Rules.current.num("answer_charge")
+	assert_almost_eq(archer.charge, general + _own_charge("archer"), 0.0001)
+	assert_almost_eq(onmyoji.charge, general, 0.0001)
 

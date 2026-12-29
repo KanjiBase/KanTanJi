@@ -55,13 +55,19 @@ static func boss_stage(y: Yokai) -> int:
 	return 1 if y.shield_layers > 1 else 2
 
 
-## Tower ids whose ability a right answer to this kind of question charges.
-static func towers_charged_by(skill: String, form: String) -> PackedStringArray:
-	var out := PackedStringArray()
+## What a right answer to `question` ({skill, form, …}) charges: tower id → charge, for
+## Run.charge(). Every tower type gets the small general charge (rules "answer_charge"); the
+## type whose own task this was gets its ability's charge_per_answer on top.
+static func charges(question: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	var general: float = Rules.current.num("answer_charge")
 	for id: String in Rules.current.towers:
-		var task: Dictionary = Rules.current.towers[id]["task"]
-		if str(task["skill"]) == skill and str(task["form"]) == form:
-			out.append(id)
+		var spec: Dictionary = Rules.current.towers[id]
+		var task: Dictionary = spec["task"]
+		var amount: float = general
+		if str(task["skill"]) == str(question.get("skill", "")) and str(task["form"]) == str(question.get("form", "")):
+			amount += float(spec["ability"]["charge_per_answer"])
+		out[id] = amount
 	return out
 
 
