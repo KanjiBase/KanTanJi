@@ -1,0 +1,68 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://assets/fx/fx.gd" id="script"]
+[ext_resource type="Texture2D" path="res://assets/fx/textures/shatter.svg" id="tex_shatter"]
+[ext_resource type="Texture2D" path="res://assets/fx/textures/spark.png" id="tex_spark"]
+
+[sub_resource type="CanvasItemMaterial" id="add"]
+blend_mode = 1
+
+[sub_resource type="Gradient" id="ramp0"]
+offsets = PackedFloat32Array(0, 0.6, 1)
+colors = PackedColorArray(1.000, 1.000, 1.000, 1.000, 0.624, 0.827, 0.902, 1.000, 0.624, 0.827, 0.902, 0.000)
+
+[sub_resource type="Gradient" id="ramp1"]
+offsets = PackedFloat32Array(0, 1)
+colors = PackedColorArray(1.000, 1.000, 1.000, 1.000, 0.624, 0.827, 0.902, 0.000)
+
+[node name="Shatter" type="Node2D"]
+script = ExtResource("script")
+glyph = "電"
+
+[node name="P0" type="CPUParticles2D" parent="."]
+amount = 16
+lifetime = 0.8
+explosiveness = 1.0
+randomness = 0.2
+texture = ExtResource("tex_shatter")
+direction = Vector2(1, 0)
+spread = 180.0
+gravity = Vector2(0, 700)
+initial_velocity_min = 140
+initial_velocity_max = 340
+angular_velocity_min = -720
+angular_velocity_max = 720
+angle_min = 0
+angle_max = 360
+scale_amount_min = 0.7
+scale_amount_max = 1.2
+color_ramp = SubResource("ramp0")
+
+[node name="P1" type="CPUParticles2D" parent="."]
+material = SubResource("add")
+amount = 8
+lifetime = 0.3
+explosiveness = 1.0
+randomness = 0.2
+texture = ExtResource("tex_spark")
+direction = Vector2(1, 0)
+spread = 180.0
+gravity = Vector2(0, 0)
+initial_velocity_min = 60
+initial_velocity_max = 160
+scale_amount_min = 0.3
+scale_amount_max = 0.6
+color_ramp = SubResource("ramp1")
+
+[node name="Glyph" type="Label" parent="."]
+offset_left = -60.0
+offset_top = -70.0
+offset_right = 60.0
+offset_bottom = 50.0
+theme_override_colors/font_color = Color(0.133, 0.125, 0.114, 1)
+theme_override_colors/font_outline_color = Color(0.953, 0.918, 0.847, 1)
+theme_override_constants/outline_size = 14
+theme_override_font_sizes/font_size = 88
+text = "電"
+horizontal_alignment = 1
+vertical_alignment = 1
