@@ -7,24 +7,23 @@ class_name Board extends Node2D
 
 const SIZE := Vector2(1920, 1080)
 const PATH_WIDTH: float = 100.0
-## Props per map: [id, how many, scale]. Placed by a seeded scatter, so a map looks the same each run.
+## Props per map: [id, how many, scale], biggest first. Placed by a seeded scatter, so a map looks
+## the same each run.
 const PROPS: Dictionary = {
 	"bamboo_grove": [["map.prop.bamboo", 16, 0.62], ["map.prop.grass", 18, 0.9], ["map.prop.rock", 5, 0.6]],
 	"mountain_pass": [["map.prop.pine", 14, 0.6], ["map.prop.rock", 9, 0.7], ["map.prop.grass", 10, 0.85]],
 	"castle_town": [["map.prop.house", 6, 0.55], ["map.prop.pine", 7, 0.55], ["map.prop.grass", 10, 0.85], ["map.prop.rock", 4, 0.6]],
-	"festival_night": [["map.prop.stall", 7, 0.55], ["map.prop.lantern_string", 5, 0.6], ["map.prop.grass", 10, 0.85]],
-	"snow_temple": [["map.prop.snow_temple", 2, 0.55], ["map.prop.pine", 12, 0.6], ["map.prop.rock", 6, 0.65]],
-	"rashomon": [["map.prop.wall", 5, 0.6], ["map.prop.house", 4, 0.55], ["map.prop.rock", 6, 0.6], ["map.prop.grass", 8, 0.85]],
+	"festival_night": [["map.prop.yagura", 1, 0.5], ["map.prop.lantern_string", 4, 0.5], ["map.prop.chochin", 5, 0.5],
+		["map.prop.pine", 4, 0.55], ["map.prop.grass", 10, 0.85]],
+	"snow_temple": [["map.prop.snow_temple", 1, 0.55], ["map.prop.pine_snow", 12, 0.6], ["map.prop.toro_snow", 5, 0.55],
+		["map.prop.rock", 6, 0.65]],
+	"rashomon": [["map.prop.dead_tree", 6, 0.6], ["map.prop.house", 3, 0.5], ["map.prop.crow", 5, 0.55],
+		["map.prop.rock", 6, 0.6], ["map.prop.grass", 8, 0.85]],
 }
-## Until the new maps' art is in the manifest, the nearest existing art stands in.
-const STAND_IN: Dictionary = {
-	"map.prop.stall": "map.prop.house", "map.prop.lantern_string": "map.prop.lantern",
-	"map.prop.snow_temple": "map.prop.house", "map.prop.wall": "map.prop.rock",
-	"map.prop.gate_rashomon": "map.prop.torii", "map.festival_night.ground": "map.castle_town.ground",
-	"map.snow_temple.ground": "map.mountain_pass.ground", "map.rashomon.ground": "map.castle_town.ground",
-}
-const PATH_TEXTURE: Dictionary = {"castle_town": &"map.path.stone", "rashomon": &"map.path.stone", "festival_night": &"map.path.stone"}
-const SWAYING: PackedStringArray = ["map.prop.bamboo", "map.prop.grass", "map.prop.pine"]
+const PATH_TEXTURE: Dictionary = {"castle_town": &"map.path.stone", "rashomon": &"map.path.stone", "snow_temple": &"map.path.snow"}
+## Plants with their own 4-frame sway loop (`<id>.sway`); grass bends by shader.
+const SWAY_LOOPS: PackedStringArray = ["map.prop.bamboo", "map.prop.pine", "map.prop.pine_snow"]
+const SWAYING: PackedStringArray = ["map.prop.grass"]
 const FLY_DASH: float = 26.0
 const FLY_GAP: float = 22.0
 ## Flyers are drawn this far above their route, which casts its shadow on the ground below.
@@ -40,7 +39,16 @@ void vertex() {
 }
 """
 const NIGHT_TINT := Color("#5a6894")
+## The festival's dark is softer and bluer: it has many more lights (style.md).
+const NIGHT_TINTS: Dictionary = {"festival_night": Color("#6a6aa0")}
 const LANTERN_COLOR := Color("#ffcf7a")
+const LIGHT_ENERGY: float = 1.3
+const LIGHT_SCALE: float = 1.6
+## A map with many lights close together is lit less by each.
+const LIGHT_ENERGY_DENSE: float = 0.9
+const DENSE_LIGHTS: int = 16
+const WALL_STEP: float = 150.0
+const ICE_STEP: float = 95.0
 ## Ground drawn past the map's edges, so a wide or tall screen never shows the void.
 const BLEED: float = 720.0
 ## Fog drift (ARCHITECTURE.md "Assets", night): px/s, wrapped every tile.
@@ -58,11 +66,15 @@ var _fog_x: float = 0.0
 var _dark: CanvasModulate
 var _flying: int = -1
 var _sway: ShaderMaterial
+var _night_tint: Color = NIGHT_TINT
+## Where glowing props shine from, in map pixels (lit on a night map).
+var _light_spots: Array[Vector2] = []
 
 
 func build(map: Dictionary) -> void:
 	night = bool(map.get("night", false))
 	var id: String = str(map.get("id", ""))
+	_night_tint = NIGHT_TINTS.get(id, NIGHT_TINT)
 	for raw: Variant in map["paths"]:
 		var pts := PackedVector2Array()
 		for p: Variant in raw:
@@ -80,21 +92,13 @@ func build(map: Dictionary) -> void:
 	_sway.shader = shader
 
 	var ground := TextureRect.new()
-	ground.texture = Assets.texture(art(StringName("map.%s.ground" % id)))
-
+	ground.texture = Assets.texture(StringName("map.%s.ground" % id))
 	ground.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ground.stretch_mode = TextureRect.STRETCH_TILE
 	ground.position = Vector2(-BLEED, -BLEED)
 	ground.size = SIZE + Vector2(BLEED, BLEED) * 2.0
 	ground.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(ground)
-	if id == "snow_temple" and not Assets.has(&"map.snow_temple.ground"):
-		var snow := ColorRect.new()
-		snow.color = Color(0.95, 0.97, 1.0, 0.72)
-		snow.position = ground.position
-		snow.size = ground.size
-		snow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(snow)
 	var path_tex: Texture2D = Assets.texture(PATH_TEXTURE.get(id, &"map.path.dirt"))
 	var drawn: Array[PackedVector2Array] = []
 	for i: int in _paths.size():
@@ -117,8 +121,8 @@ func build(map: Dictionary) -> void:
 		line.joint_mode = Line2D.LINE_JOINT_ROUND
 		add_child(line)
 
-	for ice: Variant in map.get("ice", []):
-		_ice(ice as Array)
+	for patch: Variant in map.get("ice", []):
+		_ice(patch as Dictionary)
 	if _flying >= 0 and _flying < _paths.size():
 		_flying_route(_paths[_flying])
 	if night:
@@ -134,17 +138,12 @@ func build(map: Dictionary) -> void:
 	entities = Node2D.new()
 	entities.y_sort_enabled = true
 	add_child(entities)
+	_stalls(map)
+	_walls(map)
 	_scatter(id)
 	_shrine(map)
 	if night:
-		_night(map)
-
-
-## A manifest id, or the art that stands in for it until it is drawn.
-static func art(id: StringName) -> StringName:
-	if Assets.has(id) or not STAND_IN.has(String(id)):
-		return id
-	return StringName(STAND_IN[String(id)])
+		_night()
 
 
 func flying_path() -> int:
@@ -168,14 +167,14 @@ func _flying_route(pts: PackedVector2Array) -> void:
 		carry = d - length
 	add_child(_dashes(dashes, Vector2(10, 14), Color(UiTheme.INK, 0.2), 10.0))
 	add_child(_dashes(dashes, Vector2(0, -FLY_LIFT), Color(UiTheme.WASHI, 0.8), 9.0))
+	var flight: Texture2D = Assets.texture(&"map.prop.flight")
 	for i: int in range(1, pts.size()):
-		var mid: Vector2 = pts[i - 1].lerp(pts[i], 0.5) + Vector2(0, -FLY_LIFT)
-		var dir: Vector2 = (pts[i] - pts[i - 1]).normalized()
-		var head := Polygon2D.new()
-		head.polygon = PackedVector2Array([mid + dir * 22.0, mid - dir * 10.0 + dir.orthogonal() * 16.0,
-			mid - dir * 10.0 - dir.orthogonal() * 16.0])
-		head.color = Color(UiTheme.WASHI, 0.85)
-		add_child(head)
+		var mark := Sprite2D.new()
+		mark.texture = flight
+		mark.position = pts[i - 1].lerp(pts[i], 0.5) + Vector2(0, -FLY_LIFT)
+		mark.rotation = (pts[i] - pts[i - 1]).angle()
+		mark.scale = Vector2(0.6, 0.6)
+		add_child(mark)
 
 
 ## Pairs of points as separate dashes, one Line2D each (drawn once, at build).
@@ -192,33 +191,58 @@ static func _dashes(pairs: PackedVector2Array, shift: Vector2, color: Color, wid
 	return holder
 
 
-## An ice patch: [x, y] or [x, y, radius].
-func _ice(spec: Array) -> void:
-	if spec.size() < 2:
+## An ice patch: a stretch of a path ({path, from, to} in path distance) glazed with ice.
+func _ice(patch: Dictionary) -> void:
+	var index: int = int(patch.get("path", 0))
+	if index < 0 or index >= _paths.size():
 		return
-	var at := Vector2(float(spec[0]), float(spec[1]))
-	var radius: float = float(spec[2]) if spec.size() > 2 else 90.0
-	if Assets.has(&"map.prop.ice"):
+	var tex: Texture2D = Assets.texture(&"map.prop.ice")
+	var d: float = float(patch["from"])
+	while d <= float(patch["to"]):
 		var spr := Sprite2D.new()
-		spr.texture = Assets.texture(&"map.prop.ice")
-		spr.position = at
-		spr.scale = Vector2.ONE * (radius * 2.0 / maxf(1.0, float(spr.texture.get_width())))
+		spr.texture = tex
+		spr.position = point_at(index, d)
+		spr.scale = Vector2.ONE * (PATH_WIDTH * 1.1 / tex.get_width())
+		spr.rotation = (point_at(index, d + 1.0) - spr.position).angle()
 		add_child(spr)
-		return
-	var poly := Polygon2D.new()
-	var ring := PackedVector2Array()
-	for k: int in 24:
-		var a: float = TAU * k / 24.0
-		ring.append(at + Vector2(cos(a) * radius, sin(a) * radius * 0.55))
-	poly.polygon = ring
-	poly.color = Color(UiTheme.FROST, 0.55)
-	add_child(poly)
+		d += ICE_STEP
+
+
+## The point `distance` pixels along a path from its start.
+func point_at(index: int, distance: float) -> Vector2:
+	var pts: PackedVector2Array = _paths[index]
+	var left: float = distance
+	for i: int in range(1, pts.size()):
+		var leg: float = pts[i - 1].distance_to(pts[i])
+		if left <= leg:
+			return pts[i - 1].lerp(pts[i], left / maxf(leg, 0.001))
+		left -= leg
+	return pts[pts.size() - 1]
+
+
+## The festival's food stalls, where the map puts them.
+func _stalls(map: Dictionary) -> void:
+	for at: Variant in map.get("stalls", []):
+		_sprite(&"map.prop.stall", Vector2(float(at[0]), float(at[1])), 0.5)
+
+
+## Rashomon's broken walls: wall pieces along each segment, with gaps where a path or pad is.
+func _walls(map: Dictionary) -> void:
+	for seg: Variant in map.get("walls", []):
+		var a := Vector2(float(seg[0][0]), float(seg[0][1]))
+		var b := Vector2(float(seg[1][0]), float(seg[1][1]))
+		var n: int = maxi(1, floori(a.distance_to(b) / WALL_STEP))
+		for k: int in n + 1:
+			var at: Vector2 = a.lerp(b, float(k) / n)
+			if path_distance(at) < PATH_WIDTH * 0.9 or _near(at, _pads, 110.0):
+				continue
+			_sprite(&"map.prop.wall", at, 0.5)
 
 
 ## Fireworks light the night: 0 is the plain night tint, 1 nearly day.
 func lighten(k: float) -> void:
 	if _dark != null:
-		_dark.color = NIGHT_TINT.lerp(Color(1.0, 0.95, 0.9), clampf(k, 0.0, 1.0) * 0.3)
+		_dark.color = _night_tint.lerp(Color(1.0, 0.95, 0.9), clampf(k, 0.0, 1.0) * 0.3)
 
 
 ## The path as drawn: its first leg runs on past the screen's edge, so it never ends in mid-air.
@@ -260,9 +284,12 @@ func _scatter(id: String) -> void:
 			taken.append(at)
 			placed += 1
 			var sc: float = float(spec[2]) * rng.randf_range(0.85, 1.15)
-			var spr := _sprite(art(StringName(spec[0])), at, sc)
-			spr.flip_h = rng.randf() < 0.5
-			if SWAYING.has(str(spec[0])):
+			var prop: StringName = StringName(spec[0])
+			if SWAY_LOOPS.has(str(prop)):
+				_swaying(prop, at, sc, rng)
+				continue
+			var spr := _sprite(prop, at, sc, rng.randf() < 0.5)
+			if SWAYING.has(str(prop)):
 				spr.material = _sway
 
 
@@ -271,7 +298,7 @@ func _shrine(map: Dictionary) -> void:
 	var n: int = main_path.size()
 	var dir: Vector2 = (main_path[n - 1] - main_path[n - 2]).normalized()
 	var gate_at: Vector2 = shrine_position - dir * 170.0
-	var gate: StringName = art(&"map.prop.gate_rashomon") if str(map.get("id", "")) == "rashomon" else &"map.prop.torii"
+	var gate: StringName = &"map.prop.gate_rashomon" if str(map.get("id", "")) == "rashomon" else &"map.prop.torii"
 	_sprite(gate, gate_at + Vector2(0, 40), 0.5)
 	var base: Vector2 = shrine_position + Vector2(-20, -10)
 	if base.x > SIZE.x - 90.0:
@@ -282,33 +309,33 @@ func _shrine(map: Dictionary) -> void:
 		_sprite(&"map.prop.lantern", at + Vector2(-70, -60), 0.55)
 
 
-## Dark, with each lantern (and the shrine) a light and an additive, unshaded glow over it.
-func _night(map: Dictionary) -> void:
+## Dark, with each glowing prop (its manifest lights) and the shrine a light and an additive,
+## unshaded glow over it.
+func _night() -> void:
 	_dark = CanvasModulate.new()
-	_dark.color = NIGHT_TINT
+	_dark.color = _night_tint
 	add_child(_dark)
 	var point: Texture2D = Assets.texture(&"light.point")
 	var glow: Texture2D = Assets.texture(&"light.lantern")
 	var additive := CanvasItemMaterial.new()
 	additive.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	additive.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
-	var spots: Array[Vector2] = []
-	for lantern: Variant in map.get("lanterns", []):
-		spots.append(Vector2(float(lantern[0]), float(lantern[1])) + Vector2(-70, -110))
+	var spots: Array[Vector2] = _light_spots.duplicate()
 	spots.append(shrine_position + Vector2(-20, -90))
+	var energy: float = LIGHT_ENERGY_DENSE if spots.size() > DENSE_LIGHTS else LIGHT_ENERGY
 	for at: Vector2 in spots:
 		var light := PointLight2D.new()
 		light.texture = point
 		light.color = LANTERN_COLOR
-		light.energy = 1.5
-		light.texture_scale = 2.6
+		light.energy = energy
+		light.texture_scale = LIGHT_SCALE
 		light.position = at
 		add_child(light)
 		var halo := Sprite2D.new()
 		halo.texture = glow
 		halo.material = additive
 		halo.position = at
-		halo.scale = Vector2(0.8, 0.8)
+		halo.scale = Vector2(0.5, 0.5)
 		add_child(halo)
 
 
@@ -319,15 +346,50 @@ func _process(delta: float) -> void:
 	_fog.position.x = -BLEED - _fog_x
 
 
-func _sprite(id: StringName, ground: Vector2, sc: float) -> Sprite2D:
+func _sprite(id: StringName, ground: Vector2, sc: float, flip: bool = false) -> Sprite2D:
 	var spr := Sprite2D.new()
 	spr.texture = Assets.texture(id)
 	spr.centered = false
 	spr.offset = -Assets.anchor(id)
 	spr.position = ground
 	spr.scale = Vector2(sc, sc)
+	if flip:
+		spr.flip_h = true
+		spr.offset.x = Assets.anchor(id).x - spr.texture.get_width()
+	entities.add_child(spr)
+	_glows(id, ground, sc, flip)
+	return spr
+
+
+## A plant on its sway loop, each starting at its own frame.
+func _swaying(id: StringName, ground: Vector2, sc: float, rng: RandomNumberGenerator) -> AnimatedSprite2D:
+	var loop := StringName(String(id) + ".sway")
+	var spr := AnimatedSprite2D.new()
+	spr.sprite_frames = Assets.frames(loop)
+	spr.centered = false
+	spr.offset = -Assets.anchor(loop)
+	spr.position = ground
+	spr.scale = Vector2(sc, sc)
+	spr.play(&"default")
+	spr.frame = rng.randi() % spr.sprite_frames.get_frame_count(&"default")
+	spr.speed_scale = rng.randf_range(0.8, 1.2)
 	entities.add_child(spr)
 	return spr
+
+
+## Remembers where a glowing prop's lights are (manifest "lights"), for the night.
+func _glows(id: StringName, ground: Vector2, sc: float, flip: bool) -> void:
+	var anchor: Vector2 = Assets.anchor(id)
+	for p: Vector2 in Assets.lights(id):
+		var rel: Vector2 = p - anchor
+		if flip:
+			rel.x = -rel.x
+		_light_spots.append(ground + rel * sc)
+
+
+## Where the night's lights shine from, in map pixels.
+func light_spots() -> Array[Vector2]:
+	return _light_spots
 
 
 static func _near(at: Vector2, points: Array[Vector2], radius: float) -> bool:

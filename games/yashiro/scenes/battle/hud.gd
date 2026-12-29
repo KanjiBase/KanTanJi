@@ -253,7 +253,7 @@ func sync(run: Run, combo_left: float, busy: bool = false) -> void:
 		# A nine-patch narrower than its two side margins would fold over itself.
 		var min_w: float = float(_fill.patch_margin_left + _fill.patch_margin_right)
 		_fill.size.x = maxf(min_w, _meter.size.x * left)
-	_focus.show_focus(RunShim.focus(run), RunShim.focus_max(run))
+	_focus.show_focus(run.focus, run.focus_max)
 	var preparing: bool = run.phase == &"prepare"
 	if run.phase != _shown_phase or run.wave != _shown_wave:
 		_shown_phase = run.phase
@@ -263,11 +263,11 @@ func sync(run: Run, combo_left: float, busy: bool = false) -> void:
 		_shown_bonus = -1
 	_start.visible = preparing
 	_start.disabled = busy
-	var can_call: bool = RunShim.can_call_next_wave(run)
+	var can_call: bool = (run.can_call_next_wave() == "")
 	_call.visible = can_call
 	_call.disabled = busy
-	if can_call and RunShim.call_bonus(run) != _shown_bonus:
-		_shown_bonus = RunShim.call_bonus(run)
+	if can_call and run.call_bonus() != _shown_bonus:
+		_shown_bonus = run.call_bonus()
 		_call.text = tr("hud.call_wave") % _shown_bonus
 	_reroll.visible = preparing and int(run.charms_left.get("charm.kitsune_men", 0)) > 0
 	_reroll.disabled = busy
@@ -402,11 +402,9 @@ func note_text() -> String:
 
 func _wave_button(text: String, font_size: int) -> Button:
 	var b := UiTheme.button(text, font_size)
-	if Assets.has(&"ui.button.start_wave"):
-		var box := StyleBoxTexture.new()
-		box.texture = Assets.texture(&"ui.button.start_wave")
-		for state: StringName in [&"normal", &"hover", &"focus", &"pressed"]:
-			b.add_theme_stylebox_override(state, box)
+	for state: StringName in [&"normal", &"hover", &"focus"]:
+		b.add_theme_stylebox_override(state, UiTheme.texture_box(&"ui.button.start_wave"))
+	b.add_theme_stylebox_override(&"pressed", UiTheme.texture_box(&"ui.button.start_wave.pressed"))
 	b.visible = false
 	_buttons.add_child(b)
 	return b

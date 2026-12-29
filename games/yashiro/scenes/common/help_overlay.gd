@@ -86,7 +86,7 @@ func layout(screen: Vector2) -> void:
 ## Marks the help seen in the save and closes it.
 func close() -> void:
 	if not seen(SaveGame.data):
-		SaveShim.set_value(SEEN_KEY, true)
+		SaveGame.set_value(SEEN_KEY, true)
 	closed.emit()
 	queue_free()
 
@@ -139,7 +139,7 @@ class HelpPicture extends Control:
 
 	func _draw() -> void:
 		for p: Array in pictures:
-			var tex: Texture2D = ArtShim.texture(p[0])
+			var tex: Texture2D = Assets.still(p[0])
 			var h: float = size.y * float(p[2])
 			var w: float = h * tex.get_size().x / maxf(1.0, tex.get_size().y)
 			var centre: Vector2 = size * (p[1] as Vector2)

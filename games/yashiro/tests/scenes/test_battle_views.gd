@@ -7,7 +7,6 @@ extends GutTest
 
 func before_all() -> void:
 	GameSettings.load_translations()
-	Battle.load_battle_strings()
 	TranslationServer.set_locale("en")
 
 
@@ -124,22 +123,31 @@ func test_shield_rings_follow_the_kinds_manifest_numbers() -> void:
 	var id: String = "yokai.kappa.walk"
 	var saved: Dictionary = Assets._entries[id].duplicate()
 	var feet: Vector2 = Assets.anchor(StringName(id))
-	Assets._entries[id]["shield_anchor"] = [feet.x + 10.0, feet.y - 40.0]
+	Assets._entries[id]["shield"] = [feet.x + 10.0, feet.y - 40.0]
 	Assets._entries[id]["shield_radius"] = 50.0
-	var spec: Vector3 = YokaiView.shield_spec(StringName(id), false, 1.0)
+	var spec: Vector3 = YokaiView.shield_spec(StringName(id), 2.0)
 	Assets._entries[id] = saved
-	assert_almost_eq(spec.x, 10.0, 0.01)
-	assert_almost_eq(spec.y, -40.0, 0.01)
-	assert_almost_eq(spec.z, 50.0, 0.01)
+	assert_almost_eq(spec.x, 20.0, 0.01)
+	assert_almost_eq(spec.y, -80.0, 0.01)
+	assert_almost_eq(spec.z, 100.0, 0.01, "scaled with the view")
 
 
-func test_without_manifest_numbers_the_ring_sits_above_the_feet_around_the_body() -> void:
-	for kind: StringName in [&"kappa", &"oni"]:
-		var spec: Vector3 = YokaiView.shield_spec(StringName("yokai.%s.walk" % kind), kind == &"oni", 1.0)
-		var feet: Vector2 = Assets.anchor(StringName("yokai.%s.walk" % kind))
-		assert_lt(spec.y, 0.0, "above the feet")
-		assert_gt(-spec.y, feet.y * 0.25)
-		assert_lt(-spec.y, feet.y * 0.75, "about the body's middle")
+func test_every_kinds_rings_sit_on_its_body() -> void:
+	for kind: String in Rules.current.yokai:
+		var walk := StringName("yokai.%s.walk" % kind)
+		var spec: Vector3 = YokaiView.shield_spec(walk, 1.0)
+		var feet: Vector2 = Assets.anchor(walk)
+		assert_lt(spec.y, 0.0, kind + " above the feet")
+		assert_lt(-spec.y, feet.y, kind + " below the head")
+		assert_gt(spec.z, 10.0, kind + " has a ring size")
+
+
+func test_the_rings_mirror_with_the_yokai() -> void:
+	var view: YokaiView = _view(_yokai(&"kitsune", 2))
+	var right: float = view.centre().x - view.position.x
+	assert_gt(right, 0.0, "the fox's body sits right of its feet")
+	view.face(-1)
+	assert_almost_eq(view.centre().x - view.position.x, -right, 0.01)
 
 
 func test_a_hit_mostly_resisted_shows_the_puff() -> void:
@@ -183,24 +191,64 @@ func test_the_flying_route_is_not_drawn_as_a_road() -> void:
 	assert_eq(roads, 1, "only the walking path is a textured road")
 
 
-func test_new_map_art_falls_back_to_existing_art() -> void:
-	for id: StringName in [&"map.prop.stall", &"map.snow_temple.ground", &"map.prop.gate_rashomon"]:
-		assert_true(Assets.has(Board.art(id)), String(id))
+func test_every_prop_ground_and_path_a_board_draws_is_in_the_manifest() -> void:
+	for map_id: String in Content.map_ids():
+		assert_true(Assets.has(StringName("map.%s.ground" % map_id)), map_id)
+		for spec: Array in Board.PROPS.get(map_id, []):
+			var id := String(spec[0])
+			assert_true(Assets.has(StringName(id + ".sway") if Board.SWAY_LOOPS.has(id) else StringName(id)), id)
+	for id: StringName in Board.PATH_TEXTURE.values():
+		assert_true(Assets.has(id), String(id))
+
+
+func test_the_festival_is_lit_at_its_stalls_and_lanterns() -> void:
+	var board := Board.new()
+	add_child_autofree(board)
+	var map: Dictionary = Content.map("festival_night")
+	board.build(map)
+	var stall: Array = map["stalls"][0]
+	var near: bool = false
+	for at: Vector2 in board.light_spots():
+		near = near or at.distance_to(Vector2(float(stall[0]), float(stall[1]))) < 120.0
+	assert_true(near, "a stall's lanterns glow")
+	var lights: int = 0
+	for c: Node in board.get_children():
+		if c is PointLight2D:
+			lights += 1
+	assert_eq(lights, board.light_spots().size() + 1, "one light per glowing spot, and the shrine")
+
+
+func test_the_snowy_temples_ice_lies_on_its_path() -> void:
+	var board := Board.new()
+	add_child_autofree(board)
+	board.build(Content.map("snow_temple"))
+	var ice: int = 0
+	for c: Node in board.get_children():
+		if c is Sprite2D and (c as Sprite2D).texture == Assets.texture(&"map.prop.ice"):
+			ice += 1
+			assert_lt(board.path_distance((c as Sprite2D).position), 1.0)
+	assert_gt(ice, 4)
 
 
 func test_the_info_card_opens_and_closes() -> void:
 	var parent := Control.new()
 	add_child_autofree(parent)
-	InfoCardShim.open(parent, &"yokai", "hitodama")
-	if ResourceLoader.exists(InfoCardShim.SHARED):
-		pass_test("the shared card is in; its own tests cover it")
-		return
-	var card: InfoCardShim = InfoCardShim.find(parent)
+	InfoCard.open(parent, &"yokai", "hitodama")
+	var card: InfoCard = parent.get_child(0) as InfoCard
 	assert_not_null(card)
 	assert_eq(card.kind, &"yokai")
-	assert_true(InfoCardShim.lines_of(&"yokai", "hitodama").size() >= 2, "numbers and the physical resistance")
+	card.close()
+	await wait_frames(2)
+	assert_eq(parent.get_child_count(), 0, "Close removes it")
+
+
+func test_the_info_card_says_what_a_yokai_resists() -> void:
+	var takes: Array = InfoCard.facts(&"yokai", "hitodama")["takes"]
+	assert_eq(takes, [{"type": "physical", "percent": 25}], "hitodama take a quarter of physical damage")
 
 
 func test_the_info_card_of_a_tower_names_its_damage_type() -> void:
-	var lines: PackedStringArray = InfoCardShim.lines_of(&"tower", "onmyoji")
-	assert_true(lines.has("Spirit damage"), str(lines))
+	var keys: Array = []
+	for n: Dictionary in InfoCard.facts(&"tower", "onmyoji")["numbers"]:
+		keys.append(n["value_key"])
+	assert_has(keys, "card.damage.spirit")

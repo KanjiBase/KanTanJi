@@ -60,6 +60,8 @@ var _death_total: float = DEATH_SECONDS
 var _spin: float = 0.0
 var _shudder_left: float = 0.0
 var _scale: float = SMALL_SCALE
+## The shield centre's x from the feet when facing right; mirrored when the yokai faces left.
+var _shield_x: float = 0.0
 var _heal_left: float = 0.0
 var _heal_from: float = 1.0
 var _strike_left: float = 0.0
@@ -136,15 +138,16 @@ func setup(y: Yokai) -> void:
 		_scale *= 0.85
 	_body.scale = Vector2(_scale, _scale)
 	_still.scale = _body.scale
-	var shield: Vector3 = shield_spec(walk, y.is_boss(), _scale)
+	var shield: Vector3 = shield_spec(walk, _scale)
 	var centre := Vector2(shield.x, shield.y)
+	_shield_x = centre.x
 	_glow.position = centre
 	_glow.scale = Vector2(_scale, _scale) * (1.5 if y.is_boss() else 1.0)
 	_glow.visible = y.gold
 	var canvas: float = float(_body.sprite_frames.get_frame_texture(&"default", 0).get_width())
 	_shadow.scale = Vector2(canvas / 64.0 * 0.9, canvas / 64.0 * 0.3) * _scale
 	_shadow.position = Vector2(0, -2)
-	var stack: float = shield.z / (_shield_texture.get_width() * 0.5)
+	var stack: float = shield.z / Assets.shield_radius(&"yokai.shield")
 	for i: int in MAX_RINGS:
 		var ring: Sprite2D = _rings[i]
 		ring.position = centre
@@ -189,20 +192,12 @@ func new_label() -> String:
 	return _new_label.text if _new_label.visible else ""
 
 
-## Where the shield stack sits and how big it is, from the kind's walk entry in the manifest:
-## `shield_anchor` [x, y] in texture pixels and `shield_radius` in pixels (the art builder's
-## per-kind numbers). Without them, a point 42 % up from the feet and a ring sized to the body.
-## → Vector3(centre x, centre y relative to the feet, radius), at the view's scale.
-static func shield_spec(walk: StringName, boss: bool, view_scale: float) -> Vector3:
-	var e: Dictionary = Assets.entry(walk)
-	var feet: Vector2 = Assets.anchor(walk)
-	var a: Array = e.get("shield_anchor", [])
-	if a.size() == 2 and e.has("shield_radius"):
-		var at: Vector2 = (Vector2(float(a[0]), float(a[1])) - feet) * view_scale
-		return Vector3(at.x, at.y, float(e["shield_radius"]) * view_scale)
-	var height: float = feet.y if feet.y > 0.0 else 118.0
-	var radius: float = height * (0.62 if not boss else 0.52)
-	return Vector3(0.0, -height * 0.42 * view_scale, radius * view_scale)
+## Where the shield stack sits and how big it is, from the kind's walk entry in the manifest
+## (`Assets.shield_center` and `Assets.shield_radius`, fitted to each silhouette).
+## → Vector3(centre x, centre y relative to the feet, outer radius), at the view's scale.
+static func shield_spec(walk: StringName, view_scale: float) -> Vector3:
+	var at: Vector2 = (Assets.shield_center(walk) - Assets.anchor(walk)) * view_scale
+	return Vector3(at.x, at.y, Assets.shield_radius(walk) * view_scale)
 
 
 ## A missed break: the yokai heals to full, its bar refilling green.
@@ -278,6 +273,10 @@ func face(heading: int) -> void:
 	if heading != 0:
 		_body.flip_h = heading < 0
 		_still.flip_h = _body.flip_h
+		var x: float = -_shield_x if _body.flip_h else _shield_x
+		_glow.position.x = x
+		for ring: Sprite2D in _rings:
+			ring.position.x = x
 
 
 ## A hit: the hurt frame for a moment, flashed white.

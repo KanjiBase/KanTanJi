@@ -87,7 +87,7 @@ func _ready() -> void:
 		b.pressed.connect(show_section.bind(s))
 		_tab_buttons[s] = b
 		_tabs.add_child(b)
-	_shelf_bg = UiTheme.nine_patch(ArtShim.resolve(&"shrine.shelf"))
+	_shelf_bg = UiTheme.nine_patch(&"shrine.shelf")
 	add_child(_shelf_bg)
 	_shelf = ScrollContainer.new()
 	_shelf.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -227,7 +227,7 @@ func _tile(item: Dictionary) -> Control:
 	plank.set_corner_radius_all(14)
 	for state: StringName in [&"normal", &"hover", &"pressed", &"focus"]:
 		tile.add_theme_stylebox_override(state, plank)
-	var art := UiTheme.picture(ArtShim.texture(facts["art"]))
+	var art := UiTheme.picture(Assets.still(facts["art"]))
 	art.position = Vector2(20, 14)
 	art.size = Vector2(TILE.x - 40, 190)
 	tile.add_child(art)
@@ -359,7 +359,7 @@ func _talent_node(talent_id: String, rank: int, rect: Rect2) -> Control:
 	disc.set_border_width_all(6 if open else 3)
 	for state: StringName in [&"normal", &"hover", &"pressed", &"focus"]:
 		b.add_theme_stylebox_override(state, disc)
-	var art := UiTheme.picture(ArtShim.texture(InfoCard.facts(&"talent", talent_id)["art"]))
+	var art := UiTheme.picture(Assets.still(InfoCard.facts(&"talent", talent_id)["art"]))
 	art.position = rect.size * 0.2
 	art.size = rect.size * 0.45
 	b.add_child(art)
@@ -554,7 +554,7 @@ func _fill_loadout() -> void:
 		if i < _state.charms.size():
 			var charm_id: String = _state.charms[i]
 			counts[charm_id] = int(counts.get(charm_id, 0)) + 1
-			var art := UiTheme.picture(ArtShim.texture(StringName(charm_id)))
+			var art := UiTheme.picture(Assets.still(StringName(charm_id)))
 			art.position = Vector2(10, 10)
 			art.size = Vector2(76, 76)
 			slot.add_child(art)
@@ -572,7 +572,7 @@ func _fill_loadout() -> void:
 		take.focus_mode = Control.FOCUS_NONE
 		take.flat = true
 		take.tooltip_text = tr("shop.take")
-		var art := UiTheme.picture(ArtShim.texture(StringName(id)))
+		var art := UiTheme.picture(Assets.still(StringName(id)))
 		art.set_anchors_preset(Control.PRESET_FULL_RECT)
 		take.add_child(art)
 		take.pressed.connect(func() -> void:

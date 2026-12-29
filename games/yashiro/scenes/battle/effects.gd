@@ -124,7 +124,7 @@ func _ready() -> void:
 	_puff_t.fill(-1.0)
 	for t: StringName in DAMAGE_GLYPH:
 		var id := StringName("ui.damage." + String(t))
-		_damage_icons[t] = Assets.texture(id) if Assets.has(id) else null
+		_damage_icons[t] = Assets.texture(id)
 
 
 ## A shot from a tower that homes on its target's drawn position.

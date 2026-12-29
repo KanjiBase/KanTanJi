@@ -110,6 +110,18 @@ func test_a_change_is_written_to_disk_at_once() -> void:
 	assert_eq(fake.requests.size(), 0, "sending is store()'s job")
 
 
+func test_any_other_key_is_set_and_written_at_once() -> void:
+	save.set_value("shrine", {"wish": "ema.calm"})
+	assert_true(save.dirty)
+	assert_eq(_local()["data"]["shrine"], {"wish": "ema.calm"})
+
+
+func test_setting_a_key_to_what_it_is_changes_nothing() -> void:
+	save.data = {"help_seen": true}
+	save.set_value("help_seen", true)
+	assert_false(save.dirty)
+
+
 func test_what_changes_nothing_is_not_marked_dirty() -> void:
 	await _signed_in()
 	save.data = {"stars": {"bamboo_grove": 3}, "opened": ["river"]}

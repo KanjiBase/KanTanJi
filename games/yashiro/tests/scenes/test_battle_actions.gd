@@ -229,15 +229,16 @@ func test_with_no_word_to_spare_a_build_is_done_without_a_question_at_double_spi
 	var req: Dictionary = a.ask(&"build", {"pad_id": "p1", "tower_id": "archer"}, r.asked)
 	assert_true(bool(req["without_question"]))
 	assert_true((req["task"] as Dictionary).is_empty())
+	var cost: int = r.build_cost("archer", true, "p1")
+	assert_gt(cost, r.build_cost("archer", false, "p1"))
 	assert_eq(a.apply(req), "")
-	assert_eq(r.spirit, spirit - r.build_cost("p1", "archer", true))
-	assert_gt(r.build_cost("p1", "archer", true), r.build_cost("p1", "archer"))
+	assert_eq(r.spirit, spirit - cost)
 
 
 func test_with_no_word_to_spare_a_tower_you_can_afford_only_once_is_refused() -> void:
 	var r: Run = F.run(Loadout.full())
 	_spend_all_questions(r)
-	r.spirit = r.build_cost("p1", "archer")
+	r.spirit = r.build_cost("archer", false, "p1")
 	var req: Dictionary = BattleActions.new(r).ask(&"build", {"pad_id": "p1", "tower_id": "archer"}, r.asked)
 	assert_eq(str(req.get("refused", "")), "no_spirit", "the doubled price is what counts")
 

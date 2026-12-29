@@ -253,13 +253,18 @@ func call_next_wave() -> String:
 	var reason: String = can_call_next_wave()
 	if reason != "":
 		return reason
-	var bonus: int = int(_rules.num("call_bonus_base") + _rules.num("call_bonus_per_wave") * (wave + 1))
+	var bonus: int = call_bonus()
 	wave += 1
 	_compose(wave)
 	_add_spirit(bonus)
 	_emit("wave_called", {"wave": wave, "bonus": bonus})
 	_begin_wave()
 	return ""
+
+
+## The spirit call_next_wave() pays now: for the wave after the running one.
+func call_bonus() -> int:
+	return int(_rules.num("call_bonus_base") + _rules.num("call_bonus_per_wave") * (wave + 1))
 
 
 ## "" when call_next_wave() would start the next wave now.
@@ -807,7 +812,7 @@ func _damage(y: Yokai, base: float, t: Tower, area: bool, ignore_shield: bool = 
 		return
 	if t != null and y.phase_left > 0:
 		y.phase_left -= 1
-		_emit("hit", {"uid": y.uid, "damage": 0.0, "shielded": false, "resisted": 1.0, "phased": true})
+		_emit("hit", {"uid": y.uid, "damage": 0.0, "shielded": false, "resisted": 1.0, "phased": true, "damage_type": t.damage_type})
 		return
 	var amount: float = base
 	if t != null:
@@ -837,7 +842,7 @@ func _damage(y: Yokai, base: float, t: Tower, area: bool, ignore_shield: bool = 
 		var cut: float = _rules.num("shield_cut") * (1.0 - y.cracked)
 		amount *= 1.0 - cut
 	y.hp -= amount
-	_emit("hit", {"uid": y.uid, "damage": amount, "shielded": shielded, "resisted": 1.0 - taken})
+	_emit("hit", {"uid": y.uid, "damage": amount, "shielded": shielded, "resisted": 1.0 - taken, "damage_type": type})
 	if y.kind == &"kitsune" and not y.illusion and y.hp > 0.0:
 		_maybe_illusion(y)
 	if y.hp <= 0.0:

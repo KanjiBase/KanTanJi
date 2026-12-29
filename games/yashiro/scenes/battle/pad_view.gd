@@ -184,6 +184,12 @@ func is_threatened() -> bool:
 	return _threat_left > 0.0
 
 
+## The blow was called off (its striker stunned, bound or sealed in time).
+func calm() -> void:
+	_threat_left = 0.0
+	_overlay.queue_redraw()
+
+
 ## Struck: the tower flashes red.
 func struck() -> void:
 	_hit_left = HIT_FLASH_SECONDS
@@ -233,9 +239,7 @@ func _show_art(t: Tower) -> void:
 	if _tower.visible:
 		var id: StringName = _art_for(t)
 		_idle_frames = Assets.frames(id)
-		var attack := StringName("tower.%s.%s.attack" % [t.tower_id, _tier_key(t)])
-		if Assets.has(attack):
-			_attack_frames = Assets.frames(attack)
+		_attack_frames = Assets.frames(StringName("tower.%s.%s.attack" % [t.tower_id, _tier_key(t)]))
 		_tower.sprite_frames = _idle_frames
 		_tower.offset = -Assets.anchor(id)
 		# Towers side by side should not breathe in step.
@@ -357,12 +361,8 @@ func _draw_overlay() -> void:
 		_overlay.draw_circle(at, 34.0 * beat, UiTheme.INK)
 		_overlay.draw_circle(at, 29.0 * beat, UiTheme.VERMILION)
 		_overlay.draw_arc(at, 42.0, -PI / 2.0, -PI / 2.0 + TAU * k, 36, UiTheme.GOLD, 7.0)
-		if Assets.has(&"ui.threat"):
-			var tex: Texture2D = Assets.texture(&"ui.threat")
-			_overlay.draw_texture_rect(tex, Rect2(at - Vector2(26, 26) * beat, Vector2(52, 52) * beat), false)
-		else:
-			_overlay.draw_rect(Rect2(at + Vector2(-4, -18), Vector2(8, 22)), UiTheme.WASHI)
-			_overlay.draw_circle(at + Vector2(0, 13), 4.5, UiTheme.WASHI)
+		var tex: Texture2D = Assets.texture(&"ui.threat")
+		_overlay.draw_texture_rect(tex, Rect2(at - Vector2(26, 26) * beat, Vector2(52, 52) * beat), false)
 	if _lock_left > 0.0:
 		var a: float = clampf(_lock_left / 0.3, 0.0, 1.0)
 		var at := Vector2(0, -186)

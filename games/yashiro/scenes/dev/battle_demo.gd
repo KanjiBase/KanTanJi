@@ -24,39 +24,6 @@ const PREPARE_LOOK_SECONDS: float = 1.2
 const BUILD_ORDER: PackedStringArray = ["archer", "onmyoji", "archer", "monk", "miko", "onmyoji", "archer", "monk"]
 const PREFERRED_BRANCH: Dictionary = {"archer": "a", "onmyoji": "a", "monk": "b", "miko": "b"}
 const MOMENTS: PackedStringArray = ["prepare", "first_wave", "question", "missed_break", "threat"]
-## INTEGRATION SHIM: the three new maps for the demo until content/maps has them (the rules
-## builder's files). Same format as content/maps/*.json.
-const SHIM_MAPS: Dictionary = {
-	"festival_night": {
-		"id": "festival_night", "night": true, "waves": 8, "unlock_after": "castle_town", "final_boss": "oni",
-		"paths": [[[-60, 220], [700, 220], [700, 520], [1300, 520], [1300, 700], [1860, 700]],
-			[[-60, 860], [640, 860], [640, 700], [1860, 700]]],
-		"spawn_paths": [0, 1], "shrine": [1860, 700],
-		"lanterns": [[500, 140], [1150, 440], [880, 790], [1560, 620]],
-		"pads": [{"id": "p1", "x": 350, "y": 380}, {"id": "p2", "x": 900, "y": 360}, {"id": "p3", "x": 1120, "y": 380},
-			{"id": "p4", "x": 1520, "y": 560}, {"id": "p5", "x": 300, "y": 690}, {"id": "p6", "x": 1600, "y": 860},
-			{"id": "p7", "x": 1150, "y": 860}, {"id": "p8", "x": 450, "y": 560}, {"id": "p9", "x": 1650, "y": 400}],
-	},
-	"snow_temple": {
-		"id": "snow_temple", "night": false, "waves": 8, "unlock_after": "festival_night", "final_boss": "oni",
-		"paths": [[[-60, 180], [1500, 180], [1500, 480], [300, 480], [300, 780], [1860, 780]]],
-		"spawn_paths": [0], "shrine": [1860, 780],
-		"ice": [[900, 180, 80], [800, 480, 90], [1250, 780, 90]],
-		"pads": [{"id": "p1", "x": 600, "y": 330}, {"id": "p2", "x": 1100, "y": 330}, {"id": "p3", "x": 1700, "y": 330},
-			{"id": "p4", "x": 150, "y": 630}, {"id": "p5", "x": 700, "y": 630}, {"id": "p6", "x": 1200, "y": 630},
-			{"id": "p7", "x": 1650, "y": 640}, {"id": "p8", "x": 900, "y": 900}],
-	},
-	"rashomon": {
-		"id": "rashomon", "night": true, "waves": 8, "unlock_after": "snow_temple", "final_boss": "oni",
-		"paths": [[[-60, 500], [400, 500], [400, 250], [1000, 250], [1000, 750], [1500, 750], [1500, 450], [1860, 450]],
-			[[-60, 500], [1860, 450]]],
-		"spawn_paths": [0], "flying_path": 1, "shrine": [1860, 450],
-		"lanterns": [[700, 140], [1250, 620]],
-		"pads": [{"id": "p1", "x": 250, "y": 330}, {"id": "p2", "x": 700, "y": 380}, {"id": "p3", "x": 700, "y": 120},
-			{"id": "p4", "x": 1250, "y": 600}, {"id": "p5", "x": 1250, "y": 900}, {"id": "p6", "x": 1700, "y": 620},
-			{"id": "p7", "x": 1700, "y": 280}, {"id": "p8", "x": 200, "y": 700}, {"id": "p9", "x": 600, "y": 880}],
-	},
-}
 
 var map_id: String = "bamboo_grove"
 var speed: float = 5.0
@@ -94,8 +61,6 @@ func _ready() -> void:
 			"seed": rng_seed = int(kv[1])
 			"shots": shots_dir = kv[1]
 	_rng.seed = rng_seed
-	if Content.map(map_id).is_empty() and SHIM_MAPS.has(map_id):
-		Content.maps[map_id] = SHIM_MAPS[map_id]
 	OfflineMode.enable()
 	GameSettings.apply_language()
 	OfflineMode.transport.language = GameSettings.language()
@@ -117,7 +82,7 @@ func _process(delta: float) -> void:
 	if log_state and _frame % 300 == 0:
 		var r: Run = battle.run
 		print("f%d t=%.0f %s w%d lives=%d spirit=%d towers=%d yokai=%d combo=%.1f focus=%.1f asked=%d panel=%d" % [_frame, r.time,
-			r.phase, r.wave, r.lives, r.spirit, r.towers.size(), r.yokai.size(), r.combo, RunShim.focus(r), r.asked.size(),
+			r.phase, r.wave, r.lives, r.spirit, r.towers.size(), r.yokai.size(), r.combo, r.focus, r.asked.size(),
 			battle.panel.flow.state])
 	_wait -= delta
 	if _wait > 0.0:
@@ -159,7 +124,7 @@ func _prepare(run: Run, delta: float) -> void:
 
 
 func _fight(run: Run) -> void:
-	if RunShim.focus(run) >= 1.0:
+	if run.focus >= 1.0:
 		var urgent: Yokai = _shield_target(run, 0.5)
 		if urgent != null:
 			_tap_yokai(urgent)
@@ -168,11 +133,11 @@ func _fight(run: Run) -> void:
 		if run.can("cast", str(t.uid)) == "" and run.yokai.size() >= 3:
 			battle.tap(battle.pad_view(t.pad_id).position + PadView.BADGE_OFFSET)
 			return
-	if RunShim.can_call_next_wave(run) and run.yokai.size() <= 2 and run.lives >= run.max_lives - 2:
+	if (run.can_call_next_wave() == "") and run.yokai.size() <= 2 and run.lives >= run.max_lives - 2:
 		_snap("call_wave")
 		battle.hud.call_button().pressed.emit()
 		return
-	if RunShim.focus(run) >= 2.0:
+	if run.focus >= 2.0:
 		var any: Yokai = _shield_target(run, 0.0)
 		if any != null:
 			_tap_yokai(any)
@@ -218,7 +183,7 @@ func _build(run: Run) -> bool:
 		return false
 	var tower_id: String = BUILD_ORDER[built]
 	for pad_id: String in _pad_order:
-		if RunShim.can(run, "build", pad_id + ":" + tower_id) == "" and run.cooldown_left("build", pad_id) <= 0.0:
+		if run.can("build", pad_id + ":" + tower_id) == "" and run.cooldown_left("build", pad_id) <= 0.0:
 			battle.tap(battle.pad_view(pad_id).position)
 			_pending_menu = "build:" + tower_id
 			_wait = MENU_SECONDS
@@ -239,7 +204,7 @@ func _upgrade(run: Run) -> bool:
 		var branch: String = str(PREFERRED_BRANCH[best.tower_id])
 		key += ":" + branch
 		press = "upgrade:" + branch
-	if RunShim.can(run, "upgrade", key) != "":
+	if run.can("upgrade", key) != "":
 		return false
 	battle.tap(battle.pad_view(best.pad_id).position)
 	_pending_menu = press

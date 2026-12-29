@@ -32,17 +32,17 @@ static func build() -> Theme:
 	t.set_color(&"font_color", &"Label", INK)
 	t.set_color(&"font_outline_color", &"Label", WASHI)
 	for state: StringName in [&"normal", &"hover", &"focus"]:
-		t.set_stylebox(state, &"Button", _box(&"ui.button"))
-	t.set_stylebox(&"pressed", &"Button", _box(&"ui.button.pressed"))
-	t.set_stylebox(&"hover_pressed", &"Button", _box(&"ui.button.pressed"))
-	t.set_stylebox(&"disabled", &"Button", _box(&"ui.button.disabled"))
+		t.set_stylebox(state, &"Button", texture_box(&"ui.button"))
+	t.set_stylebox(&"pressed", &"Button", texture_box(&"ui.button.pressed"))
+	t.set_stylebox(&"hover_pressed", &"Button", texture_box(&"ui.button.pressed"))
+	t.set_stylebox(&"disabled", &"Button", texture_box(&"ui.button.disabled"))
 	for c: StringName in [&"font_color", &"font_hover_color", &"font_focus_color", &"font_pressed_color", &"font_hover_pressed_color"]:
 		t.set_color(c, &"Button", WASHI)
 	t.set_color(&"font_disabled_color", &"Button", WASHI.darkened(0.3))
 	t.set_color(&"font_outline_color", &"Button", INK)
 	t.set_constant(&"outline_size", &"Button", 4)
-	t.set_stylebox(&"panel", &"Panel", _box(&"ui.panel"))
-	t.set_stylebox(&"panel", &"PanelContainer", _box(&"ui.panel"))
+	t.set_stylebox(&"panel", &"Panel", texture_box(&"ui.panel"))
+	t.set_stylebox(&"panel", &"PanelContainer", texture_box(&"ui.panel"))
 	var field := StyleBoxFlat.new()
 	field.bg_color = WASHI.lightened(0.4)
 	field.border_color = INK
@@ -91,7 +91,7 @@ static func picture(texture: Texture2D, min_size: Vector2 = Vector2.ZERO) -> Tex
 
 
 static func secondary_button(b: Button) -> void:
-	var box := _box(&"ui.button.secondary")
+	var box := texture_box(&"ui.button.secondary")
 	for state: StringName in [&"normal", &"hover", &"focus"]:
 		b.add_theme_stylebox_override(state, box)
 	b.add_theme_color_override(&"font_color", WASHI)
@@ -99,7 +99,7 @@ static func secondary_button(b: Button) -> void:
 	b.add_theme_color_override(&"font_focus_color", WASHI)
 
 
-static func _box(id: StringName) -> StyleBoxTexture:
+static func texture_box(id: StringName) -> StyleBoxTexture:
 	var box := StyleBoxTexture.new()
 	box.texture = Assets.texture(id)
 	var m: Array = Assets.patch(id)

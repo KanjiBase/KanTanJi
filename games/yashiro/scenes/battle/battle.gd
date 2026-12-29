@@ -84,8 +84,6 @@ var _surfaces: Dictionary = {}
 ## Where the spirit of the next `spirit` event comes from (a broken shield, a kill), or INF.
 var _spirit_from: Vector2 = Vector2.INF
 var _spirit_big: bool = false
-## The damage type of the last tower that shot each yokai, uid → type (for the resisted puff).
-var _shot_type: Dictionary = {}
 var _missed: Dictionary = {}
 var _hints: Dictionary = {}
 var _answers: Dictionary = {"right": 0, "wrong": 0}
@@ -117,7 +115,6 @@ func setup(for_map: String, run_items: Array[ItemInfo], run_loadout: Loadout, se
 
 
 func _ready() -> void:
-	load_battle_strings()
 	if session == null:
 		session = get_node(^"/root/Session")
 	if loadout == null:
@@ -223,15 +220,6 @@ func _ready() -> void:
 	sounds.music(&"music.battle")
 
 
-## INTEGRATION SHIM: registers i18n/battle.csv until GameSettings loads every i18n/*.csv (the
-## contract in ARCHITECTURE "Additions after the first play test"). Safe to call again.
-static func load_battle_strings() -> void:
-	for lang: String in GameSettings.LANGUAGES:
-		var path: String = "%sbattle.%s.translation" % [GameSettings.I18N_DIR, lang]
-		if ResourceLoader.exists(path):
-			TranslationServer.add_translation(load(path) as Translation)
-
-
 func _layer(index: int, child: Control) -> CanvasLayer:
 	var layer := CanvasLayer.new()
 	layer.layer = index
@@ -246,7 +234,6 @@ func _process(delta: float) -> void:
 		if _leave_armed <= 0.0:
 			_leave.text = tr("battle.leave")
 	_threat_toast_left = maxf(0.0, _threat_toast_left - delta)
-	RunShim.hold_prepare(run)
 	if _hit_stop > 0.0:
 		_hit_stop -= delta
 	else:
@@ -256,7 +243,6 @@ func _process(delta: float) -> void:
 			_acc -= Run.STEP
 			steps += 1
 			var events: Array[Dictionary] = run.step()
-			events.append_array(RunShim.extra_events(run))
 			_track.record(run.yokai)
 			for e: Dictionary in events:
 				_on_event(e)
@@ -322,7 +308,7 @@ func _draw_state(delta: float) -> void:
 		pv.sync(t, cool)
 		var standing: bool = t != null and not t.ruined
 		if standing:
-			pv.sync_ability(RunShim.ability_cooldown(t), RunShim.ability_cooldown_total(t))
+			pv.sync_ability(t.cooldown_left, float(Rules.current.tower(t.tower_id)["ability"]["cooldown"]))
 		pv.show_range(standing and (cut > 0.0 or t.uid == selected), t.range_px() if standing else 0.0, cut)
 		pv.show_hint(hints and t == null)
 		pv.advance(delta)
@@ -389,8 +375,6 @@ func _on_event(e: Dictionary) -> void:
 		"shot":
 			var t: Tower = run.find_tower(int(e["tower_uid"]))
 			var target: Variant = _locate(int(e["target_uid"]))
-			if t != null:
-				_shot_type[int(e["target_uid"])] = RunShim.damage_type(t.tower_id)
 			if t != null and target != null:
 				var pv: PadView = _pads.get(t.pad_id)
 				var from: Vector2 = pv.muzzle() if pv != null else t.position
@@ -437,6 +421,8 @@ func _on_event(e: Dictionary) -> void:
 			_shake = maxf(_shake, 6.0)
 		"tower_threat":
 			_tower_threat(int(e["tower_uid"]), int(e["by_uid"]), float(e["seconds"]))
+		"threat_cancelled":
+			_threat_cancelled(int(e["tower_uid"]))
 		"tower_hit":
 			_tower_hit(int(e["tower_uid"]), int(e["by_uid"]))
 		"tower_destroyed":
@@ -548,7 +534,7 @@ func _hit(e: Dictionary) -> void:
 		effects.number(str(roundi(damage)), view.centre() + Vector2(randf_range(-24, 24), -40),
 			UiTheme.FROST if bool(e["shielded"]) else UiTheme.WASHI, 24 if bool(e["shielded"]) else 30)
 	if shows_resisted(e) and y != null:
-		effects.resisted(view.centre() + Vector2(0, -20), resisted_type(y.kind, _shot_type.get(uid, &"")), tr("battle.resisted"))
+		effects.resisted(view.centre() + Vector2(0, -20), resisted_type(y.kind, StringName(e.get("damage_type", &""))), tr("battle.resisted"))
 	if bool(e["shielded"]):
 		sounds.play(&"sfx.hit.shielded", -10.0)
 	else:
@@ -560,11 +546,12 @@ static func shows_resisted(hit: Dictionary) -> bool:
 	return float(hit.get("resisted", 0.0)) > RESISTED_SHOWN
 
 
-## The damage type a hit was resisted for: the shooter's, else the kind's strongest resistance.
+## The damage type a hit was resisted for: the hit's own, else (an untyped hit) the kind's strongest
+## resistance.
 static func resisted_type(kind: StringName, shooter_type: Variant) -> StringName:
 	if shooter_type is StringName and shooter_type != &"":
 		return shooter_type
-	var r: Dictionary = RunShim.resist(kind)
+	var r: Dictionary = Rules.current.kind(kind).get("resist", {"physical": 0.0})
 	var best: StringName = &"physical"
 	for k: String in r:
 		if float(r[k]) > float(r[best]):
@@ -611,7 +598,6 @@ func _healed_full(uid: int) -> void:
 
 func _killed(uid: int, spirit: int) -> void:
 	var view: YokaiView = _views.get(uid)
-	_shot_type.erase(uid)
 	if view == null:
 		return
 	_retire(uid)
@@ -642,6 +628,16 @@ func _tower_threat(tower_uid: int, _by_uid: int, seconds: float) -> void:
 		_threat_toast_left = THREAT_TOAST_GAP
 		hud.toast(tr("battle.tower_threat") % tr("tower." + t.tower_id), 1.8, UiTheme.VERMILION)
 		sounds.play(&"sfx.chime", -2.0, 0.7)
+
+
+## The striker was stopped in time: the warning goes and the tower says it is safe.
+func _threat_cancelled(tower_uid: int) -> void:
+	var t: Tower = run.find_tower(tower_uid)
+	var pv: PadView = _pads.get(t.pad_id) if t != null else null
+	if pv == null or not pv.is_threatened():
+		return
+	pv.calm()
+	effects.number(tr("battle.threat_cancelled"), t.position + Vector2(0, -170), UiTheme.BAMBOO, 30)
 
 
 func _tower_hit(tower_uid: int, by_uid: int) -> void:
@@ -838,7 +834,7 @@ func long_press(at: Vector2) -> void:
 
 
 func open_info(kind: StringName, id: String) -> void:
-	InfoCardShim.open(_cards, kind, id)
+	InfoCard.open(_cards, kind, id)
 
 
 ## Where info cards open (above everything else).
@@ -883,7 +879,7 @@ func ask(action: StringName, context: Dictionary, label: String) -> bool:
 		var reason: String = str(req["refused"])
 		if reason == "no_focus":
 			hud.focus_refused()
-			hud.toast(tr("battle.no_focus") % ceili(RunShim.focus_ready_in(run)), 1.4, UiTheme.FROST)
+			hud.toast(tr("battle.no_focus") % ceili(run.focus_ready_in()), 1.4, UiTheme.FROST)
 		else:
 			hud.toast(tr("reason." + reason))
 		return false
@@ -924,7 +920,7 @@ func _on_start_wave() -> void:
 	if panel.is_busy():
 		return
 	menu.close()
-	var reason: String = RunShim.start_wave(run)
+	var reason: String = run.start_wave()
 	if reason != "":
 		hud.toast(tr("reason." + reason))
 
@@ -932,7 +928,7 @@ func _on_start_wave() -> void:
 func _on_call_wave() -> void:
 	if panel.is_busy():
 		return
-	var reason: String = RunShim.call_next_wave(run)
+	var reason: String = run.call_next_wave()
 	if reason != "":
 		hud.toast(tr("reason." + reason))
 
@@ -940,7 +936,7 @@ func _on_call_wave() -> void:
 func _on_reroll() -> void:
 	if panel.is_busy():
 		return
-	var reason: String = RunShim.reroll_next_wave(run)
+	var reason: String = run.reroll_next_wave()
 	if reason != "":
 		hud.toast(tr("reason." + reason))
 

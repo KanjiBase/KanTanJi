@@ -115,8 +115,9 @@ func test_a_yokai_card_shows_what_it_resists() -> void:
 	var r: Rules = Rules.current.duplicate_rules()
 	r.yokai["hitodama"]["resist"] = {"physical": 0.75, "spirit": 0.0, "area": 0.0}
 	assert_eq(InfoCard.facts(&"yokai", "hitodama", r)["takes"], [{"type": "physical", "percent": 25}], "takes 25 % of physical damage")
-	assert_eq(InfoCard.facts(&"yokai", "kitsune")["takes"], [{"type": "area", "percent": 50}], "area_resist before resist lands")
-	assert_eq(InfoCard.facts(&"yokai", "kappa")["takes"], [], "resists nothing")
+	assert_eq(InfoCard.facts(&"yokai", "kitsune")["takes"], [{"type": "area", "percent": 50}])
+	assert_eq(InfoCard.facts(&"yokai", "kappa")["takes"], [{"type": "spirit", "percent": 50}])
+	assert_eq(InfoCard.facts(&"yokai", "tengu")["takes"], [], "resists nothing")
 
 
 func test_a_yokai_card_says_what_breaking_it_asks() -> void:

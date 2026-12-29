@@ -5,10 +5,6 @@ extends Control
 const MARGIN: float = 48.0
 const GAP: float = 28.0
 const COLUMNS: int = 3
-## SHIM until the play test's maps land in content/maps (ARCHITECTURE.md "Additions after the
-## first play test"): map id → the map it opens after. Shown locked while Content lacks them; the
-## integrator deletes this once Content.map_ids() lists all six.
-const COMING_MAPS: Dictionary = {"festival_night": "castle_town", "snow_temple": "festival_night", "rashomon": "snow_temple"}
 
 var main: Node
 
@@ -20,18 +16,12 @@ var _cards: Array[Button] = []
 
 
 static func map_list() -> PackedStringArray:
-	var ids: PackedStringArray = Content.map_ids()
-	for id: String in COMING_MAPS:
-		if not ids.has(id):
-			ids.append(id)
-	return ids
+	return Content.map_ids()
 
 
 static func unlock_after(map_id: String) -> String:
-	if Content.maps.has(map_id):
-		var after: Variant = Content.map(map_id).get("unlock_after")
-		return "" if after == null else str(after)
-	return str(COMING_MAPS.get(map_id, ""))
+	var after: Variant = Content.map(map_id).get("unlock_after")
+	return "" if after == null else str(after)
 
 
 ## Where each part goes: title, the card grid (rows of COLUMNS), message, Back and Shrine.
@@ -158,7 +148,7 @@ class MapCard extends Button:
 	func _ready() -> void:
 		clip_contents = true
 		_thumb = TextureRect.new()
-		_thumb.texture = ArtShim.texture(StringName("map.%s.ground" % map_id))
+		_thumb.texture = Assets.still(StringName("map.%s.ground" % map_id))
 		_thumb.stretch_mode = TextureRect.STRETCH_TILE
 		_thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		_thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE

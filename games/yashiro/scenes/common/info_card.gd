@@ -23,7 +23,7 @@ const BRANCH_STATS: PackedStringArray = [
 const PERCENT_KEYS: PackedStringArray = ["damage", "slow", "charge", "aura_damage", "aura_charge", "yokai_speed", "spirit", "cost_growth"]
 ## Shares that read as an amount, not a bonus ("slows by 30 %").
 const UNSIGNED_KEYS: PackedStringArray = ["slow", "yokai_speed"]
-const SECOND_KEYS: PackedStringArray = ["seconds", "seal_seconds", "combo_window", "cooldown", "stun", "stun_every", "prepare_seconds"]
+const SECOND_KEYS: PackedStringArray = ["seconds", "seal_seconds", "combo_window", "cooldown", "stun", "stun_every"]
 const TIMES_KEYS: PackedStringArray = ["spirit_damage", "boss_mult", "cracked_mult", "spirit_mult"]
 const TALENT_ART: Dictionary = {
 	"deep_well": &"ui.icon.spirit", "sacred_ground": &"ui.icon.life", "quick_mind": &"ui.icon.combo",
@@ -173,7 +173,7 @@ func _ready() -> void:
 		if mb != null and mb.pressed:
 			close())
 	add_child(_dim)
-	_panel = UiTheme.nine_patch(ArtShim.resolve(&"ui.card.info"))
+	_panel = UiTheme.nine_patch(&"ui.card.info")
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_panel)
 	_build(facts(kind, id))
@@ -225,7 +225,7 @@ func _build(f: Dictionary) -> void:
 	washi.set_corner_radius_all(18)
 	frame.add_theme_stylebox_override(&"panel", washi)
 	var art := TextureRect.new()
-	art.texture = ArtShim.texture(f["art"])
+	art.texture = Assets.still(f["art"])
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	art.custom_minimum_size = Vector2(ART_W - 40, ART_W - 40)
@@ -284,7 +284,7 @@ func _number_label(n: Dictionary) -> Control:
 	row.add_theme_constant_override(&"separation", 10)
 	if StringName(n["icon"]) != &"":
 		var icon := TextureRect.new()
-		icon.texture = ArtShim.texture(n["icon"])
+		icon.texture = Assets.still(n["icon"])
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icon.custom_minimum_size = Vector2(36, 36)
@@ -313,7 +313,7 @@ func _takes_row(takes: Array) -> Control:
 	row.add_child(UiTheme.label(tr("card.num.takes"), 26, UiTheme.INK.lightened(0.25)))
 	for t: Dictionary in takes:
 		var icon := TextureRect.new()
-		icon.texture = ArtShim.texture(StringName("ui.damage." + str(t["type"])))
+		icon.texture = Assets.still(StringName("ui.damage." + str(t["type"])))
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icon.custom_minimum_size = Vector2(44, 44)

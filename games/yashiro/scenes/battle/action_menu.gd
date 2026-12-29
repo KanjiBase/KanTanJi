@@ -65,9 +65,9 @@ func open_build(run: Run, loadout: Loadout, pad_id: String, at: Vector2, no_ques
 		var id: String = ids[i]
 		var angle: float = -PI / 2.0 + TAU * i / maxf(1.0, ids.size())
 		var at_slot: Vector2 = centre + Vector2(cos(angle), sin(angle)) * RADIUS
-		var reason: String = RunShim.can(run, "build", pad_id + ":" + id, no_question)
+		var reason: String = run.can("build", pad_id + ":" + id, no_question)
 		var owned: bool = loadout.has_tower(id)
-		var cost: int = RunShim.build_cost(run, pad_id, id, no_question)
+		var cost: int = run.build_cost(id, no_question, pad_id)
 		var b := _slot(id, owned, cost, reason, risen(run, pad_id, id, cost, no_question))
 		b.position = at_slot - SLOT / 2.0
 		var label: String = tr("act.build") % tr("tower." + id)
@@ -114,7 +114,7 @@ func open_tower(run: Run, loadout: Loadout, t: Tower, at: Vector2, cooldown_left
 	var preparing: bool = run.phase == &"prepare"
 	if preparing and t.tier == 1:
 		var b := _card(StringName("ui.card.%s.t2" % t.tower_id), tr("menu.tier2"), run.upgrade_cost(t.uid, "", no_question),
-			RunShim.can(run, "upgrade", str(t.uid), no_question), tr("role.tier2"))
+			run.can("upgrade", str(t.uid), no_question), tr("role.tier2"))
 		var label: String = tr("act.upgrade") % tr("tower." + t.tower_id)
 		b.pressed.connect(func() -> void: picked.emit(&"upgrade", {"tower_uid": t.uid}, label))
 		b.add_child(_info_button(&"tower", t.tower_id, Vector2(CARD.x - 24.0, 24.0)))
@@ -125,7 +125,7 @@ func open_tower(run: Run, loadout: Loadout, t: Tower, at: Vector2, cooldown_left
 			var spec: Dictionary = Rules.current.tower(t.tower_id)["branches"][branch]
 			var branch_id: String = str(spec["id"])
 			var name: String = tr("branch." + branch_id)
-			var reason: String = RunShim.can(run, "upgrade", "%d:%s" % [t.uid, branch], no_question)
+			var reason: String = run.can("upgrade", "%d:%s" % [t.uid, branch], no_question)
 			if not loadout.has_branch(t.tower_id, branch):
 				reason = "not_owned"
 			var b := _card(StringName("ui.card.%s.t3%s" % [t.tower_id, branch]), name, run.upgrade_cost(t.uid, branch, no_question),
@@ -136,10 +136,10 @@ func open_tower(run: Run, loadout: Loadout, t: Tower, at: Vector2, cooldown_left
 			_by_key["upgrade:" + branch] = b
 			cards.append(b)
 	if preparing and t.hp < t.max_hp:
-		var cost: int = RunShim.repair_cost(run, t.uid) * (int(Rules.current.num("no_question_cost_mult")) if no_question else 1)
+		var cost: int = run.repair_cost(t.uid, no_question)
 		var fix := UiTheme.button(tr("menu.repair") % cost, 28)
 		fix.size = Vector2(CARD.x, 96)
-		var reason: String = RunShim.can(run, "repair", str(t.uid), no_question)
+		var reason: String = run.can("repair", str(t.uid), no_question)
 		fix.disabled = reason != ""
 		var label: String = tr("act.repair") % tr("tower." + t.tower_id)
 		fix.pressed.connect(func() -> void: picked.emit(&"repair", {"tower_uid": t.uid}, label))

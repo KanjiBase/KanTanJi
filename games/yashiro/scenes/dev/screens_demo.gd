@@ -33,7 +33,7 @@ func _ready() -> void:
 		GameSettings.change("language", lang)
 		GameSettings.apply_language()
 		OfflineMode.transport.language = lang
-	SaveShim.set_value(HelpOverlay.SEEN_KEY, false)
+	SaveGame.set_value(HelpOverlay.SEEN_KEY, false)
 	OfflineMode.transport.balance = 3000
 	await Shop.catalogue(true)
 	for item_id: String in PURCHASES:
@@ -47,7 +47,7 @@ func _ready() -> void:
 			"help":
 				main.go_title()
 			"title":
-				SaveShim.set_value(HelpOverlay.SEEN_KEY, true)
+				SaveGame.set_value(HelpOverlay.SEEN_KEY, true)
 				main.go_title()
 			"connect":
 				main.go_connect()

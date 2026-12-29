@@ -109,6 +109,13 @@ func texture(id: StringName) -> Texture2D:
 	return _placeholder_tex()
 
 
+## One picture for any id: a texture, or the first frame of an animation (for cards and shelves).
+func still(id: StringName) -> Texture2D:
+	if entry(id).get("type", "") == "frames":
+		return frames(id).get_frame_texture(&"default", 0)
+	return texture(id)
+
+
 func frames(id: StringName) -> SpriteFrames:
 	var key := String(id)
 	if _cache.has(key):

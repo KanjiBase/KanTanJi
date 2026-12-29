@@ -54,6 +54,7 @@ func step() -> Array[Dictionary]          # advance STEP seconds, return the eve
 func start_wave() -> String                                    # ends Prepare ("not_prepare", "over"); Prepare has no timer
 func call_next_wave() -> String                                # see "Pacing" below
 func can_call_next_wave() -> String                            # "" or not_wave, spawning, last_wave, over
+func call_bonus() -> int                                       # the spirit call_next_wave() would pay now
 # Prepare only ("not_prepare" during a wave):
 func build(pad_id: String, tower_id: String, without_question: bool = false) -> String
 func upgrade(tower_uid: int, branch: String = "", without_question: bool = false) -> String  # branch "a"/"b" for tier 3 ("need_branch" without one)
@@ -155,8 +156,9 @@ items, see ext-api.md "Traits").
   `wave_called {wave, bonus}` (before its `wave_start`), `wave_rerolled {wave}`, `wave_cleared {wave}`,
   `won {stars}`, `lost {}`, `revived {lives}` (kaeshi-fuda), `fireworks {seconds}`,
   `blizzard {seconds, range_cut}`
-- yokai: `spawn {uid}`, `hit {uid, damage, shielded, resisted}` (`shielded`: the shield cut this hit;
-  `resisted`: the share the damage type and area resist removed; a yūrei's passed shot is
+- yokai: `spawn {uid}`, `hit {uid, damage, shielded, resisted, damage_type}` (`shielded`: the shield cut this hit;
+  `resisted`: the share the damage type and area resist removed; `damage_type`: physical, spirit or
+  "" for an untyped hit; a yūrei's passed shot is
   `damage 0, resisted 1, phased true`), `shield_broken {uid, layers_left, spirit}`,
   `shield_regrown {uid, layers}` (warded), `shield_spent {uid, layers_left}` (its word ran out of
   questions), `cracked {uid, by_uid, family}`, `healed_full {uid}` (a missed break),
@@ -334,7 +336,7 @@ New events: `healed_full {uid}`, `focus {value, max}`, `tower_threat {tower_uid,
 (before an attack lands), `repaired {tower_uid, hp}`, `wave_called {wave, bonus}`,
 `wave_rerolled {wave}`, `revived {lives}`, `fireworks {seconds}` (festival map),
 `blizzard {seconds, range_cut}` (snowy temple). `hit` gains `resisted` (0..1, the share removed by
-the damage type).
+the damage type) and `damage_type`.
 
 New `Tasks` action: `&"repair"` (meaning, choice, a next-wave word).
 
@@ -370,8 +372,8 @@ contract, on purpose:
   (`scenes/battle/hud.gd` reads both for the old countdown).
 - Ability cooldowns are shared by the tower type (see "Pacing"); `Tower.cooldown_left` is still
   per tower.
-- Extra members: `can_call_next_wave()`, `reach(t)`, `fireworks_left`, `blizzard_left`; extra
-  events `threat_cancelled`, `hopped`; extra fields `shield_broken.spirit`, `hit.phased`.
+- Extra members: `can_call_next_wave()`, `call_bonus()`, `reach(t)`, `fireworks_left`, `blizzard_left`; extra
+  events `threat_cancelled`, `hopped`; extra fields `shield_broken.spirit`, `hit.phased`, `hit.damage_type`.
 - The **long dawn** talent (+3 s Prepare) means nothing without a Prepare timer: it now makes focus
   come back 0.5 s sooner per rank. Its shop text needs to say so.
 
@@ -436,9 +438,10 @@ var dirty: bool                                     # local changes the server h
 var last_error: Dictionary                          # the last failed sync; {} after one that worked
 func load_save() -> void
 func store() -> void                                # PUT; on 409 merges (max stars, union of maps) and retries once
-func record_stars(map_id: String, stars: int) -> void   # these three write user://save.json at once
+func record_stars(map_id: String, stars: int) -> void   # these four write user://save.json at once
 func open_map(map_id: String) -> void
 func set_setting(key: String, value: Variant) -> void
+func set_value(key: String, value: Variant) -> void    # any other key (shrine, help_seen); this device wins a merge
 ```
 
 The game's app id is `yashiro`. Session start asks for skills `["meaning", "reading", "recall"]`,
@@ -485,7 +488,7 @@ reply or a 5xx keeps it, so the retry, even after a restart, is the same purchas
 belongs to. Before the first sync for a token `SaveGame` asks `/me`: a local save of another owner is
 dropped for the server's (never merged into it; unsynced changes in it are lost), one with no owner
 (made before any connection) is taken by the first account, and when `/me` gives no answer nothing
-is synced. `record_stars`, `open_map` and `set_setting` mark the save dirty and write the file at once
+is synced. `record_stars`, `open_map`, `set_setting` and `set_value` mark the save dirty and write the file at once
 when they change something; `store()` sends it.
 
 **The stored token is only as safe as `user://`.** `user://auth.cfg` is encrypted with a random key
@@ -500,6 +503,7 @@ is stored by the game; it reads the page's own sign-in.
 
 Every visual and sound is named by id in `assets/manifest.json`; scenes call
 `Assets.texture(&"tower.archer.t2")`, `Assets.frames(&"yokai.kappa.walk")` (SpriteFrames),
+`Assets.still(id)` (a texture, or an animation's first frame, for cards and shelves),
 `Assets.sound(&"sfx.taiko")`, `Assets.font(&"ui")`, `Assets.shader(&"palette")`. A missing id returns a
 visible placeholder (magenta box, beep) and logs once, so scenes can be built before the art. The art
 is generated by `assets/src/*.py` (rules in `assets/style.md`); `scenes/dev/art_showcase.tscn` shows

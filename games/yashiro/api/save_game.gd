@@ -110,6 +110,15 @@ func set_setting(key: String, value: Variant) -> void:
 	_changed()
 
 
+## Any other key of the save (the shrine's next-run state, flags such as help seen). It merges as
+## "this device's value wins".
+func set_value(key: String, value: Variant) -> void:
+	if data.get(key) == value:
+		return
+	data[key] = value
+	_changed()
+
+
 ## Who a save belongs to: the server and the account on it, hashed so the file names neither.
 static func owner_of(server: String, display_name: String) -> String:
 	return ("%s\n%s" % [server, display_name]).sha256_text()

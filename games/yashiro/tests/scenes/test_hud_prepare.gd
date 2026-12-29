@@ -11,7 +11,6 @@ var hud: BattleHud
 
 func before_all() -> void:
 	GameSettings.load_translations()
-	Battle.load_battle_strings()
 	TranslationServer.set_locale("en")
 
 
@@ -29,7 +28,7 @@ func test_start_wave_shows_in_prepare_only_and_waits_for_an_open_question() -> v
 	assert_eq(hud.start_button().text, "Start wave")
 	hud.sync(r, 0.0, true)
 	assert_true(hud.start_button().disabled, "not while a question is open")
-	RunShim.start_wave(r)
+	r.start_wave()
 	r.step()
 	hud.sync(r, 0.0)
 	assert_false(hud.start_button().visible)
@@ -43,7 +42,7 @@ func test_pressing_start_wave_is_heard() -> void:
 
 func test_call_next_wave_shows_its_bonus_once_the_wave_has_all_come_on() -> void:
 	var r: Run = F.run(Loadout.full())
-	RunShim.start_wave(r)
+	r.start_wave()
 	r.step()
 	hud.sync(r, 0.0)
 	assert_false(hud.call_button().visible, "the wave is still coming on")
@@ -51,20 +50,20 @@ func test_call_next_wave_shows_its_bonus_once_the_wave_has_all_come_on() -> void
 	F.hold_wave(r)
 	hud.sync(r, 0.0)
 	assert_true(hud.call_button().visible)
-	assert_string_contains(hud.call_button().text, str(RunShim.call_bonus(r)))
+	assert_string_contains(hud.call_button().text, str(r.call_bonus()))
 
 
 func test_the_focus_pips_show_whole_charges() -> void:
 	var r: Run = F.run(Loadout.full())
-	RunShim.start_wave(r)
+	r.start_wave()
 	F.empty_wave(r)
 	hud.sync(r, 0.0)
-	assert_eq(hud.focus_pips().lit(), RunShim.focus_max(r))
-	RunShim.spend_focus(r)
-	RunShim.spend_focus(r)
+	assert_eq(hud.focus_pips().lit(), r.focus_max)
+	r.spend_focus()
+	r.spend_focus()
 	hud.sync(r, 0.0)
-	assert_eq(hud.focus_pips().lit(), RunShim.focus_max(r) - 2)
-	assert_eq(hud.focus_pips().most, RunShim.focus_max(r))
+	assert_eq(hud.focus_pips().lit(), r.focus_max - 2)
+	assert_eq(hud.focus_pips().most, r.focus_max)
 
 
 func test_gained_spirit_landing_makes_the_counter_pulse() -> void:
@@ -117,7 +116,7 @@ func test_the_strip_hides_once_the_wave_starts() -> void:
 	var r: Run = F.run(Loadout.full())
 	hud.sync(r, 0.0)
 	hud.show_preview(r.preview())
-	RunShim.start_wave(r)
+	r.start_wave()
 	r.step()
 	hud.sync(r, 0.0)
 	assert_false(hud.strip().visible)

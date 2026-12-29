@@ -53,7 +53,7 @@ func ask(action: StringName, context: Dictionary, asked: Dictionary) -> Dictiona
 	if task.is_empty() and not no_question:
 		return {"refused": "no_word"}
 	if BREAKS.has(action):
-		var focus: String = RunShim.spend_focus(run)
+		var focus: String = run.spend_focus()
 		if focus != "":
 			return {"refused": focus}
 	_offered.erase(_offer_key(action, context))
@@ -63,8 +63,8 @@ func ask(action: StringName, context: Dictionary, asked: Dictionary) -> Dictiona
 ## "" when the action could be done now, else the Run's reason key. A break with no focus charge
 ## left is refused before anything else is checked.
 func check(action: StringName, context: Dictionary, no_question: bool = false) -> String:
-	var reason: String = RunShim.can(run, String(_run_action(action)), command_key(action, context), no_question)
-	if reason == "" and BREAKS.has(action) and RunShim.focus(run) < 1.0:
+	var reason: String = run.can(String(_run_action(action)), command_key(action, context), no_question)
+	if reason == "" and BREAKS.has(action) and run.focus < 1.0:
 		return "no_focus"
 	return reason
 
@@ -91,7 +91,7 @@ func settle(req: Dictionary, right: bool) -> PackedStringArray:
 			run.cooldown("repair", str(ctx["tower_uid"]), wait)
 		&"break", &"boss":
 			run.mark_missed(str(task["item"]))
-			RunShim.break_failed(run, int(ctx["yokai_uid"]))
+			run.break_failed(int(ctx["yokai_uid"]))
 	return PackedStringArray()
 
 
@@ -110,7 +110,7 @@ func apply(req: Dictionary) -> String:
 		&"cast":
 			return run.cast(int(ctx["tower_uid"]), no_question)
 		&"repair":
-			return RunShim.repair(run, int(ctx["tower_uid"]), no_question)
+			return run.repair(int(ctx["tower_uid"]), no_question)
 	return "unknown_action"
 
 
@@ -144,7 +144,7 @@ func _task_for(action: StringName, context: Dictionary, asked: Dictionary) -> Di
 	if not offered.is_empty():
 		return offered
 	if action == &"repair":
-		return RunShim.repair_task(run, context, asked)
+		return Tasks.for_action(&"repair", run, context, asked)
 	return Tasks.for_action(action, run, context, asked)
 
 

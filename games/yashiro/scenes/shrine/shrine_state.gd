@@ -48,7 +48,7 @@ static func current() -> ShrineState:
 
 ## Writes this state into the save at once; the next SaveGame.store() sends it.
 func store() -> void:
-	SaveShim.set_value(KEY, to_dict())
+	SaveGame.set_value(KEY, to_dict())
 
 
 # --- omikuji --------------------------------------------------------------------------------

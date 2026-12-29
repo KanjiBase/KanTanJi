@@ -123,15 +123,11 @@ func _account_text() -> String:
 	return tr("title.not_connected")
 
 
-## The dusk in layers, back to front, and the logo over its quiet top. Until the layers exist the
-## single title.background stands in for them (SHIM, see ArtShim).
+## The dusk in layers, back to front, and the logo over its quiet top.
 func _scene() -> void:
 	for i: int in LAYERS:
-		var id := StringName("title.layer.%d" % i)
-		if not Assets.has(id) and i > 0:
-			continue
 		var layer := TextureRect.new()
-		layer.texture = Assets.texture(id) if Assets.has(id) else Assets.texture(&"title.background")
+		layer.texture = Assets.texture(StringName("title.layer.%d" % i))
 		layer.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		layer.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		layer.mouse_filter = Control.MOUSE_FILTER_IGNORE

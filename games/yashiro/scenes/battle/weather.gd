@@ -67,7 +67,7 @@ func setup(map_id: String) -> void:
 	_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_veil.visible = false
 	add_child(_veil)
-	var packed: PackedScene = Assets.scene(&"particles.fireworks") if Assets.has(&"particles.fireworks") else Assets.scene(&"particles.gold")
+	var packed: PackedScene = Assets.scene(&"particles.fireworks")
 	for i: int in BURSTS:
 		var fx := packed.instantiate() as Node2D
 		add_child(fx)

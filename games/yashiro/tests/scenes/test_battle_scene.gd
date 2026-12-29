@@ -13,7 +13,6 @@ var _save_data: Dictionary
 
 func before_all() -> void:
 	GameSettings.load_translations()
-	Battle.load_battle_strings()
 	TranslationServer.set_locale("en")
 
 
@@ -74,6 +73,13 @@ func test_a_threat_marks_the_tower_and_names_it() -> void:
 	assert_string_contains(battle.hud.toast_text(), "Miko")
 
 
+func test_a_blow_called_off_clears_the_warning() -> void:
+	var t: Tower = F.tower(battle.run, _first_pad(), "miko")
+	battle._on_event({"type": "tower_threat", "tower_uid": t.uid, "by_uid": 0, "seconds": 2.0})
+	battle._on_event({"type": "threat_cancelled", "tower_uid": t.uid, "by_uid": 0})
+	assert_false(battle.pad_view(t.pad_id).is_threatened())
+
+
 func test_a_broken_shield_pays_spirit_that_flies_home() -> void:
 	_start_wave()
 	var y: Yokai = F.place(battle.run, "word:yama", &"kappa", 2, 100.0)
@@ -105,12 +111,14 @@ func test_a_long_press_on_a_yokai_opens_its_info_card() -> void:
 	battle._on_event({"type": "spawn", "uid": y.uid})
 	battle._draw_state(0.0)
 	battle.long_press(battle.yokai_view(y.uid).centre())
-	if ResourceLoader.exists(InfoCardShim.SHARED):
-		pass_test("the shared card is in")
-		return
-	var card: InfoCardShim = InfoCardShim.find(battle.info_layer())
+	var card: InfoCard = null
+	for c: Node in battle.info_layer().get_children():
+		if c is InfoCard:
+			card = c
 	assert_not_null(card)
-	assert_eq(card.id, "kappa")
+	if card != null:
+		assert_eq(card.kind, &"yokai")
+		assert_eq(card.id, "kappa")
 
 
 func test_tapping_a_yokai_without_focus_says_when_it_comes_back() -> void:
@@ -118,8 +126,8 @@ func test_tapping_a_yokai_without_focus_says_when_it_comes_back() -> void:
 	var y: Yokai = F.place(battle.run, "word:yama", &"kappa", 3, 100.0)
 	battle._on_event({"type": "spawn", "uid": y.uid})
 	battle._draw_state(0.0)
-	while RunShim.focus(battle.run) >= 1.0:
-		RunShim.spend_focus(battle.run)
+	while battle.run.focus >= 1.0:
+		battle.run.spend_focus()
 	battle.tap(battle.yokai_view(y.uid).centre())
 	assert_false(battle.panel.is_busy(), "no question asked")
 	assert_string_contains(battle.hud.toast_text(), "next charge")

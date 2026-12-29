@@ -8,7 +8,7 @@ const F := preload("res://tests/sim/fixture.gd")
 
 func _wave() -> Run:
 	var r: Run = F.run(Loadout.full())
-	RunShim.start_wave(r)
+	r.start_wave()
 	F.empty_wave(r)
 	F.hold_wave(r)
 	return r
@@ -17,14 +17,12 @@ func _wave() -> Run:
 func test_prepare_waits_for_start_wave() -> void:
 	var r: Run = F.run(Loadout.full())
 	for i: int in 30 * 40:
-		RunShim.hold_prepare(r)
 		r.step()
 	assert_eq(r.phase, &"prepare", "no timer runs Prepare out")
-	assert_eq(RunShim.start_wave(r), "")
-	RunShim.hold_prepare(r)
+	assert_eq(r.start_wave(), "")
 	r.step()
 	assert_eq(r.phase, &"wave")
-	assert_eq(RunShim.start_wave(r), "not_prepare", "only from Prepare")
+	assert_eq(r.start_wave(), "not_prepare", "only from Prepare")
 
 
 func test_building_upgrading_and_repairing_wait_for_prepare() -> void:
@@ -32,7 +30,7 @@ func test_building_upgrading_and_repairing_wait_for_prepare() -> void:
 	var t: Tower = F.tower(r, "p2", "archer")
 	var a := BattleActions.new(r)
 	assert_false(a.ask(&"build", {"pad_id": "p1", "tower_id": "archer"}, {}).has("refused"), "in Prepare")
-	RunShim.start_wave(r)
+	r.start_wave()
 	F.empty_wave(r)
 	F.hold_wave(r)
 	assert_eq(str(a.ask(&"build", {"pad_id": "p1", "tower_id": "archer"}, {}).get("refused", "")), "not_prepare")
@@ -49,7 +47,7 @@ func test_a_repair_asks_a_meaning_choice_and_restores_the_tower() -> void:
 	var req: Dictionary = a.ask(&"repair", {"tower_uid": t.uid}, {})
 	assert_eq("%s/%s" % [req["task"]["skill"], req["task"]["form"]], "meaning/choice")
 	var spirit: int = r.spirit
-	var cost: int = RunShim.repair_cost(r, t.uid)
+	var cost: int = r.repair_cost(t.uid)
 	assert_gt(cost, 0, "a repair costs spirit by missing health")
 	a.settle(req, true)
 	assert_eq(a.apply(req), "")
@@ -60,41 +58,41 @@ func test_a_repair_asks_a_meaning_choice_and_restores_the_tower() -> void:
 func test_a_full_tower_needs_no_repair() -> void:
 	var r: Run = F.run(Loadout.full())
 	var t: Tower = F.tower(r, "p2", "archer")
-	assert_ne(RunShim.can(r, "repair", str(t.uid)), "")
+	assert_ne(r.can("repair", str(t.uid)), "")
 
 
 func test_each_break_question_spends_a_focus_charge_and_none_left_refuses() -> void:
 	var r: Run = _wave()
 	var y: Yokai = F.place(r, "word:yama", &"kappa", 3, 100.0)
 	var a := BattleActions.new(r)
-	var most: int = RunShim.focus_max(r)
-	assert_almost_eq(RunShim.focus(r), float(most), 0.01, "a wave starts with full focus")
+	var most: int = r.focus_max
+	assert_almost_eq(r.focus, float(most), 0.01, "a wave starts with full focus")
 	for i: int in most:
 		var req: Dictionary = a.ask(&"break", {"yokai_uid": y.uid}, {})
 		assert_false(req.has("refused"), "charge %d" % i)
 		a.settle(req, false)
-	assert_lt(RunShim.focus(r), 1.0)
+	assert_lt(r.focus, 1.0)
 	var none: Dictionary = a.ask(&"break", {"yokai_uid": y.uid}, {})
 	assert_eq(str(none.get("refused", "")), "no_focus")
-	assert_gt(RunShim.focus_ready_in(r), 0.0, "the player is told when the next charge comes")
+	assert_gt(r.focus_ready_in(), 0.0, "the player is told when the next charge comes")
 
 
 func test_focus_comes_back_with_time() -> void:
 	var r: Run = _wave()
 	var y: Yokai = F.place(r, "word:yama", &"kappa", 3, 100.0)
-	RunShim.spend_focus(r)
-	var before: float = RunShim.focus(r)
-	F.steps(r, RunShim.FOCUS_SECONDS + 0.1)
-	assert_gt(RunShim.focus(r), before)
+	r.spend_focus()
+	var before: float = r.focus
+	F.steps(r, Rules.current.num("focus_regen_seconds") + 0.1)
+	assert_gt(r.focus, before)
 	assert_not_null(y)
 
 
 func test_casting_and_building_spend_no_focus() -> void:
 	var r: Run = F.run(Loadout.full())
 	var a := BattleActions.new(r)
-	var before: float = RunShim.focus(r)
+	var before: float = r.focus
 	a.ask(&"build", {"pad_id": "p1", "tower_id": "archer"}, {})
-	assert_almost_eq(RunShim.focus(r), before, 0.001)
+	assert_almost_eq(r.focus, before, 0.001)
 
 
 func test_a_missed_break_heals_the_yokai_to_full_and_keeps_its_shield() -> void:
@@ -108,7 +106,6 @@ func test_a_missed_break_heals_the_yokai_to_full_and_keeps_its_shield() -> void:
 	assert_eq(y.shield_layers, 2)
 	assert_true(r.was_missed("word:yama"))
 	var events: Array[Dictionary] = r.step()
-	events.append_array(RunShim.extra_events(r))
 	var healed: Array[Dictionary] = F.of_type(events, "healed_full")
 	assert_eq(healed.size(), 1, "the battle is told, to show it")
 
@@ -126,17 +123,17 @@ func test_a_right_break_does_not_heal() -> void:
 
 func test_the_next_wave_can_be_called_once_this_one_has_all_come_on() -> void:
 	var r: Run = F.run(Loadout.full())
-	assert_false(RunShim.can_call_next_wave(r), "not in Prepare")
-	RunShim.start_wave(r)
+	assert_ne(r.can_call_next_wave(), "", "not in Prepare")
+	r.start_wave()
 	r.step()
-	assert_false(RunShim.can_call_next_wave(r), "not while it is still coming on")
+	assert_ne(r.can_call_next_wave(), "", "not while it is still coming on")
 	F.empty_wave(r)
 	F.hold_wave(r)
-	assert_true(RunShim.can_call_next_wave(r))
+	assert_eq(r.can_call_next_wave(), "")
 	var spirit: int = r.spirit
-	var bonus: int = RunShim.call_bonus(r)
+	var bonus: int = r.call_bonus()
 	assert_eq(bonus, 15 + 5 * 2, "15 + 5 × the wave called")
-	assert_eq(RunShim.call_next_wave(r), "")
+	assert_eq(r.call_next_wave(), "")
 	F.steps(r, 0.1)
 	assert_eq(r.wave, 2)
 	assert_eq(r.phase, &"wave", "it skips its Prepare")
@@ -146,7 +143,7 @@ func test_the_next_wave_can_be_called_once_this_one_has_all_come_on() -> void:
 func test_a_yokai_about_to_strike_a_tower_warns_before_it_lands() -> void:
 	var r: Run = F.run(Loadout.full())
 	var t: Tower = F.tower(r, "p1", "archer")
-	RunShim.start_wave(r)
+	r.start_wave()
 	F.empty_wave(r)
 	F.hold_wave(r)
 	var club: Dictionary = Rules.current.kind(&"oni")["traits"]["club"]
@@ -157,7 +154,6 @@ func test_a_yokai_about_to_strike_a_tower_warns_before_it_lands() -> void:
 	var hit_first: bool = false
 	for i: int in 30 * 4:
 		var events: Array[Dictionary] = r.step()
-		events.append_array(RunShim.extra_events(r))
 		if threat.is_empty() and not F.of_type(events, "tower_hit").is_empty():
 			hit_first = true
 		threat.append_array(F.of_type(events, "tower_threat"))
