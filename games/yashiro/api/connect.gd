@@ -1,2 +1,170 @@
 extends Node
-## Stub; the owner named in ARCHITECTURE.md fills it in.
+## Autoload Connect: how the game gets its token (docs/ext-api.md "Connecting a game").
+##
+## On a phone or desktop: the device-code flow. The game shows a code, the learner approves it
+## in KanTanJi, and the token is kept in user://auth.cfg, encrypted with a key made once per
+## install. On the web, served by KanTanJi itself, the page's own sign-in is used instead.
+
+signal connected
+
+const APP := "yashiro"
+const SCOPES: Array[String] = ["practice", "progress:read", "spend"]
+const AUTH_PATH := "user://auth.cfg"
+const KEY_PATH := "user://install.key"
+const WEB_SESSION_KEY := "@kantanji/session"
+const MAX_NAME_LENGTH := 60
+## Added to the interval when the server says we polled too fast, as OAuth's slow_down does.
+const SLOW_DOWN_SECONDS := 5.0
+
+var api: Node
+var auth_path: String = AUTH_PATH
+var key_path: String = KEY_PATH
+## The code the learner types in KanTanJi, while a connection is being approved.
+var user_code: String = ""
+
+var _device_code: String = ""
+var _interval: float = 5.0
+var _expires_in: float = 600.0
+
+
+func _ready() -> void:
+	if api == null:
+		api = get_node("/root/Api")
+	load_stored()
+
+
+func is_connected_to_server() -> bool:
+	return api.token != "" and api.base_url != ""
+
+
+## What to tell the learner while the code waits for approval.
+func instructions() -> String:
+	return "Open KanTanJi Settings → Apps and enter the code %s" % user_code
+
+
+## Asks the server for a code. Starting over signs out of any earlier connection.
+func start(server: String, device_name: String) -> Dictionary:
+	sign_out()
+	api.base_url = server
+	var reply: Dictionary = await api.request(HTTPClient.METHOD_POST, "/connect", {
+		"app": APP, "name": device_name.strip_edges().left(MAX_NAME_LENGTH), "scopes": SCOPES,
+	})
+	if reply.has("error"):
+		return reply
+	_device_code = str(reply.get("device_code", ""))
+	user_code = str(reply.get("user_code", ""))
+	_interval = float(reply.get("interval", _interval))
+	_expires_in = float(reply.get("expires_in", _expires_in))
+	return {"user_code": user_code, "expires_in": int(_expires_in)}
+
+
+## Polls every `interval` seconds until the code is approved, denied or expired. No reply from
+## the server is not an answer, so polling goes on until the code would have expired.
+func poll_until_done() -> Dictionary:
+	var waited := 0.0
+	while _device_code != "" and waited < _expires_in:
+		await _sleep(_interval)
+		waited += _interval
+		var reply: Dictionary = await api.request(HTTPClient.METHOD_POST, "/connect/poll", {"device_code": _device_code})
+		if reply.has("error"):
+			match int(reply["error"]):
+				ApiTransport.NETWORK_ERROR:
+					continue
+				429:
+					_interval += SLOW_DOWN_SECONDS
+					continue
+				410:
+					return _done({"status": "expired"})
+				_:
+					return _done(reply)
+		match str(reply.get("status", "")):
+			"pending":
+				continue
+			"approved":
+				api.token = str(reply.get("token", ""))
+				_store()
+				_done({})
+				connected.emit()
+				return {"status": "approved"}
+			var other:
+				return _done({"status": other})
+	return _done({"status": "expired"})
+
+
+## On the web: uses the KanTanJi sign-in of the page the game is served from, if there is one.
+func from_web_page() -> bool:
+	if not OS.has_feature("web"):
+		return false
+	var stored: Variant = JavaScriptBridge.eval(
+		"(function(){try{return localStorage.getItem(%s)||''}catch(e){return ''}})()" % JSON.stringify(WEB_SESSION_KEY), true)
+	var origin: Variant = JavaScriptBridge.eval("window.location.origin", true)
+	return use_web_session(str(stored) if stored != null else "", str(origin) if origin != null else "")
+
+
+## The page's stored session ({"token": …, "user": …}) and its origin; false when signed out.
+func use_web_session(stored: String, origin: String) -> bool:
+	var json := JSON.new()
+	var parsed: Variant = json.data if stored != "" and json.parse(stored) == OK else null
+	if not parsed is Dictionary or str(parsed.get("token", "")) == "" or origin == "":
+		return false
+	api.base_url = origin
+	api.token = str(parsed["token"])
+	connected.emit()
+	return true
+
+
+func sign_out() -> void:
+	api.token = ""
+	user_code = ""
+	_device_code = ""
+	if FileAccess.file_exists(auth_path):
+		DirAccess.remove_absolute(auth_path)
+
+
+## Reads the token kept from an earlier connection; false when there is none it can read.
+func load_stored() -> bool:
+	if not FileAccess.file_exists(auth_path):
+		return false
+	var config := ConfigFile.new()
+	if config.load_encrypted_pass(auth_path, _install_key()) != OK:
+		return false
+	var token := str(config.get_value("auth", "token", ""))
+	var server := str(config.get_value("auth", "base_url", ""))
+	if token == "" or server == "":
+		return false
+	api.base_url = server
+	api.token = token
+	return true
+
+
+func _store() -> void:
+	var config := ConfigFile.new()
+	config.set_value("auth", "base_url", api.base_url)
+	config.set_value("auth", "token", api.token)
+	var err := config.save_encrypted_pass(auth_path, _install_key())
+	if err != OK:
+		push_error("Could not keep the token in %s (%s)." % [auth_path, error_string(err)])
+
+
+func _install_key() -> String:
+	if FileAccess.file_exists(key_path):
+		var kept := FileAccess.get_file_as_string(key_path).strip_edges()
+		if kept != "":
+			return kept
+	var key := Crypto.new().generate_random_bytes(32).hex_encode()
+	var file := FileAccess.open(key_path, FileAccess.WRITE)
+	if file == null:
+		push_error("Could not write %s (%s)." % [key_path, error_string(FileAccess.get_open_error())])
+	else:
+		file.store_string(key)
+	return key
+
+
+func _done(result: Dictionary) -> Dictionary:
+	_device_code = ""
+	user_code = ""
+	return result
+
+
+func _sleep(seconds: float) -> void:
+	await get_tree().create_timer(seconds).timeout
