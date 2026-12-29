@@ -307,7 +307,9 @@ must be the one last read; else `409` with the stored save beside the reason,
 `{"detail": "…", "version": 8, "data": {…}, "updated_at": "…"}`, so the game can merge. The server
 reads nothing in a save: it is for what only the game cares about (stars, maps opened, settings).
 What costs bamboo lives in the shop. A personal token reads and writes only its own app's save
-(`403` otherwise).
+(`403` otherwise). Only a known game has a save: one with a catalogue in `data/game-catalogs/`
+(today `yashiro`); any other app is `404`, for the app's own sign-in too, so no name it sends makes a
+row.
 
 ## Walkthrough
 

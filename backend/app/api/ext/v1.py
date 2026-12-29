@@ -52,7 +52,7 @@ from app.schemas.game import (
     Wallet,
 )
 from app.services.game_connect import POLL_SECONDS, ConnectError
-from app.services.game_saves import SaveConflict, SaveTooLarge
+from app.services.game_saves import SaveConflict, SaveTooLarge, UnknownGame
 from app.services.game_shop import ShopError
 from app.services.game_service import BAMBOO, GameError
 
@@ -178,7 +178,10 @@ async def use(
 
 @ext_router.get("/apps/{app}/save", response_model=GameSaveView)
 async def read_save(app: str, caller: PracticeCaller, saves: GameSavesDep) -> GameSaveView:
-    return await saves.get(caller.user, _for_app(caller, app))
+    try:
+        return await saves.get(caller.user, _for_app(caller, app))
+    except UnknownGame as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
 
 @ext_router.put("/apps/{app}/save", response_model=GameSaved)
@@ -187,6 +190,8 @@ async def write_save(
 ) -> GameSaved | JSONResponse:
     try:
         saved = await saves.put(caller.user, _for_app(caller, app), version=payload.version, data=payload.data)
+    except UnknownGame as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except SaveTooLarge as exc:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=str(exc)) from exc
     except SaveConflict as exc:
