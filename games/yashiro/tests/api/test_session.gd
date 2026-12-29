@@ -55,7 +55,7 @@ func test_start_returns_typed_items_with_their_traits() -> void:
 
 
 func test_item_info_without_traits_is_an_other_word_of_level_one() -> void:
-	var info := ItemInfo.from_dict({"item": "word:x", "standing": "known"})
+	var info := ItemInfo.from_session({"item": "word:x", "standing": "known"})
 	assert_eq([info.item, info.standing, info.kind, info.level, info.families.size()], ["word:x", "known", "other", 1, 0])
 
 

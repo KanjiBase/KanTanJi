@@ -24,7 +24,9 @@ static func make(item_id: String, item_standing: String, word_kind: String = "ot
 
 ## From one entry of `POST /sessions` → `items`.
 static func from_session(entry: Dictionary) -> ItemInfo:
-	var traits: Dictionary = entry.get("traits", {})
+	# A session started before traits existed sends null.
+	var raw: Variant = entry.get("traits")
+	var traits: Dictionary = raw if raw is Dictionary else {}
 	var fams := PackedStringArray()
 	for f: Variant in traits.get("families", []):
 		fams.append(str(f))

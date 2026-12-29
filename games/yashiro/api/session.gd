@@ -45,7 +45,7 @@ func start(size: int = 30) -> Array[ItemInfo]:
 	session_id = str(reply.get("session_id", ""))
 	for entry: Variant in reply.get("items", []):
 		if entry is Dictionary:
-			items.append(ItemInfo.from_dict(entry))
+			items.append(ItemInfo.from_session(entry))
 	return items
 
 
