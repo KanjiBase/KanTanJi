@@ -116,7 +116,8 @@ export type RouteParamList = {
    * author.
    */
   stats: { classroomId: string; studentId: string } | { testId: string } | undefined;
-  settings: undefined;
+  /** `connect`: the code an outside app shows, to connect it (a link from the app opens it so). */
+  settings: { connect?: string } | undefined;
 };
 
 export type RouteName = keyof RouteParamList;
