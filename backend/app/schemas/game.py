@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.models.game import GameForm, GameSkill
+from app.models.game import GameForm, GameSkill, ItemTraits
 from app.models.personal_token import Scope
 from app.schemas.quiz import OptionPublic, QuestionPrompt
 from app.services.practice_queue import Mix, Standing
@@ -66,6 +66,18 @@ class SessionStart(BaseModel):
 class SessionItem(BaseModel):
     item: str
     standing: Standing
+    traits: ItemTraits | None
+
+
+class HintRequest(BaseModel):
+    item: str = Field(max_length=100)
+
+
+class Hint(BaseModel):
+    item: str
+    surface: str
+    reading: str
+    meaning: str
 
 
 class SessionStarted(BaseModel):

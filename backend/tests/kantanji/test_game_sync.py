@@ -13,19 +13,6 @@ LESSONS = {
 }
 
 
-@pytest.fixture
-def settings_env(monkeypatch):
-    from app.core.config import get_settings
-
-    def change(**values):
-        for name, value in values.items():
-            monkeypatch.setenv(f"KANTANJI_{name.upper()}", str(value))
-        get_settings.cache_clear()
-
-    yield change
-    get_settings.cache_clear()
-
-
 def game(deck, answers, **fields) -> dict:
     now = (datetime.now(timezone.utc) + timedelta(seconds=1)).isoformat()
     return {
@@ -185,3 +172,10 @@ async def test_a_game_may_ask_a_missed_word_again(api, register, course):
     practice = game(deck, [missed, right(deck, "山")])
     del practice["game"]
     assert (await sync(api, auth, practice))["status"] == "rejected"
+
+
+async def test_a_word_the_device_game_showed_first_counts_half(api, register, course):
+    auth, deck = await register("student"), await course(LESSONS)
+    result = await sync(api, auth, game(deck, [{**right(deck, "山"), "hinted": True}, right(deck, "川")]))
+    assert result["status"] == "applied", result
+    assert result["score"] == 1.5

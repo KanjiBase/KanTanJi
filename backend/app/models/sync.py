@@ -65,6 +65,9 @@ class PracticeAnswer(BaseModel):
     #: A game's choice: how many options it offered, which decides what a right
     #: pick counts for (``app.exercises.evidence``). Read only for ``game``.
     options: int | None = Field(default=None, ge=2, le=8)
+    #: A game showed this word before asking it (a hint), so a right answer
+    #: counts at most half (``game_service.after_hint``). Read only for ``game``.
+    hinted: bool = False
 
 
 class PracticeDeck(WordSelection):

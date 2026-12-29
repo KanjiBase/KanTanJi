@@ -8,9 +8,10 @@ from typing import Literal
 from pydantic import BaseModel
 
 #: ``practice``: start game sessions, answer, be paid. ``progress:read``: the
-#: account's name, wallet and what it knows.
-Scope = Literal["practice", "progress:read"]
-SCOPES: tuple[Scope, ...] = ("practice", "progress:read")
+#: account's name, wallet and what it knows. ``spend``: buy from the app's own
+#: shop and use what was bought.
+Scope = Literal["practice", "progress:read", "spend"]
+SCOPES: tuple[Scope, ...] = ("practice", "progress:read", "spend")
 
 
 class PersonalToken(BaseModel):

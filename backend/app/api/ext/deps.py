@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 
 from app.api.deps import (
     AuthServiceDep,
@@ -21,8 +21,12 @@ from app.api.deps import (
 from app.api.ext.limits import limiter
 from app.models.personal_token import SCOPES, Scope
 from app.models.user import User
+from app.repositories.game_save_repository import GameSaveRepository
 from app.repositories.game_session_repository import GameSessionRepository
+from app.repositories.game_shop_repository import GameShopRepository
+from app.services.game_saves import GameSaves
 from app.services.game_service import GameService
+from app.services.game_shop import GameShop
 from app.services.personal_tokens import PREFIX
 
 
@@ -78,6 +82,7 @@ def needs(scope: Scope):
 
 PracticeCaller = Annotated[Caller, Depends(needs("practice"))]
 ReadingCaller = Annotated[Caller, Depends(needs("progress:read"))]
+SpendingCaller = Annotated[Caller, Depends(needs("spend"))]
 AnyCaller = Annotated[Caller, Depends(get_caller)]
 
 
@@ -93,3 +98,15 @@ def get_game_service(
 
 
 GameServiceDep = Annotated[GameService, Depends(get_game_service)]
+
+
+def get_game_shop(request: Request, session: SessionDep, garden: GardenServiceDep) -> GameShop:
+    return GameShop(GameShopRepository(session), garden, request.app.state.game_catalogs)
+
+
+def get_game_saves(session: SessionDep) -> GameSaves:
+    return GameSaves(GameSaveRepository(session))
+
+
+GameShopDep = Annotated[GameShop, Depends(get_game_shop)]
+GameSavesDep = Annotated[GameSaves, Depends(get_game_saves)]

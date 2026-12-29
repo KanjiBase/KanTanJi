@@ -17,6 +17,8 @@ import { weigh } from '../../exercises/shared/evidence';
 import { wordLesson } from '../../lib/lessons';
 import { meaningOf } from '../../lib/meaning';
 import { deal } from '../../lib/queue';
+import { isKanji } from '../../offline/kana';
+import { wordType, type WordType } from '../../offline/similarity';
 import type { Reviewed, Schedule } from '../../lib/schedule';
 import type { AnswerKey } from '../../offline/generators';
 import { gamePayout, payoutRules } from '../../offline/payout';
@@ -29,16 +31,23 @@ import {
   type GameForm,
   type GameQuestion,
   type GameSkill,
+  type Hint,
+  type ItemTraits,
   type QuestionRequest,
   type SessionFinished,
   type SessionStart,
   type SessionStarted,
+  type WordKind,
 } from './types';
 
 const BAMBOO = 'bamboo';
 const SESSION_MINUTES = 120;
 const QUESTIONS_PER_ITEM = 6;
 const ANSWER_TYPE: Record<GameForm, 'choice' | 'text'> = { choice: 'choice', typed: 'text' };
+const LEVELS = 5;
+/** The most a right answer counts for on an item whose word was shown first (the server's `HINTED_COUNTS`). */
+const HINTED_COUNTS = 0.5;
+const KINDS: Record<WordType, WordKind> = { noun: 'noun', verb: 'verb', i_adjective: 'adjective', na_adjective: 'adjective' };
 
 /** What the device lends the game API; the screen hosting a game fills it in. */
 export type LocalEnv = {
@@ -59,7 +68,13 @@ export type LocalEnv = {
   random?: () => number;
 };
 
-type Dealt = { item: string; standing: SessionStarted['items'][number]['standing']; deckId: string; word: VocabItem };
+type Dealt = {
+  item: string;
+  standing: SessionStarted['items'][number]['standing'];
+  deckId: string;
+  word: VocabItem;
+  traits: ItemTraits;
+};
 type Asked = {
   item: string;
   deckId: string;
@@ -79,6 +94,8 @@ type Session = {
   items: Dealt[];
   asked: Map<string, Asked>;
   order: string[];
+  /** Items whose word was shown before it was asked. */
+  hints: Set<string>;
   finished?: SessionFinished;
 };
 
@@ -99,8 +116,47 @@ function newOrder(deck: DeckDetail, word: VocabItem, place: number): number | un
   return ((lesson != null ? lessons.get(lesson) : undefined) ?? lessons.size) * 100_000 + place;
 }
 
+/**
+ * A word's level, 1–5: its lesson's place among the deck's lessons, or, in no
+ * lesson, its own place among the deck's words (the server's `course_levels`).
+ */
+export function courseLevel(deck: DeckDetail): (word: VocabItem) => number {
+  const lessons = new Map((deck.lessons ?? []).map((lesson, index) => [lesson.key, index]));
+  const words = deck.entries.flatMap((entry) => entry.vocab.map((word) => ({ word, entry })));
+  const places = new Map(words.map(({ word }, place) => [word.id, place]));
+  const lessonOf = new Map(words.map(({ word, entry }) => [word.id, wordLesson(entry, word)]));
+  return (word) => {
+    const lesson = lessonOf.get(word.id);
+    const inLesson = lesson != null ? lessons.get(lesson) : undefined;
+    const [place, count] =
+      inLesson !== undefined ? [inLesson, lessons.size] : [places.get(word.id) ?? 0, Math.max(1, places.size)];
+    return 1 + Math.floor((place * LEVELS) / count);
+  };
+}
+
+/** The kanji of a word, each once, in order. */
+export function kanjiOf(word: Pick<VocabItem, 'surface'>): string[] {
+  return [...new Set(Array.from(word.surface))].filter(isKanji);
+}
+
+/** An opaque id for each kanji, unique within the session. */
+export function familyIds(characters: Iterable<string>, random: () => number): Map<string, string> {
+  const ids = new Map<string, string>();
+  const taken = new Set<string>();
+  const draw = () => `f${Math.floor(random() * 0x100000000).toString(16).padStart(8, '0')}`;
+  for (const char of characters) {
+    if (ids.has(char)) continue;
+    let id = draw();
+    while (taken.has(id)) id = draw();
+    ids.set(char, id);
+    taken.add(id);
+  }
+  return ids;
+}
+
 export function localGameApi(env: LocalEnv): GameApi {
   const now = env.now ?? Date.now;
+  const random = env.random ?? Math.random;
   const sessions = new Map<string, Session>();
   let counter = 0;
 
@@ -146,7 +202,7 @@ export function localGameApi(env: LocalEnv): GameApi {
 
       const held = await env.decks();
       const candidates: { item: string; newOrder?: number }[] = [];
-      const where = new Map<string, { deckId: string; word: VocabItem }>();
+      const where = new Map<string, { deckId: string; word: VocabItem; level: number }>();
       for (const deckId of new Set(request.deck_ids)) {
         const deck = held.find((one) => one.id === deckId);
         if (!deck) throw new GameApiError('There is no such deck on this device.', 404);
@@ -157,10 +213,11 @@ export function localGameApi(env: LocalEnv): GameApi {
           }
         }
         const places = new Map(deck.entries.flatMap((entry) => entry.vocab).map((word, place) => [word.id, place]));
+        const level = courseLevel(deck);
         for (const word of words.values()) {
           const item = refOf({ type: 'word', id: word.id, word } as Item);
           if (where.has(item)) continue;
-          where.set(item, { deckId: deck.id, word });
+          where.set(item, { deckId: deck.id, word, level: level(word) });
           candidates.push({ item, newOrder: newOrder(deck, word, places.get(word.id) ?? 0) });
         }
       }
@@ -174,6 +231,10 @@ export function localGameApi(env: LocalEnv): GameApi {
         utcOffsetMinutes: 0,
         mix: request.mix ?? 'mixed',
       });
+      const families = familyIds(
+        dealt.flatMap((one) => kanjiOf(where.get(one.item)!.word)),
+        random,
+      );
       counter += 1;
       const id = `local-${at.toString(36)}-${counter}`;
       const session: Session = {
@@ -181,15 +242,38 @@ export function localGameApi(env: LocalEnv): GameApi {
         request: { ...request, skills, forms },
         startedAt: at,
         expiresAt: at + SESSION_MINUTES * 60_000,
-        items: dealt.map((one) => ({ item: one.item, standing: one.standing, ...where.get(one.item)! })),
+        items: dealt.map((one) => {
+          const { deckId, word, level } = where.get(one.item)!;
+          const traits: ItemTraits = {
+            kind: KINDS[wordType(word)],
+            level,
+            families: kanjiOf(word).map((char) => families.get(char)!),
+          };
+          return { item: one.item, standing: one.standing, deckId, word, traits };
+        }),
         asked: new Map(),
         order: [],
+        hints: new Set(),
       };
       sessions.set(id, session);
       return {
         session_id: id,
         expires_at: new Date(session.expiresAt).toISOString(),
-        items: session.items.map(({ item, standing }) => ({ item, standing })),
+        items: session.items.map(({ item, standing, traits }) => ({ item, standing, traits })),
+      };
+    },
+
+    async hint(sessionId: string, item: string): Promise<Hint> {
+      const session = open(sessionId);
+      const dealt = session.items.find((one) => one.item === item);
+      if (!dealt) throw new GameApiError('That item is not in this session.', 422);
+      if (dealt.standing !== 'new') throw new GameApiError('Only a new word can be shown before it is asked.', 422);
+      session.hints.add(item);
+      return {
+        item,
+        surface: dealt.word.surface,
+        reading: dealt.word.reading,
+        meaning: meaningOf(dealt.word, env.language),
       };
     },
 
@@ -254,10 +338,11 @@ export function localGameApi(env: LocalEnv): GameApi {
           graded = asked.exercise.grade({ text: given }, asked.key);
         }
         const evidence = weigh(asked.form, graded.credit, asked.form === 'choice' ? asked.options : 0);
+        const hinted = session.hints.has(asked.item);
         asked.result = {
           question_id: request.question_id,
           credit: graded.credit,
-          counts: evidence.counts,
+          counts: hinted ? Math.min(evidence.counts, HINTED_COUNTS) : evidence.counts,
           moves_schedule: evidence.schedules,
           flat: evidence.selfGraded,
           solution: {
@@ -273,6 +358,7 @@ export function localGameApi(env: LocalEnv): GameApi {
             mode: asked.exercise.key,
             ...asked.exercise.raw(given),
             ...(asked.form === 'choice' ? { options: asked.options } : {}),
+            ...(hinted ? { hinted: true } : {}),
           },
         };
       }

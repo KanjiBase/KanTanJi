@@ -8,16 +8,41 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 
-from app.api.deps import DeckCatalogDep, SessionDep, SettingsDep
-from app.api.ext.deps import AnyCaller, GameServiceDep, PracticeCaller, ReadingCaller
+from app.api.deps import ConnectServiceDep, DeckCatalogDep, SessionDep, SettingsDep
+from app.api.ext.deps import (
+    AnyCaller,
+    Caller,
+    GameSavesDep,
+    GameServiceDep,
+    GameShopDep,
+    PracticeCaller,
+    ReadingCaller,
+    SpendingCaller,
+)
+from app.api.ext.limits import limiter
+from app.schemas.connect import ConnectPoll, ConnectPolled, ConnectStart, ConnectStarted
+from app.schemas.game_shop import (
+    GameSaved,
+    GameSaveView,
+    GameSaveWrite,
+    Purchase,
+    PurchaseRequest,
+    Shop,
+    UseRequest,
+    Used,
+)
 from app.schemas.game import (
+    Amount,
     AnswerRequest,
     AnswerResult,
     Currency,
     GameDeck,
     GameQuestion,
+    Hint,
+    HintRequest,
     Me,
     QuestionRequest,
     SessionFinished,
@@ -25,9 +50,14 @@ from app.schemas.game import (
     SessionStarted,
     Wallet,
 )
+from app.services.game_connect import POLL_SECONDS, ConnectError
+from app.services.game_saves import SaveConflict, SaveTooLarge
+from app.services.game_shop import ShopError
 from app.services.game_service import BAMBOO, GameError
 
 EXT_PREFIX = "/api/ext"
+#: Codes one address may ask for a minute.
+CONNECTS_PER_MINUTE = 10
 _APP_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 
 ext_router = APIRouter(tags=["external"])
@@ -35,6 +65,36 @@ ext_router = APIRouter(tags=["external"])
 
 def _failed(exc: GameError) -> HTTPException:
     return HTTPException(exc.status, detail=str(exc))
+
+
+@ext_router.post("/connect", response_model=ConnectStarted, status_code=status.HTTP_201_CREATED)
+async def connect(
+    payload: ConnectStart, request: Request, connecting: ConnectServiceDep, session: SessionDep
+) -> ConnectStarted:
+    """Signed in by nobody yet: limited by the caller's address instead."""
+    address = request.client.host if request.client else "unknown"
+    if not limiter.allow(f"connect:{address}", CONNECTS_PER_MINUTE):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many codes asked for. Wait a minute.",
+            headers={"Retry-After": "60"},
+        )
+    try:
+        started = await connecting.start(app=payload.app, name=payload.name, scopes=payload.scopes)
+    except ConnectError as exc:
+        raise HTTPException(exc.status, detail=str(exc)) from exc
+    await session.commit()
+    return ConnectStarted(**vars(started))
+
+
+@ext_router.post("/connect/poll", response_model=ConnectPolled, response_model_exclude_none=True)
+async def connect_poll(payload: ConnectPoll, connecting: ConnectServiceDep, session: SessionDep) -> ConnectPolled:
+    try:
+        polled = await connecting.poll(payload.device_code)
+    except ConnectError as exc:
+        wait = {"Retry-After": str(POLL_SECONDS)} if exc.status == status.HTTP_429_TOO_MANY_REQUESTS else None
+        raise HTTPException(exc.status, detail=str(exc), headers=wait) from exc
+    await session.commit()
+    return ConnectPolled(**vars(polled))
 
 
 @ext_router.get("/me", response_model=Me)
@@ -56,6 +116,79 @@ async def wallet(caller: ReadingCaller, games: GameServiceDep) -> Wallet:
 async def decks(caller: PracticeCaller, catalog: DeckCatalogDep) -> list[GameDeck]:
     """The decks a session can be dealt from."""
     return [GameDeck(id=deck.id, title=deck.title) for deck in await catalog.list_for(caller.user.id)]
+
+
+def _for_app(caller: Caller, app: str) -> str:
+    """``app``, when the caller may act for it: a personal token only for its own."""
+    if not _APP_NAME.match(app):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="The app name is lower-case letters, digits and dashes.")
+    if caller.app is not None and caller.app != app:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="This token is for another app.")
+    return app
+
+
+def _shown_balances(caller: Caller, balances: list[Amount]) -> list[Amount]:
+    """The wallet is progress:read's to see."""
+    return balances if "progress:read" in caller.scopes else []
+
+
+@ext_router.get("/apps/{app}/shop", response_model=Shop)
+async def shop(app: str, caller: PracticeCaller, shops: GameShopDep, language: str | None = None) -> Shop:
+    """What the app's shop sells, named in ``language`` (else English), and what the account owns."""
+    try:
+        found = await shops.shop(caller.user, _for_app(caller, app), language=language)
+    except ShopError as exc:
+        raise HTTPException(exc.status, detail=str(exc)) from exc
+    found.balances = _shown_balances(caller, found.balances)
+    return found
+
+
+@ext_router.post("/apps/{app}/shop/{item_id}", response_model=Purchase)
+async def buy(
+    app: str, item_id: str, payload: PurchaseRequest, caller: SpendingCaller, shops: GameShopDep, session: SessionDep
+) -> Purchase:
+    try:
+        bought = await shops.buy(caller.user, _for_app(caller, app), item_id, payload.purchase_id)
+    except ShopError as exc:
+        raise HTTPException(exc.status, detail=str(exc)) from exc
+    await session.commit()
+    bought.balances = _shown_balances(caller, bought.balances)
+    return bought
+
+
+@ext_router.post("/apps/{app}/items/{item_id}/use", response_model=Used)
+async def use(
+    app: str, item_id: str, payload: UseRequest, caller: SpendingCaller, shops: GameShopDep, session: SessionDep
+) -> Used:
+    try:
+        used = await shops.use(caller.user, _for_app(caller, app), item_id, payload.use_id)
+    except ShopError as exc:
+        raise HTTPException(exc.status, detail=str(exc)) from exc
+    await session.commit()
+    return used
+
+
+@ext_router.get("/apps/{app}/save", response_model=GameSaveView)
+async def read_save(app: str, caller: PracticeCaller, saves: GameSavesDep) -> GameSaveView:
+    return await saves.get(caller.user, _for_app(caller, app))
+
+
+@ext_router.put("/apps/{app}/save", response_model=GameSaved)
+async def write_save(
+    app: str, payload: GameSaveWrite, caller: PracticeCaller, saves: GameSavesDep, session: SessionDep
+) -> GameSaved | JSONResponse:
+    try:
+        saved = await saves.put(caller.user, _for_app(caller, app), version=payload.version, data=payload.data)
+    except SaveTooLarge as exc:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=str(exc)) from exc
+    except SaveConflict as exc:
+        # The stored save comes with the refusal, so the game can merge without another read.
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content={"detail": str(exc), **exc.stored.model_dump(mode="json")},
+        )
+    await session.commit()
+    return saved
 
 
 @ext_router.post("/sessions", response_model=SessionStarted, status_code=status.HTTP_201_CREATED)
@@ -83,6 +216,18 @@ async def ask(
         raise _failed(exc) from exc
     await session.commit()
     return question
+
+
+@ext_router.post("/sessions/{session_id}/hints", response_model=Hint)
+async def hint(
+    session_id: str, payload: HintRequest, caller: PracticeCaller, games: GameServiceDep, session: SessionDep
+) -> Hint:
+    try:
+        shown = await games.hint(caller.user, session_id, payload.item)
+    except GameError as exc:
+        raise _failed(exc) from exc
+    await session.commit()
+    return shown
 
 
 @ext_router.post("/sessions/{session_id}/answers", response_model=AnswerResult)

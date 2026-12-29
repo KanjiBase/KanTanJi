@@ -15,6 +15,17 @@ from app.services.practice_queue import Mix, Standing
 #: type the answer. Others (drawn, rated) are played inside the app only, for now.
 GameForm = Literal["choice", "typed"]
 GameSkill = Literal["meaning", "reading", "recall"]
+WordKind = Literal["noun", "verb", "adjective", "other"]
+
+
+class ItemTraits(BaseModel):
+    """What a game may draw from an item without learning its answer."""
+
+    kind: WordKind
+    #: 1-5, from where the word stands in its course.
+    level: int
+    #: One opaque id per kanji of the word, drawn for this session only.
+    families: list[str]
 
 
 class DealtItem(BaseModel):
@@ -22,6 +33,8 @@ class DealtItem(BaseModel):
     standing: Standing
     deck_id: str
     vocab_id: str
+    #: ``None`` in sessions started before items had traits.
+    traits: ItemTraits | None = None
 
 
 class OptionKey(BaseModel):
@@ -62,3 +75,5 @@ class GameState(BaseModel):
     lesson_keys: list[str] | None = None
     items: list[DealtItem]
     questions: list[IssuedQuestion] = []
+    #: Items shown before they were asked: a right answer on them counts less.
+    hints: list[str] = []

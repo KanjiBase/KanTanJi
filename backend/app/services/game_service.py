@@ -20,12 +20,12 @@ from datetime import datetime, timedelta, timezone
 
 
 from app.core.config import Settings
-from app.exercises.base import Exercise, Grade, GeneratorContext, GradeScope, lesson_lookup
+from app.exercises.base import PARTIAL_CREDIT, Exercise, Grade, GeneratorContext, GradeScope, lesson_lookup
 from app.exercises.evidence import weigh
 from app.exercises.items import ref_of
 from app.exercises.registry import available_exercises, get_exercise
 from app.models.deck import Deck, VocabItem
-from app.models.game import DealtItem, GameState, GivenAnswer, IssuedQuestion, OptionKey
+from app.models.game import DealtItem, GameState, GivenAnswer, IssuedQuestion, ItemTraits, OptionKey
 from app.models.schedule import ItemState
 from app.models.selection import WordSelection
 from app.models.sync import PracticeAnswer
@@ -36,6 +36,7 @@ from app.schemas.game import (
     AnswerResult,
     Amount,
     GameQuestion,
+    Hint,
     ItemProgress,
     QuestionRequest,
     SessionFinished,
@@ -47,11 +48,14 @@ from app.schemas.game import (
 from app.schemas.quiz import QuestionPublic
 from app.services.deck_catalog import DeckCatalog
 from app.services.garden_service import GardenService
-from app.services.practice_queue import Candidate, deal, standing_of
+from app.services.game_traits import course_levels, family_ids, kanji_of, kind_of
+from app.services.practice_queue import Candidate, Standing, deal, standing_of
 from app.services.schedule_service import ScheduleService
 from app.services.stats_recorder import GradedAnswer, StatsRecorder
 
 BAMBOO = "bamboo"
+#: The most a right answer counts for on an item whose word was shown first.
+HINTED_COUNTS = PARTIAL_CREDIT
 #: Open sessions one account may have; it bounds what one account can store.
 MAX_OPEN_SESSIONS = 10
 #: Sessions one account may start in a day: kept a week, they bound what it can store.
@@ -69,6 +73,11 @@ class GameError(Exception):
     def __init__(self, message: str, status: int = 422) -> None:
         super().__init__(message)
         self.status = status
+
+
+def after_hint(counts: float) -> float:
+    """What a right answer counts for once the player has just seen the word."""
+    return min(counts, HINTED_COUNTS)
 
 
 def exercise_for(skill: str, form: str) -> Exercise | None:
@@ -130,16 +139,17 @@ class GameService:
         selection = WordSelection(lesson_keys=request.lesson_keys)
         context = GeneratorContext(words=selection, language=request.language)
         candidates: list[Candidate] = []
-        where: dict[str, tuple[str, str]] = {}
+        where: dict[str, tuple[str, VocabItem, int]] = {}
         for deck_id in dict.fromkeys(request.deck_ids):
             deck = await self._catalog.resolve(deck_id, user.id)
             if deck is None:
                 raise GameError("There is no such deck.", 404)
+            level = course_levels(deck)
             for item, order in _askable(deck, exercises, context):
                 ref = str(ref_of(item))
                 if ref in where:
                     continue
-                where[ref] = deck.id, item.id
+                where[ref] = deck.id, item, level(item)
                 candidates.append(Candidate(ref, order))
         if not candidates:
             raise GameError("These decks have nothing to ask that way.")
@@ -149,16 +159,22 @@ class GameService:
             candidates, states, skills=request.skills, size=request.size, now=now,
             mix=request.mix,
         )
+        families = family_ids(char for one in dealt for char in kanji_of(where[one.item][1]))
+
+        def dealt_item(item: str, standing: Standing) -> DealtItem:
+            deck_id, word, level = where[item]
+            traits = ItemTraits(
+                kind=kind_of(word), level=level, families=[families[char] for char in kanji_of(word)]
+            )
+            return DealtItem(item=item, standing=standing, deck_id=deck_id, vocab_id=word.id, traits=traits)
+
         state = GameState(
             language=request.language,
             skills=list(dict.fromkeys(request.skills)),
             forms=list(dict.fromkeys(request.forms)),
             mix=request.mix,
             lesson_keys=request.lesson_keys,
-            items=[
-                DealtItem(item=one.item, standing=one.standing, deck_id=where[one.item][0], vocab_id=where[one.item][1])
-                for one in dealt
-            ],
+            items=[dealt_item(one.item, one.standing) for one in dealt],
         )
         stored = await self._sessions.add(
             user.id, token_id=token_id, app=app,
@@ -167,8 +183,25 @@ class GameService:
         return SessionStarted(
             session_id=stored.id,
             expires_at=stored.expires_at,
-            items=[SessionItem(item=one.item, standing=one.standing) for one in state.items],
+            items=[SessionItem(item=one.item, standing=one.standing, traits=one.traits) for one in state.items],
         )
+
+    async def hint(self, user: User, session_id: str, item: str, *, now: datetime | None = None) -> Hint:
+        """The word of a new item, shown before it is asked; a right answer on
+        it in this session then counts at most ``HINTED_COUNTS``."""
+        stored = await self._open(user, session_id, now)
+        state = stored.state
+        dealt = next((one for one in state.items if one.item == item), None)
+        if dealt is None:
+            raise GameError("That item is not in this session.")
+        if dealt.standing != "new":
+            raise GameError("Only a new word can be shown before it is asked.")
+        deck, _ = await self._deck(user, dealt.deck_id, state)
+        word = _word(deck, dealt.vocab_id)
+        if item not in state.hints:
+            state.hints.append(item)
+            await self._sessions.save_state(stored.id, state)
+        return Hint(item=item, surface=word.surface, reading=word.reading, meaning=word.meaning_in(state.language))
 
     async def ask(
         self, user: User, session_id: str, request: QuestionRequest, *, now: datetime | None = None
@@ -225,9 +258,10 @@ class GameService:
             scope = GradeScope(deck, exercise.pool(deck, context), context)
             grade = exercise.grade(item, raw, scope)
             evidence = weigh(question.form, grade.credit, len(question.options))
+            counts = after_hint(evidence.counts) if question.item in state.hints else evidence.counts
             question.answer = GivenAnswer(
                 option_id=request.option_id, text=raw.text if question.form == "typed" else None,
-                credit=grade.credit, counts=evidence.counts, moves_schedule=evidence.schedules,
+                credit=grade.credit, counts=counts, moves_schedule=evidence.schedules,
                 flat=evidence.self_graded, compared_with=grade.compared_with, ms=request.ms,
             )
             await self._sessions.save_state(stored.id, state)

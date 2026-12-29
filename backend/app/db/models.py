@@ -1340,6 +1340,87 @@ class PersonalToken(Base):
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class ConnectRequest(Base):
+    """A game asking to be connected to an account (the device-code flow): the
+    learner approves it by its user code, the game collects its token once."""
+
+    __tablename__ = "connect_requests"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    #: Only a hash: the device code is what collects the token.
+    device_code_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    #: Without its dash, upper case.
+    user_code: Mapped[str] = mapped_column(String(8), nullable=False, unique=True)
+    app: Mapped[str] = mapped_column(String(32), nullable=False)
+    name: Mapped[str] = mapped_column(String(60), nullable=False)
+    scopes: Mapped[list[str]] = mapped_column(ARRAY(String(32)), nullable=False)
+    #: ``pending``, ``approved``, ``denied`` or ``collected``.
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    last_polled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: Who approved or denied it.
+    user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
+    #: The token approving made; its key is set when the game collects it.
+    token_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("personal_tokens.id", ondelete="SET NULL")
+    )
+
+
+class GameItem(Base):
+    """What an account owns of an app's shop (``data/game-catalogs/<app>.json``)."""
+
+    __tablename__ = "game_items"
+    __table_args__ = (UniqueConstraint("user_id", "app", "item", name="uq_game_items_user_id_app_item"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    app: Mapped[str] = mapped_column(String(32), nullable=False)
+    item: Mapped[str] = mapped_column(String(64), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
+class GameReceipt(Base):
+    """A purchase or a use, by the id the game gave it: sent again, it gets
+    the first result back and changes nothing."""
+
+    __tablename__ = "game_receipts"
+    __table_args__ = (
+        UniqueConstraint("user_id", "app", "kind", "request_id", name="uq_game_receipts_request"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    app: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: ``purchase`` or ``use``.
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    request_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    item: Mapped[str] = mapped_column(String(64), nullable=False)
+    result: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class GameSave(Base):
+    """A game's own save for an account: read by nothing on the server."""
+
+    __tablename__ = "game_saves"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    app: Mapped[str] = mapped_column(String(32), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    data: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
 # --------------------------------------------------------------------------
 # Statistics
 # --------------------------------------------------------------------------

@@ -33,7 +33,22 @@ export type SessionStart = {
   utc_offset_minutes?: number;
 };
 
-export type SessionItem = { item: string; standing: Standing };
+export type WordKind = 'noun' | 'verb' | 'adjective' | 'other';
+
+/** What a game may draw from an item without learning its answer (`docs/ext-api.md`, "Traits"). */
+export type ItemTraits = {
+  kind: WordKind;
+  /** 1–5, from where the word stands in its course. */
+  level: number;
+  /** One opaque id per kanji of the word, drawn afresh for each session. */
+  families: string[];
+};
+
+/** `traits` is null only in sessions a server started before items had them. */
+export type SessionItem = { item: string; standing: Standing; traits: ItemTraits | null };
+
+/** A new word shown before it is asked; a right answer on it then counts at most half. */
+export type Hint = { item: string; surface: string; reading: string; meaning: string };
 
 export type SessionStarted = { session_id: string; expires_at: string; items: SessionItem[] };
 
@@ -87,6 +102,7 @@ export interface GameApi {
   decks(): Promise<GameDeck[]>;
   start(request: SessionStart): Promise<SessionStarted>;
   ask(sessionId: string, request: QuestionRequest): Promise<GameQuestion>;
+  hint(sessionId: string, item: string): Promise<Hint>;
   answer(sessionId: string, request: AnswerRequest): Promise<AnswerResult>;
   finish(sessionId: string): Promise<SessionFinished>;
 }

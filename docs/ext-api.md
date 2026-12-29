@@ -138,8 +138,9 @@ Each has `{"detail": "<a sentence>"}`.
 
 ## For games: traits, hints, connecting, the shop and saves
 
-*Being built for Yashiro (`games/yashiro/`). This section is the contract; the server and the game
-are written against it.*
+*Built for Yashiro (`games/yashiro/`). This section is the contract; the server and the game
+are written against it. The server side is in place; traits and hints are on the device too
+(`frontend/src/games/api/`).*
 
 ### Traits of a session item
 
@@ -151,10 +152,14 @@ Each item in `POST /sessions` also carries what a game may draw from it without 
 ```
 
 - `kind`: `noun`, `verb`, `adjective` or `other` (`exercises/similarity.word_type`). Distractors
-  already share the prompt's kind, so it gives nothing away.
-- `level`: 1–5, from where the word stands in its course (earlier lessons lower).
+  already share the prompt's kind, so it gives nothing away. `word_type` falls back to `noun`, so
+  `other` is not sent today; a game should still accept it.
+- `level`: 1–5, from where the word stands in its course: `1 + place × 5 ÷ lessons` for the
+  word's lesson (a course of two lessons gives 1 and 3); a word in no lesson goes by its place among
+  the deck's words instead.
 - `families`: opaque ids, one per kanji of the word, **random per session**: two items share an id
-  when their words share that kanji. The kanji itself is not named.
+  when their words share that kanji. The kanji itself is not named. Drawn when the session starts
+  and kept with it (`app/services/game_traits.py`).
 
 ### Hints
 
@@ -166,7 +171,8 @@ POST /sessions/{id}/hints
 
 Only for an item whose standing is `new` (otherwise `422`). After a hint, a right answer about that
 item in this session counts at most half (`counts` ≤ 0.5): the player has just seen it. Asking
-again returns the same hint.
+again returns the same hint. An item not in the session is `422` too. On the device the same rule
+holds, and the answer is handed in with `"hinted": true`, so the sync counts it at most half as well.
 
 ### Connecting a game (device code)
 
@@ -176,7 +182,7 @@ and the game gets its own token:
 ```json
 POST /connect                                     (no token; 10 a minute per address)
 {"app": "yashiro", "name": "Yashiro on Pixel 7", "scopes": ["practice", "progress:read", "spend"]}
-→ {"device_code": "…", "user_code": "KQ7M-X4PD", "expires_in": 600, "interval": 5}
+→ 201 {"device_code": "…", "user_code": "KQ7M-X4PD", "expires_in": 600, "interval": 5}
 
 POST /connect/poll
 {"device_code": "…"}
@@ -184,9 +190,13 @@ POST /connect/poll
 → {"status": "approved", "token": "ktj_…", "app": "yashiro", "scopes": […]}   (only once)
 ```
 
-`app` matches `^[a-z][a-z0-9-]{1,31}$`; `name` is 1–60 characters. The user code has 8 characters
-from an alphabet without look-alikes (no 0/O, 1/I/L). Polling faster than `interval` gives `429`;
-an expired, denied or already collected code gives `410`; an unknown one `404`.
+`app` matches `^[a-z][a-z0-9-]{1,31}$`; `name` is 1–60 characters; `scopes` at least one (`422`
+otherwise). The user code has 8 characters from an alphabet without look-alikes (no 0/O, 1/I/L),
+shown `XXXX-XXXX` and accepted in either case, with or without the dash. Polling faster than
+`interval` gives `429` (with `Retry-After`); an expired, denied or already collected code gives
+`410`, as does an approved one whose token was revoked before the game collected it; an unknown one
+`404`. `approved` carries the scopes granted, which may be fewer than asked for. Only a hash of the
+device code is kept, and the token's key exists only in the reply that hands it out.
 
 The learner approves in *Settings → Apps* (KanTanJi API, with their sign-in):
 
@@ -197,7 +207,10 @@ The learner approves in *Settings → Apps* (KanTanJi API, with their sign-in):
 | `DELETE /api/v1/tokens/connect/{user_code}` | deny → `204` |
 
 Approving makes a personal token exactly as `POST /api/v1/tokens` does (password checked under the
-account lock); it shows up in the token list and is revoked the same way.
+account lock; a wrong one is `403`, more scopes than asked `422`); it shows up in the token list
+and is revoked the same way. It lasts until revoked and is named after the game's `name`. An
+unknown code is `404`; one expired or already approved or denied, `410`. A personal token cannot
+approve (these routes take the app's own sign-in only).
 
 **On the web** a game served by KanTanJi itself (`/games/<app>/`, the same origin) uses the app's
 sign-in instead, read from the page's storage (`localStorage["@kantanji/session"]`, `.token`), and
@@ -216,7 +229,7 @@ app without one cannot spend. A personal token may use only its own app's shop (
 the app's own sign-in may use any.
 
 ```json
-GET /apps/{app}/shop                                (practice)
+GET /apps/{app}/shop?language=cs                    (practice)
 → {"items": [{"id": "tower.monk", "name": "Monk", "kind": "permanent", "price": 400,
               "requires": [], "max_stack": 1, "owned": 0}, …],
    "balances": [{"currency": "bamboo", "amount": 812}]}
@@ -235,9 +248,18 @@ POST /apps/{app}/items/{item_id}/use                (spend)
   bought, like a coin offering: `owned` stays 0).
 - `requires`: item ids that must be owned first (`422` otherwise).
 - Not enough bamboo: `409`. The price is the catalogue's; the game never sends one.
-- Sending the same `purchase_id` or `use_id` again returns the first result and changes nothing.
-  Using an item you have none of: `409`.
+- Sending the same `purchase_id` or `use_id` again returns the first result and changes nothing
+  (sent with another item: `409`). Only a purchase or use that went through is remembered, so one
+  refused for want of bamboo can be sent again later. Using an item you have none of: `409`;
+  using one that is not `consumable`: `422`.
 - Bamboo is taken under the same garden lock as every other payment.
+- `name` is in `language` (`en` when absent or not translated). `balances` is empty without
+  `progress:read`, as in a finished session's reply.
+- No such app's shop, or no such item in it: `404`.
+
+The server reads the catalogues when it starts and will not start with a broken one: ids unique,
+`requires` naming items in the same catalogue that are `permanent`, no item requiring itself,
+prices above zero, a name in `en`, `max_stack` 1 unless `consumable`.
 
 Catalogue file:
 
@@ -259,9 +281,12 @@ PUT /apps/{app}/save                                (practice)
 → {"version": 8, "updated_at": "…"}
 ```
 
-`data` is any JSON object up to 32 KB (`413` past it). `version` must be the one last read; else
-`409` with the stored save, so the game can merge. The server reads nothing in a save: it is for
-what only the game cares about (stars, maps opened, settings). What costs bamboo lives in the shop.
+`data` is any JSON object up to 32 KB, counted as compact UTF-8 JSON (`413` past it). `version`
+must be the one last read; else `409` with the stored save beside the reason,
+`{"detail": "…", "version": 8, "data": {…}, "updated_at": "…"}`, so the game can merge. The server
+reads nothing in a save: it is for what only the game cares about (stars, maps opened, settings).
+What costs bamboo lives in the shop. A personal token reads and writes only its own app's save
+(`403` otherwise).
 
 ## Walkthrough
 
