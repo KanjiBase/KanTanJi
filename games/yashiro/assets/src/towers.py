@@ -266,15 +266,15 @@ def archer(tier: str, t: float = 0.0) -> Svg:
         return s
     gold = tier == "t3a"
     top = plinth(s, 2 if tier == "t2" else 3)
-    deck = platform(s, top, 24 if tier == "t2" else 22, GOLD if tier != "t2" else None)
+    deck = platform(s, top, 20, GOLD if tier != "t2" else None)
     if tier == "t2":
         banner(s, 180, top, deck - 104, WASHI, mon_arrows, t)
     elif gold:
         s.glow(CX - 10, deck - 80, 70, GOLD, 0.35 + 0.08 * wave(t))
-        banner(s, 182, top, deck - 150, GOLD, mon_arrows, t)
+        banner(s, 182, top, deck - 160, GOLD, mon_arrows, t)
     else:
-        hamaya(s, 170, top - 2, deck - 158, t)
-    with person(s, CX - 4, deck, "archer", "forward", t, 1.2):
+        hamaya(s, 172, top - 2, deck - 166, t)
+    with person(s, CX - 4, deck, "archer", "forward", t):
         if gold:
             bow(s, -34, -130, 8, 24, GOLD)
             arrow(s, -34, -60, 26, -64, GOLD)
@@ -370,13 +370,13 @@ def monk(tier: str, t: float = 0.0) -> Svg:
         post(s, 162, top - 166, top + 2, 11)
         s.solid(rect(20, top - 156, 152, 9, 2), WOOD, rim=2.5)
         roof(s, CX, top - 168, 172, 34, SLATE, GOLD)
-        with s.at(CX - 28, top - 147, rot=wave(t) * 3):
-            s.line("M0,0 L0,14", 3, INK)
-            bell(s, 0, 18, 58, 76)
-        with person(s, 136, top, "monk", "forward", t, 1.05):
+        with s.at(CX - 36, top - 147, rot=wave(t) * 3):
+            s.line("M0,0 L0,10", 3, INK)
+            bell(s, 0, 14, 50, 66)
+        with person(s, CX + 22, top, "monk", "forward", t, 1.22):
             pass
-        s.line(f"M100,{top - 78} L146,{top - 82}", 9, INK)
-        s.line(f"M100,{top - 78} L146,{top - 82}", 5, mix(WOOD, WASHI, 0.3))
+        s.line(f"M{CX - 16},{top - 64} L{CX + 64},{top - 70}", 9, INK)
+        s.line(f"M{CX - 16},{top - 64} L{CX + 64},{top - 70}", 5, mix(WOOD, WASHI, 0.3))
         return s
     return nio(s, t)
 
