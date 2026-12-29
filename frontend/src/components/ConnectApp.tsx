@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../api/client';
@@ -9,8 +9,7 @@ import {
   type ConnectRequest,
   type TokenScope,
 } from '../api/tokens';
-import { useNetwork } from '../context/NetworkContext';
-import { useI18n, type TranslationKey } from '../i18n';
+import { useI18n } from '../i18n';
 import { radius, spacing, useTheme } from '../theme';
 import Banner from './Banner';
 import Button from './Button';
@@ -21,35 +20,46 @@ import {
   connectCodeInLink,
   connectProblem,
   formatCodeInput,
+  initialScopes,
+  isCodeGone,
+  isLinkCode,
   normalizeUserCode,
+  problemField,
+  withCodeInQuery,
+  withoutCode,
+  type Address,
+  type ConnectProblem,
   type ConnectStep,
 } from './connectCode';
+import { scopeLabel } from './tokenScopes';
 
-const SCOPE_KEYS: Record<TokenScope, TranslationKey> = {
-  practice: 'connect.scopePractice',
-  'progress:read': 'connect.scopeProgress',
-  spend: 'connect.scopeSpend',
-};
+const onWeb = Platform.OS === 'web' && typeof window !== 'undefined';
 
-/** The code in the page's address, on the web; it outlives signing in, which rewrites the hash. */
+function rewriteAddress(address: Address | null): void {
+  if (address) window.history.replaceState(null, '', `${window.location.pathname}${address.search}${address.hash}`);
+}
+
+/**
+ * The code in the page's address, on the web. One in the hash is moved into
+ * the query first, because signing in rewrites the hash and the query
+ * outlives it.
+ */
 export function codeInAddress(): string | null {
-  if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
+  if (!onWeb) return null;
+  rewriteAddress(withCodeInQuery({ search: window.location.search, hash: window.location.hash }));
   return connectCodeInLink(window.location.search, window.location.hash);
 }
 
-/** Once the request is answered, a reload must not offer the spent code again. */
+/** Once the request is answered, gone or put aside, a reload must not offer the code again. */
 function forgetCodeInAddress(): void {
-  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-  const params = new URLSearchParams(window.location.search);
-  if (!params.has('connect')) return;
-  params.delete('connect');
-  const search = params.toString();
-  const hash = window.location.hash.replace(/\?.*$/, '');
-  window.history.replaceState(null, '', `${window.location.pathname}${search ? `?${search}` : ''}${hash}`);
+  if (onWeb) rewriteAddress(withoutCode({ search: window.location.search, hash: window.location.hash }));
 }
 
 type Props = {
-  /** A code a link brought along: looked up at once. */
+  /**
+   * A code a link brought along. It only fills the field: anyone can send a
+   * link, so the learner presses Continue themselves (RFC 8628, 5.4).
+   */
   initialCode?: string | null;
   /** The app has its token now, so the list of tokens has one more. */
   onConnected: () => void;
@@ -63,10 +73,11 @@ type Props = {
 export default function ConnectApp({ initialCode, onConnected }: Props) {
   const { palette } = useTheme();
   const { t, language } = useI18n();
-  const { isOnline } = useNetwork();
   const [code, setCode] = useState(() => (initialCode ? formatCodeInput(initialCode) : ''));
   const [looking, setLooking] = useState(false);
+  //-- Field errors are shown at their field; these Banners hold the rest.
   const [error, setError] = useState<string | null>(null);
+  const [codeError, setCodeError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   //-- The request on screen, under the code it was found by.
   const [pending, setPending] = useState<{ code: string; request: ConnectRequest } | null>(null);
@@ -74,12 +85,13 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
   const [password, setPassword] = useState('');
   const [deciding, setDeciding] = useState<'approve' | 'deny' | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
 
-  const explain = useCallback(
-    (step: ConnectStep, err: unknown): string => {
-      if (!(err instanceof ApiError)) return t('common.unknownError');
+  const refusal = useCallback(
+    (step: ConnectStep, err: unknown): { problem: ConnectProblem | null; message: string } => {
+      if (!(err instanceof ApiError)) return { problem: null, message: t('common.unknownError') };
       const problem = connectProblem(step, err.status);
-      return problem ? t(`connect.${problem}`) : err.message;
+      return { problem, message: problem ? t(`connect.${problem}`) : err.message };
     },
     [t],
   );
@@ -87,43 +99,42 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
   const lookUp = useCallback(
     async (text: string) => {
       setError(null);
+      setCodeError(null);
       setNotice(null);
       const normalized = normalizeUserCode(text);
       if (!normalized) {
-        setError(t('connect.codeShape'));
+        setCodeError(t('connect.codeShape'));
         return;
       }
       setLooking(true);
       try {
         const request = await getConnectRequest(normalized);
         setPending({ code: normalized, request });
-        setChosen(request.scopes);
+        setChosen(initialScopes(request.scopes, isLinkCode(normalized, initialCode)));
         setPassword('');
         setDialogError(null);
+        setPasswordError(null);
       } catch (err) {
-        setError(explain('lookup', err));
+        const { problem, message } = refusal('lookup', err);
+        if (isCodeGone(problem)) forgetCodeInAddress();
+        if (problemField(problem) === 'code') setCodeError(message);
+        else setError(message);
       } finally {
         setLooking(false);
       }
     },
-    [explain, t],
+    [refusal, initialCode, t],
   );
 
-  // A link from the app's screen: show its request without a second tap, once
-  // per link, so coming back online does not reopen a request already answered.
-  const linkLookedUp = useRef<string | null>(null);
-  useEffect(() => {
-    if (!initialCode || !isOnline || linkLookedUp.current === initialCode) return;
-    linkLookedUp.current = initialCode;
-    setCode(formatCodeInput(initialCode));
-    void lookUp(initialCode);
-  }, [initialCode, isOnline, lookUp]);
-
-  const close = () => setPending(null);
+  const close = () => {
+    setPending(null);
+    forgetCodeInAddress();
+  };
 
   const decide = async (choice: 'approve' | 'deny') => {
     if (!pending) return;
     setDialogError(null);
+    setPasswordError(null);
     setDeciding(choice);
     try {
       if (choice === 'approve') await approveConnect(pending.code, password, chosen);
@@ -135,11 +146,14 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
       setNotice(t(choice === 'approve' ? 'connect.approved' : 'connect.denied', { name }));
       if (choice === 'approve') onConnected();
     } catch (err) {
-      const message = explain(choice, err);
+      const { problem, message } = refusal(choice, err);
       // A code that is gone cannot be answered any more: back to the field, with why.
-      if (err instanceof ApiError && (err.status === 404 || err.status === 410)) {
+      if (isCodeGone(problem)) {
         setPending(null);
-        setError(message);
+        forgetCodeInAddress();
+        setCodeError(message);
+      } else if (problemField(problem) === 'password') {
+        setPasswordError(message);
       } else {
         setDialogError(message);
       }
@@ -168,12 +182,15 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
           <TextField
             label={t('connect.code')}
             value={code}
-            onChangeText={(text) => setCode(formatCodeInput(text))}
+            onChangeText={(text) => {
+              setCode(formatCodeInput(text));
+              setCodeError(null);
+            }}
+            errorText={codeError}
             placeholder="XXXX-XXXX"
             autoCapitalize="characters"
             autoCorrect={false}
             autoComplete="off"
-            maxLength={9}
             editable={!looking}
             onSubmitEditing={() => void lookUp(code)}
             returnKeyType="go"
@@ -191,8 +208,8 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
 
       <Dialog
         visible={request !== null}
-        title={request ? t('connect.requestTitle', { name: request.name }) : ''}
-        subtitle={request ? t('connect.requestApp', { app: request.app }) : undefined}
+        title={t('connect.requestTitle')}
+        subtitle={request ? t('connect.requestApp', { app: request.app, name: request.name }) : undefined}
         onClose={close}
         footer={
           <>
@@ -217,6 +234,16 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
         }
       >
         {dialogError ? <Banner tone="error">{dialogError}</Banner> : null}
+        <View style={[styles.codeCheck, { borderColor: palette.warning, backgroundColor: palette.warningSoft }]}>
+          <Text
+            selectable
+            accessibilityLabel={pending ? pending.code.split('').join(' ') : undefined}
+            style={[styles.bigCode, { color: palette.text }]}
+          >
+            {pending?.code}
+          </Text>
+          <Text style={[styles.checkText, { color: palette.text }]}>{t('connect.checkCode')}</Text>
+        </View>
         <Text style={[styles.subheading, { color: palette.textMuted }]}>{t('connect.mayDo')}</Text>
         <View style={styles.scopes}>
           {(request?.scopes ?? []).map((scope) => {
@@ -225,14 +252,13 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
               <Pressable
                 key={scope}
                 accessibilityRole="checkbox"
-                accessibilityState={{ checked: ticked }}
+                aria-checked={ticked}
                 onPress={() => toggle(scope)}
                 style={[styles.scope, { borderColor: palette.border }]}
               >
                 <Checkbox state={ticked ? 'checked' : 'unchecked'} />
                 <Text style={[styles.scopeLabel, { color: palette.text }]}>
-                  {/* A scope newer than this app is named as the server names it. */}
-                  {SCOPE_KEYS[scope] ? t(SCOPE_KEYS[scope]) : scope}
+                  {scopeLabel(scope, t)}
                 </Text>
               </Pressable>
             );
@@ -250,7 +276,11 @@ export default function ConnectApp({ initialCode, onConnected }: Props) {
         <TextField
           label={t('connect.password')}
           value={password}
-          onChangeText={setPassword}
+          onChangeText={(text) => {
+            setPassword(text);
+            setPasswordError(null);
+          }}
+          errorText={passwordError}
           secureTextEntry
           autoCapitalize="none"
           editable={deciding === null}
@@ -270,6 +300,16 @@ const styles = StyleSheet.create({
   entry: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: spacing.sm },
   field: { flexGrow: 1, flexBasis: 200 },
   codeInput: { fontFamily: 'monospace', fontSize: 18, letterSpacing: 2 },
+  codeCheck: {
+    alignItems: 'center',
+    gap: spacing.sm,
+    borderWidth: 2,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.md,
+  },
+  bigCode: { fontFamily: 'monospace', fontSize: 32, fontWeight: '700', letterSpacing: 4 },
+  checkText: { fontSize: 15, lineHeight: 21, textAlign: 'center' },
   subheading: { fontSize: 12, fontWeight: '700', letterSpacing: 0.6, textTransform: 'uppercase' },
   scopes: { gap: spacing.sm },
   scope: {
