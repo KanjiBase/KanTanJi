@@ -51,6 +51,7 @@ var _puffs: Array[Sprite2D] = []
 var _puff_icons: Array[Sprite2D] = []
 var _puff_t: PackedFloat32Array = PackedFloat32Array()
 var _puff_next: int = 0
+var _puff_text: PackedStringArray = PackedStringArray()
 var _damage_icons: Dictionary = {}
 
 
@@ -122,6 +123,7 @@ func _ready() -> void:
 		_puff_icons.append(icon)
 	_puff_t.resize(PUFFS)
 	_puff_t.fill(-1.0)
+	_puff_text.resize(PUFFS)
 	for t: StringName in DAMAGE_GLYPH:
 		var id := StringName("ui.damage." + String(t))
 		_damage_icons[t] = Assets.texture(id)
@@ -214,29 +216,50 @@ func bolt(from: Vector2, to: Vector2) -> void:
 
 ## Most of a hit was shrugged off: a grey puff, the damage type's icon and "resisted".
 func resisted(at: Vector2, damage_type: StringName, text: String) -> void:
+	var icon: Variant = _damage_icons.get(damage_type)
+	var glyph: String = "" if icon != null else str(DAMAGE_GLYPH.get(damage_type, ""))
+	_puff(at, (glyph + " " + text).strip_edges(), icon, Color(0.8, 0.8, 0.85, 0.85), Color(0.88, 0.89, 0.93))
+
+
+## A shot went through a ghost: a pale puff and "passes through", with no damage type, since no
+## type would have helped.
+func passed_through(at: Vector2, text: String) -> void:
+	_puff(at, text, null, Color(0.75, 0.9, 1.0, 0.6), Color(0.8, 0.93, 1.0))
+
+
+func _puff(at: Vector2, text: String, icon: Variant, tint: Color, text_color: Color) -> void:
 	var i: int = _puff_next
 	_puff_next = (_puff_next + 1) % PUFFS
 	var s: Sprite2D = _puffs[i]
 	s.position = at
 	s.visible = true
-	s.modulate = Color(0.8, 0.8, 0.85, 0.85)
+	s.modulate = tint
 	s.scale = Vector2(0.6, 0.6)
 	_puff_t[i] = 0.0
-	var icon: Variant = _damage_icons.get(damage_type)
-	var glyph: String = "" if icon != null else str(DAMAGE_GLYPH.get(damage_type, ""))
-	var l: Label = _take_label((glyph + " " + text).strip_edges(), at + Vector2(0, -56), PUFF_SECONDS, -40.0)
+	var l: Label = _take_label(text, at + Vector2(0, -56), PUFF_SECONDS, -40.0)
 	l.remove_theme_font_override(&"font")
 	l.add_theme_font_size_override(&"font_size", 30)
-	l.add_theme_color_override(&"font_color", Color(0.88, 0.89, 0.93))
+	l.add_theme_color_override(&"font_color", text_color)
 	l.add_theme_constant_override(&"outline_size", 10)
 	l.add_theme_color_override(&"font_outline_color", UiTheme.INK)
 	l.scale = Vector2.ONE
+	_puff_text[i] = text
 	var badge: Sprite2D = _puff_icons[i]
 	badge.visible = icon != null
 	if icon != null:
 		badge.texture = icon
 		badge.position = at + Vector2(-70, -56)
 		badge.modulate = Color.WHITE
+
+
+## The words of the puffs on screen, newest last.
+func puff_texts() -> PackedStringArray:
+	var out := PackedStringArray()
+	for k: int in PUFFS:
+		var i: int = (_puff_next + k) % PUFFS
+		if _puff_t[i] >= 0.0:
+			out.append(_puff_text[i])
+	return out
 
 
 func puffs_shown() -> int:

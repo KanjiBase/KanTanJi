@@ -39,7 +39,7 @@ with a bot live in `scenes/dev/`, for Movie Maker screenshots and for watching t
 ## The battle simulation (`sim/`)
 
 Fixed step: `Run.STEP = 1.0 / 30.0`. The battle scene accumulates frame time (scaled by the time
-scale, 0.4 while a question is open) and calls `run.step()` once per step.
+scale, rules `question_time_scale` 0.4 while a question is open) and calls `run.step()` once per step.
 
 ```gdscript
 class_name Run extends RefCounted
@@ -61,7 +61,7 @@ func upgrade(tower_uid: int, branch: String = "", without_question: bool = false
 func repair(tower_uid: int, without_question: bool = false) -> String   # to full health; "full_health", "no_tower" for ruins
 func reroll_next_wave() -> String                              # kitsune-men; "not_owned", "no_words"
 # Any time:
-func spend_focus() -> String                                   # when a break/boss question is asked, right or wrong; "no_focus"
+func spend_focus() -> String                                   # when a break/boss answer is graded, right or wrong; "no_focus"
 func break_shield(yokai_uid: int) -> String                    # one layer; also cracks families (needs no focus: it was spent on asking)
 func break_failed(yokai_uid: int) -> void                      # a wrong break: the yokai heals to full (healed_full)
 func cast(tower_uid: int, without_question: bool = false) -> String  # needs a full charge; ×combo, ×1 without a question
@@ -156,9 +156,10 @@ items, see ext-api.md "Traits").
   `wave_called {wave, bonus}` (before its `wave_start`), `wave_rerolled {wave}`, `wave_cleared {wave}`,
   `won {stars}`, `lost {}`, `revived {lives}` (kaeshi-fuda), `fireworks {seconds}`,
   `blizzard {seconds, range_cut}`
-- yokai: `spawn {uid}`, `hit {uid, damage, shielded, resisted, damage_type}` (`shielded`: the shield cut this hit;
+- yokai: `spawn {uid}`, `hit {uid, damage, shielded, resisted, damage_type, resisted_by}` (`shielded`: the shield cut this hit;
   `resisted`: the share the damage type and area resist removed; `damage_type`: physical, spirit or
-  "" for an untyped hit; a yūrei's passed shot is
+  "" for an untyped hit; `resisted_by`: the damage type or `area`, whichever resistance was larger;
+  a yūrei's passed shot is
   `damage 0, resisted 1, phased true`), `shield_broken {uid, layers_left, spirit}`,
   `shield_regrown {uid, layers}` (warded), `shield_spent {uid, layers_left}` (its word ran out of
   questions), `cracked {uid, by_uid, family}`, `healed_full {uid}` (a missed break),
@@ -233,7 +234,9 @@ installs `Rules.current`; `Content.errors` lists what is wrong). Units: logical 
   passive_charge, gold_break_mult, ward_regrow_seconds, swift_speed, night_hidden_damage,
   splitting {count, hp_fraction}, wrong_cooldown, no_question_cost_mult, focus_max,
   focus_regen_seconds, focus_combo_regen_seconds, focus_combo_at, call_bonus_base,
-  call_bonus_per_wave`. (`prepare_seconds` is gone: Prepare has no timer.)
+  call_bonus_per_wave, question_time_scale, calm_time_scale` (the battle's speed while a question is
+  open, read by `GameSettings.question_scale()` and by the balance bot's clock). (`prepare_seconds`
+  is gone: Prepare has no timer.)
 - `towers.json`: `{"archer": {"cost": 50, "cost_growth": 0.25, "damage_type": "physical", "hp": 100,
   "projectile": "arrow", "task": {"skill": "reading", "form": "choice"},
   "tiers": [{"damage": 9, "rate": 1.4, "range": 250, "upgrade_cost": 0}, {…}],
@@ -306,9 +309,10 @@ After a right answer the scene calls `run.answered(true)`, then `run.charge(id, 
 entry of `Tasks.charges(question)`: every tower type gets `answer_charge`, the type whose own task
 it was also its `charge_per_answer`. After a wrong one, `run.answered(false)`, and for a break
 `run.mark_missed(item)` and `run.break_failed(uid)`, for build/upgrade/repair
-`run.cooldown(action, key, rules "wrong_cooldown")`. A break or boss question calls
-`run.spend_focus()` when it is asked (refuse the tap when it returns `no_focus`; show
-`run.focus_ready_in()`).
+`run.cooldown(action, key, rules "wrong_cooldown")`. A break or boss question needs a whole focus
+charge to be asked (refuse the tap with `no_focus`; show `run.focus_ready_in()`) and calls
+`run.spend_focus()` when its answer is graded, right or wrong (`BattleActions.settle`): a request
+that fails or a question closed with the cross costs no charge.
 
 ### Additions after the first play test (contract for the next builders)
 
@@ -715,7 +719,7 @@ everything from the viewport size, and run again on the viewport's `size_changed
 | world (no layer) | `Board` (ground, paths, a flying route drawn as dashes in the air, ice, stalls, walls, swaying plants, pads, yokai, night lights and fog), `BattleEffects` and `BoardWeather` (snow, blizzard veil, fireworks, rain), under one `Node2D` | scaled by `board_fit`: at most 0.9, centred below the HUD's 100 px strip; ground and paths bleed 720 px past the map so wide or tall screens show no void. While a question is open it slides up (`Battle.pan_for`) so its target stays 70 px above the sheet, and back when the sheet closes |
 | 1 | the washi overlay (day maps) | full screen |
 | 4 | `BattleHud`: spirit and lives, Leave, the wave with its focus pips, the combo meter, banner, toasts, tips, one-time notes; `WaveStrip` (the coming wave in Prepare, foldable); Start wave / Call next wave; the kitsune-men reroll; the equipped charms | plates along the top edge, the combo plate at the right edge; the strip along the bottom edge (no map has a path there, a test checks it; a long wave's cards shrink to stay clear of the corner buttons), the wave button in the bottom-right corner, the reroll bottom-left, the charms down the left margin outside the board |
-| 5 | `ActionMenu`: the radial build menu, upgrade and branch cards, the repair card, each with an *i* button | around the tapped pad, kept on screen; a tower's cards open above it, or below it when above would cover the HUD strip |
+| 5 | `ActionMenu`: the radial build menu (each slot's caption on its outer side: damage-type icon, name, short role `role.tower.<id>`), upgrade and branch cards (role in up to two lines, shrunk to fit, `UiTheme.fit_label`), the repair card, each with an *i* button | around the tapped pad, kept on screen; a tower's cards open above it, or below it when above would cover the HUD strip |
 | 7 | `QuestionPanel`: the bottom sheet | full width, 40 % of the height; prompt column 36 %, answers in a 2×2 grid |
 | 9 | the flying answers, the spirit flying home and the ability flash | full screen |
 | 11 | info cards (`InfoCard.open(parent, kind, id)`, the shared card of `scenes/common/`) | centred |
@@ -764,14 +768,23 @@ command; it holds no state of its own beyond the menu's offered tasks.
    - `tower_threat`: a warning with a countdown ring on the tower and a ring round its pad, and a
      toast naming it; `tower_hit` flashes the tower red (a rokurokubi's neck reaches out to it);
      `tower_destroyed` toasts the loss, and the ruins say "Rebuild in Prepare".
-   - `hit` with `resisted` > 0.5: a grey puff, the icon of the hit's `damage_type` and "resisted".
+   - `hit` with `resisted` >= 0.5 (the smallest resistance in content; a test checks every one
+     shows): a grey puff, the icon of the hit's `resisted_by` and "resisted"; a `phased` hit (a
+     shot through a yūrei) a pale puff and "passes through", with no damage-type icon.
    - `threat_cancelled`: the warning goes and "Blow stopped!" shows over the tower.
-   - `fireworks`: `particles.fireworks` and drawn shells burst over the board and lighten the
-     night tint; `blizzard`: a white
+   - `fireworks`: `particles.fireworks` and drawn shells burst in a band along the top edge
+     (`BoardWeather.SKY_BAND`), on the weather's `sky()` layer, which `Board.put_under_entities`
+     puts under the towers and yokai; shells keep their colour at half strength, the particles'
+     sparks fly a third as far and their white glow is left out, and a burst lightens the night
+     tint at most halfway (`GLOW_LIGHTEN`); `blizzard`: a white
      veil, driving snow, a toast, and every tower's range circle with the lost band shaded.
    - `revived`: a banner and a flash at the shrine; `wave_called`, `wave_rerolled`: toasts.
-   - A nopperabō wears a **New word** label; the first one in a save also shows a note (save
-     setting `seen_new_word`).
+   - A nopperabō wears a **New word** label over its word; the first one in a save also shows a
+     note (save setting `seen_new_word`), placed by `BattleHud.note_rect` at the top or low on the
+     board above the toasts and where the question sheet comes up, whichever is farther from the nopperabō. Labels over a yokai stay below the HUD
+     strip (`Battle.label_floor()`, set on each view every frame), and "Healed!" rises beside the
+     body when the head carries labels (`Battle.healed_at`).
+   - A pad's "Between waves" lock note clears as soon as another action is asked.
    - Towers show the ability's cooldown ring (`Tower.cooldown_left`), their range while their
      card is open, and their attack loop (`tower.<id>.<tier>.attack`) on a shot. Karakasa hop, a nurikabe shows the wall it makes, a jorōgumo's spiderlings come out on
      a thread.
@@ -792,7 +805,7 @@ moves smoothly.
 
 ### Offline mode
 
-`-- --offline` (or the debug-only save setting `dev_offline`) installs
+In a debug build only (`OfflineMode.requested`), `-- --offline` (or the save setting `dev_offline`) installs
 `scenes/dev/offline_transport.gd` under `Api`: a pretend server with `sample_words.json` (about
 270 N5–N4 words; families computed as the real server does: one id per distinct kanji, in order),
 sessions dealt by the queue rule, distractors from the whole sample (same kind and similar length

@@ -62,6 +62,11 @@ var _shudder_left: float = 0.0
 var _scale: float = SMALL_SCALE
 ## The shield centre's x from the feet when facing right; mirrored when the yokai faces left.
 var _shield_x: float = 0.0
+## Twice the shield centre's height: where the head is, which the labels stack above.
+var _head_y: float = 0.0
+## The highest a label may sit, in the board's coordinates: the HUD's strip covers what is above.
+## The battle sets it each frame (it moves when the board slides up for a question).
+var label_floor: float = -INF
 var _heal_left: float = 0.0
 var _heal_from: float = 1.0
 var _strike_left: float = 0.0
@@ -154,10 +159,12 @@ func setup(y: Yokai) -> void:
 		ring.scale = Vector2.ONE * stack * (1.0 - RING_STEP * i)
 		# Inner rings show through the outer ones a little less, so the stack reads as layers.
 		ring.modulate = Color(1, 1, 1, 1.0 - 0.12 * i)
+	_head_y = centre.y * 2.0
 	_teach.visible = false
-	_teach.position = Vector2(-_teach.size.x / 2.0, centre.y * 2.0 - 92)
+	_teach.position.x = -_teach.size.x / 2.0
 	_new_label.visible = false
-	_new_label.position = Vector2(-_new_label.size.x / 2.0, centre.y * 2.0 - 40.0)
+	_new_label.position.x = -_new_label.size.x / 2.0
+	_place_labels()
 	_hops = kind == &"karakasa"
 	_wall = kind == &"nurikabe"
 	_heal_left = 0.0
@@ -179,17 +186,42 @@ func setup(y: Yokai) -> void:
 func teach(text: String) -> void:
 	_teach.text = text
 	_teach.visible = text != ""
-	_new_label.position.y = _teach.position.y - 32.0 if _teach.visible else _rings[0].position.y * 2.0 - 40.0
+	_place_labels()
 
 
 ## The New word label over a nopperabō: its word is shown to teach it.
 func mark_new(text: String) -> void:
 	_new_label.text = text
 	_new_label.visible = text != ""
+	_place_labels()
 
 
 func new_label() -> String:
 	return _new_label.text if _new_label.visible else ""
+
+
+func has_labels() -> bool:
+	return _teach.visible or _new_label.visible
+
+
+## The top of the labels over the head in the board's coordinates; the head's when none shows.
+func labels_top() -> float:
+	if _new_label.visible:
+		return position.y + _new_label.position.y
+	if _teach.visible:
+		return position.y + _teach.position.y
+	return position.y + _head_y
+
+
+## The New word label sits over the word being taught, the pair over the head; on a path along
+## the top edge the pair moves down just enough to stay below the HUD's strip.
+func _place_labels() -> void:
+	var teach_y: float = _head_y - 92.0
+	var new_y: float = teach_y - 32.0 if _teach.visible else _head_y - 40.0
+	var top: float = new_y if _new_label.visible else teach_y
+	var shift: float = maxf(0.0, label_floor - position.y - top) if has_labels() else 0.0
+	_teach.position.y = teach_y + shift
+	_new_label.position.y = new_y + shift
 
 
 ## Where the shield stack sits and how big it is, from the kind's walk entry in the manifest
@@ -273,10 +305,15 @@ func face(heading: int) -> void:
 	if heading != 0:
 		_body.flip_h = heading < 0
 		_still.flip_h = _body.flip_h
-		var x: float = -_shield_x if _body.flip_h else _shield_x
-		_glow.position.x = x
-		for ring: Sprite2D in _rings:
-			ring.position.x = x
+		_place_shield(0.0)
+
+
+## The shield's centre is mirrored with the body; dx is a shudder's sideways shake.
+func _place_shield(dx: float) -> void:
+	var x: float = (-_shield_x if _body.flip_h else _shield_x) + dx
+	_glow.position.x = x
+	for ring: Sprite2D in _rings:
+		ring.position.x = x
 
 
 ## A hit: the hurt frame for a moment, flashed white.
@@ -343,8 +380,9 @@ func advance(delta: float) -> bool:
 		var dx: float = sin(_shudder_left * 70.0) * 8.0 * (_shudder_left / SHUDDER_SECONDS)
 		_body.position.x = dx
 		_still.position.x = dx
-		for ring: Sprite2D in _rings:
-			ring.position.x = dx
+		_place_shield(dx)
+	if has_labels():
+		_place_labels()
 	if _held and not dying:
 		_spin += delta * 5.0
 		queue_redraw()

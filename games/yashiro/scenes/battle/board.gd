@@ -239,6 +239,12 @@ func _walls(map: Dictionary) -> void:
 			_sprite(&"map.prop.wall", at, 0.5)
 
 
+## Moves a layer (the fireworks' sky) between the ground and the towers and yokai.
+func put_under_entities(layer: Node2D) -> void:
+	layer.reparent(self, false)
+	move_child(layer, entities.get_index())
+
+
 ## Fireworks light the night: 0 is the plain night tint, 1 nearly day.
 func lighten(k: float) -> void:
 	if _dark != null:

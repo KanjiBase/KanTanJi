@@ -82,6 +82,33 @@ func test_a_volley_into_a_resisting_yokai_puffs_once() -> void:
 	assert_eq(battle.effects.puffs_shown(), 1)
 
 
+func test_a_pads_between_waves_note_goes_when_another_action_starts() -> void:
+	_start_wave()
+	var pad_id: String = _first_pad()
+	battle.tap(battle.pad_view(pad_id).position)
+	assert_eq(battle.pad_view(pad_id).lock_note(), "Between waves")
+	var y: Yokai = F.place(battle.run, "word:yama", &"kappa", 2, 100.0)
+	battle._on_event({"type": "spawn", "uid": y.uid})
+	battle.ask(&"break", {"yokai_uid": y.uid}, "Break")
+	assert_eq(battle.pad_view(pad_id).lock_note(), "", "the question panel is not shown under an old note")
+
+
+func test_a_shot_through_a_ghost_says_it_passed_through_not_resisted() -> void:
+	_start_wave()
+	var y: Yokai = F.place(battle.run, "word:yama", &"yurei", 0, 100.0)
+	battle._on_event({"type": "spawn", "uid": y.uid})
+	battle._on_event({"type": "hit", "uid": y.uid, "damage": 0.0, "shielded": false, "resisted": 1.0, "phased": true, "damage_type": &"spirit"})
+	assert_eq(battle.effects.puff_texts(), PackedStringArray([tr("battle.phased")]))
+
+
+func test_a_half_resisted_hit_on_a_kappa_puffs() -> void:
+	_start_wave()
+	var y: Yokai = F.place(battle.run, "word:yama", &"kappa", 0, 100.0)
+	battle._on_event({"type": "spawn", "uid": y.uid})
+	battle._on_event({"type": "hit", "uid": y.uid, "damage": 5.0, "shielded": false, "resisted": 0.5, "damage_type": &"spirit", "resisted_by": &"spirit"})
+	assert_eq(battle.effects.puffs_shown(), 1)
+
+
 func test_a_blow_called_off_clears_the_warning() -> void:
 	var t: Tower = F.tower(battle.run, _first_pad(), "miko")
 	battle._on_event({"type": "tower_threat", "tower_uid": t.uid, "by_uid": 0, "seconds": 2.0})
@@ -108,6 +135,8 @@ func test_a_nopperabo_is_labelled_and_explained_once_per_save() -> void:
 	battle._on_event({"type": "spawn", "uid": y.uid})
 	assert_eq(battle.yokai_view(y.uid).new_label(), "New word")
 	assert_string_contains(battle.hud.note_text(), "counts half")
+	var at: Vector2 = battle.to_screen(battle.yokai_view(y.uid).centre())
+	assert_false(battle.hud.note_box().grow(60.0).has_point(at), "the note does not cover the yokai it explains")
 	battle.hud.note("")
 	var again: Yokai = F.place(battle.run, "word:akai", &"nopperabo", 1, 120.0)
 	battle._on_event({"type": "spawn", "uid": again.uid})

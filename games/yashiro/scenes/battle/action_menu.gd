@@ -1,6 +1,7 @@
 class_name ActionMenu extends Control
 ## What a tap on a pad or tower offers: on an empty pad or ruins, the radial build menu (every
-## tower in a slot with its name, role and cost, a lock on those not bought); on a tower, its
+## tower in a slot with its cost, and beside the slot, on the outer side, its name, damage type
+## icon and short role; a lock on those not bought); on a tower, its
 ## upgrade card (tier 2, then a card per branch with the branch's art and role), a repair card
 ## when it is damaged, and its ability when charged. Building, upgrading and repairing happen in
 ## Prepare only, so in a wave a tower offers its ability alone. Prices rise with each tower of a
@@ -17,6 +18,22 @@ const CARD := Vector2(224, 308)
 const CARD_GAP: float = 18.0
 const EDGE: float = 24.0
 const INFO_BUTTON := Vector2(40, 40)
+## A build slot's caption: name and damage icon on the first line, the role in up to two lines.
+const CAPTION := Vector2(200, 84)
+const CAPTION_NAME_SIZE: int = 20
+const CAPTION_ROLE_LINES: int = 2
+const ROLE_LARGEST: int = 17
+const ROLE_SMALLEST: int = 13
+const DAMAGE_ICON: float = 26.0
+## A card's plain lower third, under the art's window (y 207 to 300 of 308): the name, the role in
+## up to two tight lines, the price.
+const CARD_NAME_Y: float = 205.0
+const CARD_ROLE_Y: float = 234.0
+const CARD_PRICE_Y: float = 274.0
+const CARD_ROLE_WIDTH: float = CARD.x - 20.0
+const CARD_ROLE_LINES: int = 2
+const CARD_ROLE_LARGEST: int = 15
+const CARD_ROLE_SPACING: int = -2
 
 var _root: Control
 var _open_for: String = ""
@@ -58,7 +75,8 @@ func close() -> void:
 func open_build(run: Run, loadout: Loadout, pad_id: String, at: Vector2, no_question: bool = false) -> void:
 	close()
 	_open_for = "pad:" + pad_id
-	var centre: Vector2 = _clamp(at + Vector2(0, -60), Vector2(RADIUS + SLOT.x, RADIUS + SLOT.y))
+	var reach := Vector2(RADIUS + SLOT.x * 0.5 + 10.0 + CAPTION.x, RADIUS + SLOT.y * 0.5 + 40.0 + CAPTION.y + 90.0)
+	var centre: Vector2 = _clamp(at + Vector2(0, -60), reach)
 	_root.add_child(_centred(&"ui.radial.ring", centre))
 	var ids: PackedStringArray = Content.TOWER_IDS
 	for i: int in ids.size():
@@ -74,12 +92,7 @@ func open_build(run: Run, loadout: Loadout, pad_id: String, at: Vector2, no_ques
 		b.pressed.connect(func() -> void: picked.emit(&"build", {"pad_id": pad_id, "tower_id": id}, label))
 		_by_key["build:" + id] = b
 		_root.add_child(b)
-		var name := UiTheme.label(tr("tower." + id), 20, UiTheme.WASHI, 6)
-		name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		name.size = Vector2(170, 26)
-		name.position = at_slot + Vector2(-85, SLOT.y * 0.5 + 34.0)
-		name.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_root.add_child(name)
+		_root.add_child(_caption(id, at_slot, Vector2(cos(angle), sin(angle))))
 		_root.add_child(_info_button(&"tower", id, at_slot + Vector2(SLOT.x * 0.5 - 6.0, -SLOT.y * 0.5 - 6.0)))
 	var cancel := TextureButton.new()
 	cancel.texture_normal = Assets.texture(&"ui.radial.cancel")
@@ -87,9 +100,59 @@ func open_build(run: Run, loadout: Loadout, pad_id: String, at: Vector2, no_ques
 	cancel.position = centre - cancel.size / 2.0
 	cancel.pressed.connect(close)
 	_root.add_child(cancel)
-	_note(tr("menu.hold_for_info"), centre + Vector2(0, RADIUS + SLOT.y * 0.5 + 76.0))
+	var below: float = RADIUS + SLOT.y * 0.5 + 40.0 + CAPTION.y + 24.0
+	_note(tr("menu.hold_for_info"), centre + Vector2(0, below))
 	if no_question:
-		_note(tr("menu.no_question"), centre + Vector2(0, RADIUS + SLOT.y * 0.5 + 116.0))
+		_note(tr("menu.no_question"), centre + Vector2(0, below + 40.0))
+
+
+## Where a slot's caption goes: above the top slot (clear of its i button), below the bottom one
+## (clear of its price), and beside the side ones, so no caption reaches into the ring.
+static func caption_rect(at_slot: Vector2, outward: Vector2) -> Rect2:
+	if outward.y < -0.5:
+		return Rect2(at_slot + Vector2(-CAPTION.x * 0.5, -SLOT.y * 0.5 - 34.0 - CAPTION.y), CAPTION)
+	if outward.y > 0.5:
+		return Rect2(at_slot + Vector2(-CAPTION.x * 0.5, SLOT.y * 0.5 + 40.0), CAPTION)
+	if outward.x > 0.0:
+		return Rect2(at_slot + Vector2(SLOT.x * 0.5 + 10.0, -CAPTION.y * 0.5), CAPTION)
+	return Rect2(at_slot + Vector2(-SLOT.x * 0.5 - 10.0 - CAPTION.x, -CAPTION.y * 0.5), CAPTION)
+
+
+## A build slot's caption: the damage type's icon and the tower's name, then its short role.
+func _caption(id: String, at_slot: Vector2, outward: Vector2) -> Control:
+	var r: Rect2 = caption_rect(at_slot, outward)
+	var align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_CENTER
+	if absf(outward.y) <= 0.5:
+		align = HORIZONTAL_ALIGNMENT_LEFT if outward.x > 0.0 else HORIZONTAL_ALIGNMENT_RIGHT
+	var box := Control.new()
+	box.position = r.position
+	box.size = r.size
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var line := HBoxContainer.new()
+	line.alignment = [BoxContainer.ALIGNMENT_BEGIN, BoxContainer.ALIGNMENT_CENTER, BoxContainer.ALIGNMENT_END][align]
+	line.add_theme_constant_override(&"separation", 6)
+	line.size = Vector2(CAPTION.x, 30)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var damage: String = str(Rules.current.tower(id).get("damage_type", ""))
+	var icon := _fit(Assets.still(StringName("ui.damage." + damage)), Rect2(0, 0, DAMAGE_ICON, DAMAGE_ICON))
+	icon.custom_minimum_size = Vector2(DAMAGE_ICON, DAMAGE_ICON)
+	icon.set_meta(&"damage_type", damage)
+	line.add_child(icon)
+	var name := UiTheme.label(tr("tower." + id), CAPTION_NAME_SIZE, UiTheme.WASHI, 6)
+	line.add_child(name)
+	box.add_child(line)
+	var role := UiTheme.label(tr(role_key(id)), ROLE_LARGEST, UiTheme.WASHI, 5)
+	role.horizontal_alignment = align
+	UiTheme.fit_label(role, CAPTION.x, CAPTION_ROLE_LINES, ROLE_LARGEST, ROLE_SMALLEST)
+	role.position = Vector2(0, 32)
+	role.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(role)
+	_by_key["caption:" + id] = box
+	return box
+
+
+static func role_key(tower_id: String) -> String:
+	return "role.tower." + tower_id
 
 
 ## Whether this build costs more than the tower's first one: a ▲ marks the rise.
@@ -176,6 +239,11 @@ func open_tower(run: Run, loadout: Loadout, t: Tower, at: Vector2, cooldown_left
 		_note(tr("menu.no_question"), Vector2(centre.x, below))
 
 
+## The open menu's part by key (tests): "caption:<tower>" in the build menu, besides the buttons.
+func part(key: String) -> Control:
+	return _by_key.get(key)
+
+
 ## Presses one of the open menu's buttons, as a tap on it would; false when it is not there or disabled.
 func press(key: String) -> bool:
 	var b: BaseButton = _by_key.get(key)
@@ -237,25 +305,26 @@ func _card(art: StringName, title: String, cost: int, reason: String, role: Stri
 	b.add_child(selected)
 	b.mouse_entered.connect(func() -> void: selected.visible = not b.disabled)
 	b.mouse_exited.connect(func() -> void: selected.visible = false)
-	var name := UiTheme.label(title, 24, UiTheme.INK)
+	var name := UiTheme.label(title, 22, UiTheme.INK)
 	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name.size = Vector2(CARD.x - 20, 32)
-	name.position = Vector2(10, CARD.y * 0.69)
-	name.clip_text = true
+	UiTheme.fit_label(name, CARD.x - 20, 1, 22, 16)
+	name.position = Vector2(10, CARD_NAME_Y)
 	b.add_child(name)
 	if role != "":
-		var line := UiTheme.label(role, 16, Color(UiTheme.INK, 0.8))
+		var line := UiTheme.label(role, CARD_ROLE_LARGEST, Color(UiTheme.INK, 0.8))
 		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		line.size = Vector2(CARD.x - 20, 22)
-		line.position = Vector2(10, CARD.y * 0.69 + 31.0)
-		line.clip_text = true
+		line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		line.add_theme_constant_override(&"line_spacing", CARD_ROLE_SPACING)
+		UiTheme.fit_label(line, CARD_ROLE_WIDTH, CARD_ROLE_LINES, CARD_ROLE_LARGEST, ROLE_SMALLEST)
+		line.position = Vector2(10, CARD_ROLE_Y)
+		line.set_meta(&"role", true)
 		b.add_child(line)
-	var price := UiTheme.label("霊 %d" % cost, 24, UiTheme.VERMILION if reason != "no_spirit" else UiTheme.INK)
+	var price := UiTheme.label("霊 %d" % cost, 20, UiTheme.VERMILION if reason != "no_spirit" else UiTheme.INK)
 	if reason == "not_owned":
 		price.text = tr("menu.locked")
 	price.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	price.size = Vector2(CARD.x - 20, 32)
-	price.position = Vector2(10, CARD.y * 0.69 + 54.0)
+	price.size = Vector2(CARD.x - 20, 28)
+	price.position = Vector2(10, CARD_PRICE_Y)
 	b.add_child(price)
 	return b
 

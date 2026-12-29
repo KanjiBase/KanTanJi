@@ -9,7 +9,12 @@ A tower defence that runs on KanTanJi's external game API (`docs/ext-api.md`). T
 2. **The game never stops.** The question panel slides up while the battle goes on, at 40 % speed (or 20 % with the "Calm" setting). Fast answers mean less time lost.
 3. **Every action has its own task.** Building, upgrading, breaking and casting each ask a different skill and form, so a run trains reading, meaning and recall.
 4. **Your words are the enemies.** A word's data decides the yokai, and words you miss come back stronger.
-5. **Short runs, long goals.** A run takes about 7 minutes; towers, branches and talents open over weeks.
+5. **Short runs, long goals.** A run takes about 7–8 minutes for a quick, sure player and 11–13 for
+   a typical one; towers, branches and talents open over weeks. A typical player answers about 90
+   questions at about 4 s each, which adds 4–5 minutes to the 8 waves' 6–7 minutes of battle. A trial
+   with 25 % tighter spawns and one word fewer in each later wave saved under a minute, so reaching
+   7 minutes would mean fewer waves, and with them fewer shields to break and words to practise;
+   the figure was changed instead (balance tests measure this time, questions included).
 
 ## Run structure
 - 8 waves on one map. Each wave starts with a 10 s **Prepare** phase: no enemies, the wave's yokai shown as cards on the path, time to build and upgrade.
@@ -133,8 +138,9 @@ above that disagrees.
   *Start wave*. During a wave the only actions are breaking shields, casting and charms.
 - **Calling the next wave early:** once every yokai of a wave has spawned, *Call next wave* starts
   the next one at once (skipping its Prepare) for bonus spirit: 15 + 5 × the wave number.
-- **Focus (集中) charges for shield breaks.** Opening a break question uses one charge, right or
-  wrong. 3 charges; one comes back every 8 s (6 s at a ×2 combo or more). With no charge, tapping a
+- **Focus (集中) charges for shield breaks.** Answering a break question uses one charge, right or
+  wrong; a question closed unanswered, or one that fails to load, costs nothing. Asking needs a
+  charge. 3 charges; one comes back every 8 s (6 s at a ×2 combo or more). With no charge, tapping a
   yokai shows the time to the next one.
 - **Ability cooldowns.** After a cast an ability waits 25–40 s (per tower type, in content) before
   it can charge again; one cast cools every tower of that type.
@@ -147,7 +153,9 @@ above that disagrees.
 Archer and monk deal **physical** damage, onmyōji and miko **spirit** damage. Yokai resist one or
 the other (numbers in `content/yokai.json`): hitodama and yūrei take 25 % of physical damage, kappa
 and nurikabe take 50 % of spirit damage, kitsune take 50 % of area damage. The info card of each
-yokai shows it with two icons, so placement matters.
+yokai shows it with two icons, so placement matters. On the board, a hit that loses half or more to
+a resistance shows a grey "resisted" puff with the icon of what was resisted (the damage type, or
+area); a shot through a yūrei shows "passes through" instead, since no damage type would help.
 
 ### Seeing danger to towers
 Towers show a health bar once damaged. A yokai that attacks towers (oni, kamaitachi, rokurokubi)
@@ -157,9 +165,11 @@ flashes when hit, and a toast names the tower in danger. In Prepare a damaged to
 
 ### Telling the player what things do
 Every tower, branch, ability, charm, talent and yokai has an info card (name, one-line role, numbers,
-damage type, the task it asks). Long-press or the *i* button opens it, and the build menu, upgrade
-cards and shop show the short line. A **New word** label sits over nopperabō: its word is shown to
-teach it, and a right answer on it counts half.
+damage type, the task it asks). Long-press or the *i* button opens it, and the build menu (with
+each tower's damage-type icon), upgrade cards and shop show the short line, whole: it wraps and
+shrinks to fit, never cut off. A **New word** label sits over nopperabō: its word is shown to teach
+it, and a right answer on it counts half. The first time, a note explains the label; it appears on
+the side of the screen away from the nopperabō, so it never covers the word it explains.
 
 ### New yokai
 | Yokai | Trait |
@@ -175,7 +185,8 @@ slots (the word's own data still sets health).
 
 ### New maps
 4. **Summer Festival 夏祭り** (night): two lanes through lantern stalls; fireworks overhead light
-   the board every few seconds and reveal hidden yokai.
+   the board every few seconds and reveal hidden yokai. They burst along the top edge, under the
+   towers and yokai, and only half-light the board: a yokai is never lost in the glare.
 5. **Snowy Temple 雪寺**: ice patches slow yokai; blizzard waves cut tower range by 20 % while they
    last.
 6. **Rashōmon 羅生門**: the haunted capital's gate; a flying route over the walls, jorōgumo mid-run,

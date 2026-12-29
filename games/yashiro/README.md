@@ -44,7 +44,8 @@ cap.
 
 ## Offline / dev mode
 
-`-- --offline` (or, in debug builds only, the save setting `dev_offline`) swaps the network for
+In debug builds (the editor, or the `godot` binary on a checkout), `-- --offline` (or the save
+setting `dev_offline`) swaps the network for
 `scenes/dev/offline_transport.gd`: a pretend KanTanJi that deals a session from
 `scenes/dev/sample_words.json` (about 270 JLPT N5–N4 nouns, verbs and adjectives with readings,
 romaji and English/Czech meanings, levels 1–5 and a mix of standings including new, faded and
@@ -58,7 +59,11 @@ export cannot read outside `res://`; a test checks the two sell the same items a
 prices). After a sample edit, `test_offline_transport.gd` checks that every romaji types its
 reading. The real `Api`,
 `Session`, `Shop` and `SaveGame` code runs on top of it unchanged; the save goes to
-`user://save_offline.json`. It is never on by itself in an export.
+`user://save_offline.json`. An exported release build ignores both switches (`OS.is_debug_build()`
+is false there), so a player cannot reach the fake bamboo balance. There is no export preset in
+the repo yet; `scenes/dev/offline_*.gd` must stay in an export because `main.gd` and the title
+reach `OfflineMode`, but the self-driving dev scenes (`battle_demo`, `screens_demo`,
+`art_showcase`, `api_probe`) can be left out of it.
 
 ## Controls
 
@@ -69,9 +74,9 @@ reading. The real `Api`,
   tower only shows a lock and "Between waves".
 - **Tap an empty pad** for the build menu, **a tower** for its upgrade card (and a repair card when
   it is damaged). A price marked ▲ has risen: each further tower of a type costs 25 % more.
-- **Tap a yokai** to break its shield (boss: two stages). Each try uses one **focus** charge (集中,
+- **Tap a yokai** to break its shield (boss: two stages). Each answer uses one **focus** charge (集中,
   the pips under the wave number); they come back over time, and with none left the game says
-  when the next one comes. A missed break heals the yokai to full; a broken shield pays spirit
+  when the next one comes; closing a question with × costs no charge. A missed break heals the yokai to full; a broken shield pays spirit
   ("+N 霊" flies into the counter).
 - A gold badge above a tower means its ability is charged: tap it to cast. After a cast every
   tower of that type cools down (the ring round it).
@@ -110,8 +115,8 @@ godot --path games/yashiro --write-movie shots/battle.png --fixed-fps 30 --quit-
       res://scenes/dev/battle_demo.tscn -- --offline
 # options after --: map=<any of the six> speed=5 accuracy=0.8 seed=3 log quit shots=<dir>
 #   shots=<dir> saves one PNG per key moment (prepare, menus, question, shatter, missed break,
-#   tower threat, resisted hit, info card, a pad locked in a wave, called wave, fireworks, blizzard,
-#   ability, boss, end, results); quit stops once the main ones are saved
+#   tower threat, resisted hit, info card, a pad locked in a wave, called wave, fireworks (also with
+#   a question open), blizzard, a new word's labels, ability, boss, end, results); quit stops once the main ones are saved
 # without a window, to read the log for script errors:
 godot --headless --path games/yashiro --fixed-fps 30 --quit-after 9000 \
       res://scenes/dev/battle_demo.tscn -- --offline log map=festival_night

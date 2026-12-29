@@ -220,6 +220,15 @@ func say_locked(text: String) -> void:
 	_overlay.queue_redraw()
 
 
+## Another action started: the lock's note has said its piece.
+func clear_locked() -> void:
+	if _lock_left <= 0.0:
+		return
+	_lock_left = 0.0
+	_note.visible = false
+	_overlay.queue_redraw()
+
+
 func lock_note() -> String:
 	return _note.text if _note.visible else ""
 

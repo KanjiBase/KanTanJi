@@ -126,6 +126,68 @@ static func label(text: String, size: int = BODY_SIZE, color: Color = INK, outli
 	return l
 
 
+## Whether the text fits `width` at that size in at most `lines` lines, broken at word bounds as
+## an autowrapping Label breaks it (a word wider than the line does not fit).
+static func text_fits(text: String, width: float, lines: int, font_size: int, font: Font = null) -> bool:
+	var f: Font = font if font != null else Assets.font(&"ui")
+	var flags: int = TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND
+	var used: Vector2 = f.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, width, font_size, -1, flags)
+	return used.x <= width + 0.5 and used.y <= f.get_height(font_size) * lines + 0.5
+
+
+## The largest size from `largest` down to `smallest` at which the text fits (see text_fits);
+## `smallest` when none does, so a caller's test can tell (text_fits at the result is false).
+static func fitting_size(text: String, width: float, lines: int, largest: int, smallest: int, font: Font = null) -> int:
+	for s: int in range(largest, smallest - 1, -1):
+		if text_fits(text, width, lines, s, font):
+			return s
+	return smallest
+
+
+## Sets a label to wrap its text into at most `lines` lines of `width`, at the largest size from
+## `largest` down to `smallest` that fits whole. Its height is set for that many lines.
+static func fit_label(l: Label, width: float, lines: int, largest: int, smallest: int) -> void:
+	var font: Font = l.get_theme_font(&"font") if l.has_theme_font_override(&"font") else Assets.font(&"ui")
+	var s: int = fitting_size(l.text, width, lines, largest, smallest, font)
+	l.add_theme_font_size_override(&"font_size", s)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if lines > 1 else TextServer.AUTOWRAP_OFF
+	l.clip_text = false
+	l.max_lines_visible = lines
+	l.size = Vector2(width, (font.get_height(s) + l.get_theme_constant(&"line_spacing")) * lines)
+
+
+## The lines of that size (and line spacing) a box of `height` holds.
+static func lines_in(height: float, font_size: int, spacing: int = 0, font: Font = null) -> int:
+	var f: Font = font if font != null else Assets.font(&"ui")
+	return maxi(1, floori((height + spacing + 0.5) / (f.get_height(font_size) + spacing)))
+
+
+## The largest size from `largest` down to `smallest` at which the text, wrapped, fits the box;
+## `smallest` when none does (text_fits_box at the result is then false).
+static func fitting_size_in_box(text: String, box: Vector2, largest: int, smallest: int, spacing: int = 0, font: Font = null) -> int:
+	for s: int in range(largest, smallest - 1, -1):
+		if text_fits_box(text, box, s, spacing, font):
+			return s
+	return smallest
+
+
+static func text_fits_box(text: String, box: Vector2, font_size: int, spacing: int = 0, font: Font = null) -> bool:
+	return text_fits(text, box.x, lines_in(box.y, font_size, spacing, font), font_size, font)
+
+
+## Sets a label to wrap its text inside the box at the largest size from `largest` down to
+## `smallest` that fits whole, as many lines as the box holds at that size.
+static func fit_label_in_box(l: Label, box: Vector2, largest: int, smallest: int) -> void:
+	var font: Font = l.get_theme_font(&"font") if l.has_theme_font_override(&"font") else Assets.font(&"ui")
+	var spacing: int = l.get_theme_constant(&"line_spacing")
+	var s: int = fitting_size_in_box(l.text, box, largest, smallest, spacing, font)
+	l.add_theme_font_size_override(&"font_size", s)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.clip_text = false
+	l.max_lines_visible = lines_in(box.y, s, spacing, font)
+	l.size = box
+
+
 static func brush_label(text: String, size: int, color: Color = INK, outline: int = 0) -> Label:
 	var l := label(text, size, color, outline)
 	l.add_theme_font_override(&"font", Assets.font(&"brush"))

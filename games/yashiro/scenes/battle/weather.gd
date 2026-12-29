@@ -2,14 +2,26 @@ class_name BoardWeather extends Node2D
 ## What the sky does to the board: falling snow on the snowy temple and the blizzard that cuts
 ## tower range (`blizzard` events), and the festival's fireworks that light the night board for a
 ## moment (`fireworks` events). Pooled and preallocated: an event only restarts what is there.
+##
+## The fireworks burst in a band along the top edge and are drawn on `sky()`, a layer the battle
+## puts under the board's towers and yokai, in their own colours at half strength: they light the
+## night without hiding a yokai, least of all the one a question is about.
 
 const BURSTS: int = 4
 const FIREWORK_COLORS: Array[Color] = [Color("#ffd36b"), Color("#ff7a8a"), Color("#8fd8ff"), Color("#c3ff8f")]
 const BLIZZARD_FADE: float = 0.6
 const SHELL_SECONDS: float = 1.1
-const SHELL_RADIUS: float = 170.0
+const SHELL_RADIUS: float = 120.0
 const SHELL_RAYS: int = 18
+const SHELL_ALPHA: float = 0.55
+## Where shells burst, in map pixels: above the top lane of any map with fireworks.
+const SKY_BAND := Vector2(30.0, 110.0)
+const SKY_MARGIN_X: float = 200.0
 const GLOW_FADE: float = 1.6
+## The most a burst lights the board, as a share of what the board's lighten() can do.
+const GLOW_LIGHTEN: float = 0.5
+const BURST_ALPHA: float = 0.45
+const SPARK_REACH: float = 0.35
 ## Maps where it rains all the time: a tiled sheet of rain scrolled down and a little sideways.
 const RAINY: PackedStringArray = ["rashomon"]
 const RAIN_SPEED := Vector2(-120.0, 900.0)
@@ -22,6 +34,7 @@ var _snow: CPUParticles2D
 var _rain: TextureRect
 var _rain_shift: Vector2 = Vector2.ZERO
 var _veil: ColorRect
+var _sky: Node2D
 var _bursts: Array[Node2D] = []
 var _burst_next: int = 0
 var _rng := RandomNumberGenerator.new()
@@ -86,18 +99,40 @@ func setup(map_id: String) -> void:
 		_rain.material = CanvasItemMaterial.new()
 		add_child(_rain)
 		_place_rain()
+	_sky = Node2D.new()
+	_sky.name = "Sky"
+	_sky.material = light
+	_sky.draw.connect(_draw_shells)
+	add_child(_sky)
 	var packed: PackedScene = Assets.scene(&"particles.fireworks")
 	for i: int in BURSTS:
 		var fx := packed.instantiate() as Node2D
-		add_child(fx)
+		_sky.add_child(fx)
 		BattleEffects._quiet(fx)
-		# Bright enough to light the night, not so bright that a burst hides the yokai under it.
-		fx.modulate = Color(1, 1, 1, 0.75)
+		fx.modulate = Color(1, 1, 1, BURST_ALPHA)
+		_keep_in_sky(fx)
 		_bursts.append(fx)
 	_shell_at.resize(BURSTS)
 	_shell_color.resize(BURSTS)
 	_shell_t.resize(BURSTS)
 	_shell_t.fill(-1.0)
+
+
+## The shared fireworks particles fly about 600 px and glow white at the centre: here the sparks
+## fly a third as far, so they stay near the sky band, and the white glow is left out.
+func _keep_in_sky(fx: Node2D) -> void:
+	for child: Node in fx.get_children():
+		var p := child as CPUParticles2D
+		if p == null:
+			continue
+		if p.texture != null and p.texture.resource_path.get_file().begins_with("spark"):
+			p.visible = false
+			continue
+		p.initial_velocity_min *= SPARK_REACH
+		p.initial_velocity_max *= SPARK_REACH
+		p.gravity *= SPARK_REACH
+		p.scale_amount_min *= 0.7
+		p.scale_amount_max *= 0.7
 
 
 ## A soft white dot for a snowflake.
@@ -143,6 +178,20 @@ func is_lit() -> bool:
 	return _fireworks_left > 0.0
 
 
+## The layer the fireworks are drawn on; the battle moves it under the board's entities.
+func sky() -> Node2D:
+	return _sky
+
+
+## Where the shells now in the air burst (tests).
+func shells() -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i: int in BURSTS:
+		if _shell_t[i] >= 0.0:
+			out.append(_shell_at[i])
+	return out
+
+
 ## How bright the last burst still lights the board, 0..1.
 func glow() -> float:
 	return _glow
@@ -181,7 +230,7 @@ func _process(delta: float) -> void:
 	if _glow > 0.0:
 		_glow = maxf(0.0, _glow - delta * GLOW_FADE)
 		if lighten.is_valid():
-			lighten.call(_glow)
+			lighten.call(_glow * GLOW_LIGHTEN)
 	var drawing: bool = false
 	for i: int in BURSTS:
 		if _shell_t[i] >= 0.0:
@@ -190,33 +239,33 @@ func _process(delta: float) -> void:
 				_shell_t[i] = -1.0
 			drawing = true
 	if drawing:
-		queue_redraw()
+		_sky.queue_redraw()
 
 
-## Each shell: rays of light flying out and fading, with a bright core at first.
-func _draw() -> void:
+## Each shell: rays of its own colour flying out and fading, with a small core at first.
+func _draw_shells() -> void:
 	for i: int in BURSTS:
 		var t: float = _shell_t[i]
 		if t < 0.0:
 			continue
 		var k: float = t / SHELL_SECONDS
 		var c: Color = _shell_color[i]
-		c.a = 1.0 - k
+		c.a = SHELL_ALPHA * (1.0 - k)
 		var r: float = SHELL_RADIUS * sqrt(k)
 		for ray: int in SHELL_RAYS:
 			var dir := Vector2.from_angle(TAU * ray / SHELL_RAYS)
 			var droop := Vector2(0, 40.0 * k * k)
-			draw_line(_shell_at[i] + dir * r * 0.7 + droop, _shell_at[i] + dir * r + droop, c, 5.0)
-			draw_circle(_shell_at[i] + dir * r + droop, 4.0, Color(1, 1, 1, c.a))
+			_sky.draw_line(_shell_at[i] + dir * r * 0.7 + droop, _shell_at[i] + dir * r + droop, c, 4.0)
+			_sky.draw_circle(_shell_at[i] + dir * r + droop, 3.0, c)
 		if k < 0.25:
-			draw_circle(_shell_at[i], 30.0 * (1.0 - k * 4.0), Color(1, 1, 0.9, 0.9))
+			_sky.draw_circle(_shell_at[i], 14.0 * (1.0 - k * 4.0), Color(_shell_color[i], SHELL_ALPHA))
 
 
 func _burst() -> void:
 	var i: int = _burst_next
 	var fx: Node2D = _bursts[i]
 	_burst_next = (_burst_next + 1) % BURSTS
-	fx.position = Vector2(_rng.randf_range(200.0, Board.SIZE.x - 200.0), _rng.randf_range(120.0, 420.0))
+	fx.position = Vector2(_rng.randf_range(SKY_MARGIN_X, Board.SIZE.x - SKY_MARGIN_X), _rng.randf_range(SKY_BAND.x, SKY_BAND.y))
 	_shell_at[i] = fx.position
 	_shell_color[i] = FIREWORK_COLORS[_rng.randi() % FIREWORK_COLORS.size()]
 	_shell_t[i] = 0.0

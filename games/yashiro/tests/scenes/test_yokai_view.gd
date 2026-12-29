@@ -78,6 +78,30 @@ func test_a_kill_dissolves_the_death_frame_and_frees_the_view() -> void:
 	assert_false(v.advance(YokaiView.DEATH_SECONDS), "done: back to the pool")
 
 
+func _ring_xs(v: YokaiView) -> Array[float]:
+	var out: Array[float] = []
+	for c: Node in v.get_children():
+		if c is Sprite2D and (c as Sprite2D).visible and (c as Sprite2D).texture in [Assets.texture(&"yokai.shield"), Assets.texture(&"yokai.shield.cracked")]:
+			out.append(snappedf((c as Sprite2D).position.x, 0.01))
+	return out
+
+
+func test_rings_stay_on_the_shield_after_a_shudder_either_way_round() -> void:
+	# The kind whose shield sits furthest off its feet, so a ring snapping back to x = 0 shows.
+	var best: StringName = &"oni"
+	for k: StringName in [&"oni", &"kappa", &"tengu", &"kitsune", &"yurei", &"nurikabe", &"rokurokubi", &"karakasa", &"kamaitachi", &"nopperabo", &"jorogumo", &"tsuchigumo"]:
+		if absf(YokaiView.shield_spec(StringName("yokai.%s.walk" % k), 1.0).x) > absf(YokaiView.shield_spec(StringName("yokai.%s.walk" % best), 1.0).x):
+			best = k
+	for heading: int in [1, -1]:
+		var v: YokaiView = _view(_yokai(2, best))
+		v.face(heading)
+		var before: Array[float] = _ring_xs(v)
+		assert_ne(before[0], 0.0, "%s's shield is off centre" % best)
+		v.shudder()
+		v.advance(YokaiView.SHUDDER_SECONDS + 0.05)
+		assert_eq(_ring_xs(v), before, "heading %d: the rings are back on the shield centre" % heading)
+
+
 func _shows(v: YokaiView, texture: Texture2D) -> bool:
 	for c: Node in v.get_children():
 		if c is Sprite2D and (c as Sprite2D).visible and (c as Sprite2D).texture == texture:

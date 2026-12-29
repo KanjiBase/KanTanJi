@@ -114,6 +114,41 @@ func test_the_drawn_row_is_where_the_strip_says_it_is() -> void:
 		assert_almost_eq(drawn.position.x, meant.position.x, 1.0, "%d cards start where planned" % count)
 
 
+func test_every_yokai_name_fits_its_card_in_both_languages() -> void:
+	var strip := WaveStrip.new()
+	add_child_autofree(strip)
+	var preview: Array = []
+	for kind: String in Rules.current.yokai:
+		preview.append({"kind": StringName(kind), "item": "word:" + kind, "layers": 1, "count": 1})
+	for lang: String in ["en", "cs"]:
+		TranslationServer.set_locale(lang)
+		strip.show_preview(preview)
+		var names: int = 0
+		for l: Node in strip.find_children("*", "Label", true, false):
+			if not l.has_meta(&"name"):
+				continue
+			var label := l as Label
+			names += 1
+			var font_size: int = label.get_theme_font_size(&"font_size")
+			assert_true(UiTheme.text_fits(label.text, label.size.x, 1, font_size), "%s: %s fits at %d" % [lang, label.text, font_size])
+			assert_gte(font_size, WaveStrip.NAME_SMALLEST)
+		assert_eq(names, preview.size())
+	TranslationServer.set_locale("en")
+
+
+func test_a_note_goes_to_the_side_away_from_what_it_explains() -> void:
+	for screen: Vector2 in SCREENS:
+		var note := Vector2(760, 130)
+		var top_yokai := Vector2(screen.x / 2.0, 200)
+		var r: Rect2 = BattleHud.note_rect(screen, note, top_yokai)
+		assert_gt(r.position.y, screen.y / 2.0, "a yokai up top: the note goes down")
+		assert_lte(r.end.y, screen.y - WaveStrip.band(screen).size.y, "above the strip")
+		assert_lte(r.end.y, screen.y * (1.0 - QuestionPanel.HEIGHT_FRACTION), "above the question sheet")
+		assert_lte(r.end.y, BattleHud.toast_top(screen), "above the toasts")
+		var low_yokai := Vector2(screen.x / 2.0, screen.y - 300)
+		assert_lt(BattleHud.note_rect(screen, note, low_yokai).position.y, screen.y / 2.0)
+
+
 func test_a_short_wave_keeps_full_size_cards() -> void:
 	assert_eq(WaveStrip.card_scale(Vector2(1920, 1080), 6), 1.0)
 	assert_lt(WaveStrip.card_scale(Vector2(1920, 1080), 14), 1.0)

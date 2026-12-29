@@ -37,9 +37,16 @@ const HUD_STRIP: float = 100.0
 ## While a question is open the board slides up so its target stays this far above the sheet.
 const PAN_CLEARANCE: float = 70.0
 const PAN_SPEED: float = 9.0
+## A hit that lost at least this share to a resistance shows the resisted puff: half is the
+## smallest resistance in content (kappa and nurikabe vs spirit, kitsune vs area), and each must
+## be seen to be learned.
 const RESISTED_SHOWN: float = 0.5
 ## Seconds between two resisted puffs on one yokai: a volley of arrows into a yurei says it once.
 const RESISTED_GAP: float = 1.5
+## How far a floating number rises over its life (effects.gd number()).
+const HEALED_RISE: float = 70.0
+## How far beside a yokai "Healed!" rises when its head carries labels.
+const HEALED_SIDE: float = 110.0
 const THREAT_TOAST_GAP: float = 2.0
 const ABILITY_FX: Dictionary = {
 	"kaburaya": "hit", "seiman": "lightning", "fudo_rope": "stun", "ama_no_iwato": "fire", "bonsho_toll": "stun",
@@ -153,6 +160,7 @@ func _ready() -> void:
 	weather.lighten = board.lighten
 	_world.add_child(weather)
 	weather.setup(map_id)
+	board.put_under_entities(weather.sky())
 	if not board.night:
 		var paper := CanvasLayer.new()
 		paper.layer = 1
@@ -283,10 +291,12 @@ func _process(delta: float) -> void:
 
 func _draw_state(delta: float) -> void:
 	var flying: int = board.flying_path()
+	var floor_y: float = label_floor()
 	for y: Yokai in run.yokai:
 		var view: YokaiView = _views.get(y.uid)
 		if view == null:
 			continue
+		view.label_floor = floor_y
 		view.position = _track.at(y.uid, _alpha)
 		if y.path_index == flying:
 			view.position.y -= Board.FLY_LIFT
@@ -346,6 +356,11 @@ static func pan_for(target_y: float, sheet_top: float, sheet_height: float) -> f
 
 func board_pan() -> float:
 	return _pan
+
+
+## The board's y just below the HUD's strip (and a little room): labels over yokai stay under it.
+func label_floor() -> float:
+	return (_world.transform.affine_inverse() * Vector2(0.0, HUD_STRIP + 8.0)).y
 
 
 # --- events ---------------------------------------------------------------------------------
@@ -491,7 +506,7 @@ func _spawned(uid: int) -> void:
 	_views[uid] = view
 	if y.kind == &"nopperabo" and y.item != "":
 		view.mark_new(tr("battle.new_word"))
-		_explain_new_word()
+		_explain_new_word(to_screen(view.centre()))
 		_teach(view, uid, y.item)
 	elif y.kind == &"kumo":
 		var mother: Yokai = _nearest_of(&"jorogumo", y.position)
@@ -501,11 +516,11 @@ func _spawned(uid: int) -> void:
 			effects.burst("ink", view.centre(), UiTheme.WASHI)
 
 
-## The first new word of a save gets a sentence on what the label means.
-func _explain_new_word() -> void:
+## The first new word of a save gets a sentence on what the label means, away from the yokai.
+func _explain_new_word(at: Vector2) -> void:
 	if bool(GameSettings.value("seen_new_word", false)):
 		return
-	hud.note(tr("battle.new_word_note"))
+	hud.note(tr("battle.new_word_note"), 9.0, at)
 	SaveGame.set_setting("seen_new_word", true)
 
 
@@ -539,23 +554,26 @@ func _hit(e: Dictionary) -> void:
 			UiTheme.FROST if bool(e["shielded"]) else UiTheme.WASHI, 24 if bool(e["shielded"]) else 30)
 	if shows_resisted(e) and y != null and run.time - float(_puffed.get(uid, -INF)) >= RESISTED_GAP:
 		_puffed[uid] = run.time
-		effects.resisted(view.centre() + Vector2(0, -20), resisted_type(y.kind, StringName(e.get("damage_type", &""))), tr("battle.resisted"))
+		if bool(e.get("phased", false)):
+			effects.passed_through(view.centre() + Vector2(0, -20), tr("battle.phased"))
+		else:
+			effects.resisted(view.centre() + Vector2(0, -20), resisted_type(y.kind, e.get("resisted_by", e.get("damage_type", &""))), tr("battle.resisted"))
 	if bool(e["shielded"]):
 		sounds.play(&"sfx.hit.shielded", -10.0)
 	else:
 		sounds.play(&"sfx.hit", -10.0)
 
 
-## A hit shows the resisted puff when its damage type took away more than half of it.
+## A hit shows a puff when a resistance took half of it or more, or a ghost let it pass through.
 static func shows_resisted(hit: Dictionary) -> bool:
-	return float(hit.get("resisted", 0.0)) > RESISTED_SHOWN
+	return float(hit.get("resisted", 0.0)) >= RESISTED_SHOWN
 
 
-## The damage type a hit was resisted for: the hit's own, else (an untyped hit) the kind's strongest
-## resistance.
+## The damage type a hit was resisted for: what the sim says took most of it (the shooter's type, or
+## area), else (an untyped hit) the kind's strongest resistance.
 static func resisted_type(kind: StringName, shooter_type: Variant) -> StringName:
-	if shooter_type is StringName and shooter_type != &"":
-		return shooter_type
+	if (shooter_type is StringName or shooter_type is String) and String(shooter_type) != "":
+		return StringName(shooter_type)
 	var r: Dictionary = Rules.current.kind(kind).get("resist", {"physical": 0.0})
 	var best: StringName = &"physical"
 	for k: String in r:
@@ -598,7 +616,16 @@ func _healed_full(uid: int) -> void:
 		return
 	view.heal_full()
 	effects.burst("heal", view.centre())
-	effects.number(tr("battle.healed_full"), view.centre() + Vector2(0, -110), YokaiView.HEAL_GREEN, 34)
+	effects.number(tr("battle.healed_full"), healed_at(view, label_floor()), YokaiView.HEAL_GREEN, 34)
+
+
+## Where "Healed!" rises from: over the head, or beside the body when the head carries labels (a
+## nopperabō teaching its word) or the HUD's strip is too close above.
+static func healed_at(view: YokaiView, floor_y: float) -> Vector2:
+	var over: Vector2 = view.centre() + Vector2(0, -110)
+	if view.has_labels() or over.y - HEALED_RISE < floor_y:
+		return Vector2(view.position.x + HEALED_SIDE, maxf(view.position.y + 10.0, floor_y + HEALED_RISE))
+	return over
 
 
 func _killed(uid: int, spirit: int) -> void:
@@ -880,6 +907,8 @@ func pad_at(at: Vector2) -> String:
 ## Asks the question of an action, or says why it cannot be done now. With no word to spare,
 ## a build, upgrade, repair or cast happens at once without a question (at its higher price).
 func ask(action: StringName, context: Dictionary, label: String) -> bool:
+	for pad_id: String in _pads:
+		(_pads[pad_id] as PadView).clear_locked()
 	var req: Dictionary = actions.ask(action, context, run.asked)
 	if req.has("refused"):
 		var reason: String = str(req["refused"])

@@ -49,6 +49,7 @@ var _toast: Label
 var _toast_left: float = 0.0
 var _tip: Label
 var _note: PanelContainer
+var _note_avoid: Vector2 = Vector2.INF
 var _note_text: Label
 var _note_left: float = 0.0
 var _leave: Control
@@ -217,11 +218,11 @@ func layout(screen: Vector2) -> void:
 	_reroll.position = Vector2(MARGIN + CHARM_ICON + MARGIN * 2.0, screen.y - REROLL_BUTTON.y - MARGIN)
 	_charms.position = Vector2(MARGIN + 4.0, 8.0 + PLATE_H + 40.0)
 	_banner_box.position = Vector2((screen.x - BANNER_SIZE.x) / 2.0, screen.y * 0.3)
-	_toast.position = Vector2(0, screen.y * 0.52)
+	_toast.position = Vector2(0, toast_top(screen))
 	_toast.size = Vector2(screen.x, 60)
 	_tip.position = Vector2(0, screen.y - WaveStrip.band(screen).size.y - 64.0)
 	_tip.size = Vector2(screen.x, 56)
-	_note.position = Vector2((screen.x - 760.0) / 2.0, 8.0 + PLATE_H + 24.0)
+	_note.position = note_rect(screen, _note.get_combined_minimum_size(), _note_avoid).position
 
 
 ## Start wave and Call next wave share the bottom-right corner, clear of the strip's cards.
@@ -390,10 +391,37 @@ func tip(text: String) -> void:
 
 
 ## A longer explanation on washi under the top bar, until tapped or `seconds` pass.
-func note(text: String, seconds: float = 9.0) -> void:
+## A note of a few lines, under the top plates or, when `avoid` (a point on the screen, such as the
+## yokai the note explains) is nearer to that, low on the board above where the question sheet
+## comes up, so it never covers it.
+func note(text: String, seconds: float = 9.0, avoid: Vector2 = Vector2.INF) -> void:
 	_note_text.text = text
 	_note.visible = true
 	_note_left = seconds
+	_note_avoid = avoid
+	_note.reset_size()
+	layout(size)
+
+
+func note_box() -> Rect2:
+	return Rect2(_note.position, _note.size)
+
+
+static func toast_top(screen: Vector2) -> float:
+	return screen.y * 0.52
+
+
+## Where a note of that size goes: top or bottom, whichever is farther from `avoid`.
+static func note_rect(screen: Vector2, note_size: Vector2, avoid: Vector2) -> Rect2:
+	var w: float = maxf(760.0, note_size.x)
+	var x: float = (screen.x - w) / 2.0
+	var top := Rect2(x, 8.0 + PLATE_H + 24.0, w, note_size.y)
+	if avoid == Vector2.INF:
+		return top
+	# Above the toasts and where the question sheet comes up, so neither hides it.
+	var bottom_end: float = minf(screen.y - WaveStrip.band(screen).size.y - 64.0, minf(toast_top(screen), screen.y * (1.0 - QuestionPanel.HEIGHT_FRACTION))) - 12.0
+	var bottom := Rect2(x, bottom_end - note_size.y, w, note_size.y)
+	return top if top.get_center().distance_to(avoid) >= bottom.get_center().distance_to(avoid) else bottom
 
 
 func note_text() -> String:

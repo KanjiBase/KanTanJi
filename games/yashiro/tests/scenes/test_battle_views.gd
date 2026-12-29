@@ -112,6 +112,33 @@ func test_a_nopperabo_wears_the_new_word_label_until_it_dies() -> void:
 	assert_eq(v.new_label(), "")
 
 
+func test_healed_rises_clear_of_a_teaching_yokais_labels() -> void:
+	var v: YokaiView = _view(_yokai(&"nopperabo"))
+	v.position = Vector2(500, 600)
+	v.mark_new("New word")
+	v.teach("電車\nでんしゃ · train")
+	var at: Vector2 = Battle.healed_at(v, -INF)
+	assert_gt(at.y - Battle.HEALED_RISE, v.labels_top() + 32.0 + 76.0, "it ends below the New word label and the word")
+	assert_gte(absf(at.x - v.position.x), Battle.HEALED_SIDE, "beside the body")
+	var plain: YokaiView = _view(_yokai(&"kappa"))
+	plain.position = Vector2(500, 600)
+	assert_lt(Battle.healed_at(plain, -INF).y, plain.centre().y, "over the head when nothing is there")
+	plain.position = Vector2(500, 120)
+	assert_gte(Battle.healed_at(plain, 100.0).y - Battle.HEALED_RISE, 100.0, "never rising under the HUD")
+
+
+func test_labels_on_a_top_path_stay_below_the_hud() -> void:
+	var v: YokaiView = _view(_yokai(&"nopperabo"))
+	v.position = Vector2(500, 60)
+	v.label_floor = 0.0
+	v.mark_new("New word")
+	v.teach("電車\nでんしゃ · train")
+	assert_gte(v.labels_top(), 0.0)
+	v.position = Vector2(500, 700)
+	v.advance(0.016)
+	assert_lt(v.labels_top(), v.centre().y, "with room, over the head as before")
+
+
 func test_a_pooled_view_forgets_the_label() -> void:
 	var v: YokaiView = _view(_yokai(&"nopperabo"))
 	v.mark_new("New word")
@@ -150,16 +177,26 @@ func test_the_rings_mirror_with_the_yokai() -> void:
 	assert_almost_eq(view.centre().x - view.position.x, -right, 0.01)
 
 
-func test_a_hit_mostly_resisted_shows_the_puff() -> void:
+func test_a_hit_half_resisted_or_more_shows_the_puff() -> void:
 	assert_true(Battle.shows_resisted({"resisted": 0.75}))
-	assert_false(Battle.shows_resisted({"resisted": 0.5}))
+	assert_true(Battle.shows_resisted({"resisted": 0.5}), "kappa vs spirit, kitsune vs area: the smallest resistance in content")
+	assert_false(Battle.shows_resisted({"resisted": 0.2}))
 	assert_false(Battle.shows_resisted({}), "a hit from the old sim has no resisted")
+
+
+func test_every_resistance_in_content_is_big_enough_to_show() -> void:
+	for kind: String in Rules.current.yokai:
+		var r: Dictionary = Rules.current.kind(StringName(kind)).get("resist", {})
+		for k: String in r:
+			if float(r[k]) > 0.0:
+				assert_true(Battle.shows_resisted({"resisted": float(r[k])}), "%s resists %s" % [kind, k])
 
 
 func test_the_puff_names_the_shooters_damage_type_or_the_kinds_strongest() -> void:
 	assert_eq(Battle.resisted_type(&"hitodama", &"spirit"), &"spirit")
 	assert_eq(Battle.resisted_type(&"hitodama", &""), &"physical", "hitodama shrug off physical damage")
 	assert_eq(Battle.resisted_type(&"kitsune", null), &"area")
+	assert_eq(Battle.resisted_type(&"kitsune", "area"), &"area", "the sim names area when area took most of the hit")
 
 
 func test_the_effects_pool_the_resisted_puffs() -> void:
@@ -201,6 +238,37 @@ func test_every_prop_ground_and_path_a_board_draws_is_in_the_manifest() -> void:
 		assert_true(Assets.has(id), String(id))
 
 
+## Fireworks light the festival without whiting it out: they burst above the top lane, are drawn
+## under the towers and yokai, and lighten the board only part of the way.
+func test_fireworks_stay_in_the_sky_under_the_yokai() -> void:
+	var board := Board.new()
+	add_child_autofree(board)
+	var map: Dictionary = Content.map("festival_night")
+	board.build(map)
+	var w := BoardWeather.new()
+	add_child_autofree(w)
+	var lit: Array[float] = [0.0]
+	w.lighten = func(k: float) -> void: lit[0] = maxf(lit[0], k)
+	w.setup("festival_night")
+	board.put_under_entities(w.sky())
+	assert_eq(w.sky().get_parent(), board)
+	assert_lt(w.sky().get_index(), board.entities.get_index(), "drawn under the towers and yokai")
+	var top_lane: float = INF
+	for path: Variant in map["paths"]:
+		for p: Variant in path:
+			top_lane = minf(top_lane, float(p[1]))
+	w.fireworks(4.0)
+	var seen: int = 0
+	for i: int in 50:
+		w._process(0.1)
+		for at: Vector2 in w.shells():
+			seen += 1
+			assert_between(at.y, BoardWeather.SKY_BAND.x, BoardWeather.SKY_BAND.y)
+			assert_lt(at.y + BoardWeather.SHELL_RADIUS * 0.5, top_lane, "a shell bursts above the top lane")
+	assert_gt(seen, 0)
+	assert_lte(lit[0], BoardWeather.GLOW_LIGHTEN, "the board is lit part of the way, never to day")
+
+
 func test_the_festival_is_lit_at_its_stalls_and_lanterns() -> void:
 	var board := Board.new()
 	add_child_autofree(board)
@@ -223,6 +291,52 @@ func test_a_towers_cards_never_cover_the_hud_strip() -> void:
 		var top: float = ActionMenu.cards_centre_y(tower_y) - ActionMenu.CARD.y * 0.5
 		assert_gte(top, Battle.HUD_STRIP, "a tower at y %d" % tower_y)
 	assert_lt(ActionMenu.cards_centre_y(800.0), 800.0, "above the tower when there is room")
+
+
+func test_the_build_ring_shows_each_towers_role_and_damage_type() -> void:
+	var menu := ActionMenu.new()
+	add_child_autofree(menu)
+	var r: Run = Run.create(Content.map("bamboo_grove"), Bot.sample_items(3, 24), Loadout.full(), 3)
+	menu.open_build(r, Loadout.full(), str(r.pads().keys()[0]), Vector2(960, 540))
+	var rects: Array[Rect2] = []
+	for id: String in Content.TOWER_IDS:
+		var caption: Control = menu.part("caption:" + id)
+		assert_not_null(caption, id)
+		var role: Array[String] = []
+		var damage: Array[String] = []
+		for n: Node in caption.find_children("*", "", true, false):
+			if n is Label and (n as Label).text == tr(ActionMenu.role_key(id)):
+				role.append((n as Label).text)
+			if n is TextureRect and n.has_meta(&"damage_type"):
+				damage.append(str(n.get_meta(&"damage_type")))
+				assert_eq((n as TextureRect).texture, Assets.still(StringName("ui.damage." + str(n.get_meta(&"damage_type")))))
+		assert_eq(role.size(), 1, id + " shows its role")
+		assert_eq(damage, [str(Rules.current.tower(id)["damage_type"])] as Array[String], id + " shows its damage type")
+		var rect := Rect2(caption.position, caption.size)
+		for other: Rect2 in rects:
+			assert_false(rect.intersects(other), id + "'s caption overlaps another")
+		rects.append(rect)
+
+
+## Every role line a build slot or upgrade card shows, in both languages, fits its two lines at a
+## size the menu allows, and the card's two lines end above its price.
+func test_every_role_line_fits_its_slot_and_card_in_both_languages() -> void:
+	var card_keys: Array[String] = ["role.tier2"]
+	for id: String in Rules.current.towers:
+		for b: String in ["a", "b"]:
+			card_keys.append("role.branch." + str(Rules.current.tower(id)["branches"][b]["id"]))
+	var font: Font = Assets.font(&"ui")
+	var card_lines: float = (font.get_height(ActionMenu.CARD_ROLE_LARGEST) + ActionMenu.CARD_ROLE_SPACING) * ActionMenu.CARD_ROLE_LINES
+	assert_lte(ActionMenu.CARD_ROLE_Y + card_lines, ActionMenu.CARD_PRICE_Y + 4.0, "two role lines end above the price")
+	for lang: String in ["en", "cs"]:
+		TranslationServer.set_locale(lang)
+		for key: String in card_keys:
+			assert_true(UiTheme.text_fits(tr(key), ActionMenu.CARD_ROLE_WIDTH, ActionMenu.CARD_ROLE_LINES, ActionMenu.ROLE_SMALLEST),
+				"%s %s fits the card" % [lang, key])
+		for id: String in Content.TOWER_IDS:
+			assert_true(UiTheme.text_fits(tr(ActionMenu.role_key(id)), ActionMenu.CAPTION.x, ActionMenu.CAPTION_ROLE_LINES, ActionMenu.ROLE_SMALLEST),
+				"%s %s fits the build slot" % [lang, id])
+	TranslationServer.set_locale("en")
 
 
 func test_a_top_row_tower_keeps_its_badge_and_warning_on_the_board() -> void:

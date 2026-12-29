@@ -11,6 +11,10 @@ const GAP: float = 8.0
 const TAB := Vector2(260, 40)
 const BOTTOM: float = 6.0
 const MAX_RINGS: int = 4
+## A card's name shrinks from the largest size to fit its width on one line (Tsuchigumo, Rokurokubi).
+const NAME_WIDTH: float = CARD.x - 16.0
+const NAME_LARGEST: int = 18
+const NAME_SMALLEST: int = 13
 
 var collapsed: bool = false
 
@@ -155,11 +159,13 @@ func _card(kind: StringName, gold: bool, layers: int, count: int) -> Control:
 		many.size = Vector2(CARD.x - 16, 30)
 		many.position = Vector2(0, 50)
 		inner.add_child(many)
-	var name := UiTheme.label(tr("yokai." + String(kind)), 18, UiTheme.INK)
+	var name := UiTheme.label(tr("yokai." + String(kind)), NAME_LARGEST, UiTheme.INK)
 	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name.size = Vector2(CARD.x - 16, 24)
-	name.position = Vector2(0, 78)
-	name.clip_text = true
+	name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	UiTheme.fit_label(name, NAME_WIDTH, 1, NAME_LARGEST, NAME_SMALLEST)
+	name.size.y = 26.0
+	name.position = Vector2(0, 76)
+	name.set_meta(&"name", true)
 	inner.add_child(name)
 	return card
 

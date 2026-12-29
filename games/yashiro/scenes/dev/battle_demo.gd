@@ -5,9 +5,10 @@ extends Node
 ##         res://scenes/dev/battle_demo.tscn -- --offline
 ## Options after `--`: map=<id> (any map, the three new ones included), speed=<x> (sim speed
 ## outside questions), accuracy=<0..1>, seed=<n>, log (prints the run's state every 300 frames),
-## shots=<dir> (saves a PNG at each key moment: prepare, the build and tower menus, the start of
+## shots=<dir> (saves a PNG at each key moment: prepare (and a later wave's), the build and tower menus, the start of
 ## a wave, a question, a shatter, a missed break healing, a tower threat, a resisted hit, a yokai's
-## info card, a pad tapped during a wave (locked), a called wave, weather, ability, boss, end, results), quit (quits once every moment it can reach was saved).
+## info card, a pad tapped during a wave (locked), a called wave, weather (and fireworks with a
+## question open), a new word's labels, ability, boss, end, results), quit (quits once every moment it can reach was saved).
 ##
 ## The bot builds and upgrades in Prepare, then presses Start wave; in a wave it breaks shields
 ## only while it has focus, casts, and calls the next wave early when the board is nearly clear.
@@ -288,12 +289,16 @@ func _watch() -> void:
 		_snap("first_wave")
 	if battle.menu.is_open():
 		_snap("menu_" + battle.menu.open_for().get_slice(":", 0))
+	if run.phase == &"prepare" and run.wave >= 4 and not battle.menu.is_open():
+		_snap("prepare_late")
 	for y: Yokai in run.yokai:
 		if y.is_boss() and run.progress(y) > 0.12:
 			_snap("boss")
 		var view: YokaiView = battle.yokai_view(y.uid)
 		if view != null and view.is_healing():
 			_snap("missed_break")
+		if view != null and view.new_label() != "" and view.has_labels() and run.progress(y) > 0.05:
+			_snap("new_word")
 	for pad_id: String in run.pads():
 		if battle.pad_view(pad_id).is_threatened():
 			_snap("threat")
@@ -301,6 +306,8 @@ func _watch() -> void:
 		_snap("resisted")
 	if battle.weather.is_lit() and battle.weather.glow() < 0.5:
 		_snap("fireworks")
+	if battle.weather.is_lit() and battle.weather.glow() > 0.3 and battle.panel.flow.state == QuestionFlow.State.OPEN:
+		_snap("fireworks_question")
 	if battle.weather.range_cut() > 0.0:
 		_snap("blizzard")
 	if battle.coins_flying() > 0 and run.stats["shields_broken"] >= 1:

@@ -9,7 +9,9 @@ class_name BattleActions extends RefCounted
 ##   apply(req)                    → the command itself ("" or a reason), when the answer lands
 ##
 ## `asked` is run.asked: the questions already asked per word. Build, upgrade and repair wait for
-## Prepare ("not_prepare"); a break spends a focus charge when it is asked ("no_focus" without one).
+## Prepare ("not_prepare"). A break needs a focus charge to be asked ("no_focus" without one) and
+## spends it when its answer is graded, right or wrong: a request that fails or a question closed
+## with the cross costs nothing.
 
 const NO_QUESTION_ACTIONS: Array[StringName] = [&"build", &"upgrade", &"cast", &"repair"]
 const BREAKS: Array[StringName] = [&"break", &"boss"]
@@ -52,10 +54,6 @@ func ask(action: StringName, context: Dictionary, asked: Dictionary) -> Dictiona
 		return {"refused": reason}
 	if task.is_empty() and not no_question:
 		return {"refused": "no_word"}
-	if BREAKS.has(action):
-		var focus: String = run.spend_focus()
-		if focus != "":
-			return {"refused": focus}
 	_offered.erase(_offer_key(action, context))
 	return {"action": action, "context": context, "task": task, "without_question": no_question}
 
@@ -69,13 +67,15 @@ func check(action: StringName, context: Dictionary, no_question: bool = false) -
 	return reason
 
 
-## Feeds the answer to the run: the combo, every tower's charge (most for the towers whose own
+## Feeds the answer to the run: a break's focus charge, the combo, every tower's charge (most for the towers whose own
 ## task it was), and on a wrong answer that action's cost (a cooldown, or the word marked to
 ## return). Returns the tower ids whose own task it was, when right.
 func settle(req: Dictionary, right: bool) -> PackedStringArray:
 	run.answered(right)
 	var task: Dictionary = req["task"]
 	var ctx: Dictionary = req["context"]
+	if BREAKS.has(StringName(req["action"])):
+		run.spend_focus()
 	if right:
 		var charges: Dictionary = Tasks.charges(task)
 		for tower_id: String in charges:

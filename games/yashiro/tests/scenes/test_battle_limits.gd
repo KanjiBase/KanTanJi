@@ -77,6 +77,18 @@ func test_each_break_question_spends_a_focus_charge_and_none_left_refuses() -> v
 	assert_gt(r.focus_ready_in(), 0.0, "the player is told when the next charge comes")
 
 
+func test_a_break_question_that_is_never_answered_costs_no_focus() -> void:
+	var r: Run = _wave()
+	var y: Yokai = F.place(r, "word:yama", &"kappa", 3, 100.0)
+	var a := BattleActions.new(r)
+	var before: float = r.focus
+	var req: Dictionary = a.ask(&"break", {"yokai_uid": y.uid}, {})
+	assert_false(req.has("refused"))
+	assert_almost_eq(r.focus, before, 0.001, "asking (a request that then fails, or closing before answering) spends nothing")
+	a.settle(req, true)
+	assert_almost_eq(r.focus, before - 1.0, 0.001, "the answer spends the charge")
+
+
 func test_focus_comes_back_with_time() -> void:
 	var r: Run = _wave()
 	var y: Yokai = F.place(r, "word:yama", &"kappa", 3, 100.0)
