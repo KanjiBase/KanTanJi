@@ -45,7 +45,7 @@ func is_connected_to_server() -> bool:
 
 ## What to tell the learner while the code waits for approval.
 func instructions() -> String:
-	return "Open KanTanJi Settings → Apps and enter the code %s" % user_code
+	return tr("CLIENT_CONNECT_INSTRUCTIONS") % user_code
 
 
 ## Asks the server for a code. A connection that works stays in use until the new one is

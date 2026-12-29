@@ -140,7 +140,7 @@ static func _issued_nothing(reply: Dictionary) -> bool:
 
 func _post(path: String, body: Variant) -> Dictionary:
 	if session_id == "":
-		return {"error": 404, "detail": "No session is running.", "sent": false}
+		return {"error": 404, "detail": tr("CLIENT_NO_SESSION"), "sent": false}
 	return await api.request(HTTPClient.METHOD_POST, "/sessions/%s%s" % [session_id.uri_encode(), path], body)
 
 

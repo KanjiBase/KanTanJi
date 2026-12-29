@@ -38,7 +38,7 @@ func request_at(server: String, method: int, path: String, body: Variant = null)
 
 func _send(server: String, bearer: String, method: int, path: String, body: Variant) -> Dictionary:
 	if server == "":
-		return {"error": ApiTransport.NETWORK_ERROR, "detail": "No server chosen.", "sent": false}
+		return {"error": ApiTransport.NETWORK_ERROR, "detail": tr("CLIENT_NO_SERVER"), "sent": false}
 	var headers := PackedStringArray(["Accept: application/json"])
 	var payload := ""
 	if body != null:
@@ -56,7 +56,7 @@ func _send(server: String, bearer: String, method: int, path: String, body: Vari
 func _interpret(reply: Dictionary) -> Dictionary:
 	var status: int = reply.get("status", ApiTransport.NETWORK_ERROR)
 	if status == ApiTransport.NETWORK_ERROR:
-		var lost := {"error": status, "detail": str(reply.get("detail", "No reply from the server."))}
+		var lost := {"error": status, "detail": str(reply.get("detail", tr("CLIENT_NO_REPLY")))}
 		if reply.get("sent", true) == false:
 			lost["sent"] = false
 		return lost
@@ -69,7 +69,7 @@ func _interpret(reply: Dictionary) -> Dictionary:
 			return {"items": parsed}
 		if text.strip_edges() == "":
 			return {}
-		return {"error": status, "detail": "The server's reply was not JSON."}
+		return {"error": status, "detail": tr("CLIENT_NOT_JSON")}
 	var error := {"error": status, "detail": _detail(parsed, status)}
 	if parsed is Dictionary:
 		error["body"] = parsed
@@ -91,7 +91,7 @@ static func _detail(parsed: Variant, status: int) -> String:
 		var detail: Variant = parsed["detail"]
 		# FastAPI's own validation errors carry a list here, not a sentence.
 		return detail if detail is String else JSON.stringify(detail)
-	return "HTTP %d" % status
+	return "%s (HTTP %d)" % [TranslationServer.translate("CLIENT_HTTP_STATUS"), status]
 
 
 static func _header(headers: PackedStringArray, name: String) -> String:

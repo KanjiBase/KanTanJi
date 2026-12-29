@@ -2,6 +2,7 @@ extends GutTest
 
 const ApiScript := preload("res://api/api.gd")
 const FakeTransport := preload("res://tests/api/fake_transport.gd")
+const ClientStrings := preload("res://tests/api/client_strings.gd")
 const POST := HTTPClient.METHOD_POST
 
 
@@ -66,8 +67,11 @@ func test_the_device_name_is_cut_to_what_the_server_takes() -> void:
 
 
 func test_instructions_name_the_settings_page_and_the_code() -> void:
+	var strings := ClientStrings.new()
+	strings.add("en")
 	await _start()
-	assert_eq(conn.instructions(), "Open KanTanJi Settings → Apps and enter the code KQ7M-X4PD")
+	assert_eq(conn.instructions(), "Open KanTanJi Settings → Apps and tokens and enter the code KQ7M-X4PD")
+	strings.remove()
 
 
 func test_start_passes_a_server_error_through() -> void:

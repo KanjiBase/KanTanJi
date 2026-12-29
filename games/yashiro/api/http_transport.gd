@@ -17,7 +17,7 @@ func send(method: int, url: String, headers: PackedStringArray, body: String) ->
 	var err := http.request(url, headers, method as HTTPClient.Method, body)
 	if err != OK:
 		http.queue_free()
-		return {"status": NETWORK_ERROR, "detail": "Could not send the request (%s)." % error_string(err), "sent": false}
+		return {"status": NETWORK_ERROR, "detail": "%s (%s)" % [tr("CLIENT_SEND_FAILED"), error_string(err)], "sent": false}
 	var completed: Array = await http.request_completed
 	http.queue_free()
 	var result: int = completed[0]
@@ -30,10 +30,10 @@ func send(method: int, url: String, headers: PackedStringArray, body: String) ->
 static func _describe(result: int) -> String:
 	match result:
 		HTTPRequest.RESULT_TIMEOUT:
-			return "The server did not answer in time."
+			return TranslationServer.translate("CLIENT_TIMEOUT")
 		HTTPRequest.RESULT_CANT_CONNECT, HTTPRequest.RESULT_CANT_RESOLVE, HTTPRequest.RESULT_CONNECTION_ERROR:
-			return "Could not reach the server."
+			return TranslationServer.translate("CLIENT_UNREACHABLE")
 		HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR:
-			return "The server's certificate was not accepted."
+			return TranslationServer.translate("CLIENT_BAD_CERTIFICATE")
 		_:
-			return "The request failed (%d)." % result
+			return "%s (%d)" % [TranslationServer.translate("CLIENT_REQUEST_FAILED"), result]

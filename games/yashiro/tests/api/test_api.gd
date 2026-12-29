@@ -2,6 +2,7 @@ extends GutTest
 
 const ApiScript := preload("res://api/api.gd")
 const FakeTransport := preload("res://tests/api/fake_transport.gd")
+const ClientStrings := preload("res://tests/api/client_strings.gd")
 
 var api: Node
 var fake: FakeTransport
@@ -106,10 +107,13 @@ func test_error_statuses_become_error_dictionaries_with_the_detail() -> void:
 
 
 func test_an_error_without_json_still_has_a_detail() -> void:
+	var strings := ClientStrings.new()
+	strings.add("en")
 	fake.reply(HTTPClient.METHOD_GET, "/wallet", 502, "<html>Bad gateway</html>")
 	var reply: Dictionary = await api.request(HTTPClient.METHOD_GET, "/wallet")
 	assert_eq(reply["error"], 502)
-	assert_eq(reply["detail"], "HTTP 502")
+	assert_eq(reply["detail"], "The server answered with an error. (HTTP 502)")
+	strings.remove()
 
 
 func test_a_validation_error_list_is_turned_into_text() -> void:
