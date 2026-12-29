@@ -1,8 +1,8 @@
 import { apiRequest } from './client';
 
 /** What a personal token lets an outside app do, on the external API only. */
-export type TokenScope = 'practice' | 'progress:read';
-export const TOKEN_SCOPES: readonly TokenScope[] = ['practice', 'progress:read'];
+export type TokenScope = 'practice' | 'progress:read' | 'spend';
+export const TOKEN_SCOPES: readonly TokenScope[] = ['practice', 'progress:read', 'spend'];
 
 export type PersonalToken = {
   id: string;

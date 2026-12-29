@@ -1200,6 +1200,7 @@ export const en = {
   'tokens.accessAll': 'Practise and see progress',
   'tokens.accessPractice': 'Practise',
   'tokens.accessRead': 'See progress',
+  'tokens.scope.spend': 'Spend bamboo in the app\'s shop',
   'tokens.lasts': 'Lasts',
   'tokens.days30': '30 days',
   'tokens.days90': '90 days',

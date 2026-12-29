@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import React, { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '../api/client';
 import { createToken, listTokens, revokeToken, type PersonalToken, type TokenScope } from '../api/tokens';
@@ -9,6 +9,7 @@ import { useI18n, type TranslationKey } from '../i18n';
 import { radius, spacing, useTheme } from '../theme';
 import Banner from './Banner';
 import Button from './Button';
+import Checkbox from './Checkbox';
 import Dialog from './Dialog';
 import OptionRow from './OptionRow';
 import TextField from './TextField';
@@ -27,6 +28,12 @@ const LASTING: { value: Lasting; labelKey: TranslationKey }[] = [
   { value: '365', labelKey: 'tokens.days365' },
   { value: 'never', labelKey: 'tokens.untilRevoked' },
 ];
+
+function accessOf(scopes: readonly TokenScope[]): Access {
+  const practice = scopes.includes('practice');
+  const read = scopes.includes('progress:read');
+  return practice && read ? 'all' : practice ? 'practice' : 'read';
+}
 
 /** What the app is called in what it records: lower case, digits, dashes. */
 function appSlug(name: string): string {
@@ -53,6 +60,7 @@ export default function AppTokens() {
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [access, setAccess] = useState<Access>('all');
+  const [spend, setSpend] = useState(false);
   const [lasting, setLasting] = useState<Lasting>('90');
   const [busy, setBusy] = useState(false);
   //-- The key of the token just made: shown once, here, and never again.
@@ -83,7 +91,7 @@ export default function AppTokens() {
         password,
         name: name.trim(),
         app: appSlug(name) || 'app',
-        scopes: ACCESS[access].scopes,
+        scopes: spend ? [...ACCESS[access].scopes, 'spend'] : ACCESS[access].scopes,
         days: lasting === 'never' ? null : Number(lasting),
       });
       setCreating(false);
@@ -120,7 +128,8 @@ export default function AppTokens() {
           <View style={styles.rowText}>
             <Text style={[styles.name, { color: palette.text }]}>{token.name}</Text>
             <Text style={[styles.meta, { color: palette.textMuted }]}>
-              {t(token.scopes.length === 2 ? 'tokens.accessAll' : token.scopes[0] === 'practice' ? 'tokens.accessPractice' : 'tokens.accessRead')}
+              {t(ACCESS[accessOf(token.scopes)].labelKey)}
+              {token.scopes.includes('spend') ? ` · ${t('tokens.scope.spend')}` : ''}
               {' · '}
               {token.expires_at ? t('tokens.expires', { date: when(token.expires_at) }) : t('tokens.untilRevoked')}
               {' · '}
@@ -144,6 +153,7 @@ export default function AppTokens() {
             setName('');
             setPassword('');
             setAccess('all');
+            setSpend(false);
             setLasting('90');
             setCreating(true);
           }}
@@ -192,6 +202,16 @@ export default function AppTokens() {
           onSelect={setAccess}
           choices={(Object.keys(ACCESS) as Access[]).map((value) => ({ value, label: t(ACCESS[value].labelKey) }))}
         />
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: spend }}
+          disabled={busy}
+          onPress={() => setSpend((on) => !on)}
+          style={styles.check}
+        >
+          <Checkbox state={spend ? 'checked' : 'unchecked'} />
+          <Text style={[styles.checkLabel, { color: palette.text }]}>{t('tokens.scope.spend')}</Text>
+        </Pressable>
         <Text style={[styles.subheading, { color: palette.textMuted }]}>{t('tokens.lasts')}</Text>
         <OptionRow<Lasting>
           selected={lasting}
@@ -246,5 +266,7 @@ const styles = StyleSheet.create({
   meta: { fontSize: 13 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   dialogAction: { flexGrow: 1, flexBasis: 120 },
+  check: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  checkLabel: { fontSize: 15, flexShrink: 1 },
   secret: { fontFamily: 'monospace', fontSize: 14, padding: spacing.md, borderRadius: radius.md },
 });
