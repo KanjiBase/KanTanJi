@@ -89,10 +89,14 @@ async def connect(
 
 
 @ext_router.post("/connect/poll", response_model=ConnectPolled, response_model_exclude_none=True)
-async def connect_poll(payload: ConnectPoll, connecting: ConnectServiceDep, session: SessionDep) -> ConnectPolled:
+async def connect_poll(
+    payload: ConnectPoll, connecting: ConnectServiceDep, session: SessionDep
+) -> ConnectPolled | JSONResponse:
     try:
         polled = await connecting.poll(payload.device_code)
     except ConnectError as exc:
+        if exc.reason is not None:
+            return JSONResponse(status_code=exc.status, content={"detail": str(exc), "reason": exc.reason})
         wait = {"Retry-After": str(POLL_SECONDS)} if exc.status == status.HTTP_429_TOO_MANY_REQUESTS else None
         raise HTTPException(exc.status, detail=str(exc), headers=wait) from exc
     await session.commit()

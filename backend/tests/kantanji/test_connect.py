@@ -73,6 +73,7 @@ async def test_a_game_gets_its_token_once_the_learner_approves(api, ext, registe
     await wait_a_poll(code)
     again = await poll(ext, code)
     assert again.status_code == 410 and "token" not in again.json()
+    assert again.json()["reason"] == "collected" and again.json()["detail"]
 
 
 async def test_only_a_hash_of_the_device_code_is_kept(api, ext):
@@ -116,7 +117,8 @@ async def test_a_denied_code_gives_nothing(api, ext, register):
     auth = await register("student")
     code = await ask_code(ext)
     assert (await api.delete(f"/tokens/connect/{code['user_code']}", headers=auth)).status_code == 204
-    assert (await poll(ext, code)).status_code == 410
+    denied = await poll(ext, code)
+    assert denied.status_code == 410 and denied.json()["reason"] == "denied"
     assert (await approve(api, auth, code["user_code"])).status_code == 410
     assert (await api.get(f"/tokens/connect/{code['user_code']}", headers=auth)).status_code == 410
 
@@ -131,7 +133,8 @@ async def test_an_expired_code_gives_nothing(api, ext, register):
             .values(expires_at=datetime.now(timezone.utc) - timedelta(seconds=1))
         )
         await db.commit()
-    assert (await poll(ext, code)).status_code == 410
+    expired = await poll(ext, code)
+    assert expired.status_code == 410 and expired.json()["reason"] == "expired"
     assert (await api.get(f"/tokens/connect/{code['user_code']}", headers=auth)).status_code == 410
     assert (await approve(api, auth, code["user_code"])).status_code == 410
 
@@ -151,7 +154,8 @@ async def test_a_token_revoked_before_it_is_collected_is_not_handed_out(api, ext
     await approve(api, auth, code["user_code"])
     [token] = (await api.get("/tokens", headers=auth)).json()["tokens"]
     await api.delete(f"/tokens/{token['id']}", headers=auth)
-    assert (await poll(ext, code)).status_code == 410
+    revoked = await poll(ext, code)
+    assert revoked.status_code == 410 and revoked.json()["reason"] == "denied"
 
 
 @pytest.mark.parametrize("typed", ["ABCD-EFGH", "0000-0000", "short", "ABCD-EFGH-JKMN"])

@@ -202,9 +202,16 @@ POST /connect/poll
 `app` matches `^[a-z][a-z0-9-]{1,31}$`; `name` is 1–60 characters; `scopes` at least one (`422`
 otherwise). The user code has 8 characters from an alphabet without look-alikes (no 0/O, 1/I/L),
 shown `XXXX-XXXX` and accepted in either case, with or without the dash. Polling faster than
-`interval` gives `429` (with `Retry-After`); an expired, denied or already collected code gives
-`410`, as does an approved one whose token was revoked before the game collected it; an unknown one
-`404`. `approved` carries the scopes granted, which may be fewer than asked for. Only a hash of the
+`interval` gives `429` (with `Retry-After`); an unknown code `404`. A code that has ended gives
+`410` with why, `{"detail": "…", "reason": "expired" | "denied" | "collected"}`:
+
+| `reason` | |
+| --- | --- |
+| `expired` | not approved and collected within `expires_in`; ask for a new code |
+| `denied` | the learner denied it, or approved it and revoked the token before the game collected it |
+| `collected` | the token was handed out already (to this game or to whoever holds the device code) |
+
+`approved` carries the scopes granted, which may be fewer than asked for. Only a hash of the
 device code is kept, and the token's key exists only in the reply that hands it out.
 
 The learner approves in *Settings → Apps* (KanTanJi API, with their sign-in):
