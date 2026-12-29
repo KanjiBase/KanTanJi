@@ -8,6 +8,7 @@ import {
   type GameApi,
   type GameDeck,
   type GameQuestion,
+  type Hint,
   type Me,
   type QuestionRequest,
   type SessionFinished,
@@ -46,6 +47,7 @@ export function httpGameApi(token: () => string | null, base = `${API_ORIGIN}/ap
     decks: () => call<GameDeck[]>('GET', '/decks'),
     start: (request: SessionStart) => call<SessionStarted>('POST', '/sessions', request),
     ask: (id: string, request: QuestionRequest) => call<GameQuestion>('POST', `${session(id)}/questions`, request),
+    hint: (id: string, item: string) => call<Hint>('POST', `${session(id)}/hints`, { item }),
     answer: (id: string, request: AnswerRequest) => call<AnswerResult>('POST', `${session(id)}/answers`, request),
     finish: (id: string) => call<SessionFinished>('POST', `${session(id)}/finish`),
   };

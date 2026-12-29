@@ -91,7 +91,10 @@ async def bamboo(ext, auth) -> int:
 async def test_no_answer_key_reaches_the_game(api, ext, register, course):
     auth, deck = await register("student"), await course(LESSONS)
     session = await start(ext, auth, deck)
-    assert session["items"] and all(set(item) == {"item", "standing"} for item in session["items"])
+    assert session["items"] and all(set(item) == {"item", "standing", "traits"} for item in session["items"])
+    assert all(set(item["traits"]) == {"kind", "level", "families"} for item in session["items"])
+    named = {surface for words in LESSONS.values() for word in words for surface in word}
+    assert not any(text in str(session["items"]) for text in named)
     assert {item["standing"] for item in session["items"]} == {"new"}
 
     meaning = await ask(ext, auth, session, session["items"][0]["item"])
@@ -270,6 +273,93 @@ async def test_a_personal_token_does_what_its_scopes_allow(api, ext, register, c
     assert (await ext.get("/me")).status_code == 401
 
 
+FAMILIES = {
+    "L1": [("山", "やま", "hora"), ("川", "かわ", "řeka"), ("火山", "かざん", "sopka"), ("小川", "おがわ", "potok")],
+    "L2": [("見る", "みる", "vidět"), ("大きい", "おおきい", "velký")],
+}
+
+
+async def traits_by_word(ext, auth, deck) -> dict[str, dict]:
+    session = await start(ext, auth, deck, size=6, mix="new")
+    return {
+        surface_of(await ask(ext, auth, session, item["item"])): item["traits"] for item in session["items"]
+    }
+
+
+async def test_items_carry_their_kind_level_and_kanji_families(api, ext, register, course):
+    auth, deck = await register("student"), await course(FAMILIES)
+    traits = await traits_by_word(ext, auth, deck)
+    assert {word: one["kind"] for word, one in traits.items()} == {
+        "山": "noun", "川": "noun", "火山": "noun", "小川": "noun", "見る": "verb", "大きい": "adjective",
+    }
+    # Two lessons: the first is level 1, the second halfway up.
+    assert {word: one["level"] for word, one in traits.items()} == {
+        "山": 1, "川": 1, "火山": 1, "小川": 1, "見る": 3, "大きい": 3,
+    }
+    [mountain], [river] = traits["山"]["families"], traits["川"]["families"]
+    assert mountain != river
+    fire, small = traits["火山"]["families"][0], traits["小川"]["families"][0]
+    assert traits["火山"]["families"] == [fire, mountain] and traits["小川"]["families"] == [small, river]
+    assert len({mountain, river, fire, small, *traits["見る"]["families"], *traits["大きい"]["families"]}) == 6
+
+
+async def test_kanji_families_are_drawn_again_for_every_session(api, ext, register, course):
+    auth, deck = await register("student"), await course(FAMILIES)
+    first, second = await traits_by_word(ext, auth, deck), await traits_by_word(ext, auth, deck)
+    assert first["山"]["families"] != second["山"]["families"]
+    assert second["火山"]["families"][1] == second["山"]["families"][0]
+
+
+async def hint(ext, auth, session, item):
+    return await ext.post(f"/sessions/{session['session_id']}/hints", json={"item": item}, headers=auth)
+
+
+async def test_a_new_word_can_be_shown_before_it_is_asked(api, ext, register, course):
+    auth, deck = await register("student"), await course(LESSONS)
+    session = await start(ext, auth, deck)
+    item = session["items"][0]["item"]
+    shown = await hint(ext, auth, session, item)
+    assert shown.status_code == 200, shown.text
+    word = shown.json()["surface"]
+    assert shown.json() == {"item": item, "surface": word, "reading": READINGS[word], "meaning": MEANINGS[word]}
+    assert surface_of(await ask(ext, auth, session, item)) == word
+    assert (await hint(ext, auth, session, item)).json() == shown.json()
+    assert (await hint(ext, auth, session, "word:not-dealt")).status_code == 422
+
+
+async def test_after_a_hint_a_right_answer_counts_half(api, ext, register, course):
+    auth, deck = await register("student"), await course(LESSONS)
+    session = await start(ext, auth, deck)
+    shown, plain = session["items"][0]["item"], session["items"][1]["item"]
+    before = await ask(ext, auth, session, shown)
+    assert (await hint(ext, auth, session, shown)).status_code == 200
+
+    for question in (before, await ask(ext, auth, session, shown, skill="reading", form="typed")):
+        text = READINGS[surface_of(question)] if question["form"] == "typed" else None
+        option = right_option(question) if question["form"] == "choice" else None
+        result = await answer(ext, auth, session, question, option, text)
+        assert result["credit"] == 1 and result["counts"] == 0.5
+    other = await ask(ext, auth, session, plain)
+    assert (await answer(ext, auth, session, other, right_option(other)))["counts"] == 1
+
+    finished = (await ext.post(f"/sessions/{session['session_id']}/finish", headers=auth)).json()
+    assert finished["rewards"][0]["amount"] == 20
+
+
+async def test_only_a_new_word_gets_a_hint(api, ext, register, course):
+    auth, deck = await register("student"), await course(LESSONS)
+    first = await start(ext, auth, deck)
+    item = first["items"][0]["item"]
+    question = await ask(ext, auth, first, item)
+    await answer(ext, auth, first, question, right_option(question))
+    await ext.post(f"/sessions/{first['session_id']}/finish", headers=auth)
+
+    second = await start(ext, auth, deck, mix="review")
+    assert [one["standing"] for one in second["items"] if one["item"] == item] == ["learning"]
+    refused = await hint(ext, auth, second, item)
+    assert refused.status_code == 422 and refused.json()["detail"]
+
+
 async def test_too_many_requests_wait(api, ext, register, settings_env):
     settings_env(ext_requests_per_minute=3)
     auth = await register("student")
@@ -299,4 +389,5 @@ def test_the_external_api_reaches_nothing_else():
         "/api/ext/v1/me", "/api/ext/v1/currencies", "/api/ext/v1/wallet", "/api/ext/v1/decks",
         "/api/ext/v1/sessions", "/api/ext/v1/sessions/{session_id}/questions",
         "/api/ext/v1/sessions/{session_id}/answers", "/api/ext/v1/sessions/{session_id}/finish",
+        "/api/ext/v1/sessions/{session_id}/hints",
     }

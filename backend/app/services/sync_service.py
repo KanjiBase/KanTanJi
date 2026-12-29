@@ -62,6 +62,7 @@ from app.steps.exercise import ExerciseSettings
 from app.services.assessment_service import AssessmentError, AssessmentService
 from app.services.deck_catalog import DeckCatalog, DeckCatalogError
 from app.services.favourite_service import FavouriteError, FavouriteService
+from app.services.game_service import after_hint
 from app.services.garden_service import GardenError, GardenService
 from app.services.preference_service import PreferenceError, PreferenceService
 from app.services.practice_payout import session_payout
@@ -322,11 +323,12 @@ class SyncService:
                 if options is not None:
                     raise Rejected("A typed answer has no options.")
                 evidence = weigh("typed", entry.grade.credit)
-            answers.append((evidence.counts, evidence.self_graded))
+            counts = after_hint(evidence.counts) if entry.answer.hinted else evidence.counts
+            answers.append((counts, evidence.self_graded))
             weighed.append(
                 replace(
                     entry,
-                    grade=replace(entry.grade, credit=evidence.counts),
+                    grade=replace(entry.grade, credit=counts),
                     moves_schedule=evidence.schedules,
                 )
             )

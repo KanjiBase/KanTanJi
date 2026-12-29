@@ -18,6 +18,8 @@ from app.schemas.game import (
     Currency,
     GameDeck,
     GameQuestion,
+    Hint,
+    HintRequest,
     Me,
     QuestionRequest,
     SessionFinished,
@@ -83,6 +85,18 @@ async def ask(
         raise _failed(exc) from exc
     await session.commit()
     return question
+
+
+@ext_router.post("/sessions/{session_id}/hints", response_model=Hint)
+async def hint(
+    session_id: str, payload: HintRequest, caller: PracticeCaller, games: GameServiceDep, session: SessionDep
+) -> Hint:
+    try:
+        shown = await games.hint(caller.user, session_id, payload.item)
+    except GameError as exc:
+        raise _failed(exc) from exc
+    await session.commit()
+    return shown
 
 
 @ext_router.post("/sessions/{session_id}/answers", response_model=AnswerResult)

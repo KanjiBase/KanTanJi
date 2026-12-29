@@ -42,25 +42,36 @@ const word = (surface: string, reading: string, meaning: string): VocabItem =>
     lesson: null,
     kb_entity_id: `kb-${surface}`,
   }) as unknown as VocabItem;
-const deck = {
-  id: 'd',
-  title: 'Deck',
-  languages: ['cs'],
-  lessons: [
-    { key: 'L1', name: 'L1', kanji: [] },
-    { key: 'L2', name: 'L2', kanji: [] },
-  ],
-  entries: WORDS.map(([lesson, surface, reading, meaning]) => ({
-    kanji: surface,
-    kana: false,
-    kunyomi: [reading],
-    onyomi: [],
-    lesson,
-    meanings: {},
-    vocab: [word(surface, reading, meaning)],
-  })),
-} as unknown as DeckDetail;
-const MEANING = new Map(WORDS.map(([, surface, , meaning]) => [surface, meaning]));
+const deckOf = (id: string, words: [string, string, string, string][]) =>
+  ({
+    id,
+    title: 'Deck',
+    languages: ['cs'],
+    lessons: [
+      { key: 'L1', name: 'L1', kanji: [] },
+      { key: 'L2', name: 'L2', kanji: [] },
+    ],
+    entries: words.map(([lesson, surface, reading, meaning]) => ({
+      kanji: surface[0],
+      kana: false,
+      kunyomi: [reading],
+      onyomi: [],
+      lesson,
+      meanings: {},
+      vocab: [word(surface, reading, meaning)],
+    })),
+  }) as unknown as DeckDetail;
+const deck = deckOf('d', WORDS);
+const FAMILIES: [string, string, string, string][] = [
+  ['L1', '山', 'やま', 'hora'],
+  ['L1', '川', 'かわ', 'řeka'],
+  ['L1', '火山', 'かざん', 'sopka'],
+  ['L1', '小川', 'おがわ', 'potok'],
+  ['L2', '見る', 'みる', 'vidět'],
+  ['L2', '大きい', 'おおきい', 'velký'],
+];
+const familyDeck = deckOf('families', FAMILIES);
+const MEANING = new Map([...WORDS, ...FAMILIES].map(([, surface, , meaning]) => [surface, meaning]));
 
 function env(overrides: Partial<LocalEnv> = {}) {
   const handedIn: Record<string, unknown>[] = [];
@@ -92,7 +103,13 @@ console.log('a session');
   const { api, handedIn } = env();
   const session = await api.start({ deck_ids: ['d'], size: 6, skills: ['meaning', 'reading'], forms: ['choice', 'typed'], app: 'tower' });
   check(session.items.length === 6, 'six items dealt');
-  check(session.items.every((item) => Object.keys(item).sort().join() === 'item,standing'), 'items name nothing but themselves');
+  check(session.items.every((item) => Object.keys(item).sort().join() === 'item,standing,traits'), 'items carry only their standing and traits');
+  check(
+    !WORDS.some(([, surface, reading, meaning]) =>
+      [surface, reading, meaning].some((text) => JSON.stringify(session.items.map((item) => item.traits)).includes(text)),
+    ),
+    'traits name no word, reading or meaning',
+  );
   check(session.items.every((item) => item.standing === 'new'), 'all new to a learner who knows none');
 
   const item = session.items[0].item;
@@ -132,6 +149,85 @@ console.log('a session');
     refused = (error as { status: number }).status;
   }
   check(refused === 409, 'a finished session asks nothing more');
+}
+
+console.log('traits');
+{
+  const { api } = env({ decks: async () => [familyDeck] });
+  const byWord = async () => {
+    const session = await api.start({ deck_ids: ['families'], size: 6, mix: 'new' });
+    const found = new Map<string, (typeof session.items)[number]['traits']>();
+    for (const item of session.items) {
+      const question = await api.ask(session.session_id, { item: item.item, skill: 'meaning', form: 'choice' });
+      found.set(question.prompt.surface, item.traits);
+    }
+    return found;
+  };
+  const traits = await byWord();
+  const kinds = { 山: 'noun', 川: 'noun', 火山: 'noun', 小川: 'noun', 見る: 'verb', 大きい: 'adjective' };
+  check(
+    traits.size === 6 && Object.entries(kinds).every(([surface, kind]) => traits.get(surface)?.kind === kind),
+    'kind from the word: noun, verb, adjective',
+  );
+  check(
+    ['山', '川', '火山', '小川'].every((surface) => traits.get(surface)?.level === 1) &&
+      ['見る', '大きい'].every((surface) => traits.get(surface)?.level === 3),
+    'level from the lesson: the first of two is 1, the second 3',
+  );
+  const [mountain] = traits.get('山')!.families;
+  const [river] = traits.get('川')!.families;
+  check(
+    traits.get('火山')!.families[1] === mountain && traits.get('小川')!.families[1] === river && mountain !== river,
+    'words sharing a kanji share its family',
+  );
+  check(traits.get('見る')!.families.length === 1 && traits.get('大きい')!.families.length === 1, 'one family per kanji');
+  const again = await byWord();
+  check(again.get('山')!.families[0] !== mountain, 'families are drawn again for each session');
+}
+
+console.log('hints');
+{
+  const { api, handedIn } = env();
+  const session = await api.start({ deck_ids: ['d'], size: 3 });
+  const [shown, plain] = session.items;
+  const hint = await api.hint(session.session_id, shown.item);
+  check(MEANING.get(hint.surface) === hint.meaning && hint.reading !== '', 'a hint shows the word, its reading and meaning');
+  check(JSON.stringify(await api.hint(session.session_id, shown.item)) === JSON.stringify(hint), 'asking again shows the same');
+  const question = await api.ask(session.session_id, { item: shown.item, skill: 'meaning', form: 'choice' });
+  const result = await api.answer(session.session_id, { question_id: question.question_id, option_id: right(question) });
+  check(result.credit === 1 && result.counts === 0.5, 'after a hint a right answer counts half');
+  const other = await api.ask(session.session_id, { item: plain.item, skill: 'meaning', form: 'choice' });
+  const full = await api.answer(session.session_id, { question_id: other.question_id, option_id: right(other) });
+  check(full.counts === 1, 'other items count fully');
+  await api.finish(session.session_id);
+  const answers = handedIn[0].answers as Record<string, unknown>[];
+  check(answers[0].hinted === true && answers[1].hinted === undefined, 'the hinted answer is handed in as hinted');
+
+  let status = 0;
+  try {
+    await api.hint(session.session_id, 'word:other');
+  } catch (error) {
+    status = (error as { status: number }).status;
+  }
+  check(status === 409, 'no hint after the end');
+
+  const known = env({
+    schedule: async () => ({
+      states: [
+        { item: shown.item, skill: 'meaning', stability: 30, difficulty: 5, last_reviewed_at: '2026-06-09T00:00:00Z', reviews: 3, lapses: 0 },
+      ],
+      last_cards_at: null,
+    }),
+  });
+  const review = await known.api.start({ deck_ids: ['d'], size: 6, mix: 'mixed' });
+  const learnt = review.items.find((item) => item.item === shown.item);
+  let refused = 0;
+  try {
+    await known.api.hint(review.session_id, shown.item);
+  } catch (error) {
+    refused = (error as { status: number }).status;
+  }
+  check(learnt !== undefined && learnt.standing !== 'new' && refused === 422, `only a new word gets a hint (${learnt?.standing})`);
 }
 
 console.log('limits');
