@@ -40,6 +40,13 @@ func test_start_asks_for_yashiros_skills_forms_and_mix() -> void:
 		"mix": "mixed", "app": "yashiro",
 	})
 	assert_eq(session.session_id, "s1")
+	assert_false(fake.requests[0]["body"].has("deck_ids"), "the server picks the learner's own decks")
+
+
+func test_start_may_name_the_decks() -> void:
+	fake.reply(POST, "/sessions", 200, {"session_id": "s1", "items": []})
+	await session.start(10, PackedStringArray(["genki-1", "genki-2"]))
+	assert_eq(fake.requests[0]["body"]["deck_ids"], ["genki-1", "genki-2"])
 
 
 func test_start_returns_typed_items_with_their_traits() -> void:

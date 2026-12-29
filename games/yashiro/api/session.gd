@@ -34,11 +34,13 @@ func _ready() -> void:
 		api = get_node("/root/Api")
 
 
-func start(size: int = 30) -> Array[ItemInfo]:
+## Without deck_ids the server deals from the learner's own decks.
+func start(size: int = 30, deck_ids: PackedStringArray = PackedStringArray()) -> Array[ItemInfo]:
 	_reset()
-	var reply: Dictionary = await api.request(HTTPClient.METHOD_POST, "/sessions", {
-		"size": size, "skills": SKILLS, "forms": FORMS, "mix": MIX, "app": APP,
-	})
+	var body := {"size": size, "skills": SKILLS, "forms": FORMS, "mix": MIX, "app": APP}
+	if not deck_ids.is_empty():
+		body["deck_ids"] = Array(deck_ids)
+	var reply: Dictionary = await api.request(HTTPClient.METHOD_POST, "/sessions", body)
 	if reply.has("error"):
 		last_error = reply
 		return items
