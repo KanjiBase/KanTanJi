@@ -38,7 +38,7 @@ func close() -> void:
 
 
 ## The towers the loadout has, around the pad. A tower you cannot afford is shown, but disabled.
-func open_build(run: Run, loadout: Loadout, pad_id: String, at: Vector2) -> void:
+func open_build(run: Run, loadout: Loadout, pad_id: String, at: Vector2, no_question: bool = false) -> void:
 	close()
 	_open_for = "pad:" + pad_id
 	var ids: PackedStringArray = PackedStringArray()
@@ -53,8 +53,8 @@ func open_build(run: Run, loadout: Loadout, pad_id: String, at: Vector2) -> void
 		var angle: float = -PI / 2.0 + TAU * i / maxf(1.0, ids.size())
 		if ids.size() == 2:
 			angle = PI + PI * i
-		var cost: int = run.build_cost(pad_id, id)
-		var reason: String = run.can("build", pad_id + ":" + id)
+		var cost: int = run.build_cost(pad_id, id, no_question)
+		var reason: String = run.can("build", pad_id + ":" + id, no_question)
 		var b := _tower_button(StringName("tower.%s.t1" % id), tr("tower." + id), cost, reason)
 		b.position = centre + Vector2(cos(angle), sin(angle)) * RADIUS - BUTTON / 2.0
 		var label: String = tr("act.build") % tr("tower." + id)
@@ -65,13 +65,13 @@ func open_build(run: Run, loadout: Loadout, pad_id: String, at: Vector2) -> void
 
 ## Tier 1: one card for tier 2. Tier 2: a card per branch (a second branch not bought is locked).
 ## A charged tower also offers its ability.
-func open_tower(run: Run, loadout: Loadout, t: Tower, at: Vector2, cooldown_left: float) -> void:
+func open_tower(run: Run, loadout: Loadout, t: Tower, at: Vector2, cooldown_left: float, no_question: bool = false) -> void:
 	close()
 	_open_for = "tower:%d" % t.uid
 	var cards: Array[Control] = []
 	if t.tier == 1:
-		var cost: int = run.upgrade_cost(t.uid)
-		var b := _tower_button(StringName("tower.%s.t2" % t.tower_id), tr("menu.tier2"), cost, run.can("upgrade", str(t.uid)))
+		var cost: int = run.upgrade_cost(t.uid, "", no_question)
+		var b := _tower_button(StringName("tower.%s.t2" % t.tower_id), tr("menu.tier2"), cost, run.can("upgrade", str(t.uid), no_question))
 		var label: String = tr("act.upgrade") % tr("tower." + t.tower_id)
 		b.pressed.connect(func() -> void: picked.emit(&"upgrade", {"tower_uid": t.uid}, label))
 		_by_key["upgrade"] = b
@@ -80,10 +80,10 @@ func open_tower(run: Run, loadout: Loadout, t: Tower, at: Vector2, cooldown_left
 		for branch: String in ["a", "b"]:
 			var spec: Dictionary = Rules.current.tower(t.tower_id)["branches"][branch]
 			var name: String = tr("branch." + str(spec["id"]))
-			var reason: String = run.can("upgrade", "%d:%s" % [t.uid, branch])
+			var reason: String = run.can("upgrade", "%d:%s" % [t.uid, branch], no_question)
 			if not loadout.has_branch(t.tower_id, branch):
 				reason = "not_owned"
-			var b := _tower_button(StringName("tower.%s.t3%s" % [t.tower_id, branch]), name, run.upgrade_cost(t.uid, branch), reason)
+			var b := _tower_button(StringName("tower.%s.t3%s" % [t.tower_id, branch]), name, run.upgrade_cost(t.uid, branch, no_question), reason)
 			var label: String = tr("act.branch") % name
 			b.pressed.connect(func() -> void: picked.emit(&"upgrade", {"tower_uid": t.uid, "branch": branch}, label))
 			_by_key["upgrade:" + branch] = b

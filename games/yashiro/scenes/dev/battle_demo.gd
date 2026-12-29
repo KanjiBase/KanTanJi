@@ -69,7 +69,7 @@ func _process(delta: float) -> void:
 	if log_state and _frame % 300 == 0:
 		var r: Run = battle.run
 		print("f%d t=%.0f %s w%d lives=%d spirit=%d towers=%d yokai=%d combo=%.1f asked=%d panel=%d" % [_frame, r.time,
-			r.phase, r.wave, r.lives, r.spirit, r.towers.size(), r.yokai.size(), r.combo, Session.asked_counts().size(), battle.panel.flow.state])
+			r.phase, r.wave, r.lives, r.spirit, r.towers.size(), r.yokai.size(), r.combo, r.asked.size(), battle.panel.flow.state])
 	_wait -= delta
 	if _wait > 0.0:
 		return
@@ -149,7 +149,7 @@ func _build(run: Run) -> bool:
 		return false
 	var tower_id: String = BUILD_ORDER[built]
 	for pad_id: String in _pad_order:
-		if run.can("build", pad_id + ":" + tower_id) == "" and battle.actions.cooldown_left("build", pad_id) <= 0.0:
+		if run.can("build", pad_id + ":" + tower_id) == "" and run.cooldown_left("build", pad_id) <= 0.0:
 			battle.tap(battle.pad_view(pad_id).position)
 			_pending_menu = "build:" + tower_id
 			_wait = MENU_SECONDS
@@ -182,7 +182,7 @@ func _shield_target(run: Run, min_progress: float) -> Yokai:
 	var best: Yokai = null
 	var best_p: float = -1.0
 	for y: Yokai in run.yokai:
-		if y.shield_layers <= 0 or y.item == "" or not Tasks.can_ask(y.item, Session.asked_counts()):
+		if y.shield_layers <= 0 or y.item == "" or not Tasks.can_ask(y.item, run.asked):
 			continue
 		var p: float = run.progress(y) + (0.3 if y.is_boss() else 0.0)
 		if p >= min_progress and p > best_p:

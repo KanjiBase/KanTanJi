@@ -79,6 +79,7 @@ func _ready() -> void:
 	_map = Content.map(map_id)
 	run = Run.create(_map, items, loadout, rng_seed)
 	actions = BattleActions.new(run)
+	session.question_requested.connect(_on_question_requested)
 
 	sounds = SoundBank.new()
 	add_child(sounds)
@@ -166,7 +167,6 @@ func _process(delta: float) -> void:
 			steps += 1
 			var events: Array[Dictionary] = run.step()
 			_track.record(run.yokai)
-			actions.tick(Run.STEP)
 			for e: Dictionary in events:
 				_on_event(e)
 			if _hit_stop > 0.0:
@@ -212,9 +212,7 @@ func _draw_state(delta: float) -> void:
 	for pad_id: String in _pads:
 		var pv: PadView = _pads[pad_id]
 		var t: Tower = run.tower_on(pad_id)
-		var cool: float = 0.0
-		if not actions.cooldowns.is_empty():
-			cool = actions.cooldown_left("upgrade", str(t.uid)) if t != null and not t.ruined else actions.cooldown_left("build", pad_id)
+		var cool: float = run.cooldown_left("upgrade", str(t.uid)) if t != null and not t.ruined else run.cooldown_left("build", pad_id)
 		pv.sync(t, cool)
 		pv.show_hint(hints and t == null)
 		pv.advance(delta)
@@ -260,6 +258,8 @@ func _on_event(e: Dictionary) -> void:
 			_hit(e)
 		"shield_broken":
 			_shield_broken(int(e["uid"]), int(e["layers_left"]))
+		"shield_spent":
+			_shield_spent(int(e["uid"]))
 		"shield_regrown":
 			var v: YokaiView = _views.get(int(e["uid"]))
 			if v != null:
@@ -385,6 +385,15 @@ func _shield_broken(uid: int, layers_left: int) -> void:
 		effects.number(tr("battle.layer_left") % layers_left, at + Vector2(0, -90), UiTheme.FROST, 30)
 
 
+## Its word has no questions left, so the layer that could never be broken fades, with no spirit.
+func _shield_spent(uid: int) -> void:
+	var view: YokaiView = _views.get(uid)
+	if view == null:
+		return
+	effects.burst("frost", view.centre(), Color(UiTheme.WASHI, 0.6))
+	effects.number(tr("battle.shield_spent"), view.centre() + Vector2(0, -90), UiTheme.WASHI, 26)
+
+
 func _killed(uid: int, spirit: int) -> void:
 	var view: YokaiView = _views.get(uid)
 	if view == null:
@@ -482,11 +491,10 @@ func tap(at: Vector2) -> void:
 		if pv.badge_contains(at):
 			ask(&"cast", {"tower_uid": t.uid}, tr("act.cast") % tr("ability." + str(Rules.current.tower(t.tower_id)["ability"]["id"])))
 			return
-		menu.open_tower(run, loadout, t, to_screen(pv.position), actions.cooldown_left("upgrade", str(t.uid)))
-		_prefetch(&"upgrade", {"tower_uid": t.uid})
+		var no_question: bool = _offer(&"upgrade", {"tower_uid": t.uid})
+		menu.open_tower(run, loadout, t, to_screen(pv.position), run.cooldown_left("upgrade", str(t.uid)), no_question)
 		return
-	menu.open_build(run, loadout, pad_id, to_screen(pv.position))
-	_prefetch(&"build", {"pad_id": pad_id})
+	menu.open_build(run, loadout, pad_id, to_screen(pv.position), _offer(&"build", {"pad_id": pad_id}))
 
 
 func yokai_at(at: Vector2) -> Yokai:
@@ -518,15 +526,20 @@ func pad_at(at: Vector2) -> String:
 	return best
 
 
-## Asks the question of an action, or says why it cannot be done now.
+## Asks the question of an action, or says why it cannot be done now. With no word to spare,
+## a build, upgrade or cast happens at once without a question (at its higher price).
 func ask(action: StringName, context: Dictionary, label: String) -> bool:
-	var req: Dictionary = actions.ask(action, context, session.asked_counts())
+	var req: Dictionary = actions.ask(action, context, run.asked)
 	if req.has("refused"):
 		hud.toast(tr("reason." + str(req["refused"])))
 		return false
 	req["label"] = label
 	_tips_done[action] = true
 	hud.tip("")
+	if bool(req["without_question"]):
+		hud.toast(tr("battle.no_question_cast") if action == &"cast" else tr("battle.no_question_price"))
+		_land(req)
+		return true
 	return panel.open(req)
 
 
@@ -535,10 +548,18 @@ func _on_menu_picked(action: StringName, context: Dictionary, label: String) -> 
 	ask(action, context, label)
 
 
-func _prefetch(action: StringName, context: Dictionary) -> void:
-	var task: Dictionary = Tasks.for_action(action, run, context, session.asked_counts())
-	if not task.is_empty():
-		session.prefetch(str(task["item"]), str(task["skill"]), str(task["form"]))
+## Picks the task a menu's action will ask and prefetches its question, once per menu; true when
+## there is no word to spare and the menu's actions go without a question.
+func _offer(action: StringName, context: Dictionary) -> bool:
+	var task: Dictionary = actions.offer(action, context, run.asked)
+	if task.is_empty():
+		return actions.without_question(action, context, run.asked)
+	session.prefetch(str(task["item"]), str(task["skill"]), str(task["form"]))
+	return false
+
+
+func _on_question_requested(item: String) -> void:
+	run.asked_about(item)
 
 
 # --- answers --------------------------------------------------------------------------------
