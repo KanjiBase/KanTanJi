@@ -137,6 +137,16 @@ func test_no_reply_is_a_network_error() -> void:
 	assert_eq(reply, {"error": ApiTransport.NETWORK_ERROR, "detail": "The server did not answer in time."})
 
 
+func test_a_request_that_never_left_says_so() -> void:
+	fake.fail_unsent(HTTPClient.METHOD_GET, "/me")
+	var reply: Dictionary = await api.request(HTTPClient.METHOD_GET, "/me")
+	assert_eq(reply["error"], ApiTransport.NETWORK_ERROR)
+	assert_eq(reply["sent"], false)
+	api.base_url = ""
+	var unsent: Dictionary = await api.request(HTTPClient.METHOD_GET, "/me")
+	assert_eq(unsent["sent"], false)
+
+
 func test_a_json_array_comes_back_as_items() -> void:
 	fake.reply(HTTPClient.METHOD_GET, "/decks", 200, [{"id": "genki-1", "title": "Genki 1"}])
 	var reply: Dictionary = await api.request(HTTPClient.METHOD_GET, "/decks")

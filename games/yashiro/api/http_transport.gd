@@ -17,7 +17,7 @@ func send(method: int, url: String, headers: PackedStringArray, body: String) ->
 	var err := http.request(url, headers, method as HTTPClient.Method, body)
 	if err != OK:
 		http.queue_free()
-		return {"status": NETWORK_ERROR, "detail": "Could not send the request (%s)." % error_string(err)}
+		return {"status": NETWORK_ERROR, "detail": "Could not send the request (%s)." % error_string(err), "sent": false}
 	var completed: Array = await http.request_completed
 	http.queue_free()
 	var result: int = completed[0]

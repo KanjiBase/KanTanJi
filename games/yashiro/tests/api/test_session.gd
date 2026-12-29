@@ -152,6 +152,38 @@ func test_a_failed_prefetch_is_not_cached() -> void:
 	assert_eq(question["question_id"], "q2")
 
 
+func test_a_question_refused_as_too_many_requests_gives_its_count_back() -> void:
+	await _start()
+	fake.reply(POST, QUESTIONS, 429, {"detail": "Slow down."})
+	var reply: Dictionary = await session.ask("word:densha", "meaning", "choice")
+	assert_eq(reply["error"], 429)
+	assert_eq(session.questions_left("word:densha"), 6)
+
+
+func test_a_question_that_never_left_gives_its_count_back() -> void:
+	await _start()
+	fake.fail_unsent(POST, QUESTIONS)
+	await session.prefetch("word:densha", "meaning", "choice")
+	assert_eq(session.questions_left("word:densha"), 6)
+
+
+func test_a_question_lost_after_sending_keeps_its_count() -> void:
+	await _start()
+	fake.fail(POST, QUESTIONS, "The server did not answer in time.")
+	await session.ask("word:densha", "meaning", "choice")
+	assert_eq(session.questions_left("word:densha"), 5, "the server may have issued it")
+
+
+func test_a_count_given_back_after_a_new_session_does_not_touch_the_new_one() -> void:
+	await _start()
+	fake.delay_frames = 2
+	fake.reply(POST, QUESTIONS, 429, {"detail": "Slow down."})
+	session.prefetch("word:densha", "meaning", "choice")
+	await _start()
+	await wait_frames(4)
+	assert_eq(session.questions_left("word:densha"), 6)
+
+
 func test_a_new_session_drops_the_old_cache() -> void:
 	await _start()
 	fake.reply(POST, QUESTIONS, 200, _question("q1"))

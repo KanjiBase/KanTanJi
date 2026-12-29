@@ -3,7 +3,8 @@ extends Node
 ## Nothing else in the game builds URLs.
 ##
 ## request() never throws. A reply that is not 2xx becomes {"error": status, "detail": "…"}
-## (status ApiTransport.NETWORK_ERROR when no reply came), plus "retry_after" (seconds) on 429
+## (status ApiTransport.NETWORK_ERROR when no reply came, with "sent": false when the request
+## never left this device), plus "retry_after" (seconds) on 429
 ## and "body" when the server sent a JSON object. A 2xx JSON array comes back as {"items": […]}.
 
 ## The token was refused: the game is signed out of base_url.
@@ -37,7 +38,7 @@ func request_at(server: String, method: int, path: String, body: Variant = null)
 
 func _send(server: String, bearer: String, method: int, path: String, body: Variant) -> Dictionary:
 	if server == "":
-		return {"error": ApiTransport.NETWORK_ERROR, "detail": "No server chosen."}
+		return {"error": ApiTransport.NETWORK_ERROR, "detail": "No server chosen.", "sent": false}
 	var headers := PackedStringArray(["Accept: application/json"])
 	var payload := ""
 	if body != null:
@@ -55,7 +56,10 @@ func _send(server: String, bearer: String, method: int, path: String, body: Vari
 func _interpret(reply: Dictionary) -> Dictionary:
 	var status: int = reply.get("status", ApiTransport.NETWORK_ERROR)
 	if status == ApiTransport.NETWORK_ERROR:
-		return {"error": status, "detail": str(reply.get("detail", "No reply from the server."))}
+		var lost := {"error": status, "detail": str(reply.get("detail", "No reply from the server."))}
+		if reply.get("sent", true) == false:
+			lost["sent"] = false
+		return lost
 	var text: String = reply.get("body", "")
 	var parsed: Variant = _parse_json(text)
 	if status >= 200 and status < 300:
