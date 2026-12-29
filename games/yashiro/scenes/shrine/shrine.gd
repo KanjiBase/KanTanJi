@@ -12,6 +12,15 @@ const SECTION_PREFIX: Dictionary = {
 const MARGIN: float = 48.0
 const TILE := Vector2(260, 360)
 const TILE_GAP: float = 24.0
+## A shelf tile, top to bottom: the art, the name, the short line (wrapped and shrunk to fit its box
+## whole, never trimmed), the price.
+const TILE_ART_HEIGHT: float = 166.0
+const TILE_NAME_Y: float = 184.0
+const TILE_ROLE_BOX := Vector2(TILE.x - 28.0, 80.0)
+const TILE_ROLE_Y: float = 222.0
+const TILE_ROLE_LARGEST: int = 19
+const TILE_ROLE_SMALLEST: int = 14
+const TILE_ROLE_SPACING: int = -2
 const SAISEN_ITEM: String = "offering.saisen"
 
 var main: Node
@@ -229,23 +238,19 @@ func _tile(item: Dictionary) -> Control:
 		tile.add_theme_stylebox_override(state, plank)
 	var art := UiTheme.picture(Assets.still(facts["art"]))
 	art.position = Vector2(20, 14)
-	art.size = Vector2(TILE.x - 40, 190)
+	art.size = Vector2(TILE.x - 40, TILE_ART_HEIGHT)
 	tile.add_child(art)
-	# A label takes its size only once it may wrap or trim; before that its text sets the width.
 	var name := UiTheme.label(tr(facts["name"]), 26, UiTheme.INK)
-	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name.position = Vector2(14, 208)
-	name.size = Vector2(TILE.x - 28, 40)
+	UiTheme.fit_label(name, TILE.x - 28, 1, 26, 18)
+	name.position = Vector2(14, TILE_NAME_Y)
 	name.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tile.add_child(name)
-	var line := UiTheme.label(tr(facts["role"]), 19, UiTheme.INDIGO)
-	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	line.max_lines_visible = 2
-	line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var line := UiTheme.label(tr(facts["role"]), TILE_ROLE_LARGEST, UiTheme.INDIGO)
 	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	line.position = Vector2(14, 246)
-	line.size = Vector2(TILE.x - 28, 58)
+	line.add_theme_constant_override(&"line_spacing", TILE_ROLE_SPACING)
+	UiTheme.fit_label_in_box(line, TILE_ROLE_BOX, TILE_ROLE_LARGEST, TILE_ROLE_SMALLEST)
+	line.position = Vector2(14, TILE_ROLE_Y)
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tile.add_child(line)
 	var price := _price_row(item, have)

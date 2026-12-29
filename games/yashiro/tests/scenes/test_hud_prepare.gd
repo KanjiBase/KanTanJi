@@ -141,12 +141,14 @@ func test_a_note_goes_to_the_side_away_from_what_it_explains() -> void:
 		var note := Vector2(760, 130)
 		var top_yokai := Vector2(screen.x / 2.0, 200)
 		var r: Rect2 = BattleHud.note_rect(screen, note, top_yokai)
-		assert_gt(r.position.y, screen.y / 2.0, "a yokai up top: the note goes down")
+		var top: Rect2 = BattleHud.note_rect(screen, note, Vector2.INF)
+		assert_gt(r.position.y, top.end.y, "a yokai up top: the note goes down")
+		assert_false(r.grow(60.0).has_point(top_yokai), "clear of the yokai")
 		assert_lte(r.end.y, screen.y - WaveStrip.band(screen).size.y, "above the strip")
 		assert_lte(r.end.y, screen.y * (1.0 - QuestionPanel.HEIGHT_FRACTION), "above the question sheet")
 		assert_lte(r.end.y, BattleHud.toast_top(screen), "above the toasts")
 		var low_yokai := Vector2(screen.x / 2.0, screen.y - 300)
-		assert_lt(BattleHud.note_rect(screen, note, low_yokai).position.y, screen.y / 2.0)
+		assert_eq(BattleHud.note_rect(screen, note, low_yokai), top, "a yokai low down: the note stays up top")
 
 
 func test_a_short_wave_keeps_full_size_cards() -> void:

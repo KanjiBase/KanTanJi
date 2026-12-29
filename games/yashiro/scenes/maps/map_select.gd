@@ -129,7 +129,8 @@ func _on_pick(id: String) -> void:
 	main.play(id)
 
 
-## One map: its ground and path as a thumbnail, the kanji, name, a line about it, the stars, and
+## One map: its ground and every walking path as a thumbnail (a flying route is not a road), the
+## kanji, name, a line about it, the stars, and
 ## for a locked map which one to clear first. Everything sized from the card's own size.
 class MapCard extends Button:
 	var map_id: String = ""
@@ -138,7 +139,7 @@ class MapCard extends Button:
 	var lock_text: String = ""
 
 	var _thumb: TextureRect
-	var _path: Line2D
+	var _paths: Array[Line2D] = []
 	var _kanji: Label
 	var _name: Label
 	var _line: Label
@@ -157,10 +158,17 @@ class MapCard extends Button:
 		if map_id == "snow_temple":
 			_thumb.modulate = UiTheme.FROST.lightened(0.4)
 		add_child(_thumb)
-		_path = Line2D.new()
-		_path.default_color = Color("#c9a86a")
-		_path.joint_mode = Line2D.LINE_JOINT_ROUND
-		add_child(_path)
+		var map: Dictionary = Content.map(map_id)
+		var flying: int = int(map["flying_path"]) if map.get("flying_path") != null else -1
+		for i: int in (map.get("paths", []) as Array).size():
+			if i == flying:
+				continue
+			var line := Line2D.new()
+			line.default_color = Color("#c9a86a")
+			line.joint_mode = Line2D.LINE_JOINT_ROUND
+			line.set_meta(&"path_index", i)
+			add_child(line)
+			_paths.append(line)
 		_kanji = UiTheme.brush_label(tr("mapinfo.kanji." + map_id), 80, UiTheme.WASHI, 10)
 		_kanji.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_kanji)
@@ -193,13 +201,13 @@ class MapCard extends Button:
 		_thumb.size = thumb.size
 		var scale: float = minf(thumb.size.x / Board.SIZE.x, thumb.size.y / Board.SIZE.y)
 		var offset: Vector2 = thumb.position + (thumb.size - Board.SIZE * scale) / 2.0
-		var pts := PackedVector2Array()
 		var paths: Array = Content.map(map_id).get("paths", [])
-		if not paths.is_empty():
-			for p: Variant in paths[0]:
+		for line: Line2D in _paths:
+			var pts := PackedVector2Array()
+			for p: Variant in paths[int(line.get_meta(&"path_index"))]:
 				pts.append(offset + Vector2(clampf(float(p[0]), 0.0, Board.SIZE.x), float(p[1])) * scale)
-		_path.points = pts
-		_path.width = maxf(8.0, 130.0 * scale)
+			line.points = pts
+			line.width = maxf(8.0, 130.0 * scale)
 		var row_h: float = clampf(size.y * 0.17, 50.0, 76.0)
 		var below: float = thumb.end.y + 6
 		_kanji.add_theme_font_size_override(&"font_size", int(row_h * 0.85))

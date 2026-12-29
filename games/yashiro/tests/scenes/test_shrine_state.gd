@@ -133,6 +133,29 @@ func test_the_shelf_sorts_the_catalogue_by_section() -> void:
 	assert_eq(all, 6)
 
 
+## A shelf tile shows its short line whole, never cut off with "…", in both languages.
+func test_every_shelf_tiles_short_line_fits_whole_in_both_languages() -> void:
+	GameSettings.load_translations()
+	var catalogue: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://scenes/dev/shop_catalogue.json"))
+	var ids := PackedStringArray()
+	for s: String in ShrineScreen.SECTIONS:
+		if s == "talents":
+			continue
+		for raw: Variant in ShrineScreen.section_items(catalogue, s):
+			ids.append(str(raw["id"]))
+	assert_gt(ids.size(), 10)
+	for lang: String in ["en", "cs"]:
+		TranslationServer.set_locale(lang)
+		for id: String in ids:
+			var card: Array = InfoCard.catalogue_card(id)
+			var facts: Dictionary = InfoCard.facts(card[0], card[1])
+			assert_true(UiTheme.text_fits_box(tr(facts["role"]), ShrineScreen.TILE_ROLE_BOX, ShrineScreen.TILE_ROLE_SMALLEST, ShrineScreen.TILE_ROLE_SPACING),
+				"%s %s: %s" % [lang, id, tr(facts["role"])])
+			assert_true(UiTheme.text_fits(tr(facts["name"]), ShrineScreen.TILE.x - 28.0, 1, 18), "%s %s name" % [lang, id])
+	TranslationServer.set_locale("en")
+	assert_lte(ShrineScreen.TILE_ROLE_Y + ShrineScreen.TILE_ROLE_BOX.y, 304.0, "the line ends above the price")
+
+
 func test_what_can_be_bought() -> void:
 	var monk: Dictionary = {"id": "tower.monk", "kind": "permanent", "requires": [], "max_stack": 1}
 	assert_eq(ShrineScreen.buy_block(monk, {}), "")

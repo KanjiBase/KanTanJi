@@ -59,6 +59,24 @@ func test_the_maps_list_all_six() -> void:
 		assert_eq(MapSelect.unlock_after(ids[i]), ids[i - 1], "%s opens after %s" % [ids[i], ids[i - 1]])
 
 
+func test_a_map_thumbnail_draws_every_walking_path() -> void:
+	GameSettings.load_translations()
+	for id: String in MapSelect.map_list():
+		var map: Dictionary = Content.map(id)
+		var walking: int = (map["paths"] as Array).size() - (1 if map.get("flying_path") != null else 0)
+		var card := MapSelect.MapCard.new()
+		card.map_id = id
+		card.open = true
+		card.size = Vector2(560, 420)
+		add_child_autofree(card)
+		var drawn: int = 0
+		for c: Node in card.get_children():
+			if c is Line2D and (c as Line2D).points.size() > 1:
+				drawn += 1
+		assert_eq(drawn, walking, id)
+	assert_eq((Content.map("festival_night")["paths"] as Array).size(), 2, "the festival has two lanes to draw")
+
+
 func test_a_map_opens_after_the_one_before_is_cleared() -> void:
 	assert_true(MapSelect.is_open("bamboo_grove", {}))
 	assert_false(MapSelect.is_open("mountain_pass", {}))
