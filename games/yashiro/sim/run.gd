@@ -829,9 +829,14 @@ func _damage(y: Yokai, base: float, t: Tower, area: bool, ignore_shield: bool = 
 			ignore_shield = true
 	if _double_damage > 0.0:
 		amount *= 2.0
-	var taken: float = 1.0 - y.resist_of(String(type)) if type != &"" else 1.0
+	var type_resist: float = y.resist_of(String(type)) if type != &"" else 0.0
+	var taken: float = 1.0 - type_resist
+	var resisted_by: StringName = type
 	if area:
-		taken *= 1.0 - y.resist_of("area")
+		var area_resist: float = y.resist_of("area")
+		taken *= 1.0 - area_resist
+		if area_resist > type_resist:
+			resisted_by = &"area"
 	amount *= taken
 	if y.is_spirit():
 		amount *= _spirit_bonus(y.position)
@@ -842,7 +847,7 @@ func _damage(y: Yokai, base: float, t: Tower, area: bool, ignore_shield: bool = 
 		var cut: float = _rules.num("shield_cut") * (1.0 - y.cracked)
 		amount *= 1.0 - cut
 	y.hp -= amount
-	_emit("hit", {"uid": y.uid, "damage": amount, "shielded": shielded, "resisted": 1.0 - taken, "damage_type": type})
+	_emit("hit", {"uid": y.uid, "damage": amount, "shielded": shielded, "resisted": 1.0 - taken, "damage_type": type, "resisted_by": resisted_by})
 	if y.kind == &"kitsune" and not y.illusion and y.hp > 0.0:
 		_maybe_illusion(y)
 	if y.hp <= 0.0:
@@ -1323,7 +1328,9 @@ func place_charm(charm_id: String, target: String) -> String:
 
 
 ## Kitsune-men: in Prepare, the coming wave's words (all but the missed ones returning) are
-## swapped for other words of the session, and the wave is composed again.
+## swapped for other words of the session, and the wave is composed again. A stand-in must have
+## questions to spare for the shield it would carry (else it would walk in with none to break);
+## the words with most to spare come first, and slots no word can fill keep their old word.
 func reroll_next_wave() -> String:
 	var charm_id: String = "charm.kitsune_men"
 	if phase == &"won" or phase == &"lost":
@@ -1334,8 +1341,12 @@ func reroll_next_wave() -> String:
 		return "not_owned"
 	var current: PackedStringArray = _plans[wave - 1]
 	var others: Array[ItemInfo] = []
+	var spare: Dictionary = {}
 	for info: ItemInfo in _item_list:
-		if not current.has(info.item) and not _composed_missed.has(info.item):
+		if current.has(info.item) or _composed_missed.has(info.item):
+			continue
+		spare[info.item] = Tasks.spare(self, info.item, asked)
+		if int(spare[info.item]) >= Spawner.expected_layers(info, _missed_in_run.has(info.item), _rules) + 1:
 			others.append(info)
 	if others.is_empty():
 		return "no_words"
@@ -1346,12 +1357,19 @@ func reroll_next_wave() -> String:
 		var tmp: ItemInfo = others[i]
 		others[i] = others[j]
 		others[j] = tmp
-	others.sort_custom(func(a: ItemInfo, b: ItemInfo) -> bool: return not later.has(a.item) and later.has(b.item))
+	others.sort_custom(func(a: ItemInfo, b: ItemInfo) -> bool:
+		if later.has(a.item) != later.has(b.item):
+			return not later.has(a.item)
+		return int(spare[a.item]) > int(spare[b.item]))
 	var words := PackedStringArray()
 	for info: ItemInfo in others:
 		if words.size() >= current.size():
 			break
 		words.append(info.item)
+	for item: String in current:
+		if words.size() >= current.size():
+			break
+		words.append(item)
 	_plans[wave - 1] = words
 	_missed = _composed_missed
 	_compose(wave)

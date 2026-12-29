@@ -204,6 +204,29 @@ func test_kitsune_men_rerolls_the_coming_wave_with_other_words() -> void:
 	assert_eq(r.reroll_next_wave(), "not_prepare")
 
 
+func test_kitsune_men_never_brings_in_a_word_without_questions_for_its_shield() -> void:
+	var l: Loadout = Loadout.from_owned({})
+	l.choose_charm("charm.kitsune_men", {"charm.kitsune_men": 1})
+	var r: Run = Run.create(Content.map("bamboo_grove"), Bot.sample_items(3, 24), l, 3)
+	var before: PackedStringArray = r.scouting_words()
+	var fresh: String = ""
+	for info: ItemInfo in r.items():
+		if before.has(info.item) or r.planned_words(2).has(info.item):
+			continue
+		if fresh == "":
+			fresh = info.item
+		else:
+			r.asked[info.item] = Tasks.MAX_PER_ITEM
+	assert_ne(fresh, "", "a word with questions left stays")
+	r._flush()
+	assert_eq(r.reroll_next_wave(), "")
+	var after: PackedStringArray = r.scouting_words()
+	assert_eq(after.size(), before.size(), "the wave keeps its size")
+	assert_true(after.has(fresh), "the word with most questions to spare comes first")
+	for item: String in after:
+		assert_gt(r.questions_left(item), Spawner.expected_layers(r.item_info(item), false, Rules.current), item + " has questions for its shield")
+
+
 func test_kitsune_men_keeps_the_missed_words_that_return() -> void:
 	var l: Loadout = Loadout.from_owned({})
 	l.choose_charm("charm.kitsune_men", {"charm.kitsune_men": 1})

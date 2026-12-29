@@ -2,8 +2,8 @@ extends GutTest
 ## The balance targets: answering is clearly the strongest play, never a gate, and never enough to
 ## do everything (focus, Prepare-only building, cooldowns and rising costs limit it). Bots play whole runs
 ## on the real maps; the seeds are fixed so a failure is reproducible with sim/balance.gd.
-## Run lengths are battle time (run.time); balance.gd also prints the time a player feels, which
-## adds the slowed battle while each question is open.
+## Run lengths are the time a player spends: battle time (run.time) plus, for every question, the
+## part of its answer time the slowed battle does not count (rules question_time_scale).
 
 const SEEDS: Array[int] = [1, 2, 3, 4, 5]
 const MAPS: Array[String] = ["bamboo_grove", "mountain_pass", "castle_town", "festival_night", "snow_temple", "rashomon"]
@@ -29,10 +29,10 @@ func _wins(map_id: String, policy: String) -> int:
 	return wins
 
 
-func _mean_seconds(map_id: String, policy: String) -> float:
+func _mean_felt_seconds(map_id: String, policy: String) -> float:
 	var total: float = 0.0
 	for s: int in SEEDS:
-		total += float(_play(map_id, policy, s)["seconds"])
+		total += float(_play(map_id, policy, s)["wall_seconds"])
 	return total / SEEDS.size()
 
 
@@ -86,14 +86,22 @@ func test_towers_alone_cannot_hold_without_breaking_shields() -> void:
 		assert_eq(_wins(map_id, "no_break"), 0, map_id)
 
 
-## Battle time (run.time): a fast player's and a typical player's runs average 6 to 9 minutes.
-func test_a_run_takes_about_6_to_9_minutes() -> void:
+## The time a player spends, questions included (DESIGN.md "Short runs"): a fast, sure player's
+## run averages 6 to 9 minutes, a typical player's 10 to 14, most of it answering.
+func test_a_run_takes_6_to_9_minutes_fast_and_10_to_14_typical() -> void:
 	for map_id: String in MAPS:
-		var perfect: float = _mean_seconds(map_id, "perfect")
-		var typical: float = _mean_seconds(map_id, "typical")
-		assert_between(perfect, 270.0, 480.0, map_id + ": a fast player's mean run")
-		assert_between(typical, 360.0, 600.0, map_id + ": a typical player's mean run")
-		assert_between((perfect + typical) / 2.0, 360.0, 540.0, map_id + ": between a fast and a typical player")
+		assert_between(_mean_felt_seconds(map_id, "perfect"), 360.0, 540.0, map_id + ": a fast player's mean run")
+		assert_between(_mean_felt_seconds(map_id, "typical"), 600.0, 840.0, map_id + ": a typical player's mean run")
+
+
+## The bot's clock counts a question as the panel does: the battle runs on at the panel's slowed
+## time scale while it is open, and the player spends the rest of the answer time on top.
+func test_the_bots_clock_counts_question_time_at_the_panels_scale() -> void:
+	var report: Dictionary = _play("bamboo_grove", "typical", 1)
+	var scale: float = GameSettings.question_scale(false)
+	var expected: float = float(report["seconds"]) + int(report["questions"]) * float(Bot.POLICIES["typical"]["answer_seconds"]) * (1.0 - scale)
+	assert_almost_eq(float(report["wall_seconds"]), expected, 0.2)
+	assert_gt(int(report["questions"]), 0)
 
 
 ## The client asks for 30 items; a learner with a small deck may get fewer.

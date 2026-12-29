@@ -4,9 +4,6 @@ class_name GameSettings extends RefCounted
 const LANGUAGES: PackedStringArray = ["en", "cs"]
 const I18N_DIR: String = "res://i18n/"
 const DEFAULT_SERVER: String = "http://localhost:3000"
-## Time scale of the battle while a question is open (DESIGN.md "The game never stops").
-const QUESTION_SCALE: float = 0.4
-const CALM_SCALE: float = 0.2
 
 
 static func value(key: String, default: Variant) -> Variant:
@@ -61,8 +58,10 @@ static func calm() -> bool:
 	return bool(value("calm", false))
 
 
+## Time scale of the battle while a question is open (DESIGN.md "The game never stops"), from
+## content so that the balance bot's clock uses the same number.
 static func question_scale(is_calm: bool) -> float:
-	return CALM_SCALE if is_calm else QUESTION_SCALE
+	return Rules.current.num("calm_time_scale" if is_calm else "question_time_scale")
 
 
 static func server() -> String:

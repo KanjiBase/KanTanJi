@@ -82,6 +82,8 @@ func test_a_task_the_server_cannot_ask_fails() -> void:
 func test_a_pad_on_the_hud_strip_fails() -> void:
 	var errors: PackedStringArray = _broken(func(_r: Rules, m: Dictionary) -> void: m["bamboo_grove"]["pads"][0]["y"] = 1000)
 	assert_true(Array(errors).any(func(e: String) -> bool: return e.contains("off the playfield")))
+	errors = _broken(func(_r: Rules, m: Dictionary) -> void: m["bamboo_grove"]["pads"][0]["y"] = 40)
+	assert_true(Array(errors).any(func(e: String) -> bool: return e.contains("off the playfield")), "a pad so high its tower stands under the HUD")
 
 
 func test_an_unknown_map_to_unlock_after_fails() -> void:

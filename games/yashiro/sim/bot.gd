@@ -6,7 +6,6 @@ class_name Bot extends RefCounted
 ## ability has charged again after its cooldown.
 
 ## The battle's time scale while a question is open (DESIGN.md "The game never stops").
-const QUESTION_TIME_SCALE: float = 0.4
 const RECHECK_SECONDS: float = 0.25
 const POLICIES: Dictionary = {
 	"perfect": {"accuracy": 1.0, "answer_seconds": 2.5, "react_seconds": 0.3, "answers": true, "breaks": true, "calls": true},
@@ -111,9 +110,9 @@ func play(run: Run, max_seconds: float = 1500.0) -> Dictionary:
 			_step(run)
 			idle = RECHECK_SECONDS
 	_spirit_curve.append(run.spirit)
-	# While a question is open the battle runs at QUESTION_TIME_SCALE, so the player spends more
+	# While a question is open the battle runs at question_time_scale, so the player spends more
 	# time than run.time on each one.
-	var wall: float = run.time + _questions * float(_spec["answer_seconds"]) * (1.0 - QUESTION_TIME_SCALE)
+	var wall: float = run.time + _questions * float(_spec["answer_seconds"]) * (1.0 - _question_scale())
 	return {
 		"policy": policy, "map": run.map_id, "result": String(run.phase), "wave": run.wave,
 		"lives": run.lives, "stars": run.stars, "seconds": snappedf(run.time, 0.1),
@@ -193,7 +192,7 @@ func _ask_and_act(run: Run, plan: Dictionary) -> bool:
 	run.asked_about(item)
 	_questions += 1
 	open_item = item
-	var open_steps: int = int(roundf(float(_spec["answer_seconds"]) * QUESTION_TIME_SCALE / Run.STEP))
+	var open_steps: int = int(roundf(float(_spec["answer_seconds"]) * _question_scale() / Run.STEP))
 	for n: int in open_steps:
 		_step(run)
 		if run.phase != &"prepare" and run.phase != &"wave":
@@ -411,3 +410,7 @@ func _rank_pads(run: Run) -> PackedStringArray:
 		out.append(str(s[1]))
 		_pad_cover[str(s[1])] = float(s[0]) / top
 	return out
+
+
+static func _question_scale() -> float:
+	return Rules.current.num("question_time_scale")

@@ -24,5 +24,7 @@
   "focus_combo_regen_seconds": 6,
   "focus_combo_at": 2.0,
   "call_bonus_base": 15,
-  "call_bonus_per_wave": 5
+  "call_bonus_per_wave": 5,
+  "question_time_scale": 0.4,
+  "calm_time_scale": 0.2
 }

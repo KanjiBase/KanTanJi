@@ -66,6 +66,7 @@ func test_area_resist_and_type_resist_stack() -> void:
 	var hit: Dictionary = _hit_on(r._flush(), fox.uid)
 	assert_almost_eq(float(hit["damage"]), 5.0, 0.001)
 	assert_almost_eq(float(hit["resisted"]), 0.5, 0.001)
+	assert_eq(StringName(hit["resisted_by"]), &"area", "the puff names area, not the talisman's spirit")
 
 
 func test_an_oni_warns_before_its_club_lands_and_holding_it_calls_the_blow_off() -> void:

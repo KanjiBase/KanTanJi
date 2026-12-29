@@ -7,6 +7,8 @@ const DIR: String = "res://content/"
 const SCREEN: Vector2 = Vector2(1920, 1080)
 ## Pads stay off the HUD strip along the bottom of the screen (120 px) with room for their art.
 const PAD_MAX_Y: float = 900.0
+## A tower stands about 100 px above its pad: higher up it would reach under the HUD's top strip.
+const PAD_MIN_Y: float = 100.0
 const TOWER_IDS: PackedStringArray = ["archer", "onmyoji", "monk", "miko"]
 const KINDS: PackedStringArray = [
 	"kappa", "tengu", "kitsune", "hitodama", "nopperabo", "oni", "kamaitachi", "tsuchigumo",
@@ -32,7 +34,7 @@ const RULE_KEYS: PackedStringArray = [
 	"repair_cost_factor", "answer_charge", "passive_charge", "gold_break_mult", "ward_regrow_seconds",
 	"swift_speed", "night_hidden_damage", "splitting", "wrong_cooldown", "no_question_cost_mult",
 	"focus_max", "focus_regen_seconds", "focus_combo_regen_seconds", "focus_combo_at",
-	"call_bonus_base", "call_bonus_per_wave",
+	"call_bonus_base", "call_bonus_per_wave", "question_time_scale", "calm_time_scale",
 ]
 const WAVE_COUNT: int = 8
 
@@ -268,7 +270,7 @@ static func _check_map(e: PackedStringArray, id: String, m: Dictionary, all_maps
 		seen[pid] = true
 		var x: float = float(d.get("x", -1))
 		var y: float = float(d.get("y", -1))
-		if x < 0.0 or x > SCREEN.x or y < 0.0 or y > PAD_MAX_Y:
+		if x < 0.0 or x > SCREEN.x or y < PAD_MIN_Y or y > PAD_MAX_Y:
 			e.append("maps/%s.json: pad %s is off the playfield" % [id, pid])
 	var after: Variant = m.get("unlock_after")
 	if after != null and not all_maps.has(str(after)):
