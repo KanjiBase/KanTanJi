@@ -1,0 +1,64 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://assets/fx/fx.gd" id="script"]
+[ext_resource type="Texture2D" path="res://assets/fx/textures/smoke.png" id="tex_smoke"]
+[ext_resource type="Texture2D" path="res://assets/fx/textures/ink.svg" id="tex_ink"]
+
+[sub_resource type="Gradient" id="ramp0"]
+offsets = PackedFloat32Array(0, 1)
+colors = PackedColorArray(0.133, 0.125, 0.114, 0.700, 0.133, 0.125, 0.114, 0.000)
+
+[sub_resource type="Curve" id="curve0"]
+max_value = 1.2
+_data = [Vector2(0, 0.5), 0.0, 0.0, 0, 0, Vector2(1, 1.2), 0.0, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="Gradient" id="ramp1"]
+offsets = PackedFloat32Array(0, 0.7, 1)
+colors = PackedColorArray(0.133, 0.125, 0.114, 1.000, 0.133, 0.125, 0.114, 0.900, 0.133, 0.125, 0.114, 0.000)
+
+[sub_resource type="Curve" id="curve1"]
+max_value = 1
+_data = [Vector2(0, 0.4), 0.0, 0.0, 0, 0, Vector2(1, 1), 0.0, 0.0, 0, 0]
+point_count = 2
+
+[node name="Ink" type="Node2D"]
+script = ExtResource("script")
+
+[node name="P0" type="CPUParticles2D" parent="."]
+amount = 5
+lifetime = 0.9
+explosiveness = 0.9
+randomness = 0.2
+texture = ExtResource("tex_smoke")
+direction = Vector2(1, 0)
+spread = 180.0
+gravity = Vector2(0, 0)
+initial_velocity_min = 10
+initial_velocity_max = 40
+angle_min = 0
+angle_max = 360
+scale_amount_min = 0.5
+scale_amount_max = 0.9
+scale_amount_curve = SubResource("curve0")
+color_ramp = SubResource("ramp0")
+
+[node name="P1" type="CPUParticles2D" parent="."]
+amount = 9
+lifetime = 0.8
+explosiveness = 1.0
+randomness = 0.2
+texture = ExtResource("tex_ink")
+direction = Vector2(1, 0)
+spread = 180.0
+gravity = Vector2(0, 0)
+initial_velocity_min = 60
+initial_velocity_max = 200
+angle_min = 0
+angle_max = 360
+damping_min = 150
+damping_max = 250
+scale_amount_min = 0.15
+scale_amount_max = 0.45
+scale_amount_curve = SubResource("curve1")
+color_ramp = SubResource("ramp1")

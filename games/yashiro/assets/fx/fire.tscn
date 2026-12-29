@@ -1,0 +1,62 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://assets/fx/fx.gd" id="script"]
+[ext_resource type="Texture2D" path="res://assets/fx/textures/fire.svg" id="tex_fire"]
+[ext_resource type="Texture2D" path="res://assets/fx/textures/spark.png" id="tex_spark"]
+
+[sub_resource type="CanvasItemMaterial" id="add"]
+blend_mode = 1
+
+[sub_resource type="Gradient" id="ramp0"]
+offsets = PackedFloat32Array(0, 0.35, 0.8, 1)
+colors = PackedColorArray(0.878, 0.702, 0.255, 1.000, 0.847, 0.263, 0.180, 1.000, 0.847, 0.263, 0.180, 0.600, 0.133, 0.125, 0.114, 0.000)
+
+[sub_resource type="Curve" id="curve0"]
+max_value = 1
+_data = [Vector2(0, 1), 0.0, 0.0, 0, 0, Vector2(1, 0.1), 0.0, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="Gradient" id="ramp1"]
+offsets = PackedFloat32Array(0, 1)
+colors = PackedColorArray(0.878, 0.702, 0.255, 1.000, 0.847, 0.263, 0.180, 0.000)
+
+[node name="Fire" type="Node2D"]
+script = ExtResource("script")
+
+[node name="P0" type="CPUParticles2D" parent="."]
+amount = 22
+lifetime = 0.7
+explosiveness = 0.0
+randomness = 0.2
+texture = ExtResource("tex_fire")
+emission_shape = 1
+emission_sphere_radius = 16.0
+direction = Vector2(0, -1)
+spread = 16.0
+gravity = Vector2(0, -140)
+initial_velocity_min = 40
+initial_velocity_max = 80
+angle_min = -15
+angle_max = 15
+scale_amount_min = 0.35
+scale_amount_max = 0.65
+scale_amount_curve = SubResource("curve0")
+color_ramp = SubResource("ramp0")
+
+[node name="P1" type="CPUParticles2D" parent="."]
+material = SubResource("add")
+amount = 8
+lifetime = 0.8
+explosiveness = 0.0
+randomness = 0.2
+texture = ExtResource("tex_spark")
+emission_shape = 1
+emission_sphere_radius = 12.0
+direction = Vector2(0, -1)
+spread = 30.0
+gravity = Vector2(0, -60)
+initial_velocity_min = 60
+initial_velocity_max = 120
+scale_amount_min = 0.1
+scale_amount_max = 0.2
+color_ramp = SubResource("ramp1")
