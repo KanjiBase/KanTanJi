@@ -357,25 +357,27 @@ New asset ids: `yokai.<yurei|rokurokubi|karakasa|nurikabe|jorogumo|kumo>.walk` a
 Translations: each builder keeps its strings in its own CSV under `i18n/` (`strings.csv`,
 `client.csv`, `battle.csv`, `meta.csv`, `rules.csv`); every `i18n/*.csv` is loaded.
 
-#### As built (rules), and where it differs from the contract above
+#### As built, and where it differs from the contract above
 
-The sim, content and tasks sections above describe the final interface. Differences from the
-contract, on purpose:
+The sim, content and tasks sections above describe the final interface, and the scenes call it
+directly. Differences from the contract, on purpose:
 
 - `build_cost(tower_id, without_question = false, pad_id = "")`: the contract's two arguments
   plus an optional pad, because rebuilding ruins still costs half (DESIGN "Towers").
-  `scenes/battle/action_menu.gd` and `tests/scenes/test_battle_actions.gd` call the old
-  `build_cost(pad_id, tower_id, …)` and must move to it.
 - `repair_cost(tower_uid, without_question = false)`: a second argument for the doubled price
   without a question, like `upgrade_cost`.
-- `prepare_left` and `rules.json` `prepare_seconds` are gone, and `wave_prepare` has no `seconds`
-  (`scenes/battle/hud.gd` reads both for the old countdown).
+- `prepare_left` and `rules.json` `prepare_seconds` are gone, and `wave_prepare` has no `seconds`.
 - Ability cooldowns are shared by the tower type (see "Pacing"); `Tower.cooldown_left` is still
   per tower.
 - Extra members: `can_call_next_wave()`, `call_bonus()`, `reach(t)`, `fireworks_left`, `blizzard_left`; extra
   events `threat_cancelled`, `hopped`; extra fields `shield_broken.spirit`, `hit.phased`, `hit.damage_type`.
 - The **long dawn** talent (+3 s Prepare) means nothing without a Prepare timer: it now makes focus
-  come back 0.5 s sooner per rank. Its shop text needs to say so.
+  come back 0.5 s sooner per rank (`per_rank.focus_regen`), and its card says so.
+- `SaveGame.set_value(key, value)` stores the shrine's next-run state and `help_seen`.
+- Battle-side drawing of the new maps: `Board` lays ice along `{path, from, to}` stretches, stalls
+  and walls where the map lists them, a decor set per map (`Board.PROPS`), sway loops for trees,
+  `map.prop.flight` marks along a flying route, and on a night map a light at every
+  `Assets.lights()` point of a glowing prop; `BoardWeather` adds Rashōmon's rain.
 
 ## Talking to KanTanJi (`api/`)
 
@@ -710,10 +712,10 @@ everything from the viewport size, and run again on the viewport's `size_changed
 
 | Layer (CanvasLayer) | What | Where |
 | --- | --- | --- |
-| world (no layer) | `Board` (ground, paths, a flying route drawn as dashes in the air, ice, swaying plants, pads, yokai, night lights and fog), `BattleEffects` and `BoardWeather` (snow, blizzard veil, fireworks), under one `Node2D` | scaled by `board_fit`: at most 0.9, centred below the HUD's 100 px strip; ground and paths bleed 720 px past the map so wide or tall screens show no void. While a question is open it slides up (`Battle.pan_for`) so its target stays 70 px above the sheet, and back when the sheet closes |
+| world (no layer) | `Board` (ground, paths, a flying route drawn as dashes in the air, ice, stalls, walls, swaying plants, pads, yokai, night lights and fog), `BattleEffects` and `BoardWeather` (snow, blizzard veil, fireworks, rain), under one `Node2D` | scaled by `board_fit`: at most 0.9, centred below the HUD's 100 px strip; ground and paths bleed 720 px past the map so wide or tall screens show no void. While a question is open it slides up (`Battle.pan_for`) so its target stays 70 px above the sheet, and back when the sheet closes |
 | 1 | the washi overlay (day maps) | full screen |
-| 4 | `BattleHud`: spirit and lives, Leave, the wave with its focus pips, the combo meter, banner, toasts, tips, one-time notes; `WaveStrip` (the coming wave in Prepare, foldable); Start wave / Call next wave; the kitsune-men reroll; the equipped charms | plates along the top edge, the combo plate at the right edge; the strip along the bottom edge (no map has a path there, a test checks it), the wave button in the bottom-right corner, the reroll bottom-left, the charms down the left margin outside the board |
-| 5 | `ActionMenu`: the radial build menu, upgrade and branch cards, the repair card, each with an *i* button | around the tapped pad, kept on screen |
+| 4 | `BattleHud`: spirit and lives, Leave, the wave with its focus pips, the combo meter, banner, toasts, tips, one-time notes; `WaveStrip` (the coming wave in Prepare, foldable); Start wave / Call next wave; the kitsune-men reroll; the equipped charms | plates along the top edge, the combo plate at the right edge; the strip along the bottom edge (no map has a path there, a test checks it; a long wave's cards shrink to stay clear of the corner buttons), the wave button in the bottom-right corner, the reroll bottom-left, the charms down the left margin outside the board |
+| 5 | `ActionMenu`: the radial build menu, upgrade and branch cards, the repair card, each with an *i* button | around the tapped pad, kept on screen; a tower's cards open above it, or below it when above would cover the HUD strip |
 | 7 | `QuestionPanel`: the bottom sheet | full width, 40 % of the height; prompt column 36 %, answers in a 2×2 grid |
 | 9 | the flying answers, the spirit flying home and the ability flash | full screen |
 | 11 | info cards (`InfoCard.open(parent, kind, id)`, the shared card of `scenes/common/`) | centred |
@@ -762,18 +764,20 @@ command; it holds no state of its own beyond the menu's offered tasks.
    - `tower_threat`: a warning with a countdown ring on the tower and a ring round its pad, and a
      toast naming it; `tower_hit` flashes the tower red (a rokurokubi's neck reaches out to it);
      `tower_destroyed` toasts the loss, and the ruins say "Rebuild in Prepare".
-   - `hit` with `resisted` > 0.5: a grey puff, the damage type's icon and "resisted".
-   - `fireworks`: shells burst over the board and lighten the night tint; `blizzard`: a white
+   - `hit` with `resisted` > 0.5: a grey puff, the icon of the hit's `damage_type` and "resisted".
+   - `threat_cancelled`: the warning goes and "Blow stopped!" shows over the tower.
+   - `fireworks`: `particles.fireworks` and drawn shells burst over the board and lighten the
+     night tint; `blizzard`: a white
      veil, driving snow, a toast, and every tower's range circle with the lost band shaded.
    - `revived`: a banner and a flash at the shrine; `wave_called`, `wave_rerolled`: toasts.
    - A nopperabō wears a **New word** label; the first one in a save also shows a note (save
      setting `seen_new_word`).
    - Towers show the ability's cooldown ring (`Tower.cooldown_left`), their range while their
-     card is open, and their attack loop (`tower.<id>.<tier>.attack`) on a shot when the art has
-     one. Karakasa hop, a nurikabe shows the wall it makes, a jorōgumo's spiderlings come out on
+     card is open, and their attack loop (`tower.<id>.<tier>.attack`) on a shot. Karakasa hop, a nurikabe shows the wall it makes, a jorōgumo's spiderlings come out on
      a thread.
-   - Shield rings sit on the kind's `shield_anchor` / `shield_radius` from its walk entry in the
-     manifest (texture pixels), else 42 % up from the feet.
+   - Shield rings sit at `Assets.shield_center(walk) - Assets.anchor(walk)` (mirrored with the
+     sprite) and are scaled by `Assets.shield_radius(walk) / Assets.shield_radius(&"yokai.shield")`
+     times the yokai's drawing scale (`YokaiView.shield_spec`).
 
 ### Time
 

@@ -63,9 +63,26 @@ reading. The real `Api`,
 ## Controls
 
 - **How to play** on the title shows the basics with pictures (also by itself the first time).
-- **Tap a yokai** to break its shield (boss: two stages). **Tap an empty pad** for the build menu,
-  **a tower** for its upgrade card; a gold badge above a tower means its ability is charged, tap it
-  to cast.
+- **Prepare, then Start wave.** Between waves there is no clock: the coming yokai are shown as
+  cards along the bottom edge (tap one for its info card, the tab folds the strip away), and you
+  build, upgrade and repair until you press **Start wave** (bottom right). During a wave a pad or
+  tower only shows a lock and "Between waves".
+- **Tap an empty pad** for the build menu, **a tower** for its upgrade card (and a repair card when
+  it is damaged). A price marked ▲ has risen: each further tower of a type costs 25 % more.
+- **Tap a yokai** to break its shield (boss: two stages). Each try uses one **focus** charge (集中,
+  the pips under the wave number); they come back over time, and with none left the game says
+  when the next one comes. A missed break heals the yokai to full; a broken shield pays spirit
+  ("+N 霊" flies into the counter).
+- A gold badge above a tower means its ability is charged: tap it to cast. After a cast every
+  tower of that type cools down (the ring round it).
+- Once a whole wave is on the board, **Call next wave** starts the next one at once for bonus
+  spirit.
+- A red **!** over a tower: a yokai is about to strike it; stun, bind or seal the striker to stop
+  the blow. Damaged towers show a health bar; repair them in Prepare.
+- **Long press** a yokai or tower (or the *i* on a card) for its info card: what it does, its
+  numbers, its damage type or what it resists, and what it asks.
+- The kitsune-men charm adds a **Fox mask: new line-up** button in Prepare that swaps the coming
+  wave's words for others.
 - The question panel slides up while the battle runs on at 40 % (20 % with *Calm*). Answer with a
   tap, the keys **1–4** or **A–D**; typed answers take romaji and turn into kana as you type.
   **Esc** or × closes a question you do not want to answer.
@@ -88,11 +105,16 @@ content, the shrine's loadout and rituals, and that every string exists in Engli
 Dev scenes in `scenes/dev/` drive themselves, for Movie Maker frames:
 
 ```bash
-# a bot plays map 1 offline through the real UI (taps, menus, the question panel)
+# a bot plays map 1 offline through the real UI (taps, menus, the question panel, Start wave)
 godot --path games/yashiro --write-movie shots/battle.png --fixed-fps 30 --quit-after 1800 \
       res://scenes/dev/battle_demo.tscn -- --offline
-# options after --: map=mountain_pass speed=5 accuracy=0.8 seed=3 log shots=<dir>
-#   shots=<dir> saves one PNG per key moment (prepare, question, shatter, ability, boss, end, results)
+# options after --: map=<any of the six> speed=5 accuracy=0.8 seed=3 log quit shots=<dir>
+#   shots=<dir> saves one PNG per key moment (prepare, menus, question, shatter, missed break,
+#   tower threat, resisted hit, info card, a pad locked in a wave, called wave, fireworks, blizzard,
+#   ability, boss, end, results); quit stops once the main ones are saved
+# without a window, to read the log for script errors:
+godot --headless --path games/yashiro --fixed-fps 30 --quit-after 9000 \
+      res://scenes/dev/battle_demo.tscn -- --offline log map=festival_night
 
 # every screen once (help, title, connect, maps, the shrine's shelf, talents and omikuji, three
 # info cards, results), optionally in Czech
@@ -119,6 +141,7 @@ phone (the same layout as 2400×1080), or 960×720 for 4:3.
 | `scenes/battle/question_flow.gd`, `question_panel.gd` | The panel's state machine and the bottom sheet that shows it. |
 | `scenes/battle/battle_actions.gd` | Tap → task (`game/tasks.gd`) → Run command, and the cost of a wrong answer. |
 | `scenes/battle/board.gd`, `pad_view.gd`, `yokai_view.gd`, `effects.gd`, `hud.gd`, `action_menu.gd` | Drawing: the map, towers, yokai, pooled projectiles and particles, the HUD, the build and upgrade menus. |
+| `scenes/battle/wave_strip.gd`, `weather.gd` | The coming wave's cards in Prepare; snow, blizzard, fireworks and rain over the board. |
 | `scenes/app/` | Settings, the theme, sounds, error sentences. |
 | `scenes/dev/` | Offline mode and the self-driving dev scenes. |
 | `i18n/*.csv` | UI strings (`keys,en,cs`), one table per area (`strings.csv`, `client.csv` for api/ messages, `meta.csv` for menus, shrine and info cards, …); every table in the folder is loaded, and a key lives in one table only. |

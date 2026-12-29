@@ -136,8 +136,8 @@ above that disagrees.
 - **Focus (集中) charges for shield breaks.** Opening a break question uses one charge, right or
   wrong. 3 charges; one comes back every 8 s (6 s at a ×2 combo or more). With no charge, tapping a
   yokai shows the time to the next one.
-- **Ability cooldowns.** After a cast an ability waits 20–40 s (per tower, in content) before it can
-  charge again.
+- **Ability cooldowns.** After a cast an ability waits 25–40 s (per tower type, in content) before
+  it can charge again; one cast cools every tower of that type.
 - **Rising costs.** Each further tower of the same type costs 25 % more spirit than the last; tier 3
   costs about twice tier 2.
 - **A missed break heals the yokai to full health.** Its shield stays, and its word still returns
