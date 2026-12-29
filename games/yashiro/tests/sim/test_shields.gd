@@ -108,10 +108,11 @@ func _crack_with_resonance(rank: int) -> float:
 	return denwa.cracked
 
 
-func test_kanji_resonance_deepens_the_crack_to_75_and_100_percent() -> void:
-	assert_eq(_crack_with_resonance(0), 0.5)
-	assert_eq(_crack_with_resonance(2), 0.75)
-	assert_eq(_crack_with_resonance(3), 1.0)
+func test_kanji_resonance_deepens_the_crack_50_65_80_100_percent() -> void:
+	assert_eq(_crack_with_resonance(0), 0.5, "base")
+	assert_eq(_crack_with_resonance(1), 0.65, "rank 1")
+	assert_eq(_crack_with_resonance(2), 0.8, "rank 2")
+	assert_eq(_crack_with_resonance(3), 1.0, "rank 3")
 
 
 func test_a_fully_cracked_shield_lets_all_damage_through() -> void:

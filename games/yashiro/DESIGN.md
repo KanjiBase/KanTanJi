@@ -98,7 +98,7 @@ Map 2 opens after clearing map 1, and map 3 after map 2. Endless mode and a hard
   - *Deep well* (+10 starting spirit a rank)
   - *Sacred ground* (+1 life)
   - *Quick mind* (+10 % ability charge)
-  - *Kanji resonance* (kanji link −50 → −75 → −100 %)
+  - *Kanji resonance* (kanji link −50 % → −65 → −80 → −100 %)
   - *Long dawn* (+3 s Prepare)
   - *Shrine keeper* (1 rank, 300: a third charm slot)
 - **Charms and offerings** (used up, see "The shrine"): omamori 40–60, ofuda 30, shimenawa 50, morijio 40, omiki 60. Kept cheap so they feel like a treat.
