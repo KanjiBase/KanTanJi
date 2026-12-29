@@ -72,6 +72,31 @@ func test_base_url_is_normalised() -> void:
 		assert_eq(api.base_url, cases[typed], typed)
 
 
+func test_plain_http_only_for_this_machine_and_the_local_network() -> void:
+	var cases := {
+		"localhost": "http://localhost",
+		"localhost/kantanji": "http://localhost/kantanji",
+		"127.0.0.1": "http://127.0.0.1",
+		"192.168.1.20:8000": "http://192.168.1.20:8000",
+		"10.0.0.7": "http://10.0.0.7",
+		"172.16.4.2:3000": "http://172.16.4.2:3000",
+		"172.31.255.255": "http://172.31.255.255",
+		"localhost.example.com": "https://localhost.example.com",
+		"127.0.0.1.example.com": "https://127.0.0.1.example.com",
+		"localhostile.net": "https://localhostile.net",
+		"172.32.0.1": "https://172.32.0.1",
+		"172.15.0.1": "https://172.15.0.1",
+		"192.169.1.1": "https://192.169.1.1",
+		"11.0.0.1": "https://11.0.0.1",
+		"192.168.1": "https://192.168.1",
+		"192.168.1.300": "https://192.168.1.300",
+		"10.0.0.7.nip.io": "https://10.0.0.7.nip.io",
+	}
+	for typed: String in cases:
+		api.base_url = typed
+		assert_eq(api.base_url, cases[typed], typed)
+
+
 func test_error_statuses_become_error_dictionaries_with_the_detail() -> void:
 	for status: int in [401, 403, 404, 409, 410, 413, 422, 429]:
 		fake.reply(HTTPClient.METHOD_GET, "/wallet", status, {"detail": "Because %d." % status})

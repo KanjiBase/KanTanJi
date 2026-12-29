@@ -87,7 +87,8 @@ static func _header(headers: PackedStringArray, name: String) -> String:
 	return ""
 
 
-## "kantanji.example/" -> "https://kantanji.example"; a local server gets http.
+## "kantanji.example/" -> "https://kantanji.example". Without a scheme, plain http only for this
+## machine and the private network ranges, where a home server has no certificate.
 static func normalize_base_url(value: String) -> String:
 	var url := value.strip_edges()
 	while url.ends_with("/"):
@@ -98,5 +99,31 @@ static func normalize_base_url(value: String) -> String:
 		url = url.left(-1)
 	if url == "" or url.contains("://"):
 		return url
-	var local := url.begins_with("localhost") or url.begins_with("127.0.0.1")
-	return ("http://" if local else "https://") + url
+	return ("http://" if _is_local_host(_host_of(url)) else "https://") + url
+
+
+## The host of a URL without a scheme: everything before the first ':' or '/'.
+static func _host_of(url: String) -> String:
+	var end := url.length()
+	for separator in [":", "/"]:
+		var at := url.find(separator)
+		if at >= 0:
+			end = mini(end, at)
+	return url.left(end).to_lower()
+
+
+static func _is_local_host(host: String) -> bool:
+	if host == "localhost":
+		return true
+	var parts := host.split(".")
+	if parts.size() != 4:
+		return false
+	var octets: Array[int] = []
+	for part in parts:
+		if not part.is_valid_int() or part.to_int() < 0 or part.to_int() > 255:
+			return false
+		octets.append(part.to_int())
+	return (octets[0] == 127 and octets[1] == 0 and octets[2] == 0 and octets[3] == 1) \
+		or octets[0] == 10 \
+		or (octets[0] == 172 and octets[1] >= 16 and octets[1] <= 31) \
+		or (octets[0] == 192 and octets[1] == 168)
