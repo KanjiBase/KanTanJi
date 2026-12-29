@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 from contextlib import contextmanager
 
 INDIGO = "#1f2a44"
@@ -106,6 +107,37 @@ class Svg:
                 t += f" scale({f(sx)},{f(s)})"
             op = f' opacity="{f(opacity)}"' if opacity < 1 else ""
             self.body.append(f'<g transform="{t}"{op}>{inner}</g>')
+
+    @contextmanager
+    def clip(self, geo: str):
+        """Draw inside a clip shape (geometry as for solid), e.g. a portrait inside a circle."""
+        start = len(self.body)
+        try:
+            yield
+        finally:
+            inner = "".join(self.body[start:])
+            del self.body[start:]
+            cid = self.uid("k")
+            self.defs.append(f'<clipPath id="{cid}">{geo}</clipPath>')
+            self.body.append(f'<g clip-path="url(#{cid})">{inner}</g>')
+
+    def embed(self, other: "Svg", x: float = 0, y: float = 0, s: float = 1.0, flip: bool = False,
+              tint: str | None = None, opacity: float = 1.0) -> None:
+        """Draw another sprite into this one, its (0, 0) at (x, y). Its ids are renamed so they
+        cannot clash. With tint, every fill and stroke becomes that colour: a silhouette.
+        """
+        tag = self.uid("e")
+        defs = re.sub(r'id="([^"]+)"', lambda m: f'id="{tag}{m.group(1)}"', "".join(other.defs))
+        body = "".join(other.body)
+        defs = re.sub(r"url\(#([^)]+)\)", lambda m: f"url(#{tag}{m.group(1)})", defs)
+        body = re.sub(r"url\(#([^)]+)\)", lambda m: f"url(#{tag}{m.group(1)})", body)
+        if tint:
+            body = re.sub(r'(fill|stroke)="#[0-9a-fA-F]{6}"', lambda m: f'{m.group(1)}="{tint}"', body)
+            defs = re.sub(r'stop-color="#[0-9a-fA-F]{6}"', f'stop-color="{tint}"', defs)
+        self.defs.append(defs)
+        sx = -s if flip else s
+        op = f' opacity="{f(opacity)}"' if opacity < 1 else ""
+        self.body.append(f'<g transform="translate({f(x)},{f(y)}) scale({f(sx)},{f(s)})"{op}>{body}</g>')
 
     def uid(self, prefix: str = "c") -> str:
         self._n += 1
