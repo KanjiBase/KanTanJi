@@ -352,3 +352,44 @@ func test_onusa_reveals_hidden_yokai_and_hurts_spirits_double() -> void:
 	var wisp: Yokai = F.place(r, "word:taberu", &"hitodama", 0, 1000.0)
 	r._fire(archer, wisp)
 	assert_almost_eq(wisp.max_hp - wisp.hp, 9.0 * 1.25 * 2.0, 0.001, "revealed, aura, spirit bonus")
+
+
+func _hit_of(events: Array[Dictionary], uid: int) -> Dictionary:
+	for e: Dictionary in F.of_type(events, "hit"):
+		if int(e["uid"]) == uid:
+			return e
+	return {}
+
+
+func test_a_hit_is_shielded_only_when_the_shield_cut_it() -> void:
+	var r: Run = F.run(Loadout.full())
+	F.empty_wave(r)
+	var archer: Tower = F.tower(r, "p1", "archer")
+	var nio: Tower = F.tower(r, "p2", "monk", 3, "b")
+	var tametomo: Tower = F.tower(r, "p3", "archer", 3, "a")
+	var y: Yokai = F.place(r, "word:yama", &"kappa", 2, 1000.0, 100000.0)
+	r._flush()
+	r._fire(archer, y)
+	assert_true(bool(_hit_of(r._flush(), y.uid)["shielded"]), "a plain hit on a shield")
+	r._fire(nio, y)
+	assert_false(bool(_hit_of(r._flush(), y.uid)["shielded"]), "Niō ignores the shield")
+	r._fire(tametomo, y)
+	assert_true(bool(_hit_of(r._flush(), y.uid)["shielded"]), "Tametomo pierces only cracked shields")
+	y.cracked = 0.5
+	r._fire(tametomo, y)
+	assert_false(bool(_hit_of(r._flush(), y.uid)["shielded"]), "a cracked shield is pierced")
+
+
+func test_a_tsuchigumo_that_leaks_releases_its_webs() -> void:
+	var r: Run = F.run()
+	F.empty_wave(r)
+	F.hold_wave(r)
+	var t: Tower = F.tower(r, "p1", "archer")
+	var spider: Yokai = F.place(r, "word:hashiru", &"tsuchigumo", 2, 1000.0, 100000.0)
+	F.steps(r, 0.5)
+	assert_eq(t.webbed_by, spider.uid)
+	spider.distance = r.path_length(0) - 1.0
+	var events: Array[Dictionary] = F.steps(r, 0.5)
+	assert_eq(F.of_type(events, "leaked").size(), 1)
+	assert_eq(t.webbed_by, 0, "the web goes with the spider")
+	assert_eq(F.of_type(events, "tower_unwebbed").size(), 1)

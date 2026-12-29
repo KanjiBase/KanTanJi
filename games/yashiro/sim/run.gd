@@ -278,6 +278,7 @@ func _leak(y: Yokai) -> void:
 	lives = maxi(0, lives - cost)
 	stats["leaked"] = int(stats["leaked"]) + 1
 	_emit("leaked", {"uid": y.uid, "lives_left": lives, "kind": y.kind, "wave": wave})
+	_release_webs(y.uid)
 	if _omiki_ready and lives > 0 and lives < int(_omiki_spec()["below"]):
 		_omiki_ready = false
 		lives = mini(max_lives, lives + int(_omiki_spec()["lives"]))
@@ -465,7 +466,7 @@ func _damage(y: Yokai, base: float, t: Tower, area: bool, ignore_shield: bool = 
 		var cut: float = _rules.num("shield_cut") * (1.0 - y.cracked)
 		amount *= 1.0 - cut
 	y.hp -= amount
-	_emit("hit", {"uid": y.uid, "damage": amount, "shielded": y.shield_layers > 0})
+	_emit("hit", {"uid": y.uid, "damage": amount, "shielded": shielded})
 	if y.kind == &"kitsune" and not y.illusion and y.hp > 0.0:
 		_maybe_illusion(y)
 	if y.hp <= 0.0:
@@ -512,8 +513,7 @@ func _kill(y: Yokai) -> void:
 	_emit("killed", {"uid": y.uid, "spirit": reward})
 	if reward > 0:
 		_add_spirit(reward)
-	if y.kind == &"tsuchigumo":
-		_release_webs(y.uid)
+	_release_webs(y.uid)
 	if y.modifiers.has("splitting"):
 		var split: Dictionary = _rules.game["splitting"]
 		for n: int in int(split["count"]):
@@ -724,7 +724,7 @@ func break_shield(yokai_uid: int) -> String:
 	_add_spirit(int(roundf(reward)))
 	if y.modifiers.has("warded") and y.shield_layers > 0:
 		y.timers["regrow"] = _rules.num("ward_regrow_seconds")
-	if y.shield_layers == 0 and y.kind == &"tsuchigumo":
+	if y.shield_layers == 0:
 		_release_webs(y.uid)
 	_crack_family(y)
 	return ""
