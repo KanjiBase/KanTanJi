@@ -12,10 +12,10 @@ const YOKAI_POOL: int = 24
 const TAP_YOKAI_RADIUS: float = 78.0
 const TAP_PAD_RADIUS: float = 96.0
 const FLIGHT_SECONDS: float = 0.34
-## The board is drawn a little smaller and lower than the screen, so yokai on a path along the top
-## edge stay clear of the HUD.
-const BOARD_SCALE: float = 0.9
-const BOARD_OFFSET := Vector2(96, 100)
+## The board is drawn at most this size and below the HUD's strip, so yokai on a path along the
+## top edge stay clear of the HUD; it is centred in what is left of the screen.
+const BOARD_MAX_SCALE: float = 0.9
+const HUD_STRIP: float = 100.0
 const ABILITY_FX: Dictionary = {
 	"kaburaya": "hit", "seiman": "lightning", "fudo_rope": "stun", "ama_no_iwato": "fire", "bonsho_toll": "stun",
 }
@@ -38,6 +38,7 @@ var sounds: SoundBank
 
 var _map: Dictionary = {}
 var _world: Node2D
+var _board_offset: Vector2 = Vector2.ZERO
 var _track := PositionTrack.new()
 var _views: Dictionary = {}
 var _pool: Array[YokaiView] = []
@@ -84,9 +85,9 @@ func _ready() -> void:
 	sounds = SoundBank.new()
 	add_child(sounds)
 	_world = Node2D.new()
-	_world.scale = Vector2(BOARD_SCALE, BOARD_SCALE)
-	_world.position = BOARD_OFFSET
 	add_child(_world)
+	_layout_board()
+	get_viewport().size_changed.connect(_layout_board)
 	board = Board.new()
 	_world.add_child(board)
 	board.build(_map)
@@ -137,10 +138,8 @@ func _ready() -> void:
 		_flights.append(l)
 	_leave = UiTheme.button(tr("battle.leave"), 26)
 	UiTheme.secondary_button(_leave)
-	_leave.position = Vector2(592, 14)
-	_leave.size = Vector2(140, 68)
 	_leave.pressed.connect(_on_leave)
-	hud.add_child(_leave)
+	hud.attach_leave(_leave)
 	sounds.music(&"music.battle")
 
 
@@ -182,9 +181,9 @@ func _process(delta: float) -> void:
 		effects.mark(false)
 	if _shake > 0.0:
 		_shake = maxf(0.0, _shake - delta * 40.0)
-		_world.position = BOARD_OFFSET + Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _shake
-	elif _world.position != BOARD_OFFSET:
-		_world.position = BOARD_OFFSET
+		_world.position = _board_offset + Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _shake
+	elif _world.position != _board_offset:
+		_world.position = _board_offset
 	if _flash.color.a > 0.0:
 		_flash.color.a = maxf(0.0, _flash.color.a - delta * 1.6)
 	if _ended:
@@ -645,6 +644,21 @@ func _on_leave() -> void:
 
 
 # --- helpers --------------------------------------------------------------------------------
+
+func _layout_board() -> void:
+	var fit: Rect2 = board_fit(get_viewport().get_visible_rect().size)
+	_world.scale = fit.size
+	_board_offset = fit.position
+	_world.position = _board_offset
+
+
+## Where the board goes on a screen of that size: position = offset, size = scale (both axes).
+static func board_fit(screen: Vector2) -> Rect2:
+	var room := Vector2(screen.x, screen.y - HUD_STRIP)
+	var s: float = minf(BOARD_MAX_SCALE, minf(room.x / Board.SIZE.x, room.y / Board.SIZE.y))
+	var drawn: Vector2 = Board.SIZE * s
+	return Rect2(Vector2((screen.x - drawn.x) / 2.0, HUD_STRIP + (room.y - drawn.y) / 2.0), Vector2(s, s))
+
 
 ## A board position on the screen (where the HUD, menus and the flying answer live).
 func to_screen(board_position: Vector2) -> Vector2:

@@ -2,7 +2,7 @@ class_name QuestionPanel extends Control
 ## The bottom sheet (40 % of the screen) that slides up over the running battle with one
 ## question: the prompt big in the brush font, four answers with A–D badges (keys 1–4 or A–D), or
 ## a typed answer with live romaji → kana. QuestionFlow holds the state; this draws it and talks
-## to the Session.
+## to the Session. It lays itself out from the viewport, so any width and 4:3 fit.
 
 signal answered(req: Dictionary, right: bool, from: Vector2, text: String, solution: Dictionary)
 signal closed(req: Dictionary)
@@ -10,20 +10,28 @@ signal failed(req: Dictionary, error: Dictionary)
 
 const HEIGHT_FRACTION: float = 0.4
 const SLIDE_SECONDS: float = 0.18
-const LETTERS: PackedStringArray = ["A", "B", "C", "D"]
+const BADGES: Array[StringName] = [&"ui.question.badge.a", &"ui.question.badge.b", &"ui.question.badge.c", &"ui.question.badge.d"]
+const MARGIN: float = 40.0
+const GAP: float = 22.0
+## The left column (action, caption, prompt) takes this share of the sheet's width.
+const PROMPT_SHARE: float = 0.36
+const MAX_BUTTON_HEIGHT: float = 150.0
+const BADGE_SIZE: float = 72.0
 
 var flow := QuestionFlow.new()
 ## The Session autoload, or a stand-in in tests.
 var session: Node
 
 var _sheet: Control
+var _left: Control
 var _caption: Label
 var _action: Label
 var _reading: Label
 var _prompt: Label
 var _meaning: Label
-var _grid: GridContainer
+var _grid: Control
 var _buttons: Array[Button] = []
+var _badges: Array[TextureRect] = []
 var _typed_box: Control
 var _field: LineEdit
 var _kana: Label
@@ -33,33 +41,97 @@ var _waiting: Label
 var _close: Button
 var _tween: Tween
 var _shown: bool = false
-var _box_right: StyleBoxFlat
-var _box_wrong: StyleBoxFlat
-var _box_faded: StyleBoxFlat
+var _box_normal: StyleBoxTexture
+var _box_pressed: StyleBoxTexture
+var _box_right: StyleBoxTexture
+var _box_wrong: StyleBoxTexture
 var _ticket: int = 0
+var _answer_font: int = 40
 
 
 func _ready() -> void:
 	if session == null:
 		session = get_node_or_null(^"/root/Session")
-	UiTheme.fill_screen(self)
+	theme = UiTheme.shared()
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_box_right = _flat(UiTheme.BAMBOO)
-	_box_wrong = _flat(UiTheme.INK)
-	_box_faded = _flat(UiTheme.WASHI.darkened(0.12))
-	_box_faded.border_color = Color(UiTheme.INK, 0.4)
+	_box_normal = _answer_box(&"ui.question.answer")
+	_box_pressed = _answer_box(&"ui.question.answer.pressed")
+	_box_right = _answer_box(&"ui.question.answer.right")
+	_box_wrong = _answer_box(&"ui.question.answer.wrong")
 	_build()
 	_sheet.visible = false
+	get_viewport().size_changed.connect(_on_viewport_resized)
+	layout(get_viewport_rect().size)
+
+
+func _on_viewport_resized() -> void:
+	layout(get_viewport_rect().size)
+
+
+## Places everything for a viewport of that size: the sheet spans the width and 40 % of the height.
+func layout(screen: Vector2) -> void:
+	position = Vector2.ZERO
+	size = screen
+	var h: float = roundf(screen.y * HEIGHT_FRACTION)
+	_sheet.size = Vector2(screen.x, h)
+	if _tween == null or not _tween.is_running():
+		_sheet.position = Vector2(0.0, screen.y - h if _shown else screen.y)
+	var inner := Rect2(MARGIN, MARGIN * 0.7, screen.x - MARGIN * 2.0, h - MARGIN * 1.7)
+	var solution_h: float = 52.0
+	var left_w: float = roundf(inner.size.x * PROMPT_SHARE)
+	_left.position = inner.position
+	_left.size = Vector2(left_w, inner.size.y)
+	_action.size = Vector2(left_w, 34)
+	_caption.position = Vector2(0, 34)
+	_caption.size = Vector2(left_w, 44)
+	var prompt_top: float = 84.0
+	var prompt_h: float = maxf(80.0, inner.size.y - prompt_top)
+	_reading.position = Vector2(0, prompt_top - 4.0)
+	_reading.size = Vector2(left_w, 46)
+	_prompt.position = Vector2(0, prompt_top + 30.0)
+	_prompt.size = Vector2(left_w, prompt_h - 30.0)
+	_meaning.position = Vector2(0, prompt_top)
+	_meaning.size = Vector2(left_w, prompt_h)
+
+	var right := Rect2(inner.position.x + left_w + GAP * 2.0, inner.position.y,
+		inner.size.x - left_w - GAP * 2.0, inner.size.y - solution_h)
+	_grid.position = right.position
+	_grid.size = right.size
+	var bw: float = floorf((right.size.x - GAP) / 2.0)
+	var bh: float = minf(MAX_BUTTON_HEIGHT, floorf((right.size.y - GAP) / 2.0))
+	var top: float = maxf(0.0, (right.size.y - (bh * 2.0 + GAP)) / 2.0)
+	_answer_font = int(clampf(bh * 0.3, 26.0, 44.0))
+	for i: int in _buttons.size():
+		var b: Button = _buttons[i]
+		b.position = Vector2((i % 2) * (bw + GAP), top + (i / 2) * (bh + GAP))
+		b.size = Vector2(bw, bh)
+		var badge: TextureRect = _badges[i]
+		var bs: float = minf(BADGE_SIZE, bh - 20.0)
+		badge.size = Vector2(bs, bs)
+		badge.position = Vector2(16.0, (bh - bs) / 2.0)
+	_typed_box.position = right.position
+	_typed_box.size = right.size
+	_kana.size = Vector2(right.size.x, 96)
+	var row_y: float = minf(right.size.y - 96.0, 120.0)
+	var submit_w: float = 240.0
+	_field.position = Vector2(0, row_y)
+	_field.size = Vector2(right.size.x - submit_w - GAP, 96)
+	_submit.position = Vector2(right.size.x - submit_w, row_y)
+	_submit.size = Vector2(submit_w, 96)
+	_solution.position = Vector2(inner.position.x, inner.end.y - solution_h + 6.0)
+	_solution.size = Vector2(inner.size.x, solution_h)
+	_waiting.position = right.position + right.size / 2.0 - Vector2(60, 80)
+	_close.position = Vector2(screen.x - 96.0, -36.0)
+	_close.size = Vector2(76, 76)
 
 
 func _build() -> void:
 	_sheet = Control.new()
-	_sheet.size = Vector2(get_viewport_rect().size.x, get_viewport_rect().size.y * HEIGHT_FRACTION)
 	_sheet.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_sheet)
 	var bg := NinePatchRect.new()
-	bg.texture = Assets.texture(&"ui.panel")
-	var m: Array = Assets.patch(&"ui.panel")
+	bg.texture = Assets.texture(&"ui.question.panel")
+	var m: Array = Assets.patch(&"ui.question.panel")
 	if m.size() == 4:
 		bg.patch_margin_left = m[0]
 		bg.patch_margin_top = m[1]
@@ -72,100 +144,73 @@ func _build() -> void:
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_sheet.add_child(bg)
 
-	var left := Control.new()
-	left.position = Vector2(48, 26)
-	left.size = Vector2(700, 380)
-	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_sheet.add_child(left)
+	_left = Control.new()
+	_left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sheet.add_child(_left)
 	_action = UiTheme.label("", 26, UiTheme.VERMILION)
-	_action.position = Vector2(0, 0)
-	left.add_child(_action)
+	_left.add_child(_action)
 	_caption = UiTheme.label("", 32, UiTheme.INK)
-	_caption.position = Vector2(0, 36)
-	left.add_child(_caption)
+	_left.add_child(_caption)
 	_reading = UiTheme.label("", 34, UiTheme.INDIGO)
-	_reading.position = Vector2(0, 104)
-	_reading.size = Vector2(700, 48)
 	_reading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	left.add_child(_reading)
+	_left.add_child(_reading)
 	_prompt = UiTheme.brush_label("", 132, UiTheme.INK)
-	_prompt.position = Vector2(0, 140)
-	_prompt.size = Vector2(700, 200)
 	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_prompt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	left.add_child(_prompt)
+	_left.add_child(_prompt)
 	_meaning = UiTheme.label("", 54, UiTheme.INK)
-	_meaning.position = Vector2(0, 120)
-	_meaning.size = Vector2(700, 240)
 	_meaning.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_meaning.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_meaning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left.add_child(_meaning)
+	_left.add_child(_meaning)
 	_waiting = UiTheme.brush_label("…", 120, UiTheme.INDIGO)
-	_waiting.position = Vector2(1180, 120)
 	_sheet.add_child(_waiting)
 
-	_grid = GridContainer.new()
-	_grid.columns = 2
-	_grid.position = Vector2(790, 40)
-	_grid.size = Vector2(1080, 340)
-	_grid.add_theme_constant_override(&"h_separation", 24)
-	_grid.add_theme_constant_override(&"v_separation", 24)
+	_grid = Control.new()
+	_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_sheet.add_child(_grid)
 	for i: int in 4:
 		var b := UiTheme.button("", 40)
-		b.custom_minimum_size = Vector2(528, 136)
 		b.clip_text = true
-		b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		for state: StringName in [&"normal", &"hover", &"focus", &"disabled"]:
+			b.add_theme_stylebox_override(state, _box_normal)
+		b.add_theme_stylebox_override(&"pressed", _box_pressed)
+		b.add_theme_stylebox_override(&"hover_pressed", _box_pressed)
+		for c: StringName in [&"font_color", &"font_hover_color", &"font_focus_color", &"font_pressed_color", &"font_hover_pressed_color", &"font_disabled_color"]:
+			b.add_theme_color_override(c, UiTheme.INK)
+		b.add_theme_constant_override(&"outline_size", 0)
 		b.pressed.connect(_on_option.bind(i))
-		var badge := UiTheme.label(LETTERS[i], 30, UiTheme.INK)
-		var circle := StyleBoxFlat.new()
-		circle.bg_color = UiTheme.WASHI
-		circle.set_corner_radius_all(26)
-		circle.set_border_width_all(3)
-		circle.border_color = UiTheme.INK
-		badge.add_theme_stylebox_override(&"normal", circle)
-		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		badge.size = Vector2(52, 52)
-		badge.position = Vector2(14, 14)
+		var badge := TextureRect.new()
+		badge.texture = Assets.texture(BADGES[i])
+		badge.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		badge.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(badge)
 		_grid.add_child(b)
 		_buttons.append(b)
+		_badges.append(badge)
 
 	_typed_box = Control.new()
-	_typed_box.position = Vector2(800, 60)
-	_typed_box.size = Vector2(1060, 330)
 	_typed_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_sheet.add_child(_typed_box)
 	_kana = UiTheme.label("", 64, UiTheme.INK)
-	_kana.position = Vector2(0, 0)
-	_kana.size = Vector2(1060, 96)
 	_kana.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_typed_box.add_child(_kana)
 	_field = LineEdit.new()
-	_field.position = Vector2(60, 110)
-	_field.size = Vector2(700, 96)
 	_field.add_theme_font_size_override(&"font_size", 48)
 	_field.placeholder_text = tr("q.type_romaji")
 	_field.text_changed.connect(_on_typing)
 	_field.text_submitted.connect(func(_t: String) -> void: _on_submit())
 	_typed_box.add_child(_field)
 	_submit = UiTheme.button(tr("q.submit"), 40)
-	_submit.position = Vector2(790, 110)
-	_submit.size = Vector2(240, 96)
 	_submit.pressed.connect(_on_submit)
 	_typed_box.add_child(_submit)
 	_solution = UiTheme.label("", 40, UiTheme.VERMILION)
-	_solution.position = Vector2(48, 352)
-	_solution.size = Vector2(1824, 56)
 	_solution.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_sheet.add_child(_solution)
 
 	_close = UiTheme.button("×", 40)
-	_close.position = Vector2(1920 - 96, -36)
-	_close.size = Vector2(76, 76)
 	_close.pressed.connect(cancel)
 	UiTheme.secondary_button(_close)
 	_sheet.add_child(_close)
@@ -205,6 +250,7 @@ func choose(index: int) -> void:
 	var option_id: String = flow.choose(index)
 	if option_id == "":
 		return
+	_paint(_buttons[index], _box_pressed)
 	_grade(await session.answer(str(flow.question["question_id"]), option_id), _buttons[index])
 
 
@@ -220,6 +266,11 @@ func submit_typed() -> void:
 
 func option_buttons() -> Array[Button]:
 	return _buttons
+
+
+## The sheet's rectangle on the screen once it is fully up.
+func sheet_rect() -> Rect2:
+	return Rect2(Vector2(0.0, size.y - _sheet.size.y), _sheet.size)
 
 
 static func caption_key(skill: String, form: String) -> String:
@@ -250,7 +301,8 @@ func _show_question() -> void:
 	var surface: String = str(prompt.get("surface", ""))
 	if surface != "":
 		_prompt.text = surface
-		_prompt.add_theme_font_size_override(&"font_size", 132 if surface.length() <= 3 else 100)
+		var room: float = _left.size.x / maxf(1.0, surface.length())
+		_prompt.add_theme_font_size_override(&"font_size", int(clampf(room * 0.85, 72.0, 132.0)))
 		_reading.text = str(prompt.get("reading", ""))
 		_meaning.text = ""
 	else:
@@ -273,7 +325,7 @@ func _show_question() -> void:
 			if i < options.size():
 				b.text = str(options[i]["text"])
 				var long: bool = b.text.length() > 14
-				b.add_theme_font_size_override(&"font_size", 32 if long else 44)
+				b.add_theme_font_size_override(&"font_size", int(_answer_font * (0.75 if long else 1.0)))
 
 
 func _on_option(index: int) -> void:
@@ -315,8 +367,9 @@ func _grade(reply: Dictionary, from: Control) -> void:
 			_paint(_buttons[i], _box_right)
 		elif id == flow.chosen_option and not right:
 			_paint(_buttons[i], _box_wrong)
+			_shake(_buttons[i])
 		else:
-			_paint(_buttons[i], _box_faded, Color(UiTheme.INK, 0.45))
+			_buttons[i].modulate = Color(1, 1, 1, 0.45)
 	if not flow.is_perfect() or flow.is_typed():
 		_solution.text = "%s  %s · %s" % [solution.get("surface", ""), solution.get("reading", ""), solution.get("meaning", "")]
 		_solution.add_theme_color_override(&"font_color", UiTheme.BAMBOO if right else UiTheme.VERMILION)
@@ -359,18 +412,23 @@ func _reset_view() -> void:
 	_meaning.text = ""
 	_solution.text = ""
 	for b: Button in _buttons:
-		b.remove_theme_stylebox_override(&"disabled")
-		b.remove_theme_stylebox_override(&"normal")
-		b.remove_theme_color_override(&"font_disabled_color")
-		b.remove_theme_constant_override(&"outline_size")
+		_paint(b, _box_normal)
+		b.modulate = Color.WHITE
 		b.disabled = false
 
 
-func _paint(b: Button, box: StyleBoxFlat, text: Color = UiTheme.WASHI) -> void:
+func _paint(b: Button, box: StyleBoxTexture) -> void:
 	b.add_theme_stylebox_override(&"disabled", box)
 	b.add_theme_stylebox_override(&"normal", box)
-	b.add_theme_color_override(&"font_disabled_color", text)
-	b.add_theme_constant_override(&"outline_size", 0 if text.a < 1.0 else 4)
+
+
+## A wrong pick shudders, so the miss is felt before the right answer is read.
+func _shake(b: Button) -> void:
+	var x: float = b.position.x
+	var tw := b.create_tween()
+	for k: int in 4:
+		tw.tween_property(b, ^"position:x", x + (12.0 if k % 2 == 0 else -12.0), 0.04)
+	tw.tween_property(b, ^"position:x", x, 0.04)
 
 
 func _slide(show: bool) -> void:
@@ -379,23 +437,31 @@ func _slide(show: bool) -> void:
 	_shown = show
 	if _tween != null:
 		_tween.kill()
-	var h: float = get_viewport_rect().size.y * HEIGHT_FRACTION
+	var screen: Vector2 = size
+	var h: float = _sheet.size.y
 	_sheet.visible = true
 	_tween = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	if show:
-		_sheet.position.y = get_viewport_rect().size.y
-		_tween.tween_property(_sheet, ^"position:y", get_viewport_rect().size.y - h, SLIDE_SECONDS)
+		_sheet.position.y = screen.y
+		_tween.tween_property(_sheet, ^"position:y", screen.y - h, SLIDE_SECONDS)
 	else:
 		_field.release_focus()
-		_tween.tween_property(_sheet, ^"position:y", get_viewport_rect().size.y, SLIDE_SECONDS)
+		_tween.tween_property(_sheet, ^"position:y", screen.y, SLIDE_SECONDS)
 		_tween.tween_callback(func() -> void: _sheet.visible = false)
 
 
-static func _flat(color: Color) -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = color
-	box.set_corner_radius_all(18)
-	box.set_border_width_all(5)
-	box.border_color = UiTheme.INK
-	box.set_content_margin_all(12)
+func _answer_box(id: StringName) -> StyleBoxTexture:
+	var box := StyleBoxTexture.new()
+	box.texture = Assets.texture(id)
+	var m: Array = Assets.patch(id)
+	if m.size() == 4:
+		box.texture_margin_left = m[0]
+		box.texture_margin_top = m[1]
+		box.texture_margin_right = m[2]
+		box.texture_margin_bottom = m[3]
+	# The text starts after the A–D badge; the right margin leaves room for the tick or cross.
+	box.content_margin_left = BADGE_SIZE + 34.0
+	box.content_margin_right = 48.0
+	box.content_margin_top = 8.0
+	box.content_margin_bottom = 12.0
 	return box
