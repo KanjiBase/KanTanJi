@@ -25,6 +25,7 @@ from app.core.config import Settings, get_settings
 from app.db.seed import seed_all
 from app.db.session import dispose_engine, get_engine, session_scope
 from app.services import library_sync, word_proposals
+from app.services.game_catalogs import load_catalogs
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -72,6 +73,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.settings = settings
+    # Read and checked here, so a broken catalogue stops the server at once
+    # instead of failing the first purchase.
+    app.state.game_catalogs = load_catalogs(settings.game_catalogs_dir)
 
     app.add_middleware(
         CorsByPath,

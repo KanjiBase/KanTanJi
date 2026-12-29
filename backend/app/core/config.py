@@ -217,6 +217,11 @@ class Settings(BaseSettings):
         return self.data_dir / "card-sets.json"
 
     @property
+    def game_catalogs_dir(self) -> Path:
+        """What each game's shop sells, one ``<app>.json`` per game."""
+        return self.data_dir / "game-catalogs"
+
+    @property
     def sync_database_url(self) -> str:
         """Alembic runs migrations synchronously."""
         return str(self.database_url).replace("+asyncpg", "")

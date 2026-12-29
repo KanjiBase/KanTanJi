@@ -367,4 +367,6 @@ def test_the_external_api_reaches_nothing_else():
         "/api/ext/v1/sessions", "/api/ext/v1/sessions/{session_id}/questions",
         "/api/ext/v1/sessions/{session_id}/answers", "/api/ext/v1/sessions/{session_id}/finish",
         "/api/ext/v1/sessions/{session_id}/hints", "/api/ext/v1/connect", "/api/ext/v1/connect/poll",
+        "/api/ext/v1/apps/{app}/shop", "/api/ext/v1/apps/{app}/shop/{item_id}",
+        "/api/ext/v1/apps/{app}/items/{item_id}/use", "/api/ext/v1/apps/{app}/save",
     }
