@@ -20,6 +20,8 @@ frontend/ios/
 # secrets
 *.env*
 !*.env.example
+# Image build settings, not secrets; the scripts cannot run without them.
+!scripts/images.env.*
 
 # agent tooling
 *.claude*
