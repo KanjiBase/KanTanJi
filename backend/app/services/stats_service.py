@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, text
@@ -32,10 +32,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.db import models
+from app.exercises.items import ref_of
+from app.exercises.registry import available_exercises
+from app.models.classroom import Classroom
 from app.models.deck import Deck
 from app.models.user import User
 from app.repositories.classroom_repository import ClassroomRepository, as_uuid
 from app.schemas.stats import (
+    CardsStat,
+    GameStat,
     Confusion,
     KanjiStat,
     LessonStat,
@@ -55,7 +60,9 @@ from app.schemas.stats import (
     WrongAnswer,
 )
 from app.services.deck_catalog import DeckCatalog
+from app.services.tag_groups import matches_tags
 from app.services.mistakes import MISTAKE_KINDS, kanji_of
+from app.services.unit_access import UnitAccess
 
 # -- the rules, in one place ---------------------------------------------------
 #: Answers before a kanji or word is judged at all.
@@ -104,38 +111,126 @@ class StatsError(Exception):
 
 
 @dataclass
+class _Part:
+    """A deck, or the lessons and characters of it that count."""
+
+    deck: Deck
+    lesson_keys: list[str] | None = None
+    characters: list[str] | None = None
+
+    @property
+    def is_whole(self) -> bool:
+        return self.lesson_keys is None and self.characters is None
+
+    def covers(self, lesson: str | None, kanji: str = "") -> bool:
+        return self.is_whole or lesson in (self.lesson_keys or ()) or kanji in (self.characters or ())
+
+
+@dataclass(frozen=True)
+class StatsFilters:
+    """Which of the answers in scope to look at; ``None`` is all of them."""
+
+    #: A lesson of the one deck chosen.
+    lesson: str | None = None
+    mode: str | None = None
+    skill: str | None = None
+    #: ``practice``, ``homework`` or ``test``.
+    source: str | None = None
+    #: Tags of the words of the decks in scope (``app.services.tag_groups``).
+    tags: tuple[str, ...] = ()
+
+
+@dataclass
 class _Scope:
     """Whose answers, from when, and about which kanji."""
 
     #: (user id, earliest answer that counts) per learner.
     users: list[tuple[uuid.UUID, datetime]]
     window_start: datetime | None
-    deck: Deck | None
+    #: Only what these teach; none = everything.
+    parts: list[_Part]
+    filters: StatsFilters = field(default_factory=StatsFilters)
+
+    @property
+    def unfiltered(self) -> _Scope:
+        """The same, for what is said about the person: that they practised."""
+        return replace(self, filters=StatsFilters())
+
+    @property
+    def only(self) -> _Part | None:
+        """The one deck in question, whose lessons can be told apart."""
+        parts = self.taught
+        return parts[0] if len(parts) == 1 else None
+
+    @property
+    def taught(self) -> list[_Part]:
+        if self.filters.lesson is None:
+            return self.parts
+        return [replace(part, lesson_keys=[self.filters.lesson]) for part in self.parts]
 
     def params(self, *, windowed: bool = True) -> dict:
         start = self.window_start if windowed else None
-        kanji = sorted({e.kanji for e in self.deck.entries if e.kanji}) if self.deck else []
+        parts, filters = self.taught, self.filters
+        entries = [(part, entry) for part in parts for entry in part.deck.entries]
         return {
             "uids": [user for user, _ in self.users],
             "sinces": [max(since, start) if start else since for _, since in self.users],
-            "deck_filter": self.deck is not None,
-            "deck_kanji": kanji,
-            "deck_db_id": self.deck.db_id if self.deck else None,
+            "deck_filter": bool(self.parts),
+            "deck_kanji": sorted(
+                {entry.kanji for part, entry in entries if entry.kanji and part.covers(entry.lesson, entry.kanji)}
+            ),
+            "whole_decks": [part.deck.db_id for part in parts if part.is_whole],
+            # Words without kanji: of some lessons, only the word tells them apart.
+            "deck_items": sorted(
+                {
+                    str(ref_of(word))
+                    for part, entry in entries
+                    if entry.kana and not part.is_whole
+                    for word in entry.vocab
+                    if part.covers(entry.lesson_of(word))
+                }
+            ),
+            "mode": filters.mode,
+            "skill": filters.skill,
+            "source": filters.source,
+            "tag_filter": bool(filters.tags),
+            "tag_items": sorted(
+                {
+                    str(ref_of(word))
+                    for _, entry in entries
+                    for word in entry.vocab
+                    if filters.tags and matches_tags(word.labels, filters.tags)
+                }
+            ),
         }
 
 
-#: The answers in scope, as a CTE every query starts from.
+#: The answers in scope, as CTEs every query starts from. ``ev`` is what the
+#: app graded, which says how good somebody is; ``every`` has the flash cards
+#: learners marked themselves too, and says only whether they practised.
+#: ``aside`` marks what says nothing of how good somebody is: flash cards, a
+#: pick between two, and games, which are shown apart (a game is played for
+#: fun, often fast) unless games are what was asked for.
 _EVENTS = """
 WITH scope AS (
     SELECT * FROM unnest(CAST(:uids AS uuid[]), CAST(:sinces AS timestamptz[])) AS s(uid, since)
 ),
-ev AS (
-    SELECT e.* FROM answer_events e
+every AS (
+    SELECT e.*,
+           (e.self_graded OR NOT e.moves_schedule
+            OR (e.source = 'game' AND CAST(:source AS text) IS DISTINCT FROM 'game')) AS aside
+    FROM answer_events e
     JOIN scope ON e.user_id = scope.uid AND e.answered_at >= scope.since
-    WHERE NOT CAST(:deck_filter AS boolean)
-       OR e.kanji && CAST(:deck_kanji AS text[])
-       OR e.deck_id = CAST(:deck_db_id AS uuid)
-)
+    WHERE (NOT CAST(:deck_filter AS boolean)
+           OR e.kanji && CAST(:deck_kanji AS text[])
+           OR e.deck_id = ANY(CAST(:whole_decks AS uuid[]))
+           OR e.item = ANY(CAST(:deck_items AS text[])))
+      AND (CAST(:mode AS text) IS NULL OR e.mode = :mode)
+      AND (CAST(:skill AS text) IS NULL OR e.skill = :skill)
+      AND (CAST(:source AS text) IS NULL OR e.source = :source)
+      AND (NOT CAST(:tag_filter AS boolean) OR e.item = ANY(CAST(:tag_items AS text[])))
+),
+ev AS (SELECT * FROM every WHERE NOT aside)
 """
 #: Limits an unnested kanji ``k`` to the chosen deck's.
 _IN_DECK = "(NOT CAST(:deck_filter AS boolean) OR k = ANY(CAST(:deck_kanji AS text[])))"
@@ -145,28 +240,63 @@ _WORDS_ONLY = "mode <> 'test'"
 
 class StatsService:
     def __init__(
-        self, session: AsyncSession, classrooms: ClassroomRepository, catalog: DeckCatalog
+        self,
+        session: AsyncSession,
+        classrooms: ClassroomRepository,
+        catalog: DeckCatalog,
+        access: UnitAccess,
     ) -> None:
         self._session = session
         self._classrooms = classrooms
         self._catalog = catalog
+        self._access = access
 
     # -- entry points ----------------------------------------------------------
-    async def for_me(self, user: User, *, days: int | None, deck_id: str | None) -> StatsReport:
-        deck = await self._deck(deck_id, user)
-        scope = _Scope([(uuid.UUID(user.id), _EPOCH)], _window(days), deck)
+    async def for_me(
+        self,
+        user: User,
+        *,
+        days: int | None,
+        deck_id: str | None,
+        classroom_id: str | None = None,
+        filters: StatsFilters = StatsFilters(),
+    ) -> StatsReport:
+        """Everything, or only one deck's, or only what one of your classes studies."""
         subject = Subject(kind="me", id=user.id, name=user.display_name)
-        return await self._report(subject, scope, days, single=True)
+        me = [(uuid.UUID(user.id), _EPOCH)]
+        if classroom_id is None:
+            scope = _Scope(me, _window(days), await self._parts(deck_id, user), filters)
+            return await self._report(subject, scope, days, single=True)
+        classroom = await self._joined(classroom_id, user)
+        parts = [
+            _Part(await self._deck(study.deck_id, user), study.lesson_keys, study.characters)
+            for study in classroom.studies
+        ]
+        report = await self._report(subject, _Scope(me, _window(days), parts, filters), days, single=True)
+        report.scope = report.scope.model_copy(
+            update={
+                "classroom_id": classroom.id, "studies": classroom.studies,
+                "deck_id": None, "deck_title": None, "deck_titles": {},
+            }
+        )
+        return report
 
     async def for_student(
-        self, teacher: User, classroom_id: str, student_id: str, *, days: int | None, deck_id: str | None
+        self,
+        teacher: User,
+        classroom_id: str,
+        student_id: str,
+        *,
+        days: int | None,
+        deck_id: str | None,
+        filters: StatsFilters = StatsFilters(),
     ) -> StatsReport:
         classroom = await self._owned(classroom_id, teacher)
         member = next((m for m in classroom.members if str(m.student_id) == student_id), None)
         if member is None:
             raise StatsError("That student is not in this class.")
-        deck = await self._deck(deck_id, teacher)
-        scope = _Scope([(member.student_id, _aware(member.joined_at))], _window(days), deck)
+        parts = await self._parts(deck_id, teacher)
+        scope = _Scope([(member.student_id, _aware(member.joined_at))], _window(days), parts, filters)
         subject = Subject(
             kind="student",
             id=str(member.student_id),
@@ -176,13 +306,19 @@ class StatsService:
         return await self._report(subject, scope, days, single=True)
 
     async def for_classroom(
-        self, teacher: User, classroom_id: str, *, days: int | None, deck_id: str | None
+        self,
+        teacher: User,
+        classroom_id: str,
+        *,
+        days: int | None,
+        deck_id: str | None,
+        filters: StatsFilters = StatsFilters(),
     ) -> StatsReport:
         classroom = await self._owned(classroom_id, teacher)
-        deck = await self._deck(deck_id, teacher)
+        parts = await self._parts(deck_id, teacher)
         members = sorted(classroom.members, key=lambda m: m.student.display_name.lower())
         scope = _Scope(
-            [(m.student_id, _aware(m.joined_at)) for m in members], _window(days), deck
+            [(m.student_id, _aware(m.joined_at)) for m in members], _window(days), parts, filters
         )
         subject = Subject(
             kind="classroom",
@@ -207,7 +343,11 @@ class StatsService:
             await self._session.scalar(
                 select(models.Test)
                 .where(models.Test.id == parsed)
-                .options(selectinload(models.Test.questions).selectinload(models.TestQuestion.options))
+                .options(
+                    selectinload(models.Test.parts)
+                    .selectinload(models.Step.questions)
+                    .selectinload(models.TestQuestion.options)
+                )
             )
             if parsed
             else None
@@ -254,14 +394,14 @@ class StatsService:
         ).one()
 
         questions = []
-        for question in test.questions:
+        for position, question in enumerate(test.questions):
             row = per_question.get(question.id)
             right = next((o.text for o in question.options if o.is_correct), "")
             answer = question.expected_text or right
             questions.append(
                 QuestionStat(
                     question_id=str(question.id),
-                    position=question.position,
+                    position=position,
                     prompt=question.prompt,
                     answer_type=question.answer_type.value,
                     points=question.points,
@@ -288,9 +428,22 @@ class StatsService:
             raise StatsError("Class was not found.")
         return classroom
 
-    async def _deck(self, deck_id: str | None, viewer: User) -> Deck | None:
-        if not deck_id:
-            return None
+    async def _joined(self, classroom_id: str, user: User) -> Classroom:
+        """A class the user is in, or teaches."""
+        row = await self._classrooms.get(classroom_id)
+        user_id = uuid.UUID(user.id)
+        if row is None or not (
+            row.teacher_id == user_id or await self._classrooms.is_member(row.id, user_id)
+        ):
+            raise StatsError("Class was not found.")
+        access = None if row.teacher_id == user_id else await self._access.of([row.id], user)
+        [classroom] = await self._classrooms.to_domain([row], include_code=False, access=access)
+        return classroom
+
+    async def _parts(self, deck_id: str | None, viewer: User) -> list[_Part]:
+        return [_Part(await self._deck(deck_id, viewer))] if deck_id else []
+
+    async def _deck(self, deck_id: str, viewer: User) -> Deck:
         deck = await self._catalog.resolve(deck_id, viewer.id)
         if deck is None:
             raise StatsError("That deck was not found.")
@@ -305,17 +458,22 @@ class StatsService:
         if single:
             totals.streak = await self._streak(scope)
         bucket = "day" if days is not None and days <= 31 else "week"
-        kanji = await self._kanji(params, scope.deck)
+        only = scope.only
+        deck = only.deck if only else None
+        kanji = await self._kanji(params, deck)
         report = StatsReport(
             subject=subject,
             scope=StatsScope(
                 days=days,
                 since=scope.window_start,
-                deck_id=scope.deck.id if scope.deck else None,
-                deck_title=scope.deck.title if scope.deck else None,
+                deck_id=deck.id if deck else None,
+                deck_title=deck.title if deck else None,
+                deck_titles=deck.titles if deck else {},
             ),
             thresholds=THRESHOLDS,
             totals=totals,
+            cards=await self._cards(params, split=subject.kind == "me"),
+            games=await self._games(params),
             bucket=bucket,
             series=await self._series(params, bucket, scope.window_start),
             modes=await self._modes(params),
@@ -325,7 +483,7 @@ class StatsService:
             # answers, which the test may not have shown yet.
             mistakes=await self._mistakes(params, test_examples=subject.kind != "me"),
             confusions=await self._confusions(params),
-            lessons=_lessons(scope.deck, kanji),
+            lessons=_lessons(only, kanji),
         )
         return report
 
@@ -336,11 +494,12 @@ class StatsService:
         row = (
             await self._rows(
                 f"""
-                SELECT count(*) AS n, avg(credit) AS accuracy,
+                SELECT count(*) FILTER (WHERE NOT aside) AS n,
+                       avg(credit) FILTER (WHERE NOT aside) AS accuracy,
                        count(DISTINCT date_trunc('day', answered_at AT TIME ZONE 'UTC')) AS days,
                        count(DISTINCT attempt_id) AS sessions,
-                       count(DISTINCT coalesce(kb_entity_id, word)) FILTER (WHERE {_WORDS_ONLY}) AS words
-                FROM ev
+                       count(DISTINCT coalesce(kb_entity_id, word)) FILTER (WHERE {_WORDS_ONLY} AND NOT aside) AS words
+                FROM every
                 """,
                 params,
             )
@@ -360,11 +519,33 @@ class StatsService:
             kanji=kanji.n,
         )
 
+    async def _cards(self, params: dict, *, split: bool) -> CardsStat:
+        """The flash cards looked at. How they were marked is told to the learner
+        alone: with a teacher watching, "not yet" would not be free to say."""
+        [row] = await self._rows(
+            """
+            SELECT count(*) AS n, count(*) FILTER (WHERE credit <= 0) AS again,
+                   count(*) FILTER (WHERE credit > 0 AND credit < 1) AS hard,
+                   count(*) FILTER (WHERE credit >= 1) AS good
+            FROM every WHERE self_graded
+            """,
+            params,
+        )
+        ratings = {"again": row.again, "hard": row.hard, "good": row.good} if split else {}
+        return CardsStat(seen=row.n, **ratings)
+
+    async def _games(self, params: dict) -> list[GameStat]:
+        rows = await self._rows(
+            "SELECT app, count(*) AS n FROM every WHERE source = 'game' GROUP BY app ORDER BY n DESC, app",
+            params,
+        )
+        return [GameStat(app=row.app or "", answers=row.n) for row in rows]
+
     async def _streak(self, scope: _Scope) -> int:
         """Days in a row with at least one answer, up to today or yesterday."""
         rows = await self._rows(
-            "SELECT DISTINCT (answered_at AT TIME ZONE 'UTC')::date AS day FROM ev ORDER BY day DESC LIMIT 400",
-            scope.params(windowed=False),
+            "SELECT DISTINCT (answered_at AT TIME ZONE 'UTC')::date AS day FROM every ORDER BY day DESC LIMIT 400",
+            scope.unfiltered.params(windowed=False),
         )
         days = [row.day for row in rows]
         today = datetime.now(timezone.utc).date()
@@ -482,7 +663,7 @@ class StatsService:
         rows = await self._rows(
             f"""
             SELECT coalesce(kb_entity_id, word) AS key, max(word) AS word, max(reading) AS reading,
-                   max(meaning) AS meaning, count(*) AS n, avg(credit) AS accuracy
+                   max(meaning) AS meaning, max(item) AS item, count(*) AS n, avg(credit) AS accuracy
             FROM ev WHERE {_WORDS_ONLY}
             GROUP BY 1 ORDER BY n DESC, accuracy LIMIT {MAX_WORDS}
             """,
@@ -496,6 +677,15 @@ class StatsService:
             """,
             params,
         )
+        kinds: dict[str, dict[str, int]] = defaultdict(dict)
+        for row in await self._rows(
+            f"""
+            SELECT coalesce(kb_entity_id, word) AS key, m, count(*) AS n
+            FROM ev, unnest(ev.mistakes) AS m WHERE {_WORDS_ONLY} GROUP BY 1, 2
+            """,
+            params,
+        ):
+            kinds[row.key][row.m] = row.n
         typical: dict[str, tuple[str, int]] = {}
         for row in wrong_rows:
             typical.setdefault(row.key, (row.given, row.n))
@@ -506,6 +696,7 @@ class StatsService:
             words.append(
                 WordStat(
                     key=row.key,
+                    item=row.item,
                     word=row.word,
                     reading=row.reading,
                     meaning=row.meaning,
@@ -515,6 +706,7 @@ class StatsService:
                     status=_status(row.n, accuracy),
                     typical_wrong=given,
                     typical_wrong_count=count,
+                    mistakes=_ordered(kinds.get(row.key, {})),
                 )
             )
         words.sort(key=lambda w: (w.accuracy, -w.answers))
@@ -532,8 +724,8 @@ class StatsService:
             f"""
             SELECT m, word, expected, given, n FROM (
                 SELECT m, word,
-                       CASE WHEN mode = 'tango_to_imi' THEN meaning
-                            WHEN mode = 'imi_to_tango' THEN word
+                       CASE WHEN mode = ANY(CAST(:meaning_modes AS text[])) THEN meaning
+                            WHEN mode = ANY(CAST(:word_modes AS text[])) THEN word
                             ELSE reading END AS expected,
                        given, count(*) AS n,
                        row_number() OVER (
@@ -546,7 +738,11 @@ class StatsService:
             ) ranked WHERE rank <= {EXAMPLES}
             ORDER BY m, rank
             """,
-            params,
+            {
+                **params,
+                "meaning_modes": _modes_answered_with("meaning"),
+                "word_modes": _modes_answered_with("word"),
+            },
         )
         by_kind: dict[str, list[MistakeExample]] = defaultdict(list)
         for row in examples:
@@ -564,10 +760,10 @@ class StatsService:
     async def _confusions(self, params: dict) -> list[Confusion]:
         rows = await self._rows(
             f"""
-            SELECT word, confused_with, mistakes[1] AS kind, count(*) AS n,
+            SELECT word, confused_with, mistakes[1] AS kind, max(item) AS item, count(*) AS n,
                    count(DISTINCT user_id) AS people
             FROM ev WHERE confused_with IS NOT NULL
-            GROUP BY 1, 2, 3 HAVING count(*) >= {MIN_REPEATS}
+            GROUP BY word, confused_with, mistakes[1] HAVING count(*) >= {MIN_REPEATS}
             ORDER BY n DESC, people DESC, word LIMIT {MAX_CONFUSIONS}
             """,
             params,
@@ -575,6 +771,7 @@ class StatsService:
         return [
             Confusion(
                 word=row.word,
+                item=row.item,
                 confused_with=row.confused_with,
                 kind=row.kind or "other_choice",
                 count=row.n,
@@ -592,16 +789,16 @@ class StatsService:
         rows = await self._rows(
             """
             SELECT user_id,
-                   count(*) FILTER (WHERE answered_at >= :window) AS n,
-                   avg(credit) FILTER (WHERE answered_at >= :window) AS accuracy,
+                   count(*) FILTER (WHERE NOT aside AND answered_at >= :window) AS n,
+                   avg(credit) FILTER (WHERE NOT aside AND answered_at >= :window) AS accuracy,
                    count(DISTINCT date_trunc('day', answered_at AT TIME ZONE 'UTC'))
                        FILTER (WHERE answered_at >= :window) AS days,
-                   max(answered_at) AS last_at,
-                   avg(credit) FILTER (WHERE answered_at >= :recent) AS recent,
-                   count(*) FILTER (WHERE answered_at >= :recent) AS recent_n,
-                   avg(credit) FILTER (WHERE answered_at >= :previous AND answered_at < :recent) AS before,
-                   count(*) FILTER (WHERE answered_at >= :previous AND answered_at < :recent) AS before_n
-            FROM ev GROUP BY user_id
+                   avg(credit) FILTER (WHERE NOT aside AND answered_at >= :recent) AS recent,
+                   count(*) FILTER (WHERE NOT aside AND answered_at >= :recent) AS recent_n,
+                   avg(credit) FILTER (WHERE NOT aside AND answered_at >= :previous AND answered_at < :recent) AS before,
+                   count(*) FILTER (WHERE NOT aside AND answered_at >= :previous
+                                    AND answered_at < :recent) AS before_n
+            FROM every GROUP BY user_id
             """,
             {
                 **scope.params(windowed=False),
@@ -622,13 +819,21 @@ class StatsService:
             """,
             scope.params(),
         )
+        # Not having done one kind of exercise is not having stopped.
+        last_by_user = {
+            row.user_id: row.last_at
+            for row in await self._rows(
+                "SELECT user_id, max(answered_at) AS last_at FROM every GROUP BY user_id",
+                scope.unfiltered.params(windowed=False),
+            )
+        }
         by_user = {row.user_id: row for row in rows}
         weak_by_user = {row.user_id: row.n for row in weak}
         students = []
         for member in members:
             row = by_user.get(member.student_id)
             flags: list[str] = []
-            last_at = row.last_at if row else None
+            last_at = last_by_user.get(member.student_id)
             if last_at is None or now - last_at >= timedelta(days=INACTIVE_DAYS):
                 flags.append("inactive")
             accuracy = _float(row.accuracy) if row else None
@@ -662,19 +867,26 @@ class StatsService:
 
 
 # -- helpers -----------------------------------------------------------------------
-def _lessons(deck: Deck | None, kanji: list[KanjiStat]) -> list[LessonStat]:
+def _modes_answered_with(field: str) -> list[str]:
+    return [exercise.key for exercise in available_exercises() if exercise.expected_field == field]
+
+
+def _lessons(part: _Part | None, kanji: list[KanjiStat]) -> list[LessonStat]:
     """A course's lessons, each with how its kanji are going."""
-    if deck is None or not deck.lessons:
+    if part is None:
         return []
     by_char = {stat.kanji: stat for stat in kanji}
     lessons = []
-    for position, lesson in enumerate(deck.lessons):
+    for position, lesson in enumerate(part.deck.lessons):
+        if not (part.covers(lesson.key) or any(part.covers(None, kanji) for kanji in lesson.kanji)):
+            continue
         stats = [by_char[char] for char in lesson.kanji if char in by_char]
         answers = sum(s.answers for s in stats)
         lessons.append(
             LessonStat(
                 key=lesson.key,
                 name=lesson.name,
+                names=lesson.names,
                 position=position,
                 kanji_count=len(lesson.kanji),
                 practised=len(stats),

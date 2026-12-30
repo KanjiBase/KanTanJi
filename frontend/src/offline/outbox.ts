@@ -1,4 +1,6 @@
 import { localStore, onStoreChange } from './db';
+import { FAVOURITE_OP } from './favouriteStore';
+import { PREFERENCE_OP } from './preferenceStore';
 import type { OutboxOp } from './store/types';
 
 export type { OutboxOp };
@@ -19,17 +21,33 @@ export type { OutboxOp };
  * offline.
  */
 
-const listeners = new Set<() => void>();
+/** `quiet`: only preferences or favourites changed, which no copy of server data depends on. */
+export type QueueChange = { quiet: boolean };
 
-function changed(): void {
-  listeners.forEach((listener) => listener());
+const listeners = new Set<(change: QueueChange) => void>();
+
+export function queueChanged(change: QueueChange): void {
+  listeners.forEach((listener) => listener(change));
+}
+
+/**
+ * Whether an entry is something the learner did, and would miss: a preference
+ * is handed in like the rest but is not worth telling them about.
+ */
+export function isWork(op: OutboxOp): boolean {
+  return op.kind !== PREFERENCE_OP;
+}
+
+/** Whether copies of server data have to be read again once it is handed in: a star changes none. */
+export function changesData(op: OutboxOp): boolean {
+  return isWork(op) && op.kind !== FAVOURITE_OP;
 }
 
 // A different account's queue is a different queue.
-onStoreChange(changed);
+onStoreChange(() => queueChanged({ quiet: false }));
 
 /** Subscribe to "the queue changed". Returns the unsubscribe function. */
-export function subscribe(listener: () => void): () => void {
+export function subscribe(listener: (change: QueueChange) => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
@@ -52,10 +70,14 @@ export function newId(): string {
   return out;
 }
 
+export function operation(kind: string, fields: Record<string, unknown>): OutboxOp {
+  return { ...fields, op_id: newId(), kind, created_at: new Date().toISOString() };
+}
+
 export async function enqueue(kind: string, fields: Record<string, unknown>): Promise<OutboxOp> {
-  const op: OutboxOp = { ...fields, op_id: newId(), kind, created_at: new Date().toISOString() };
+  const op = operation(kind, fields);
   await (await localStore()).addOutbox(op);
-  changed();
+  queueChanged({ quiet: !changesData(op) });
   return op;
 }
 
@@ -67,8 +89,8 @@ export async function pending(): Promise<OutboxOp[]> {
   }
 }
 
-export async function acknowledge(opIds: string[]): Promise<void> {
-  if (opIds.length === 0) return;
-  await (await localStore()).removeOutbox(opIds);
-  changed();
+export async function acknowledge(ops: OutboxOp[]): Promise<void> {
+  if (ops.length === 0) return;
+  await (await localStore()).removeOutbox(ops.map((op) => op.op_id));
+  queueChanged({ quiet: !ops.some(changesData) });
 }

@@ -1,0 +1,54 @@
+# Live reload for development, on top of docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile app up --build --watch
+#
+# App with hot reload: http://localhost:8081   API and KanjiBase: http://localhost:8000
+#
+# Changed files are copied into the containers (`develop.watch`) rather than
+# mounted: changes on a Windows or macOS disk raise no file events inside a
+# container, so neither uvicorn nor Metro would notice them in a mount.
+
+services:
+  backend:
+    command:
+      - uvicorn
+      - server:app
+      - --host=0.0.0.0
+      - --port=8000
+      - --proxy-headers
+      - --reload
+      - --reload-dir=app
+      - --reload-dir=common
+      - --reload-dir=kanjibase
+    develop:
+      watch:
+        - { action: sync, path: ./backend/app, target: /app/app, ignore: ["**/__pycache__"] }
+        - { action: sync, path: ./backend/common, target: /app/common, ignore: ["**/__pycache__"] }
+        - action: sync
+          path: ./backend/kanjibase
+          target: /app/kanjibase
+          ignore: ["**/__pycache__", "migrations/"]
+        # Migrations run when the container starts.
+        - { action: sync+restart, path: ./backend/alembic, target: /app/alembic, ignore: ["**/__pycache__"] }
+        - action: sync+restart
+          path: ./backend/kanjibase/migrations
+          target: /app/kanjibase/migrations
+          ignore: ["**/__pycache__"]
+        - { action: sync+restart, path: ./backend/server.py, target: /app/server.py }
+        - { action: rebuild, path: ./backend/requirements.txt }
+
+  frontend:
+    build:
+      target: dev
+    image: kantanji-frontend-dev
+    # Its own port: on :3000 the service worker of an earlier build would keep
+    # answering with that build. From :8081 the app calls the API on :8000.
+    ports: !override
+      - "8081:8081"
+    develop:
+      watch:
+        - { action: sync, path: ./frontend/src, target: /app/src }
+        - { action: sync, path: ./frontend/assets, target: /app/assets }
+        - { action: sync, path: ./frontend/App.tsx, target: /app/App.tsx }
+        - { action: rebuild, path: ./frontend/package-lock.json }
+        - { action: rebuild, path: ./frontend/app.json }

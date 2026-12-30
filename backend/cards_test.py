@@ -286,12 +286,22 @@ with TestClient(app) as client:
     check(waiting() == 3, f"homework counts: {2 * every} right answers on {b}, two cards")
     before = client.get("/api/v1/cards", headers=auth)
 
+    # The day's wanted card (app.services.card_wish) is claimed with them once
+    # earned; which card it is depends on the learner and the day.
+    wish = before.json()["wanted"]
+    wished = wish["card"]["face"] if wish and wish["ready"] else None
     claimed = client.post("/api/v1/cards/practice/claim", headers=auth)
     body = claimed.json()
-    check(claimed.status_code == 200 and [(item["card"]["face"], item["count"], item["new"], item["rarity"]) for item in body["cards"]]
+    check(claimed.status_code == 200 and [(item["card"]["face"], item["count"], item["new"], item["rarity"]) for item in body["cards"] if not item["wanted"]]
           == [(a, 1, True, "common"), (b, 2, True, "common")],
           "claimed: one common card of the first, two of the second, both new, in the pool's order")
-    check(owned(f"kanji:{a}") == {"common": 1} and owned(f"kanji:{b}") == {"common": 2}, "and they are in the collection")
+    check([(item["card"]["face"], item["count"], item["rarity"]) for item in body["cards"] if item["wanted"]]
+          == ([(wished, 1, "rare")] if wished else []), "and the wanted card when it was earned, rare")
+
+    def expected(face: str, common: int) -> dict:
+        return {"common": common, **({"rare": 1} if face == wished else {})}
+
+    check(owned(f"kanji:{a}") == expected(a, 1) and owned(f"kanji:{b}") == expected(b, 2), "and they are in the collection")
     after = client.get("/api/v1/cards", headers={**auth, "If-None-Match": before.headers.get("etag")})
     check(after.status_code == 200 and after.json()["practice_waiting"] == 0, "nothing left waiting, and the collection's ETag changed")
     again = client.post("/api/v1/cards/practice/claim", headers=auth)
@@ -303,7 +313,7 @@ with TestClient(app) as client:
     more = client.post("/api/v1/cards/practice/claim", headers=auth).json()["cards"]
     check([(item["card"]["face"], item["count"], item["new"]) for item in more] == [(a, 1, False)],
           "ten more: one more card, no longer new")
-    check(owned(f"kanji:{a}") == {"common": 2}, "two copies now")
+    check(owned(f"kanji:{a}") == expected(a, 2), "two common copies now")
     settings.practice_card_answers = 5
     try:
         check(waiting() == 4, "the count is a setting: at five a card, both kanji have two more waiting")

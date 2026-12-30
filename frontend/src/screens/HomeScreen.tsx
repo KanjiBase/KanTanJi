@@ -6,22 +6,36 @@ import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
 import Screen from '../components/Screen';
+import TodayCard from '../components/TodayCard';
+import WordPairings from '../components/WordPairings';
 import { useAuth } from '../context/AuthContext';
 import { useGarden } from '../context/GardenContext';
 import { useNetwork } from '../context/NetworkContext';
+import { useToday } from '../hooks/useToday';
 import { useResponsive } from '../hooks/useResponsive';
+import { useWordPairings } from '../hooks/useWordPairings';
 import { useI18n, type TranslationKey } from '../i18n';
 import { useNavigation } from '../navigation/NavigationContext';
 import { needsConnection, type RouteName } from '../navigation/routes';
 import { spacing, useTheme } from '../theme';
 import { canTeach } from '../types';
 
+/** Read only when shown: a visitor has no decks to deal from. */
+function Today() {
+  return <TodayCard practice={useToday()} />;
+}
+
+/** Shown only when there is something to decide. */
+function Suggested() {
+  const { words, refresh } = useWordPairings();
+  return <WordPairings words={words} refresh={refresh} />;
+}
+
 /**
  * The landing page.
  *
- * Holds no deck list and no exercise picker — both live on the Decks screen,
- * which is the only way into practice. What is left is a welcome and a short
- * tour of the parts of the app, so a first-time visitor knows what is here
+ * Today's set leads it. The deck list and the other sets live on the
+ * Practise page. What is left is a welcome and a short tour of the parts of the app, so a first-time visitor knows what is here
  * without reading the sidebar top to bottom.
  */
 export default function HomeScreen() {
@@ -38,6 +52,8 @@ export default function HomeScreen() {
 
   return (
     <Screen>
+      {canPractise ? <Today /> : null}
+      {isAuthenticated ? <Suggested /> : null}
       <Card>
         <View style={styles.hero}>
           <Text style={[styles.eyebrow, { color: palette.primary }]}>
@@ -115,13 +131,6 @@ export default function HomeScreen() {
           needsAccount
         />
         <Feature
-          route="homework"
-          titleKey="homework.title"
-          bodyKey={teacher ? 'homework.subtitleTeacher' : 'homework.subtitleStudent'}
-          actionKey="home.openHomework"
-          needsAccount
-        />
-        <Feature
           route="garden"
           titleKey="home.gardenTitle"
           bodyKey="home.gardenBody"
@@ -169,9 +178,6 @@ function Feature({
   const { isWide } = useResponsive();
   const { navigate } = useNavigation();
   const { isAuthenticated } = useAuth();
-  const { isOnline } = useNetwork();
-
-  const blockedOffline = needsConnection(route) && !isOnline;
 
   return (
     <Card style={isWide ? styles.halfCard : undefined}>
@@ -180,10 +186,8 @@ function Feature({
         <Text style={[styles.featureText, { color: palette.textMuted }]}>{t(bodyKey)}</Text>
         {needsAccount && !isAuthenticated ? (
           <Banner>{t(signInKey)}</Banner>
-        ) : blockedOffline ? (
-          <Banner>{t('offline.needsConnection')}</Banner>
         ) : (
-          <Button label={t(actionKey)} variant="secondary" onPress={() => navigate(route)} />
+          <Button label={t(actionKey)} variant="secondary" online={needsConnection(route)} onPress={() => navigate(route)} />
         )}
       </View>
     </Card>

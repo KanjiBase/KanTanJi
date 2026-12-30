@@ -28,48 +28,49 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timedelta, timezone
+from dataclasses import replace
+from datetime import date, datetime, timedelta, timezone
 
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.db import models
-from app.models.deck import Deck, VocabItem
+from app.exercises.base import Exercise, GeneratorContext, GradeScope
+from app.exercises.evidence import weigh
+from app.exercises.items import Item, ItemRef, names, ref_of
+from app.exercises.registry import get_exercise
+from app.models.deck import Deck
 from app.models.sync import (
+    FavouriteSet,
     GardenClear,
     GardenGround,
     GardenPlace,
     GardenRemove,
     GardenUpdate,
     OperationResult,
+    PracticeAnswer,
     PracticeFinished,
+    PreferenceSet,
+    StepMarked,
     SyncOperation,
+    WordAdd,
 )
 from app.models.user import User
 from app.repositories.sync_repository import SyncRepository
-from app.services.answer_matching import (
-    grade_typed,
-    grade_word_reading,
-    reading_answers,
-    word_readings,
-)
+from app.steps.exercise import ExerciseSettings
 from app.services.assessment_service import AssessmentError, AssessmentService
-from app.services.deck_catalog import DeckCatalog
+from app.services.deck_catalog import DeckCatalog, DeckCatalogError
+from app.services.favourite_service import FavouriteError, FavouriteService
+from app.services.game_service import after_hint
 from app.services.garden_service import GardenError, GardenService
-from app.services.generators import FULL_CREDIT
+from app.services.preference_service import PreferenceError, PreferenceService
 from app.services.practice_payout import session_payout
-from app.services.generators.base import GeneratorContext, usable_vocab
-from app.services.generators.imi_to_reading import accepted_forms, written_model, written_word_pool
-from app.services.generators.imi_to_tango import meaning_to_word_pool
-from app.services.kana import contains_kanji, is_typable_reading, normalise_reading
 from app.services.stats_recorder import GradedAnswer, StatsRecorder
+from app.services.step_marks import StepMarkError, StepMarks
+from app.services.word_service import WordError, WordService
 
 logger = logging.getLogger(__name__)
-
-#: The exercises a device can play on its own. Tests are not among them: their
-#: answer key never leaves the server.
-OFFLINE_MODES = ("tango_to_imi", "tango_to_reading", "imi_to_tango", "imi_to_reading")
 
 #: How far ahead of the server's clock a device may be and still be believed.
 CLOCK_SKEW = timedelta(minutes=5)
@@ -92,7 +93,11 @@ class SyncService:
         decks: DeckCatalog,
         garden: GardenService,
         assessments: AssessmentService,
+        preferences: PreferenceService,
+        favourites: FavouriteService,
+        words: WordService,
         settings: Settings,
+        marks: StepMarks,
         stats: StatsRecorder | None = None,
     ) -> None:
         self._session = session
@@ -101,11 +106,19 @@ class SyncService:
         self._decks = decks
         self._garden = garden
         self._assessments = assessments
+        self._preferences = preferences
+        self._favourites = favourites
+        self._words = words
         self._settings = settings
+        self._marks = marks
 
     async def apply(self, user: User, operations: list[dict]) -> list[OperationResult]:
         """Apply each operation in the order the device recorded it."""
         user_id = uuid.UUID(user.id)
+        # Locked for the whole request, outside the operations' savepoints: a
+        # rejected operation rolls its savepoint back, and a lock taken inside
+        # it would go with it while the garden stayed loaded.
+        await self._garden.lock(user.id)
         return [await self._apply_one(user, user_id, raw) for raw in operations]
 
     async def _apply_one(self, user: User, user_id: uuid.UUID, raw: dict) -> OperationResult:
@@ -131,7 +144,10 @@ class SyncService:
             # One savepoint per operation: a rejection undoes only itself.
             async with self._session.begin_nested():
                 result = await self._dispatch(user, operation)
-        except (Rejected, GardenError, AssessmentError) as exc:
+        except (
+            Rejected, GardenError, AssessmentError, PreferenceError, FavouriteError, StepMarkError,
+            DeckCatalogError, WordError,
+        ) as exc:
             result = OperationResult(
                 op_id=str(operation.op_id),
                 kind=operation.kind,
@@ -179,6 +195,20 @@ class SyncService:
             await self._garden.set_ground(user.id, operation.ground)
         elif isinstance(operation, GardenClear):
             await self._garden.clear_all(user.id)
+        elif isinstance(operation, PreferenceSet):
+            await self._preferences.set(
+                user, operation.key, operation.value, changed_at=_as_utc(operation.changed_at)
+            )
+        elif isinstance(operation, FavouriteSet):
+            await self._favourites.set(
+                user, operation.item, operation.starred, changed_at=_as_utc(operation.changed_at)
+            )
+        elif isinstance(operation, WordAdd):
+            await self._words.add(user, operation)
+        elif isinstance(operation, StepMarked):
+            now = datetime.now(timezone.utc)
+            at = min(_as_utc(operation.created_at or now), now)
+            await self._marks.set(user, operation.step_id, done=operation.done, at=at)
 
         return OperationResult(op_id=str(operation.op_id), kind=operation.kind, status="applied")
 
@@ -193,48 +223,23 @@ class SyncService:
         # Never later than the moment it arrived, whatever the device's clock says.
         completed_at = min(completed_at, now)
 
-        if op.mode not in OFFLINE_MODES:
-            raise Rejected("That exercise cannot be played offline.")
-
-        deck = await self._decks.resolve(op.deck_id, user.id)
-        if deck is None:
-            raise Rejected("The deck this practice used is no longer available.")
-
-        ids = [answer.vocab_id for answer in op.answers]
-        if len(set(ids)) != len(ids):
-            raise Rejected("This practice asked the same word twice, so it was not counted.")
-        if len(ids) > self._settings.max_question_count:
-            raise Rejected("This practice had more questions than allowed.")
-
-        pool = _eligible(deck, op.mode, op.lesson_keys, op.max_level, op.meaning_language, op.labels)
-        graded: list[GradedAnswer] = []
-        for answer in op.answers:
-            item = pool.get(answer.vocab_id)
-            if item is None:
-                # Either it was never in this deck, or the deck has changed since.
-                # Both mean the session can no longer be checked honestly.
-                raise Rejected("The deck has changed since this practice, so it was not counted.")
-            credit, compared_with = _grade(
-                item,
-                op.mode,
-                answer.chosen_meaning,
-                answer.text,
-                op.meaning_language,
-                chosen_word=answer.chosen_word,
-                pool=list(pool.values()),
-                vocab=deck.vocab,
-                require_kanji=op.require_kanji,
-            )
-            graded.append(GradedAnswer(answer, item, credit, compared_with))
-        credits = [entry.credit for entry in graded]
+        graded = await self._grade(user, op)
+        # The streak counts the learner's own day: the device says how far
+        # from UTC it was, and an older client that does not say gets UTC.
+        day = (completed_at + timedelta(minutes=op.utc_offset_minutes or 0)).date()
+        if op.game:
+            return await self._game(user, op, graded, completed_at, day)
+        if graded[0].exercise.self_graded:
+            return await self._cards(user, op, graded, completed_at, day)
+        credits = [entry.grade.credit for entry in graded]
 
         score = float(sum(credits))
         max_score = float(len(credits))
 
         # Homework is checked before anything is paid, so a refusal costs nothing.
-        assignment = None
+        assignment = part = None
         if op.assignment_id:
-            assignment = await self._homework_for(user, op, deck, len(pool), completed_at)
+            assignment, part = await self._homework_for(user, op, graded, completed_at)
 
         # Paid answer by answer in the order given, as the device showed it:
         # right answers in a row multiply, mistakes cost (`practice_payout`).
@@ -242,11 +247,8 @@ class SyncService:
         awarded = session_payout(credits, self._garden.payout_rules()).net
         await self._garden.apply_bamboo(user.id, awarded)
         await self._garden.record_practice(user.id, at=completed_at)
-        # The streak counts the learner's own day: the device says how far
-        # from UTC it was, and an older client that does not say gets UTC.
-        offset = timedelta(minutes=op.utc_offset_minutes or 0)
         streak = await self._garden.record_streak(
-            user.id, day=(completed_at + offset).date(), score=score, max_score=max_score
+            user.id, day=day, score=score, max_score=max_score
         )
         # The chest every practice that counts gives, waiting to be opened.
         chest = await self._garden.award_practice_chest(user.id, score=score, max_score=max_score)
@@ -254,7 +256,7 @@ class SyncService:
         submission = None
         if assignment is not None:
             submission = await self._assessments.record_attempt(
-                assignment, user, score=score, max_score=max_score, completed_at=completed_at
+                assignment, part, user, score=score, max_score=max_score, completed_at=completed_at
             )
 
         # Every answer, for the statistics. Inside this operation's savepoint:
@@ -262,9 +264,6 @@ class SyncService:
         await self._stats.practice(
             user_id=uuid.UUID(user.id),
             attempt_id=op.op_id,
-            deck=deck,
-            mode=op.mode,
-            language=op.meaning_language,
             graded=graded,
             answered_at=completed_at,
             assignment_id=assignment.id if assignment is not None else None,
@@ -282,153 +281,189 @@ class SyncService:
             chest_awarded=chest,
         )
 
+    async def _cards(
+        self, user: User, op: PracticeFinished, graded: list[GradedAnswer], completed_at: datetime, day: date
+    ) -> OperationResult:
+        """Flash cards: what counts is having looked at them, never the ratings,
+        so there is nothing to gain by claiming to have known one."""
+        if op.assignment_id:
+            raise Rejected("Flash cards cannot be handed in as homework.")
+        outcome = await self._garden.record_cards(user.id, day=day, count=len(graded))
+        await self._garden.apply_bamboo(user.id, outcome.awarded)
+        await self._garden.record_practice(user.id, at=completed_at)
+        await self._stats.practice(
+            user_id=uuid.UUID(user.id), attempt_id=op.op_id, graded=graded, answered_at=completed_at,
+            assignment_id=None,
+        )
+        return OperationResult(
+            op_id=str(op.op_id), kind=op.kind, status="applied", bamboo_awarded=outcome.awarded,
+            streak=outcome.streak, chest_awarded=outcome.chest,
+        )
+
+    async def _game(
+        self, user: User, op: PracticeFinished, graded: list[GradedAnswer], completed_at: datetime, day: date
+    ) -> OperationResult:
+        """A game played on the device: each answer counts for what the form it
+        was asked in proves, and it is paid within the day's game bamboo, as on
+        the external API (``GameService``)."""
+        if op.assignment_id:
+            raise Rejected("A game cannot be handed in as homework.")
+        weighed: list[GradedAnswer] = []
+        answers: list[tuple[float, bool]] = []
+        for entry in graded:
+            exercise, options = entry.exercise, entry.answer.options
+            if exercise.self_graded:
+                raise Rejected("Games are not played with flash cards yet, so this was not counted.")
+            if exercise.answer_type == "choice":
+                # No more options than the deck has words to offer.
+                if options is None or options > len(entry.scope.pool):
+                    raise Rejected("A game's choice must say how many options it offered.")
+                evidence = weigh("choice", entry.grade.credit, options)
+            else:
+                if options is not None:
+                    raise Rejected("A typed answer has no options.")
+                evidence = weigh("typed", entry.grade.credit)
+            counts = after_hint(evidence.counts) if entry.answer.hinted else evidence.counts
+            answers.append((counts, evidence.self_graded))
+            weighed.append(
+                replace(
+                    entry,
+                    grade=replace(entry.grade, credit=counts),
+                    moves_schedule=evidence.schedules,
+                )
+            )
+        # Counted on the day it arrives, in UTC, as on the external API: a
+        # device could otherwise date a game onto another day (its offset, or
+        # a day in the past) whose game bamboo is still unspent.
+        paid, _ = await self._garden.pay_game(user.id, answers, day=datetime.now(timezone.utc).date())
+        await self._garden.record_practice(user.id, at=completed_at)
+        await self._stats.practice(
+            user_id=uuid.UUID(user.id), attempt_id=op.op_id, graded=weighed, answered_at=completed_at,
+            assignment_id=None, app=op.game,
+        )
+        return OperationResult(
+            op_id=str(op.op_id), kind=op.kind, status="applied", bamboo_awarded=paid,
+            score=float(sum(counts for counts, _ in answers)), max_score=float(len(answers)),
+        )
+
+    async def _grade(self, user: User, op: PracticeFinished) -> list[GradedAnswer]:
+        """Every answer graded against its own deck and exercise, in the order given."""
+        modes = {answer.mode: get_exercise(answer.mode or "") for answer in op.answers}
+        if any(exercise is None or not exercise.offline for exercise in modes.values()):
+            raise Rejected("That exercise cannot be played offline.")
+        if any((answer.rating is not None) != modes[answer.mode].self_graded for answer in op.answers):
+            raise Rejected("Only a flash card is rated, and it has to be, so this was not counted.")
+        if len({exercise.self_graded for exercise in modes.values()}) > 1:
+            raise Rejected("This practice mixed flash cards with other exercises, so it was not counted.")
+
+        decks: dict[str, tuple[Deck, GeneratorContext]] = {}
+        for part in op.decks:
+            deck = await self._decks.resolve(part.deck_id, user.id)
+            if deck is None:
+                raise Rejected("The deck this practice used is no longer available.")
+            if any(deck.db_id == other.db_id for other, _ in decks.values()):
+                raise Rejected("This practice listed the same deck twice, so it was not counted.")
+            decks[part.deck_id] = deck, GeneratorContext(
+                words=part,
+                language=op.meaning_language,
+                options=op.options,
+            )
+
+        scopes: dict[tuple[str, str], GradeScope] = {}
+        rows: set[tuple[str, str]] = set()
+        items: dict[tuple[str, ItemRef], str] = {}
+        graded: list[GradedAnswer] = []
+        for answer in op.answers:
+            deck_id, mode, exercise = answer.deck_id, answer.mode, modes[answer.mode]
+            if deck_id not in decks:
+                raise Rejected("This practice used a deck it did not list, so it was not counted.")
+            if (deck_id, mode) not in scopes:
+                deck, context = decks[deck_id]
+                scopes[deck_id, mode] = GradeScope(deck, exercise.pool(deck, context), context)
+            scope = scopes[deck_id, mode]
+            item = _asked(answer, exercise, scope)
+            # Once per exercise: by its row, and whatever the deck by its item.
+            # Not in a game, where a missed word comes back on purpose; what a
+            # game pays is bounded by the day's game bamboo instead.
+            repeated = (mode, item.id) in rows or items.setdefault((mode, ref_of(item)), deck_id) != deck_id
+            if repeated and not op.game:
+                raise Rejected("This practice asked the same word twice, so it was not counted.")
+            rows.add((mode, item.id))
+            graded.append(
+                GradedAnswer(answer, item, exercise.grade(item, answer, scope), exercise, scope)
+            )
+        return graded
+
     async def _homework_for(
         self,
         user: User,
         op: PracticeFinished,
-        deck: Deck,
-        pool_size: int,
+        graded: list[GradedAnswer],
         completed_at: datetime,
-    ) -> models.Assignment:
+    ) -> tuple[models.Assignment, models.Step]:
+        """The homework, and the part of it this is an attempt at."""
         try:
-            assignment = await self._assessments.assignment_for_attempt(op.assignment_id, user)
+            assignment, step = await self._assessments.assignment_for_attempt(op.assignment_id, user, op.step_id)
         except AssessmentError as exc:
-            raise Rejected("That homework no longer exists, so the attempt was not filed.") from exc
+            raise Rejected(f"The attempt was not filed: {exc}") from exc
 
-        if assignment.kind.value != "deck_practice":
+        if step.deck_id is None:
             raise Rejected("This homework needs a connection.")
-        if assignment.deck_id != deck.db_id or (assignment.mode or "tango_to_imi") != op.mode:
+        homework = ExerciseSettings.model_validate(step.settings)
+        if len(op.decks) > 1 or len({entry.exercise.key for entry in graded}) > 1:
+            raise Rejected("Homework is one deck and one exercise, so this was not filed.")
+        [part], exercise, scope = op.decks, graded[0].exercise, graded[0].scope
+        deck = scope.deck
+        if step.deck_id != deck.db_id or homework.mode != exercise.key:
             raise Rejected("This homework has changed since it was done, so it was not filed.")
-        # The lessons and level the teacher set, not a friendlier choice of the
-        # student's. Compared as sets: the order the device lists them in is
-        # not part of the homework.
-        if set(assignment.lesson_keys or []) != set(op.lesson_keys or []) or (
-            assignment.max_level != op.max_level
-        ):
-            raise Rejected("This attempt practised different lessons than the homework set.")
-        if set(assignment.labels or []) != set(op.labels or []):
-            raise Rejected("This attempt practised different tags than the homework set.")
+        # The words the teacher set, not a friendlier choice of the student's.
+        if not homework.same_as(part):
+            raise Rejected("This attempt practised other words than the homework set.")
+        # Nor an easier form of the exercise.
+        if {key for key, on in op.options.items() if on} != {key for key, on in homework.options.items() if on}:
+            raise Rejected("This attempt was done with other settings than the homework set.")
+        # How many words there are to ask depends on the language, so only one the
+        # teacher allows counts: a sparsely translated one would be a short paper.
+        # Homework from before there was a choice allows any its deck has.
+        allowed = homework.meaning_languages or deck.languages
+        used = op.meaning_language or self._settings.library_primary_language
+        if allowed and used not in allowed:
+            raise Rejected("This homework does not allow meanings in that language, so it was not filed.")
         if completed_at < _as_utc(assignment.created_at):
             raise Rejected("This attempt is dated before the homework was set.")
 
         # A homework attempt must be the whole paper. Otherwise leaving out the
         # questions you got wrong would raise your pass rate.
         expected = min(
-            assignment.question_count or self._settings.default_question_count,
+            homework.question_count or self._settings.default_question_count,
             self._settings.max_question_count,
-            pool_size,
+            len(scope.pool),
         )
         if len(op.answers) != expected:
             raise Rejected("This homework attempt is incomplete, so it was not filed.")
-        return assignment
+        return assignment, step
 
 
-def _eligible(
-    deck: Deck,
-    mode: str,
-    lesson_keys: list[str] | None = None,
-    max_level: int | None = None,
-    language: str | None = None,
-    labels: list[str] | None = None,
-) -> dict[str, VocabItem]:
-    """The words this exercise could have asked — the generators' own rule."""
-    context = GeneratorContext(
-        question_count=0,
-        choice_count=0,
-        lesson_keys=lesson_keys,
-        max_level=max_level,
-        language=language,
-        labels=labels,
-    )
-    if mode == "imi_to_tango":
-        return {item.id: item for item in meaning_to_word_pool(deck, context)}
-    if mode == "imi_to_reading":
-        return {item.id: item for item in written_word_pool(deck, context)}
-    pool = usable_vocab(deck, context)
-    if mode == "tango_to_reading":
-        pool = [
-            item
-            for item in pool
-            if contains_kanji(item.surface) and is_typable_reading(item.reading)
-        ]
-    return {item.id: item for item in pool}
-
-
-def _grade(
-    item: VocabItem,
-    mode: str,
-    chosen: str | None,
-    typed: str | None,
-    language: str | None = None,
-    *,
-    chosen_word: str | None = None,
-    pool: list[VocabItem] | None = None,
-    vocab: list[VocabItem] | None = None,
-    require_kanji: bool = False,
-) -> tuple[float, str | None]:
-    """The credit for one answer, and the form a typed answer was compared
-    with (``None`` for a choice) — which the statistics need to tell what kind
-    of mistake it was.
-
-    ``pool`` is what the exercise could ask, ``vocab`` the whole deck: word →
-    reading accepts the reading of any entry written the same. ``require_kanji``
-    is meaning → word, written, with a word's kanji asked for."""
-    # A reading with an optional part, (お)みず, is right with it and without;
-    # the full form is the model.
-    model, _ = reading_answers(item.reading)
-    if mode == "imi_to_reading":
-        # The word written in kana: its reading, its kanji, or a word meaning
-        # the same — the forms the generator accepted (``accepted_forms``). With
-        # kanji asked for, a word that has them counts only written with them.
-        model = written_model(item, require_kanji=require_kanji)
-        if not normalise_reading(typed or ""):
-            return 0.0, model
-        grade = grade_typed(
-            typed or "",
-            model,
-            accepted=accepted_forms(
-                item,
-                pool or [item],
-                lambda word: word.meaning_in(language),
-                require_kanji=require_kanji,
-            ),
-        )
-        # With kanji asked for, an answer with none is not "one character off"
-        # (め for 目): unless it is an accepted form outright, it earns nothing,
-        # compared with the word as written (as the device shows it).
-        if (
-            require_kanji
-            and contains_kanji(item.surface)
-            and grade.credit < FULL_CREDIT
-            and not contains_kanji(typed or "")
-        ):
-            return 0.0, model
-        return grade.credit, grade.compared_with
-    if mode == "imi_to_tango":
-        # The options were words; the right one is written the same as the word
-        # asked for. By surface, not by row: the same word listed under another
-        # of its kanji is just as right.
-        return (FULL_CREDIT if chosen_word and chosen_word.strip() == item.surface else 0.0), None
-    if mode == "tango_to_imi":
-        # The options were meanings, in the language the learner chose; one is
-        # right exactly when it means the same as the word. Compared the way
-        # the generator keeps them distinct.
-        expected = item.meaning_in(language)
-        return (FULL_CREDIT if chosen and _meaning(chosen) == _meaning(expected) else 0.0), None
-
-    if not normalise_reading(typed or ""):
-        return 0.0, model
-    # Word → reading: only the word was shown, so the reading of another entry
-    # written the same (十分: じゅっぷん, じゅうぶん) is right too.
-    readings = word_readings(item, vocab or [item], lambda word: word.meaning_in(language))
-    grade = grade_word_reading(typed or "", readings)
-    return grade.credit, grade.compared_with
-
-
-def _meaning(value: str) -> str:
-    return " ".join(value.lower().split())
+def _asked(answer: PracticeAnswer, exercise: Exercise, scope: GradeScope) -> Item:
+    """The word or kanji an answer is about, among those its exercise could have asked."""
+    ref = None
+    if answer.item is not None:
+        try:
+            ref = ItemRef.parse(answer.item)
+        except ValueError as exc:
+            raise Rejected("This practice asked something unknown, so it was not counted.") from exc
+        if ref.type not in exercise.item_types:
+            raise Rejected("That exercise does not ask this kind of thing, so it was not counted.")
+    for word in scope.pool:
+        if answer.vocab_id is not None and word.id != answer.vocab_id:
+            continue
+        if ref is None or names(ref, word):
+            return word
+    # Either it was never in this deck, or the deck has changed since. Both
+    # mean the session can no longer be checked honestly.
+    raise Rejected("The deck has changed since this practice, so it was not counted.")
 
 
 def _as_utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 

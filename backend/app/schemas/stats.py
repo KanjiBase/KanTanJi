@@ -13,6 +13,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from app.models.classroom import ClassStudy
+
 KanjiStatus = Literal["weak", "learning", "strong", "few"]
 StudentFlag = Literal["inactive", "low", "dropping"]
 
@@ -47,6 +49,12 @@ class StatsScope(BaseModel):
     since: datetime | None = None
     deck_id: str | None = None
     deck_title: str | None = None
+    #: A course's name per language, where it has one.
+    deck_titles: dict[str, str] = {}
+    #: *My progress* for a class: which one, and what it studies. A class that
+    #: studies nothing yet limits nothing.
+    classroom_id: str | None = None
+    studies: list[ClassStudy] = []
 
 
 class Subject(BaseModel):
@@ -73,6 +81,24 @@ class Totals(BaseModel):
     words: int = 0
     #: One learner only: their current streak of practised days.
     streak: int | None = None
+
+
+class GameStat(BaseModel):
+    """Answers given in one game, which count in no accuracy unless games are
+    what the report is about."""
+
+    app: str
+    answers: int
+
+
+class CardsStat(BaseModel):
+    """Flash cards, which count in no accuracy: the learner marks them."""
+
+    seen: int = 0
+    #: How they were marked; only in a learner's own report.
+    again: int | None = None
+    hard: int | None = None
+    good: int | None = None
 
 
 class SeriesPoint(BaseModel):
@@ -109,6 +135,8 @@ class KanjiStat(BaseModel):
 class WordStat(BaseModel):
     #: The KanjiBase id, or the word itself for a word from a file.
     key: str
+    #: What was asked, as an answer names it (``app.exercises.items``).
+    item: str | None = None
     word: str
     reading: str
     meaning: str
@@ -119,6 +147,8 @@ class WordStat(BaseModel):
     #: The most common wrong answer, and how often it was given.
     typical_wrong: str | None = None
     typical_wrong_count: int = 0
+    #: Mistake kinds made on it, with counts.
+    mistakes: dict[str, int] = {}
 
 
 class MistakeExample(BaseModel):
@@ -138,6 +168,8 @@ class MistakeStat(BaseModel):
 
 class Confusion(BaseModel):
     word: str
+    #: The word's item; none for a test's question.
+    item: str | None = None
     confused_with: str
     count: int
     #: Why the two are confusable: ``shared_kanji``, ``same_reading`` or
@@ -149,6 +181,7 @@ class Confusion(BaseModel):
 class LessonStat(BaseModel):
     key: str
     name: str
+    names: dict[str, str] = {}
     position: int
     kanji_count: int
     #: Kanji of the lesson asked at least once.
@@ -181,6 +214,8 @@ class StatsReport(BaseModel):
     scope: StatsScope
     thresholds: Thresholds
     totals: Totals
+    cards: CardsStat = CardsStat()
+    games: list[GameStat] = []
     #: ``day`` or ``week``.
     bucket: Literal["day", "week"]
     series: list[SeriesPoint]

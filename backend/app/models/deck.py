@@ -11,6 +11,8 @@ import uuid
 
 from pydantic import BaseModel, Field
 
+from app.models.selection import WordSelection
+from app.services.kana import is_kanji
 from app.services.tag_groups import matches_tags
 
 
@@ -19,6 +21,31 @@ class RubySegment(BaseModel):
 
     text: str
     ruby: str | None = None
+
+
+class Note(BaseModel):
+    """A KanjiBase note on a word or kanji, in one language."""
+
+    label: str = ""
+    text: str
+    format: str = "plain"
+    significance: int = 0
+
+
+class Example(BaseModel):
+    """An example sentence, with its translation in the languages that have one."""
+
+    #: Furigana markup, like ``tango_raw``.
+    text: str
+    segments: list[RubySegment] = []
+    translations: dict[str, str] = {}
+
+
+class LanguageCoverage(BaseModel):
+    """How much of a course has a meaning in one language, in percent."""
+
+    language: str
+    percent: float
 
 
 class VocabItem(BaseModel):
@@ -31,12 +58,19 @@ class VocabItem(BaseModel):
     surface: str = Field(description="The word without furigana markup, e.g. '一年生'.")
     reading: str = Field(description="Full kana reading, e.g. 'いちねんせい'.")
     segments: list[RubySegment]
-    imi: str = Field(description="Meaning in the library's primary language.")
+    imi: str = Field(description="Meaning in the library's primary language; empty where a library word has none.")
     meanings: dict[str, str] = Field(
         default_factory=dict,
         description="Meaning per language, e.g. {'cs': ..., 'en': ...}. Empty for decks from JSON files.",
     )
     labels: list[str] = []
+    library: bool = Field(
+        False,
+        description=(
+            "Stored in a library deck, whose texts are KanjiBase's: a language it has no meaning in "
+            "is a language the word does not exist in. A personal deck's word falls back to ``imi``."
+        ),
+    )
     kb_entity_id: str | None = Field(
         None,
         description=(
@@ -59,8 +93,21 @@ class VocabItem(BaseModel):
         ),
     )
 
+    notes: dict[str, list[Note]] = Field(
+        default_factory=dict, description="Notes per language: KanjiBase's, or the other fields of an Anki card."
+    )
+    examples: list[Example] = []
+    furigana_auto: bool = Field(
+        default=False, description="Its furigana was split over the kanji by a guess, for the learner to confirm."
+    )
+
     def meaning_in(self, language: str | None) -> str:
-        """The meaning in ``language``, falling back to the primary one."""
+        """The meaning in ``language`` (``None``: the primary one), or ``""``.
+
+        Shared with ``meaningOf`` on the device: ``data/meaning-fixtures.json``.
+        """
+        if language and self.library:
+            return self.meanings.get(language, "")
         return (self.meanings.get(language) if language else None) or self.imi
 
 
@@ -75,6 +122,7 @@ class KanjiEntry(BaseModel):
     meanings: dict[str, str] = {}
     #: KanjiBase's tags on the kanji itself (``jlpt:N5``, ``wk:1``, free tags).
     tags: list[str] = []
+    notes: dict[str, list[Note]] = {}
     #: Key of the lesson that teaches it, in a deck with lessons.
     lesson: str | None = None
     vocab: list[VocabItem] = []
@@ -89,6 +137,8 @@ class Lesson(BaseModel):
 
     key: str
     name: str
+    #: A course's lesson: its name per language, where it has one.
+    names: dict[str, str] = {}
     kanji: list[str] = []
 
 
@@ -118,6 +168,9 @@ class DeckMeta(BaseModel):
     #: tag for courses synced from KanjiBase.
     lesson_count: int = 0
     release: str | None = None
+    #: Courses: the name per language, and how complete each language is.
+    titles: dict[str, str] = {}
+    coverage: list[LanguageCoverage] = []
 
     @property
     def can_edit(self) -> bool:
@@ -143,35 +196,55 @@ class Deck(BaseModel):
     source_deck_id: str | None = None
     lessons: list[Lesson] = []
     release: str | None = None
+    titles: dict[str, str] = {}
+    coverage: list[LanguageCoverage] = []
+    #: The languages of the course, or of the courses a custom deck is built
+    #: from, the primary one first. Empty for a deck of the user's own words only.
+    languages: list[str] = []
 
     @property
     def vocab(self) -> list[VocabItem]:
         return [item for entry in self.entries for item in entry.vocab]
 
-    def vocab_in(
-        self,
-        lesson_keys: list[str] | None = None,
-        max_level: int | None = None,
-        labels: list[str] | None = None,
-    ) -> list[VocabItem]:
-        """The words in play for a choice of lessons, importance level and tags.
+    @property
+    def characters(self) -> list[str]:
+        """Its kanji in the order they are taught, those without words too."""
+        listed = [char for lesson in self.lessons for char in lesson.kanji]
+        return list(dict.fromkeys([*listed, *(entry.kanji for entry in self.entries if entry.kanji)]))
+
+    def vocab_in(self, chosen: WordSelection) -> list[VocabItem]:
+        """The words in play for a choice.
 
         The one definition of "which words does this exercise draw from",
-        shared by the generators and by the re-grading of synced sessions —
+        shared by the exercises and by the re-grading of synced sessions —
         and mirrored by ``deckVocab`` in ``frontend/src/offline/generators.ts``.
-        ``None`` means "all lessons", "every level" and "any tags"; with tags,
-        a word needs one of the chosen tags from each group they are in
-        (``app.services.tag_groups``).
         """
-        wanted = set(lesson_keys) if lesson_keys else None
+        lessons, characters, words = (
+            set(part) if part else None for part in (chosen.lesson_keys, chosen.characters, chosen.word_ids)
+        )
+        readable = self._learnt(chosen) if chosen.readable_to else None
         return [
             item
             for entry in self.entries
+            if characters is None or entry.kanji in characters
             for item in entry.vocab
-            if (wanted is None or entry.lesson_of(item) in wanted)
-            and (max_level is None or item.level <= max_level)
-            and matches_tags(item.labels, labels)
+            if (lessons is None or entry.lesson_of(item) in lessons)
+            and (words is None or item.id in words)
+            and (chosen.max_level is None or item.level <= chosen.max_level)
+            and (readable is None or all(char in readable for char in item.surface if is_kanji(char)))
+            and matches_tags(item.labels, chosen.labels)
         ]
+
+    def _learnt(self, chosen: WordSelection) -> set[str]:
+        """The kanji known once ``chosen.readable_to`` is."""
+        order = self.characters
+        if chosen.readable_to in order:
+            return set(order[: order.index(chosen.readable_to) + 1])
+        picked = set(chosen.characters or ()) | {
+            char for lesson in self.lessons if lesson.key in (chosen.lesson_keys or ()) for char in lesson.kanji
+        }
+        last = max((place for place, char in enumerate(order) if char in picked), default=len(order) - 1)
+        return set(order[: last + 1])
 
     @property
     def meta(self) -> DeckMeta:
@@ -188,4 +261,6 @@ class Deck(BaseModel):
             source_deck_id=self.source_deck_id,
             lesson_count=len(self.lessons),
             release=self.release,
+            titles=self.titles,
+            coverage=self.coverage,
         )

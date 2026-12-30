@@ -1,12 +1,24 @@
-# ---- build the static Expo web bundle -------------------------------------
-FROM node:22-alpine AS build
+# ---- sources and dependencies ---------------------------------------------
+FROM node:22-alpine AS source
 
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci
+# Kept between builds: a changed lockfile downloads only new packages, and a build that
+# timed out on a slow network goes on from what it already had.
+RUN --mount=type=cache,id=npm,target=/root/.npm npm ci --prefer-offline
 
 COPY . .
+
+# ---- development server with hot reload (docker-compose.dev.yml) ----------
+FROM source AS dev
+
+EXPOSE 8081
+
+CMD ["npx", "expo", "start", "--web", "--port", "8081"]
+
+# ---- build the static Expo web bundle -------------------------------------
+FROM source AS build
 
 # Empty by default: the browser then talks to the same origin, and nginx proxies
 # /api to the backend container. Override with

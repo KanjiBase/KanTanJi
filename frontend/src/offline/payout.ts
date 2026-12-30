@@ -138,6 +138,15 @@ export function settle(amounts: number[]): SessionTotals {
   return { net, lostToMistakes: earned - net };
 }
 
+/**
+ * What `count` flash cards pay after `before` others on the same day: the same
+ * for every rating, for only so many a day. Mirrors `cards_payout`.
+ */
+export function cardsPayout(before: number, count: number, rules: GardenRules): number {
+  const paid = (cards: number) => Math.min(cards, rules.cards_paid_per_day);
+  return rules.card_bamboo * (paid(before + count) - paid(before));
+}
+
 /** Every answer of a session, in the order given. */
 export function sessionPayout(credits: number[], rules: PayoutRules): SessionPayout {
   const state: PayoutState = { combo: 0, misses: 0 };
@@ -149,4 +158,23 @@ export function sessionPayout(credits: number[], rules: PayoutRules): SessionPay
     bestCombo = Math.max(bestCombo, paid.combo);
   }
   return { perAnswer, bestCombo, ...settle(perAnswer) };
+}
+
+/**
+ * What a game session pays, and whether the day's limit cut it. `answers` are
+ * `[counts, flat]` in the order given (`exercises/shared/evidence.ts`): flat
+ * ones pay `flat` each and stay out of the combo, the rest pay as practice
+ * does, all within `perDay` after `before` paid by games earlier that day.
+ * The server's `game_payout`; both are held to the same fixtures.
+ */
+export function gamePayout(
+  answers: readonly (readonly [number, boolean])[],
+  rules: PayoutRules,
+  { flat, before, perDay }: { flat: number; before: number; perDay: number },
+): { paid: number; capped: boolean } {
+  const earned =
+    sessionPayout(answers.filter(([, isFlat]) => !isFlat).map(([counts]) => counts), rules).net +
+    flat * answers.filter(([, isFlat]) => isFlat).length;
+  const paid = Math.min(earned, Math.max(0, perDay - before));
+  return { paid, capped: paid < earned };
 }

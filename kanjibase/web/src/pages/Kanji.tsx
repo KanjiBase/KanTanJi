@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiUrl, get, query } from "../api/client";
 import type { AssetData, Entity, Health, HistoryEntry, KanjiDetail, Page } from "../api/types";
 import { useI18n } from "../i18n";
-import { Cell, Empty, ErrorBox, LabelChip, Loading, Reading, Ruby, RubyText, Tabs, timeAgo } from "../components/ui";
+import { Cell, Empty, ErrorBox, LabelChip, Loading, NoteList, Reading, Ruby, Tabs, timeAgo } from "../components/ui";
 import { FieldDiffTable } from "../components/diff";
 import { FindingList } from "../components/findings";
 import { ImportanceLegend, importanceClass, importanceTitle, KanjiEditor, TagChips } from "../components/editor";
@@ -142,20 +142,7 @@ export function KanjiPage() {
             )}
           </dl>
           {k.significance > 0 && <span className="pill warning">{t("Kept out of generated material")}</span>}
-          {k.notes.length > 0 && (
-            <div className="note-list">
-              {k.notes.map((n, i) => (
-                <p key={i} className={n.significance ? "minor" : undefined}>
-                  {n.label && (
-                    <b>
-                      <Ruby text={n.label} />:{" "}
-                    </b>
-                  )}
-                  <RubyText text={n.text} />
-                </p>
-              ))}
-            </div>
-          )}
+          <NoteList notes={k.notes} />
           {d.open_proposals.length > 0 && (
             <div className="row">
               <span className="pill indigo">{t("Pending proposals")}</span>
@@ -217,6 +204,7 @@ export function KanjiPage() {
                                 <Ruby text={ex.text} hidden={!showFurigana} /> {ex.translation}
                               </div>
                             ))}
+                            <NoteList notes={w.data.notes} className="faint word-notes" />
                           </td>
                         </tr>
                       ))}

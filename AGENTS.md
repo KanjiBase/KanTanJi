@@ -53,6 +53,8 @@ Rules for the boundary:
 ```bash
 docker compose --profile data up --build   # KanjiBase only      -> http://localhost:8000/db/
 docker compose --profile app  up --build   # KanTanJi + KanjiBase -> app :3000, data :8000/db/
+# the same with live reload -> app :8081
+docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile app up --build --watch
 ```
 
 Without Docker, see "Running without Docker" in [README.md](README.md) (KanTanJi, needs Postgres)
@@ -72,8 +74,9 @@ Both apps:
 
 KanTanJi:
 
-- New exercise type: generator in `backend/app/services/generators/` + `registry.py`. If it should
-  work offline, port it to `frontend/src/offline/` too and extend the shared fixtures.
+- New exercise type: a module in `backend/app/exercises/` and its twin in `frontend/src/exercises/`,
+  a line in each registry, and cases in `data/exercise-fixtures.json`. Nothing else may branch on an
+  exercise's key: declare what differs on the exercise (see README "Extending the app").
 - Grading, furigana and garden rules exist in Python and TypeScript. Change one, change both, and
   extend the shared fixtures in `data/` (`grading-fixtures.json`, `care-fixtures.json`, …).
 - UI strings go in `frontend/src/i18n/en.ts` and `cs.ts` (typed — missing keys fail typecheck).

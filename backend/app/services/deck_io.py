@@ -67,6 +67,11 @@ class ParsedVocab:
     #: The word's lesson (a reference into ``ParsedDeck.lessons``). Only the
     #: words without kanji keep one; a kanji's words are in its lesson.
     lesson: str | None = None
+    #: Notes per language, as ``VocabItem.notes``: the fields of an Anki card
+    #: no other part of the word took. The deck editor leaves them as they are.
+    notes: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    #: Its furigana was split over the kanji by a guess (``furigana_split``).
+    furigana_auto: bool = False
 
 
 @dataclass

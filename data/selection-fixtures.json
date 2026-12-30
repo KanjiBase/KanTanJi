@@ -1,0 +1,34 @@
+{
+  "_doc": "Which words a choice of lessons, characters and words lets into practice; tags have their own file (tag-filter-fixtures.json). A word is named by its writing. Checked by backend/tests/kantanji/test_selection.py against Deck.vocab_in and by frontend scripts/check-selection.mts against deckVocab.",
+  "deck": {
+    "lessons": [
+      { "key": "L1", "kanji": ["一", "二", "三"] },
+      { "key": "L2", "kanji": ["日", "本", "語"] }
+    ],
+    "entries": [
+      { "kanji": "一", "lesson": "L1", "words": [{ "surface": "一つ" }, { "surface": "一日", "level": 2 }, { "surface": "一人", "level": 2 }] },
+      { "kanji": "二", "lesson": "L1", "words": [{ "surface": "二つ" }, { "surface": "二三", "level": 1 }] },
+      { "kanji": "日", "lesson": "L2", "words": [{ "surface": "日" }, { "surface": "日々" }, { "surface": "日本", "level": 1 }] },
+      { "kanji": "本", "lesson": "L2", "words": [{ "surface": "本" }] },
+      { "kanji": "語", "lesson": "L2", "words": [{ "surface": "日本語" }] },
+      { "kanji": "", "lesson": null, "words": [{ "surface": "これ", "lesson": "L1" }, { "surface": "コーヒー", "lesson": "L2" }] }
+    ]
+  },
+  "cases": [
+    { "choice": {}, "words": ["一つ", "一日", "一人", "二つ", "二三", "日", "日々", "日本", "本", "日本語", "これ", "コーヒー"], "why": "nothing chosen is the whole deck" },
+    { "choice": { "lesson_keys": [], "characters": [], "word_ids": [] }, "words": ["一つ", "一日", "一人", "二つ", "二三", "日", "日々", "日本", "本", "日本語", "これ", "コーヒー"], "why": "an empty list limits nothing" },
+    { "choice": { "lesson_keys": ["L1"] }, "words": ["一つ", "一日", "一人", "二つ", "二三", "これ"], "why": "a lesson has its words without kanji too" },
+    { "choice": { "characters": ["日", "一"] }, "words": ["一つ", "一日", "一人", "日", "日々", "日本"], "why": "the words listed under the characters, in the deck's order" },
+    { "choice": { "characters": ["三"] }, "words": [], "why": "a kanji taught without words has none" },
+    { "choice": { "characters": ["犬"] }, "words": [], "why": "one the deck does not have is not the whole deck" },
+    { "choice": { "readable_to": "三" }, "words": ["一つ", "二つ", "二三", "これ", "コーヒー"], "why": "every kanji learnt by then, also one listed without words" },
+    { "choice": { "characters": ["日"], "readable_to": "日" }, "words": ["日", "日々"], "why": "a repetition mark is not a kanji to learn; 本 comes later" },
+    { "choice": { "characters": ["一"], "readable_to": "語" }, "words": ["一つ", "一日"], "why": "learnt further than chosen; 人 is never taught" },
+    { "choice": { "characters": ["一", "日"], "readable_to": "犬" }, "words": ["一つ", "一日", "日", "日々"], "why": "a kanji gone from the course: up to the last one chosen" },
+    { "choice": { "lesson_keys": ["L1"], "readable_to": "犬" }, "words": ["一つ", "二つ", "二三", "これ"], "why": "the same with a lesson" },
+    { "choice": { "readable_to": "犬" }, "words": ["一つ", "一日", "二つ", "二三", "日", "日々", "日本", "本", "日本語", "これ", "コーヒー"], "why": "the same with nothing chosen: all the course teaches" },
+    { "choice": { "word_ids": ["日本", "一つ"] }, "words": ["一つ", "日本"], "why": "picked by hand" },
+    { "choice": { "word_ids": ["日本", "一つ"], "characters": ["一"] }, "words": ["一つ"], "why": "everything chosen has to hold" },
+    { "choice": { "lesson_keys": ["L1"], "max_level": 0 }, "words": ["一つ", "二つ", "これ"], "why": "a level within a lesson" }
+  ]
+}

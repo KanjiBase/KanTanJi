@@ -18,8 +18,11 @@ x-server: &server
       condition: service_healthy
   volumes:
     - kanjibase-storage:/app/storage
+    - kantanji-class-files:/app/class-files
   ports:
-    - "8000:8000"
+    # Localhost only: from elsewhere the app goes through nginx on :3000, the
+    # one proxy whose X-Forwarded-For the backend believes.
+    - "127.0.0.1:8000:8000"
   restart: unless-stopped
 
 x-server-env: &server-env
@@ -42,6 +45,10 @@ x-server-env: &server-env
   # The shared library is synced from KanjiBase's releases (app/services/library_sync.py).
   # The URL is this same container: server.py serves KanjiBase at /db.
   KANTANJI_KANJIBASE_URL: http://localhost:8000/db/api/v1
+  # KanTanJi's own contributor account there, for suggesting learners' words
+  # (README, "Configuration"); unset = nothing is suggested.
+  KANTANJI_KANJIBASE_USERNAME: ${KANTANJI_KANJIBASE_USERNAME:-}
+  KANTANJI_KANJIBASE_PASSWORD: ${KANTANJI_KANJIBASE_PASSWORD:-}
 
 services:
   db:
@@ -70,6 +77,10 @@ services:
     environment:
       <<: *server-env
       KANTANJI_SERVE_APP: "true"
+      # Only the frontend's nginx may say who the client is (X-Forwarded-For);
+      # anything else reaching the backend is counted by its own address.
+      # By service name: its address is looked up, so no network has to be pinned.
+      KANTANJI_TRUSTED_PROXIES: "127.0.0.1,::1,frontend"
 
   # Data server only (the mobile API and its seeding are off).
   data:
@@ -94,3 +105,4 @@ services:
 volumes:
   kantanji-pgdata:
   kanjibase-storage:
+  kantanji-class-files:

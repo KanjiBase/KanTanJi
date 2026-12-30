@@ -122,8 +122,9 @@ export async function openChest(chestId?: string, owned = false): Promise<Opened
   const path = chestId
     ? `/garden/chests/${encodeURIComponent(chestId)}/open${owned ? '?owned=true' : ''}`
     : '/garden/chests/open';
+  const store = storage.currentStore();
   const opened = await apiRequest<OpenedChest>(path, { method: 'POST' });
-  await storage.write(GARDEN_KEY, opened.garden);
+  await storage.write(GARDEN_KEY, opened.garden, null, store);
   return opened;
 }
 

@@ -2,18 +2,20 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n } from '../../i18n';
+import { lessonNameOf } from '../../lib/languages';
 import { radius, spacing, useTheme } from '../../theme';
 import type { StatsReport } from '../../types';
+import StarButton from '../StarButton';
 import { daysAgo, percent } from './format';
 import { mistakeName } from './MistakeList';
 import Meter, { toneFor } from './Meter';
 
-type Props = { report: StatsReport; kanji: string; onClose: () => void };
+type Props = { report: StatsReport; kanji: string; /** Your own: it can be made a favourite. */ starred?: boolean; onClose: () => void };
 
 /** One kanji opened from the grid: how it goes, which mistakes, which words. */
-export default function KanjiDetail({ report, kanji, onClose }: Props) {
+export default function KanjiDetail({ report, kanji, starred = false, onClose }: Props) {
   const { palette } = useTheme();
-  const { t, language } = useI18n();
+  const { t, language, meaningLanguage } = useI18n();
   const stat = report.kanji.find((item) => item.kanji === kanji);
   if (!stat) return null;
 
@@ -38,7 +40,7 @@ export default function KanjiDetail({ report, kanji, onClose }: Props) {
             {[
               t('stats.blamedCount', { count: stat.blamed }),
               last === 0 ? t('stats.lastToday') : t('stats.lastDaysAgo', { count: last }),
-              lesson ? lesson.name : null,
+              lesson ? lessonNameOf(lesson, meaningLanguage) : null,
               report.students
                 ? t('stats.strugglingLong', { count: stat.struggling, total: stat.students })
                 : null,
@@ -47,6 +49,7 @@ export default function KanjiDetail({ report, kanji, onClose }: Props) {
               .join(' · ')}
           </Text>
         </View>
+        {starred ? <StarButton item={`kanji:${kanji}`} name={kanji} /> : null}
         <Pressable accessibilityRole="button" accessibilityLabel={t('common.close')} onPress={onClose}>
           <Text style={[styles.close, { color: palette.textMuted }]}>×</Text>
         </Pressable>

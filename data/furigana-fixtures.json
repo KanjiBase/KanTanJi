@@ -1,0 +1,157 @@
+{
+  "_comment": "How furigana markup is read: app/services/furigana.py and frontend/src/lib/furigana.ts both pass these.",
+  "tango": [
+    {
+      "markup": "一<いち>年<ねん>生<せい>",
+      "segments": [
+        {
+          "text": "一",
+          "ruby": "いち"
+        },
+        {
+          "text": "年",
+          "ruby": "ねん"
+        },
+        {
+          "text": "生",
+          "ruby": "せい"
+        }
+      ]
+    },
+    {
+      "markup": "＜一日＞＜ついたち＞",
+      "segments": [
+        {
+          "text": "一日",
+          "ruby": "ついたち"
+        }
+      ]
+    },
+    {
+      "markup": "ローマ法<ほう>",
+      "segments": [
+        {
+          "text": "ローマ",
+          "ruby": null
+        },
+        {
+          "text": "法",
+          "ruby": "ほう"
+        }
+      ]
+    },
+    {
+      "markup": "みの日<ひ>",
+      "segments": [
+        {
+          "text": "みの",
+          "ruby": null
+        },
+        {
+          "text": "日",
+          "ruby": "ひ"
+        }
+      ]
+    },
+    {
+      "markup": "防＜ふせ＞ぐ",
+      "segments": [
+        {
+          "text": "防",
+          "ruby": "ふせ"
+        },
+        {
+          "text": "ぐ",
+          "ruby": null
+        }
+      ]
+    },
+    {
+      "markup": "関《かん》する",
+      "segments": [
+        {
+          "text": "関",
+          "ruby": "かん"
+        },
+        {
+          "text": "する",
+          "ruby": null
+        }
+      ]
+    },
+    {
+      "markup": "<よみ>",
+      "segments": [
+        {
+          "text": "よみ",
+          "ruby": null
+        }
+      ]
+    },
+    {
+      "markup": "お伽噺<とぎばなし>",
+      "segments": [
+        {
+          "text": "お",
+          "ruby": null
+        },
+        {
+          "text": "伽噺",
+          "ruby": "とぎばなし"
+        }
+      ]
+    },
+    {
+      "markup": "食<た>べ物<もの>",
+      "segments": [
+        {
+          "text": "食",
+          "ruby": "た"
+        },
+        {
+          "text": "べ",
+          "ruby": null
+        },
+        {
+          "text": "物",
+          "ruby": "もの"
+        }
+      ]
+    },
+    {
+      "markup": "かな",
+      "segments": [
+        {
+          "text": "かな",
+          "ruby": null
+        }
+      ]
+    },
+    {
+      "markup": "＜大人＞＜おとな＞になる",
+      "segments": [
+        {
+          "text": "大人",
+          "ruby": "おとな"
+        },
+        {
+          "text": "になる",
+          "ruby": null
+        }
+      ]
+    },
+    {
+      "markup": "自分<じぶん>",
+      "segments": [
+        {
+          "text": "自分",
+          "ruby": "じぶん"
+        }
+      ]
+    },
+    {
+      "markup": "",
+      "segments": []
+    }
+  ]
+}

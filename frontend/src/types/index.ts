@@ -33,6 +33,30 @@ export type DeckMeta = {
   lesson_count?: number;
   /** The KanjiBase release the course was last synced from. */
   release?: string | null;
+  /** Courses: the name per language, where it has one; `title` is the primary's. */
+  titles?: Record<string, string>;
+  /** Courses: every KanjiBase language, in order, and how complete the course is in it. */
+  coverage?: LanguageCoverage[];
+};
+
+/** How much of a course has a meaning in one language, in percent. */
+export type LanguageCoverage = { language: string; percent: number };
+
+/** A KanjiBase note on a word or kanji, in one language. */
+export type WordNote = { label: string; text: string; format?: string; significance?: number };
+
+/** What is shown about a word once it is answered, in the session's language. */
+export type AboutWord = {
+  notes: { label: string; text: string }[];
+  examples: { segments: RubySegment[]; translation: string }[];
+};
+
+export type WordExample = {
+  /** Furigana markup, like `tango_raw`. */
+  text: string;
+  segments: RubySegment[];
+  /** Per language that has one. */
+  translations: Record<string, string>;
 };
 
 export type VocabItem = {
@@ -44,11 +68,19 @@ export type VocabItem = {
   surface: string;
   reading: string;
   segments: RubySegment[];
-  /** Meaning in the library's primary language. */
+  /** Meaning in the library's primary language; empty where a library word has none. */
   imi: string;
   /** Meaning per language, from KanjiBase. Missing for decks from JSON files. */
   meanings?: Record<string, string>;
   labels?: string[];
+  /** Stored in a library deck: its meanings are strict per language (`meaningOf`). */
+  library?: boolean;
+  /** KanjiBase's notes, per language that has them. */
+  notes?: Record<string, WordNote[]>;
+  /** KanjiBase's example sentences, each with its translations. */
+  examples?: WordExample[];
+  /** Its furigana was split over the kanji by a guess at import, for the learner to confirm. */
+  furigana_auto?: boolean;
   /** The KanjiBase word this one is, for a link to it there. Missing for a word not from KanjiBase. */
   kb_entity_id?: string | null;
   /** The word's own lesson key, where it is not its kanji's: a personal deck's words without kanji. */
@@ -74,6 +106,7 @@ export type KanjiEntry = {
   meanings?: Record<string, string>;
   /** KanjiBase's tags on the kanji itself (`jlpt:N5`, `wk:1`, free tags). */
   tags?: string[];
+  notes?: Record<string, WordNote[]>;
   /** Key of the lesson that teaches it, in a deck with lessons. */
   lesson?: string | null;
   vocab: VocabItem[];
@@ -83,6 +116,8 @@ export type KanjiEntry = {
 export type Lesson = {
   key: string;
   name: string;
+  /** A course's lesson: its name per language, where it has one. */
+  names?: Record<string, string>;
   kanji: string[];
 };
 
@@ -90,6 +125,8 @@ export type DeckDetail = DeckMeta & {
   entries: KanjiEntry[];
   /** The course's lessons, in order. Empty or missing for decks without any. */
   lessons?: Lesson[];
+  /** The languages of the courses its words come from, the primary one first; empty when it has none. */
+  languages?: string[];
 };
 
 /** A saved custom deck, together with the selections that produced it. */
@@ -177,6 +214,8 @@ export type QuizOption = {
 export type QuizQuestion = {
   id: string;
   index: number;
+  /** The exercise it belongs to, when a session has several: else the session's. */
+  mode?: string;
   answer_type: AnswerType;
   /** What this question is worth. 1 for generated exercises. */
   points: number;
@@ -201,6 +240,13 @@ export type SessionProgress = {
   finished: boolean;
 };
 
+export type PaperSection = {
+  title: string;
+  /** Position of its first question. */
+  start: number;
+  materials: Step[];
+};
+
 export type QuizSession = {
   id: string;
   deck_id: string;
@@ -209,6 +255,10 @@ export type QuizSession = {
   answer_type: AnswerType;
   /** Set when this session is an attempt at a piece of homework. */
   assignment_id: string | null;
+  /** The part of it. */
+  part_id?: string | null;
+  /** Of a paper: its questions in groups, each with what is read or looked at with them. */
+  sections?: PaperSection[];
   questions: QuizQuestion[];
   progress: SessionProgress;
 };
@@ -342,6 +392,10 @@ export type AnswerResult = {
    * `expected_text` is a form of first. Any of them was right.
    */
   readings?: { reading: string; meaning: string }[] | null;
+  /** Device practice only: the word's notes and examples. Never part of a question. */
+  about?: AboutWord | null;
+  /** Device practice only: what was asked (`exercises/items.ts`), to star it. */
+  item?: string;
   /**
    * The KanjiBase word asked about, revealed once answered, for a link to it
    * there. Set by practice on the device; missing for a word not from
@@ -372,6 +426,24 @@ export type ClassroomMember = {
   joined_at: string;
 };
 
+/** A deck of a class's curriculum, and the lessons of it that are open. */
+export type ClassStudy = {
+  deck_id: string;
+  title: string;
+  titles?: Record<string, string>;
+  /** Null, with no characters either: the whole deck. May name a lesson the deck no longer has. */
+  lesson_keys: string[] | null;
+  /** Kanji it covers besides those lessons. */
+  characters?: string[] | null;
+  /** False for a course that has left the catalogue. */
+  available: boolean;
+  /** Of units before the one the learner starts at in a public class: known, so only brought back. */
+  before_start?: boolean;
+};
+
+/** The deck whose order of kanji a class follows. */
+export type Ordering = { deck_id: string; title: string; titles?: Record<string, string> };
+
 export type Classroom = {
   id: string;
   name: string;
@@ -381,14 +453,206 @@ export type Classroom = {
   /** Only ever sent to the teacher who owns the class. */
   join_code: string | null;
   archived: boolean;
+  /** What its new homework is in (null = the language of the homework's course). */
+  meaning_language?: string | null;
+  ordering?: Ordering | null;
+  /** The part of it the class goes through; null is from its first, to its last. */
+  first_character?: string | null;
+  last_character?: string | null;
   member_count: number;
   assignment_count: number;
+  /** What it studies: the lessons of every unit open by now. */
+  studies: ClassStudy[];
+  /** Where it is, which Practise opens on. Missing from a copy kept by an older version. */
+  current?: ClassStudy[];
+  /** The unit it is at, when the next one opens, and how many there are. */
+  unit_title?: string | null;
+  next_opening_at?: string | null;
+  unit_count?: number;
+  /** The decks shared with it. */
+  deck_ids: string[];
+  /** Made from a course for anyone to join, gone through at one's own pace; who is in it is told to nobody. */
+  public?: boolean;
+  /** In a public class: the unit this learner starts at (null: its first). */
+  start_unit_id?: string | null;
   created_at: string;
 };
 
+/** A public class as it is offered to anyone. */
+export type PublicClass = {
+  id: string;
+  name: string;
+  ordering: Ordering | null;
+  unit_count: number;
+  member_count: number;
+  /** Whether you are in it. */
+  joined: boolean;
+};
+
+export type UnitOpening = 'now' | 'at' | 'later';
+
+/** Which words of a deck: everything given has to hold, and what is missing limits nothing. */
+export type WordSelection = {
+  lesson_keys?: string[] | null;
+  /** The words listed under these kanji. */
+  characters?: string[] | null;
+  /** Only words that can be read once the deck is learnt up to this kanji. */
+  readable_to?: string | null;
+  word_ids?: string[] | null;
+  max_level?: number | null;
+  labels?: string[] | null;
+};
+
+/** What was chosen in a step; which of these it has is up to its kind (`src/steps`). */
+export type StepSettings = WordSelection & {
+  /** The exercise; missing: whichever the student likes. */
+  mode?: string | null;
+  options?: Record<string, boolean>;
+  question_count?: number | null;
+  text?: string;
+  url?: string | null;
+  /** Students say themselves when they are done with it. */
+  mark?: boolean;
+  /** An exercise in homework: the languages the teacher allows meanings in (missing: any the deck has). */
+  meaning_languages?: string[] | null;
+  /** Questions in homework: how often they may be handed in, and when their answers show. */
+  max_attempts?: number | null;
+  results_shown?: ResultsShown;
+  /** What questions were drawn from, to draw them again. Only their teacher has it. */
+  drawn_from?: DrawnFrom;
+};
+
+/** An exercise to draw questions with. */
+export type DrawnFrom = Omit<StepSettings, 'drawn_from'> & { deck_id?: string | null };
+
+/** A file of a class, as a step shows it. */
+export type FileOfStep = { id: string; name: string; mime: string; size: number };
+
+export type ClassFile = FileOfStep & {
+  created_at: string;
+  /** Students have it whatever is open in the plan. */
+  always_available: boolean;
+  /** Titles of the units it is in; a student's: of those open to them. */
+  units: string[];
+};
+
+export type ClassFiles = {
+  files: ClassFile[];
+  /** A teacher's, in bytes: what all their files take, and may take. */
+  used: number | null;
+  quota: number | null;
+  max_size: number | null;
+};
+
+/** What has to be done before a unit or a step opens to a student. */
+export type Condition = {
+  unit_id: string | null;
+  step_id: string | null;
+  /** Handing it in is enough, passed or not. */
+  handed_in: boolean;
+  /** What is waited for, and of a step its kind. */
+  title: string;
+  kind: string | null;
+  /** A student's: whether they have done it. */
+  met: boolean | null;
+};
+
+/** What waiting looks like, for a unit and for a step. Missing from a copy an older version kept. */
+type Waiting = {
+  after?: Condition[];
+  /** A teacher's: how many students the conditions hold back. */
+  held_count?: number | null;
+};
+
+/** One thing to do or look at in a unit. */
+export type Step = Waiting & {
+  id: string;
+  /** A kind of `src/steps`, or one newer than this app. */
+  kind: string;
+  /** The homework's or the test's; else its own, possibly empty. */
+  title: string;
+  settings: StepSettings;
+  /** False for a student while it waits; they get its title and why. */
+  is_open: boolean;
+  opens_at: string | null;
+  deck_id: string | null;
+  deck_title: string;
+  deck_titles?: Record<string, string>;
+  /** False for a course that has left the catalogue. */
+  available: boolean;
+  /** Missing from a copy an older version kept. */
+  file?: FileOfStep | null;
+  assignment_id: string | null;
+  test_id: string | null;
+  due_at: string | null;
+  /** A student's: how much is done, of its words, or of 1 for homework and a test. */
+  done?: number | null;
+  /** Null where nothing can be done. */
+  total?: number | null;
+  /** A student's, of an exercise: the words still to get right. */
+  left?: string[] | null;
+  /** Of questions or a test in homework. */
+  question_count?: number | null;
+  /** A later unit waits for it: done, it opens the next part of the plan. */
+  checkpoint?: boolean;
+};
+
+/** A step of homework or of a test. */
+export type WorkPart = Step & {
+  /** Its teacher's: its own questions. A student gets them on starting. */
+  questions: TestQuestion[];
+  total_points?: number | null;
+  /** In homework, of questions or a test. */
+  max_attempts?: number | null;
+  results_shown?: ResultsShown | null;
+  /** A student's: whether they may read their papers yet, and how far they are. */
+  release?: ResultsRelease | null;
+  result?: PartResult | null;
+};
+
+export type PartResult = {
+  step_id: string;
+  attempts: number;
+  best_score: number;
+  max_score: number;
+  best_pass_rate: number;
+  passed: boolean;
+};
+
+export type ClassUnit = Waiting & {
+  id: string;
+  title: string;
+  opening: UnitOpening;
+  /** Only with `at`. */
+  opens_at: string | null;
+  is_open: boolean;
+  is_current: boolean;
+  /** A student's: before the unit they start at, so known without doing it. */
+  before_start?: boolean;
+  /** A teacher's: students who have done all of it. Null while nothing in it can be done. */
+  finished_count?: number | null;
+  /** The kanji it is about; null when that was not said, or it has not opened. */
+  characters?: string[] | null;
+  /** Its steps. Empty for a student until the unit opens. */
+  items: Step[];
+};
+
+export type Curriculum = {
+  classroom_id: string;
+  units: ClassUnit[];
+  next_opening_at: string | null;
+  /** A teacher's: the kanji of the class's range that no unit is about. */
+  unplanned?: string[];
+};
+
+/** Whether the class is the user's to run. A teacher may also be a student in a colleague's. */
+export function teachesClass(user: User | null, room: Classroom): boolean {
+  return canTeach(user) && room.teacher_id === user?.id;
+}
+
 export type ClassroomDetail = Classroom & {
+  /** Empty for anybody but the class's teacher. */
   members: ClassroomMember[];
-  deck_ids: string[];
 };
 
 export type TestOption = {
@@ -433,6 +697,8 @@ export type Test = {
   question_count: number;
   total_points: number;
   questions: TestQuestion[];
+  /** What it is made of; empty for a student, who gets it on starting. */
+  parts: WorkPart[];
   /** ISO timestamp, or null for "open as soon as it is set". */
   available_from: string | null;
   /** After this nobody can start it; null means it never closes. */
@@ -480,6 +746,11 @@ export function isTemplate(test: Test): boolean {
   return test.classroom_ids.length === 0;
 }
 
+/** Homework of a class the user teaches; only then does it carry everybody's results. */
+export function isOwnHomework(assignment: Assignment): boolean {
+  return assignment.submissions !== null;
+}
+
 /**
  * The classes homework is set for, as parallel id and name lists.
  *
@@ -495,7 +766,8 @@ export function assignmentClasses(item: Assignment): { ids: string[]; names: str
     : { ids: [], names: [] };
 }
 
-export type AssignmentKind = 'deck_practice' | 'test';
+/** `each`: every part has to be passed; `total`: the average of the marks. */
+export type PassRule = 'each' | 'total';
 
 export type SubmissionSummary = {
   student_id: string;
@@ -505,6 +777,10 @@ export type SubmissionSummary = {
   max_score: number;
   best_pass_rate: number;
   passed: boolean;
+  /** Everything was tried at least once. Missing from a copy an older version kept. */
+  handed_in?: boolean;
+  /** Of the parts there is something to say about. */
+  parts?: PartResult[];
   last_submitted_at: string | null;
   late: boolean;
   /** The latest attempt was done offline; its time comes from the device. */
@@ -520,6 +796,8 @@ export type AttemptRecord = {
   passed: boolean | null;
   late: boolean | null;
   offline: boolean;
+  /** Homework only: the part it was at; null once that was removed. */
+  step_id?: string | null;
 };
 
 export type Assignment = {
@@ -532,23 +810,11 @@ export type Assignment = {
   classroom_name?: string;
   title: string;
   instructions: string;
-  kind: AssignmentKind;
-  deck_id: string | null;
-  deck_title: string | null;
-  mode: string | null;
-  question_count: number | null;
-  /** Course decks: the lessons it covers (null = all) and the word level in play. */
-  lesson_keys?: string[] | null;
-  max_level?: number | null;
-  /** Only words with one of these tags (null = any word). */
-  labels?: string[] | null;
-  test_id: string | null;
-  test_title: string | null;
-  /** Homework that sets a test: the test's limit on attempts and when answers show. */
-  max_attempts?: number | null;
-  results_shown?: ResultsShown | null;
-  /** The same for a student: whether they may read their papers yet. */
-  release?: ResultsRelease | null;
+  /** What there is to do (`lib/homework.ts` gives a copy an older version kept its parts). */
+  parts: WorkPart[];
+  pass_rule: PassRule;
+  /** A part opens once the one before it is done. */
+  in_order: boolean;
   due_at: string | null;
   min_pass_rate: number;
   created_at: string;
@@ -682,6 +948,11 @@ export type GardenRules = {
   miss_penalty: number;
   miss_penalty_step: number;
   miss_penalty_max: number;
+  /** A flash card pays this whatever its rating, for so many cards a day. */
+  card_bamboo: number;
+  cards_paid_per_day: number;
+  /** All games together pay at most this a UTC day. Missing on an old copy. */
+  game_bamboo_per_day?: number;
   /**
    * The chest each finished practice gives (`data/chests.json`, `for_practice`),
    * so the results can say so before the practice has synced. Null or missing:
@@ -712,6 +983,10 @@ export type StreakDay = {
   day: string;
   perfect: number;
   qualifying: number;
+  /** Flash cards rated. Missing on an old copy. */
+  cards?: number;
+  /** Bamboo games paid; such a row is for a UTC day. Missing on an old copy. */
+  game_bamboo?: number;
 };
 
 export type GardenState = {
@@ -787,6 +1062,8 @@ export type KanjiStat = {
 
 export type WordStat = {
   key: string;
+  /** What was asked (`exercises/items.ts`); missing from a copy saved by an older version. */
+  item?: string | null;
   word: string;
   reading: string;
   meaning: string;
@@ -796,6 +1073,7 @@ export type WordStat = {
   status: KanjiStatus;
   typical_wrong: string | null;
   typical_wrong_count: number;
+  mistakes?: Partial<Record<MistakeKind, number>>;
 };
 
 export type MistakeExample = { word: string; expected: string; given: string; count: number };
@@ -811,6 +1089,8 @@ export type Confusion = {
 export type LessonStat = {
   key: string;
   name: string;
+  /** Per language that has one, as in `Lesson`. */
+  names?: Record<string, string>;
   position: number;
   kanji_count: number;
   practised: number;
@@ -842,9 +1122,22 @@ export type StatsReport = {
     joined_at: string | null;
     member_count: number | null;
   };
-  scope: { days: number | null; since: string | null; deck_id: string | null; deck_title: string | null };
+  scope: {
+    days: number | null;
+    since: string | null;
+    deck_id: string | null;
+    deck_title: string | null;
+    deck_titles?: Record<string, string>;
+    /** My progress for a class, and what the class studies (nothing yet = nothing is left out). */
+    classroom_id?: string | null;
+    studies?: ClassStudy[];
+  };
   thresholds: StatsThresholds;
   totals: StatsTotals;
+  /** Flash cards, in no accuracy; how they were marked is in your own report only. */
+  cards?: { seen: number; again: number | null; hard: number | null; good: number | null };
+  /** Answers given in games, by game; in no accuracy unless the report is about games. */
+  games?: { app: string; answers: number }[];
   bucket: 'day' | 'week';
   series: SeriesPoint[];
   modes: ModeStat[];

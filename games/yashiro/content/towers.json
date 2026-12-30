@@ -1,0 +1,54 @@
+{
+  "archer": {
+    "cost": 50, "cost_growth": 0.25, "damage_type": "physical", "hp": 100, "projectile": "arrow", "shop_item": null,
+    "task": {"skill": "reading", "form": "choice"},
+    "tiers": [
+      {"damage": 9, "rate": 1.4, "range": 250, "upgrade_cost": 0},
+      {"damage": 14, "rate": 1.6, "range": 270, "upgrade_cost": 60}
+    ],
+    "branches": {
+      "a": {"id": "tametomo", "damage": 24, "rate": 1.6, "range": 380, "upgrade_cost": 120, "pierce_cracked": true, "boss_mult": 2.0},
+      "b": {"id": "hamaya", "damage": 16, "rate": 1.6, "range": 280, "upgrade_cost": 120, "targets": 3, "cracked_mult": 1.6}
+    },
+    "ability": {"id": "kaburaya", "effect": "push", "status": "push", "seconds": 1.5, "damage": 10, "charge_per_answer": 0.15, "cooldown": 25}
+  },
+  "onmyoji": {
+    "cost": 70, "cost_growth": 0.25, "damage_type": "spirit", "hp": 90, "projectile": "talisman", "shop_item": null,
+    "task": {"skill": "meaning", "form": "choice"},
+    "tiers": [
+      {"damage": 8, "rate": 0.8, "range": 220, "splash": 80, "upgrade_cost": 0},
+      {"damage": 12, "rate": 0.9, "range": 240, "splash": 90, "upgrade_cost": 70}
+    ],
+    "branches": {
+      "a": {"id": "raijin", "damage": 18, "rate": 1.0, "range": 260, "splash": 90, "upgrade_cost": 140, "chain": 3, "chain_range": 420},
+      "b": {"id": "yuki_onna", "damage": 14, "rate": 1.0, "range": 260, "splash": 130, "upgrade_cost": 140, "slow": 0.4, "slow_seconds": 2.0}
+    },
+    "ability": {"id": "seiman", "effect": "bind_area", "status": "bound", "seconds": 3.0, "radius": 300, "damage": 12, "charge_per_answer": 0.12, "cooldown": 30}
+  },
+  "monk": {
+    "cost": 90, "cost_growth": 0.25, "damage_type": "physical", "hp": 160, "projectile": "bell", "shop_item": "tower.monk",
+    "task": {"skill": "recall", "form": "typed"},
+    "tiers": [
+      {"damage": 24, "rate": 0.5, "range": 200, "stun": 0.3, "upgrade_cost": 0},
+      {"damage": 34, "rate": 0.55, "range": 210, "stun": 0.4, "upgrade_cost": 80}
+    ],
+    "branches": {
+      "a": {"id": "bonsho", "damage": 40, "rate": 0.6, "range": 230, "stun": 0.4, "upgrade_cost": 160, "stun_every": 6.0, "stun_radius": 230, "stun_seconds": 1.0},
+      "b": {"id": "nio", "damage": 80, "rate": 0.5, "range": 210, "stun": 0.5, "upgrade_cost": 160, "ignore_shield": true}
+    },
+    "ability": {"id": "fudo_rope", "effect": "bind_leading", "status": "bound", "seconds": 2.0, "count": 5, "damage": 15, "charge_per_answer": 0.35, "cooldown": 35}
+  },
+  "miko": {
+    "cost": 80, "cost_growth": 0.25, "damage_type": "spirit", "hp": 80, "projectile": "light", "shop_item": "tower.miko",
+    "task": {"skill": "recall", "form": "choice"},
+    "tiers": [
+      {"damage": 4, "rate": 1.0, "range": 230, "aura_damage": 0.15, "upgrade_cost": 0},
+      {"damage": 6, "rate": 1.0, "range": 250, "aura_damage": 0.25, "upgrade_cost": 70}
+    ],
+    "branches": {
+      "a": {"id": "onusa", "damage": 10, "rate": 1.0, "range": 280, "aura_damage": 0.25, "upgrade_cost": 140, "reveal": true, "spirit_mult": 2.0},
+      "b": {"id": "kagura_suzu", "damage": 6, "rate": 1.0, "range": 280, "aura_damage": 0.3, "upgrade_cost": 140, "aura_charge": 0.02, "heal_per_wave": 1}
+    },
+    "ability": {"id": "ama_no_iwato", "effect": "sun", "status": "stun", "seconds": 1.5, "double_seconds": 3.0, "damage": 8, "charge_per_answer": 0.15, "cooldown": 40}
+  }
+}

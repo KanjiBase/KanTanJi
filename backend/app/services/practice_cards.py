@@ -12,7 +12,7 @@ What counts:
 
 * an exercise answered with full credit, practised on its own or as homework.
   Half a point (one character off) does not, and neither does a test's
-  question;
+  question or a flash card, which the learner marks themselves;
 * every kanji of the word once: 学生 right counts for 学 and for 生;
 * only kanji that are cards (the pool: the kanji KanjiBase's courses teach).
   A kanji that joins the pool later brings its past answers with it, and so
@@ -72,6 +72,9 @@ class PracticeCards:
                 models.AnswerEvent.user_id == user_id,
                 models.AnswerEvent.mode != TEST_MODE,
                 models.AnswerEvent.credit >= FULL_CREDIT,
+                ~models.AnswerEvent.self_graded,
+                # A pick between two proves nothing (app.exercises.evidence).
+                models.AnswerEvent.moves_schedule,
             )
             .subquery()
         )

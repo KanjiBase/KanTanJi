@@ -51,6 +51,8 @@ jobs:
           --health-retries 10
     env:
       KANJIBASE_TEST_DATABASE_URL: postgresql+asyncpg://kb:kb@localhost:5432/kanjibase_test
+      # KanTanJi's own database: without it its database tests are skipped.
+      KANTANJI_DATABASE_URL: postgresql+asyncpg://kb:kb@localhost:5432/kantanji_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -60,6 +62,11 @@ jobs:
           cache-dependency-path: backend/requirements*.txt
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
       - run: pip install -r backend/requirements-dev.txt
+      - name: KanTanJi database
+        working-directory: backend
+        run: |
+          PGPASSWORD=kb createdb -h localhost -U kb kantanji_test
+          python -m alembic upgrade head
       - name: pytest
         working-directory: backend
         run: python -m pytest
@@ -97,3 +104,39 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm run check:grading
+      - run: npm run check:exercises
+      - run: npm run check:focus
+      - run: npm run check:words
+      - run: npm run check:decks
+      - run: npm run check:plan
+      - run: npm run check:rows
+      - run: npm run check:schedule
+      - run: npm run check:strokes
+      - run: npm run check:layout
+
+  kantanji-e2e:
+    name: KanTanJi web, end to end (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: docker compose --profile app up --build --detach
+      - name: Wait for the API
+        run: timeout 180 sh -c 'until curl -sf http://localhost:3000/api/v1/decks > /dev/null; do sleep 2; done'
+      - working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          npm run e2e
+      - if: failure()
+        run: docker compose --profile app logs --tail 200
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: frontend/test-results

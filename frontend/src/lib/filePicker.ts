@@ -1,21 +1,15 @@
 import { Platform } from 'react-native';
 
-/**
- * Reading a text file the user chose.
- *
- * Only the browser gets a real picker. Doing the same on native would mean two
- * new dependencies (`expo-document-picker` to choose the file and
- * `expo-file-system` to read it) plus a rebuild of the native app, so the import
- * screen offers a paste box there instead — which works everywhere, including in
- * the browser when dragging a file around is inconvenient.
- */
+import { pickOnDevice } from './devicePicker';
+
+/** Choosing a file, in a browser and in the app. */
 
 export type PickedFile = {
   name: string;
   text: string;
 };
 
-/** True where `pickTextFile` can actually open a dialog. */
+/** Whether `pickFile` works here: it gives a browser's `File`, for a class's handouts. */
 export const canPickFiles: boolean = Platform.OS === 'web';
 
 /**
@@ -40,40 +34,38 @@ export function decodeText(bytes: Uint8Array): string {
   return new TextDecoder('windows-1250').decode(bytes);
 }
 
-export function pickTextFile(accept = '.json,application/json'): Promise<PickedFile | null> {
+/** The browser's dialog for one file; null when it is dismissed, and where there is none. */
+export function pickFile(accept: string): Promise<File | null> {
   if (!canPickFiles || typeof document === 'undefined') return Promise.resolve(null);
 
-  return new Promise<PickedFile | null>((resolve, reject) => {
+  return new Promise<File | null>((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = accept;
     input.style.display = 'none';
-
-    const finish = (result: PickedFile | null) => {
+    const finish = (file: File | null) => {
       input.remove();
-      resolve(result);
+      resolve(file);
     };
-
-    input.addEventListener('change', () => {
-      const file = input.files?.[0];
-      if (!file) {
-        finish(null);
-        return;
-      }
-      file
-        .arrayBuffer()
-        .then((buffer) => finish({ name: file.name, text: decodeText(new Uint8Array(buffer)) }))
-        .catch((error) => {
-          input.remove();
-          reject(error);
-        });
-    });
-
+    input.addEventListener('change', () => finish(input.files?.[0] ?? null));
     // Dismissing the dialog fires `cancel`, not `change`. Without this the
     // promise would never settle and the screen would sit on "reading…".
     input.addEventListener('cancel', () => finish(null));
-
     document.body.appendChild(input);
     input.click();
   });
+}
+
+/** A file to upload or read, from the browser's dialog or the phone's. */
+export type ChosenFile = { name: string; file: File };
+
+export async function pickAnyFile(accept: string): Promise<ChosenFile | null> {
+  if (Platform.OS !== 'web') return pickOnDevice();
+  const file = await pickFile(accept);
+  return file && { name: file.name, file };
+}
+
+export async function pickTextFile(accept = '.json,application/json'): Promise<PickedFile | null> {
+  const picked = await pickAnyFile(accept);
+  return picked && { name: picked.name, text: decodeText(new Uint8Array(await picked.file.arrayBuffer())) };
 }

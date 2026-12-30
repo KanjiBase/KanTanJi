@@ -24,7 +24,6 @@ The report also lists words that other lists place in a Genki lesson but
 from __future__ import annotations
 
 import csv
-import re
 import uuid
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -38,6 +37,7 @@ from kanjibase.domain import furigana
 from kanjibase.domain.documents import EntityType, legacy_anki_guid, validate_document
 from kanjibase.domain.state import ContentState, Item
 from kanjibase.domain.tagging import TagIndex, genki_tag, key_of, namespace_of, word_key
+from kanjibase.external.alignment import align_markup
 from kanjibase.external.reference import ReferenceData
 from kanjibase.external.tag_sources import GenkiEntry, GenkiList
 from kanjibase.importers.tags import tag_changes
@@ -85,42 +85,6 @@ class GenkiPlan:
         if self.untouched:
             lines.append(f"words from the earlier run left as is: {len(self.untouched)}")
         return "\n".join(lines)
-
-
-_RUNS = re.compile(r"[一-龯㐀-䶿々〆〇]+|[^一-龯㐀-䶿々〆〇]+")
-
-
-def align_markup(surface: str, reading: str, reference: ReferenceData) -> tuple[str | None, bool]:
-    """Furigana markup for a word the dictionary does not list whole.
-
-    The kana between kanji anchor the reading (``宝くじに当たる`` +
-    ``たからくじにあたる`` -> 宝 = たから, 当 = あ); each kanji run then takes the
-    dictionary's split if it knows the run, one reading per character for a
-    single kanji, or one reading over the run. Returns ``(markup, sure)``;
-    ``sure`` is ``False`` when a run had to be read as a whole. ``None`` when
-    the kana do not line up.
-    """
-    reading = furigana.katakana_to_hiragana(reading)
-    runs = _RUNS.findall(surface)
-    pattern = "".join("(.+?)" if furigana.is_kanji(run[0]) else re.escape(furigana.katakana_to_hiragana(run)) for run in runs)
-    match = re.fullmatch(pattern, reading)
-    if match is None:
-        return None, False
-    parts, sure, groups = [], True, iter(match.groups())
-    for run in runs:
-        if not furigana.is_kanji(run[0]):
-            parts.append(run)
-            continue
-        ruby = next(groups)
-        known = reference.readings_of(run).get(ruby)
-        if known is not None:
-            parts.append(known)
-        elif len(run) == 1:
-            parts.append(f"{run}<{ruby}>")
-        else:
-            parts.append(f"<{run}><{ruby}>")
-            sure = False
-    return "".join(parts), sure
 
 
 class _Importer:

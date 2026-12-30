@@ -1,0 +1,38 @@
+{
+  "id": "snow_temple",
+  "paths": [
+    [[-60, 160], [400, 160], [400, 520], [900, 520], [900, 180], [1400, 180], [1400, 760], [1860, 760]]
+  ],
+  "spawn_paths": [0],
+  "pads": [
+    {"id": "p1", "x": 250, "y": 330},
+    {"id": "p2", "x": 650, "y": 380},
+    {"id": "p3", "x": 650, "y": 680},
+    {"id": "p4", "x": 1150, "y": 330},
+    {"id": "p5", "x": 1600, "y": 300},
+    {"id": "p6", "x": 1600, "y": 520},
+    {"id": "p7", "x": 1600, "y": 900},
+    {"id": "p8", "x": 1230, "y": 620},
+    {"id": "p9", "x": 90, "y": 290}
+  ],
+  "ice": [
+    {"path": 0, "from": 860, "to": 1240, "slow": 0.35},
+    {"path": 0, "from": 2200, "to": 2620, "slow": 0.35}
+  ],
+  "blizzard": {"waves": [3, 5, 7, 8], "first": 10, "every": 30, "seconds": 10, "range_cut": 0.2},
+  "shrine": [1860, 760],
+  "waves": 8,
+  "night": false,
+  "unlock_after": "festival_night",
+  "final_boss": "tsuchigumo",
+  "wave_table": [
+    {"wave": 1, "words": 3, "spacing": 4.6, "hp_scale": 0.85, "max_bosses": 0, "boss": false, "elites": 0, "modifiers": {}},
+    {"wave": 2, "words": 4, "spacing": 4.3, "hp_scale": 1.0, "max_bosses": 0, "boss": false, "elites": 0, "modifiers": {}, "specials": {"yurei": 1}},
+    {"wave": 3, "words": 5, "spacing": 4.1, "hp_scale": 1.45, "max_bosses": 1, "boss": false, "elites": 0, "modifiers": {}, "specials": {"nurikabe": 1}},
+    {"wave": 4, "words": 6, "spacing": 3.8, "hp_scale": 1.8, "max_bosses": 1, "boss": true, "elites": 0, "modifiers": {}, "specials": {"yurei": 1, "rokurokubi": 1}},
+    {"wave": 5, "words": 6, "spacing": 3.6, "hp_scale": 2.1, "max_bosses": 1, "boss": false, "elites": 1, "modifiers": {"swift": 0.3}, "specials": {"nurikabe": 1}},
+    {"wave": 6, "words": 7, "spacing": 3.4, "hp_scale": 2.4, "max_bosses": 1, "boss": false, "elites": 1, "modifiers": {"warded": 0.4}, "specials": {"yurei": 1, "rokurokubi": 1}},
+    {"wave": 7, "words": 8, "spacing": 3.2, "hp_scale": 2.7, "max_bosses": 1, "boss": false, "elites": 2, "modifiers": {"splitting": 0.4}, "specials": {"nurikabe": 1, "yurei": 1}},
+    {"wave": 8, "words": 9, "spacing": 3.2, "hp_scale": 3.0, "max_bosses": 1, "boss": true, "elites": 2, "modifiers": {"warded": 0.4, "swift": 0.3}, "specials": {"nurikabe": 1, "rokurokubi": 1}}
+  ]
+}

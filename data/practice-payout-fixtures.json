@@ -1,5 +1,5 @@
 {
-  "_comment": "What practice pays per answer: a combo of right answers multiplies, mistakes cost more for several in a row. Checked on both sides: smoke_test.py (server, practice_payout.py) and npm run check:payout (device, offline/payout.ts). A case's `rules` override the defaults above it. Credits: 1 right, 0.5 a typed answer one kana off, 0 wrong. `amounts` are what each answer counts for; `net` is what the session pays, never below zero; `lost` is what mistakes took from what the session earned.",
+  "_comment": "What practice pays per answer: a combo of right answers multiplies, mistakes cost more for several in a row. Checked on both sides: smoke_test.py (server, practice_payout.py) and npm run check:payout (device, offline/payout.ts). A case's `rules` override the defaults above it. Credits: 1 right, 0.5 a typed answer one kana off, 0 wrong. `amounts` are what each answer counts for; `net` is what the session pays, never below zero; `cards` is about flash cards, which pay the same whatever their rating: `before` were rated earlier that day (tests/kantanji/test_flash_cards.py). `lost` is what mistakes took from what the session earned. `games`: what a game session pays (game_payout / gamePayout): `answers` are [counts, flat] (app/exercises/evidence.py); flat ones pay `flat` each, outside the combo; all within `per_day` after `before` paid by games earlier that day (tests/kantanji/test_game_payout.py).",
   "rules": {
     "per_point": 10,
     "combo_tiers": [[3, 1.5], [6, 2.0], [10, 3.0]],
@@ -103,5 +103,24 @@
       "amounts": [10, 10, 10, 5, 0], "combos": [1, 2, 3, 3, 0], "broken": [false, false, false, false, false],
       "net": 35, "best_combo": 3, "lost": 0
     }
+  ],
+  "card_rules": { "card_bamboo": 5, "cards_paid_per_day": 20, "enough_for_the_day": 5 },
+  "cards": [
+    { "name": "the first set of a day", "before": 0, "count": 10, "pays": 50, "completes_day": true },
+    { "name": "stopped early", "before": 0, "count": 3, "pays": 15, "completes_day": false },
+    { "name": "and taken up again", "before": 3, "count": 2, "pays": 10, "completes_day": true },
+    { "name": "another set", "before": 10, "count": 10, "pays": 50, "completes_day": false },
+    { "name": "past what is paid in a day", "before": 15, "count": 10, "pays": 25, "completes_day": false },
+    { "name": "long past it", "before": 40, "count": 10, "pays": 0, "completes_day": false }
+  ],
+  "game_rules": { "flat": 5, "per_day": 150 },
+  "games": [
+    { "name": "three right: paid like practice", "answers": [[1, false], [1, false], [1, false]], "before": 0, "pays": 35, "capped": false },
+    { "name": "picks between two: flat, right or wrong", "answers": [[1, true], [0, true]], "before": 0, "pays": 10, "capped": false },
+    { "name": "flat ones stay out of the combo", "answers": [[1, false], [1, true], [1, false], [1, false]], "before": 0, "pays": 40, "capped": false },
+    { "name": "mistakes cost only what it earned", "answers": [[0, false], [0, false]], "before": 0, "pays": 0, "capped": false },
+    { "name": "a pick among three counts for half", "answers": [[0.5, false]], "before": 0, "pays": 5, "capped": false },
+    { "name": "the day's game bamboo runs out", "answers": [[1, false], [1, false]], "before": 140, "pays": 10, "capped": true },
+    { "name": "and once it is out, nothing", "answers": [[1, false]], "before": 150, "pays": 0, "capped": true }
   ]
 }

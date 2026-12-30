@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 import uuid
 
 from sqlalchemy import delete, func, select
@@ -34,6 +35,11 @@ class UserRepository:
 
     async def delete(self, record: models.User) -> None:
         """Delete an account and, through the foreign keys, everything it owns."""
+        # Its connect requests before its tokens, the order a poll takes them in
+        # (``PersonalTokenRepository._lock_connect_requests``).
+        await self._session.execute(
+            select(models.ConnectRequest.id).where(models.ConnectRequest.user_id == record.id).with_for_update()
+        )
         await self._session.execute(delete(models.User).where(models.User.id == record.id))
         await self._session.flush()
 
@@ -67,3 +73,23 @@ class UserRepository:
         self._session.add(record)
         await self._session.flush()
         return record
+
+    async def ensure_system_user(self, user_id: uuid.UUID, username: str, display_name: str, password_hash: str) -> None:
+        """Make a system account unless it exists. A learner may have taken its
+        username first; it then takes one with a random suffix, which nobody can
+        claim ahead of it as they could one derived from its public id."""
+        if await self._session.get(models.User, user_id) is not None:
+            return
+        name = username
+        while await self.get_by_username(name) is not None:
+            name = f"{username[:23]} {secrets.token_hex(4)}"
+        self._session.add(
+            models.User(
+                id=user_id,
+                username=name,
+                display_name=display_name,
+                password_hash=password_hash,
+                role=models.UserRole.teacher,
+            )
+        )
+        await self._session.flush()

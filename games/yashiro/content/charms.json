@@ -1,0 +1,12 @@
+{
+  "charm.omamori.yakuyoke": {"where": "tower", "effect": {"saves": 1}},
+  "charm.omamori.hissho": {"where": "tower", "effect": {"damage": 0.2}},
+  "charm.omamori.gakugyo": {"where": "shrine", "effect": {"combo_window": 25}},
+  "charm.ofuda": {"where": "yokai", "effect": {"uses": 3, "seal_seconds": 4}},
+  "charm.shimenawa": {"where": "path", "effect": {"slow": 0.3}},
+  "charm.morijio": {"where": "pad", "effect": {"range": 220, "spirit_damage": 2.0}},
+  "charm.omiki": {"where": "shrine", "effect": {"below": 4, "lives": 3}},
+  "charm.suzu": {"where": "shrine", "effect": {"focus": 2}},
+  "charm.kaeshi_fuda": {"where": "shrine", "effect": {"revive_lives": 5}},
+  "charm.kitsune_men": {"where": "wave", "effect": {"rerolls": 1}}
+}

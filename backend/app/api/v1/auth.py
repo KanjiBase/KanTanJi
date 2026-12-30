@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Response, status
 
-from app.api.deps import AuthServiceDep, CurrentUserDep, SessionDep
+from app.api.deps import AuthServiceDep, ClassFileServiceDep, CurrentUserDep, PersonalTokensDep, SessionDep
 from app.schemas.auth import (
     DeleteAccountRequest,
     ChangePasswordRequest,
@@ -72,6 +72,7 @@ async def delete_me(
     payload: DeleteAccountRequest,
     user: CurrentUserDep,
     auth: AuthServiceDep,
+    files: ClassFileServiceDep,
     session: SessionDep,
 ) -> Response:
     """Delete your own account, confirmed with your password.
@@ -80,10 +81,12 @@ async def delete_me(
     ``AuthService.delete_account``). Any token already issued for it stops
     working at once, because a token only counts while its user exists.
     """
+    digests = await files.digests_owned_by(user)
     try:
         await auth.delete_account(user.id, payload.password)
     except AuthError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    await files.forget(digests)
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -93,9 +96,13 @@ async def change_password(
     payload: ChangePasswordRequest,
     user: CurrentUserDep,
     auth: AuthServiceDep,
+    tokens: PersonalTokensDep,
     session: SessionDep,
 ) -> TokenResponse:
     """Change the password and hand back a fresh token.
+
+    Personal tokens (``/tokens``) are revoked: they last long, and one made by
+    whoever had the account must not outlive the new password.
 
     The old token is *not* invalidated — these are stateless JWTs with no
     revocation list, so anything already issued stays valid until it expires.
@@ -108,6 +115,7 @@ async def change_password(
         )
     except AuthError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    await tokens.revoke_all(updated)
     await session.commit()
 
     token, ttl = auth.issue_token(updated)

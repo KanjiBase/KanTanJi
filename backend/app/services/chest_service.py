@@ -7,7 +7,11 @@ once. What comes out follows the chest's
 ``drops``: garden items rolled as they always were (a rarity by its odds, then
 an item of that rarity) into the inventory, and cards, whose rarity is rolled
 by the same odds (any card can come at any rarity) and whose card is any one
-of the pool, into the collection. The roll happens on the server only, so a
+of the pool, into the collection. A card is of a kanji the user has learned
+(``card_learned_bias`` of the time, by default always): one they have no card
+of yet while there is one, else another copy of one they have. Only someone
+who has learned nothing gets any kanji. So practice shows in what chests
+bring, and karuta, which deals learned cards, has cards to play with. The roll happens on the server only, so a
 chest needs a connection, and every opening takes a chest or its price, so a
 retried request cannot open one twice for free.
 """
@@ -24,6 +28,7 @@ from app.services.card_service import CardService, roll_rarity
 from app.services.cards import CardDefinition
 from app.services.chest_catalogue import ChestType, cached_chests
 from app.services.garden_service import GardenError, GardenService, pick_drop
+from app.services.memory_levels import LEARNED
 
 
 @dataclass
@@ -119,8 +124,9 @@ class ChestService:
             await self._gardens.add_chest_drop(row.user_id, plant, chest=chest.id)
         if pool:
             had = {view.card.id for view in (await self._cards.collection(user_id)).cards if view.copies}
+            levels = await self._cards.levels(user_id)
             for _ in range(chest.drops["cards"]):
-                card = self._rng.choice(pool)
+                card = self._pick_card(pool, had, levels)
                 rarity = roll_rarity(rates, self._rng)
                 await self._cards.add(row.user_id, card.id, rarity)
                 await self._gardens.add_card_drop(row.user_id, card.id, rarity, chest=chest.id)
@@ -128,3 +134,10 @@ class ChestService:
                 had.add(card.id)
         opened.garden = await self._garden.view(row)
         return opened
+
+    def _pick_card(self, pool: list[CardDefinition], had: set[str], levels: dict[str, int]) -> CardDefinition:
+        learned = [card for card in pool if levels.get(card.face, 0) >= LEARNED]
+        missing = [card for card in learned if card.id not in had]
+        if learned and self._rng.random() < self._settings.card_learned_bias:
+            return self._rng.choice(missing or learned)
+        return self._rng.choice(pool)

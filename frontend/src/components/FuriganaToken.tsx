@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useScript } from '../context/ScriptContext';
 import { radius, useTheme } from '../theme';
 import type { AnalyzedToken } from '../types';
 
@@ -20,6 +21,7 @@ type Props = {
  */
 export default function FuriganaToken({ token, revealed, onPress, fontSize }: Props) {
   const { palette } = useTheme();
+  const { write } = useScript();
   const rubySize = Math.max(10, Math.round(fontSize * 0.42));
   const rubyLine = rubySize + 4;
 
@@ -36,9 +38,9 @@ export default function FuriganaToken({ token, revealed, onPress, fontSize }: Pr
     );
   }
 
-  const segments = token.segments.length
-    ? token.segments
-    : [{ text: token.surface, ruby: token.reading }];
+  const found = token.segments.length ? token.segments : [{ text: token.surface, ruby: token.reading }];
+  // A word as the learner chose to see it; a kanji on its own has only a guess at its reading.
+  const segments = token.kind === 'word' ? write(found) : found;
 
   return (
     <Pressable

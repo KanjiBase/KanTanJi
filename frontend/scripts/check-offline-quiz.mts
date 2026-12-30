@@ -20,6 +20,7 @@ import { buildOfflineSession, finishedOperation, gradeOffline } from '../src/off
 import {
   meaningsTooClose,
   pickDistractors,
+  pickReadingDistractors,
   similarityScore,
   wordType,
 } from '../src/offline/similarity.ts';
@@ -101,6 +102,14 @@ function checkSharedFixtures(): void {
       JSON.stringify(got.map((item) => item.id)) === JSON.stringify(pick.expected),
       `${prompt.surface} -> ${got.map((item) => item.surface).join(', ')}`,
     );
+  }
+  type ReadingPick = { prompt: string; count: number; right: string[]; expected: string[] };
+  for (const pick of fixtures.reading_picks as ReadingPick[]) {
+    const prompt = byId.get(pick.prompt)!;
+    const got = pickReadingDistractors(prompt, items, pick.count, pick.right, null, (item) =>
+      lessonOf.get(item.id),
+    );
+    check(JSON.stringify(got) === JSON.stringify(pick.expected), `${prompt.surface} read -> ${got.join(', ')}`);
   }
   console.log('');
 }
@@ -519,11 +528,11 @@ async function main(): Promise<void> {
       (writtenOp?.answers ?? []).every((answer: any) => typeof answer.text === 'string'),
     'each answer is sent as typed',
   );
-  check(!('require_kanji' in (writtenOp ?? {})), 'a session that takes kana is sent without require_kanji');
+  check(!('options' in (writtenOp ?? {})), 'a session that takes kana is sent without switches');
 
   // ----------------------------------- meaning -> word, written, kanji asked --
   console.log('\n--- imi_to_reading, kanji required ---');
-  const strict = buildOfflineSession(deck, 'imi_to_reading', 24, 4, { requireKanji: true });
+  const strict = buildOfflineSession(deck, 'imi_to_reading', 24, 4, { options: { require_kanji: true } });
   const strictCredits = strict.questions.map((question, index) => {
     const item = byVocab.get(question.prompt.vocab_id)!;
     const reading = optionalForms(item.reading)[0];
@@ -542,9 +551,9 @@ async function main(): Promise<void> {
     `the answer shown is the word as written, with its kanji (${strictCredits.filter((c) => c.index % 2 === 1 && c.kanji && !containsKanji(c.shown)).map((c) => c.shown).join(', ')})`,
   );
   const strictOp = finishedOperation(strict.id) as Record<string, any> | null;
-  check(strictOp?.require_kanji === true, 'the session is sent with require_kanji');
+  check(strictOp?.options?.require_kanji === true, 'the session is sent with require_kanji');
   // One kanji off is still half; a one-kana reading of a one-kanji word (め for 目) is not.
-  const oneOff = buildOfflineSession(deck, 'imi_to_reading', 500, 4, { requireKanji: true });
+  const oneOff = buildOfflineSession(deck, 'imi_to_reading', 500, 4, { options: { require_kanji: true } });
   const long = oneOff.questions.find((q) => {
     const item = byVocab.get(q.prompt.vocab_id)!;
     return [...optionalForms(item.surface)[0]].length >= 2 && containsKanji(optionalForms(item.surface)[0].slice(-1));
@@ -578,7 +587,8 @@ async function main(): Promise<void> {
   const withKana: DeckDetail = {
     ...deck,
     entries: [
-      ...deck.entries,
+      // Part of a long course, so that 600 questions ask every word.
+      ...deck.entries.slice(0, 40),
       {
         kanji: '',
         kunyomi: [],
@@ -645,7 +655,7 @@ async function main(): Promise<void> {
   const terebiAgain = again.questions.find((q) => q.prompt.meaning === 'televize')!;
   check(gradeOffline(again.id, terebiAgain.id, { text: 'テレビ' }).score === 1, 'テレビ typed in katakana is right');
   // Asking for kanji changes nothing for a word written without them.
-  const kanaStrict = buildOfflineSession(withKana, 'imi_to_reading', 600, 4, { requireKanji: true });
+  const kanaStrict = buildOfflineSession(withKana, 'imi_to_reading', 600, 4, { options: { require_kanji: true } });
   const chottoStrict = kanaStrict.questions.find((q) => q.prompt.meaning === 'trochu, chvilku')!;
   const sukoshiStrict = kanaStrict.questions.find((q) => q.prompt.meaning === 'trochu')!;
   check(

@@ -14,7 +14,7 @@ counts the copies per rarity.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Protocol
 
 from sqlalchemy import select
@@ -35,9 +35,16 @@ class CardDefinition:
     meanings: dict[str, str] = field(default_factory=dict)
     onyomi: list[str] = field(default_factory=list)
     kunyomi: list[str] = field(default_factory=list)
-    #: The set it belongs to, for grouping on the page: the first course that
-    #: teaches the kanji. ``None`` for a card no longer in any.
+    #: The course it belongs to, for grouping on the page: the first course
+    #: that teaches the kanji. ``None`` for a card no longer in any.
     set: str | None = None
+    #: Its set, a lesson of that course: ``<course slug>/<lesson key>``, or the
+    #: course's slug alone for a course without lessons. A set of cards
+    #: collected together pays a reward (``app.services.card_sets``).
+    set_key: str | None = None
+    #: That lesson's name, and per language where it has one.
+    lesson: str | None = None
+    lesson_names: dict[str, str] = field(default_factory=dict)
     #: Its place in the pool, for ordering.
     order: int = 0
     #: Still dropping from chests.
@@ -76,16 +83,23 @@ class KanjiBaseCards:
 
     async def pool(self) -> list[CardDefinition]:
         stmt = (
-            select(models.Kanji, models.Deck.title)
+            select(models.Kanji, models.Deck.title, models.Deck.slug, models.DeckLesson)
             .join(models.DeckKanji, models.DeckKanji.kanji_id == models.Kanji.id)
             .join(models.Deck, models.Deck.id == models.DeckKanji.deck_id)
+            .outerjoin(models.DeckLesson, models.DeckLesson.id == models.DeckKanji.lesson_id)
             .where(models.Deck.kind == DeckKind.library, models.Deck.archived_at.is_(None))
             .order_by(models.Deck.created_at, models.DeckKanji.position)
         )
         cards: dict[str, CardDefinition] = {}
-        for kanji, course in await self._session.execute(stmt):
+        for kanji, course, slug, lesson in await self._session.execute(stmt):
             if kanji.character not in cards:
-                cards[kanji.character] = self._card(kanji, course, len(cards), True)
+                card = self._card(kanji, course, len(cards), True)
+                cards[kanji.character] = replace(
+                    card,
+                    set_key=f"{slug}/{lesson.key}" if lesson else slug,
+                    lesson=lesson.name if lesson else None,
+                    lesson_names=dict(lesson.names or {}) if lesson else {},
+                )
         return list(cards.values())
 
     async def describe(self, keys: list[str]) -> dict[str, CardDefinition]:

@@ -3,7 +3,7 @@ import { BackHandler, Platform } from 'react-native';
 
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useI18n } from '../i18n';
-import { INITIAL_ROUTE, isRouteName, type RouteName, type RouteParamList } from './routes';
+import { INITIAL_ROUTE, routeNamed, type RouteName, type RouteParamList } from './routes';
 
 /**
  * A deliberately small stack navigator that works identically on web and
@@ -52,10 +52,9 @@ const NavigationContext = createContext<NavigationValue | null>(null);
 
 const isWeb = Platform.OS === 'web';
 
-function readRouteFromHash(): RouteName | null {
+function readRouteFromHash(): Route | null {
   if (!isWeb || typeof window === 'undefined') return null;
-  const name = window.location.hash.replace(/^#\/?/, '').split('?')[0];
-  return isRouteName(name) ? name : null;
+  return routeNamed(window.location.hash.replace(/^#\/?/, '').split('?')[0]) as Route | null;
 }
 
 function writeRouteToHash(name: RouteName, mode: 'push' | 'replace'): void {
@@ -69,7 +68,7 @@ function writeRouteToHash(name: RouteName, mode: 'push' | 'replace'): void {
 
 export function NavigationProvider({ children }: { children: React.ReactNode }) {
   const { t } = useI18n();
-  const [stack, setStack] = useState<Route[]>(() => [{ name: readRouteFromHash() ?? INITIAL_ROUTE }]);
+  const [stack, setStack] = useState<Route[]>(() => [readRouteFromHash() ?? { name: INITIAL_ROUTE }]);
   const route = stack[stack.length - 1];
   const stackRef = useRef(stack);
   stackRef.current = stack;
@@ -163,14 +162,15 @@ export function NavigationProvider({ children }: { children: React.ReactNode }) 
   useEffect(() => {
     if (!isWeb || typeof window === 'undefined') return;
     const onPopState = () => {
-      const name = readRouteFromHash() ?? INITIAL_ROUTE;
+      const target = readRouteFromHash() ?? { name: INITIAL_ROUTE };
+      const { name } = target;
       const top = stackRef.current[stackRef.current.length - 1];
       if (top.name === name) return;
       const move = () => {
         setStack((current) => {
           if (current[current.length - 1].name === name) return current;
           const existingIndex = current.findIndex((entry) => entry.name === name);
-          return existingIndex >= 0 ? current.slice(0, existingIndex + 1) : [...current, { name }];
+          return existingIndex >= 0 ? current.slice(0, existingIndex + 1) : [...current, target];
         });
         writeRouteToHash(name, 'replace');
       };

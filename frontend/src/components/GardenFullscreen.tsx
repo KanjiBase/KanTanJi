@@ -16,6 +16,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useI18n } from '../i18n';
 import { radius, spacing, useTheme } from '../theme';
@@ -130,7 +131,13 @@ export default function GardenFullscreen({
 }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
-  const screen = useWindowDimensions();
+  const window = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  // What is left of the window beside the phone's bars and cutout.
+  const screen = {
+    width: window.width - insets.left - insets.right,
+    height: window.height - insets.top - insets.bottom,
+  };
   const [turn, setTurn] = useState(true);
   const [trayOpen, setTrayOpen] = useState(false);
   const [stage, setStage] = useState<{ width: number; height: number } | null>(null);
@@ -177,11 +184,11 @@ export default function GardenFullscreen({
                   position: 'absolute',
                   width: frameWidth,
                   height: frameHeight,
-                  left: (screen.width - frameWidth) / 2,
-                  top: (screen.height - frameHeight) / 2,
+                  left: insets.left + (screen.width - frameWidth) / 2,
+                  top: insets.top + (screen.height - frameHeight) / 2,
                   transform: [{ rotate: '90deg' }],
                 }
-              : StyleSheet.absoluteFill
+              : { position: 'absolute', ...insets }
           }
           testID="garden-fullscreen"
         >

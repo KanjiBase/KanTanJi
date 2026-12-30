@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useI18n } from '../i18n';
 import { isFullyConverted, romajiToKana } from '../lib/romaji';
 import { radius, spacing, useTheme } from '../theme';
 import Button from './Button';
+import HelpButton from './HelpButton';
 
 type Props = {
   onSubmit: (reading: string) => void;
@@ -54,6 +55,7 @@ export default function ReadingInput({
   const { t } = useI18n();
   const [raw, setRaw] = useState(value ?? '');
   const [focused, setFocused] = useState(false);
+  const [help, setHelp] = useState(false);
   /** What this box last reported through `onChange`. */
   const reported = useRef(value);
 
@@ -72,6 +74,9 @@ export default function ReadingInput({
   const kana = convertRomaji ? romajiToKana(raw) : raw;
   const finalKana = convertRomaji ? romajiToKana(raw, { final: true }) : raw;
   const canSubmit = finalKana.trim().length > 0 && !disabled && !submitting;
+  // Letters still waiting to become a syllable: the border says so, so nothing under the box moves.
+  const waiting = convertRomaji && kana.length > 0 && !isFullyConverted(kana);
+  const hint = convertRomaji ? t('quiz.typeHint') : t('quiz.answerHint');
 
   const submit = () => {
     if (!canSubmit) return;
@@ -82,6 +87,7 @@ export default function ReadingInput({
 
   return (
     <View style={styles.wrapper}>
+      <View>
       <TextInput
         value={kana}
         onChangeText={(next) => {
@@ -110,19 +116,25 @@ export default function ReadingInput({
           styles.input,
           {
             backgroundColor: palette.surfaceAlt,
-            borderColor: focused ? palette.primary : palette.border,
+            borderColor: waiting ? palette.textMuted : focused ? palette.primary : palette.border,
+            borderStyle: waiting ? 'dashed' : 'solid',
             color: palette.text,
           },
         ]}
       />
-
-      <Text style={[styles.hint, { color: palette.textMuted }]}>
-        {!convertRomaji
-          ? t('quiz.answerHint')
-          : isFullyConverted(kana) || kana.length === 0
-            ? t('quiz.typeHint')
-            : t('quiz.typeIncomplete', { value: kana })}
-      </Text>
+      <HelpButton label={t('quiz.typeHelp')} hint={hint} onPress={() => setHelp((shown) => !shown)} />
+      {help ? (
+        // Over what follows rather than pushing it down.
+        <Pressable
+          onPress={() => setHelp(false)}
+          accessibilityRole="button"
+          accessibilityLabel={hint}
+          style={[styles.bubble, { backgroundColor: palette.text, shadowColor: palette.text }]}
+        >
+          <Text style={[styles.bubbleText, { color: palette.background }]}>{hint}</Text>
+        </Pressable>
+      ) : null}
+      </View>
 
       {hideSubmit ? null : (
         <Button
@@ -145,14 +157,29 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderRadius: radius.md,
     paddingVertical: spacing.lg,
-    paddingHorizontal: spacing.lg,
+    // Room for the help button in the corner, on both sides so the text stays centred.
+    paddingHorizontal: spacing.xxxl,
     fontSize: 26,
     textAlign: 'center',
     // No focus ring on the web; web only, since native React Native rejects `none`.
     ...Platform.select({ web: { outlineStyle: 'none' } as object }),
   },
-  hint: {
-    fontSize: 13,
-    textAlign: 'center',
+  bubble: {
+    position: 'absolute',
+    top: '100%',
+    right: 0,
+    left: 0,
+    zIndex: 3,
+    marginTop: spacing.xs,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
+  },
+  bubbleText: {
+    fontSize: 14,
+    lineHeight: 20,
   },
 });

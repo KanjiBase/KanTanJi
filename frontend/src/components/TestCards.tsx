@@ -200,7 +200,7 @@ export function StudentTestCard({
   const closed = isTestClosed(test);
   const usedUp = attemptsLeft(test.release) === 0;
   const startable = test.is_open && !closed && !usedUp;
-  const canStart = startable && isOnline;
+  const canStart = startable;
   // Your answers stay readable after the test closes, once the test's rule
   // lets them out.
   const canReview = test.attempts > 0 && onResults !== undefined && test.release?.shown !== false;
@@ -229,6 +229,7 @@ export function StudentTestCard({
                 onPress={onStart}
                 loading={starting}
                 disabled={busy}
+                online
               />
             ) : null}
             {canReview ? (
@@ -279,9 +280,6 @@ export function StudentTestCard({
       ) : null}
       {waiting ? <TaskCard.Meta tone="primary">{waiting}</TaskCard.Meta> : null}
 
-      {startable && !isOnline ? (
-        <TaskCard.Meta tone="warning">{t('homework.testNeedsConnection')}</TaskCard.Meta>
-      ) : null}
     </TaskCard>
   );
 }

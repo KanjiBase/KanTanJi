@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import uuid
+
 from pydantic import BaseModel, Field, model_validator
 
 from app.models.garden import (
@@ -92,12 +94,30 @@ class CardPublic(BaseModel):
     meanings: dict[str, str] = {}
     onyomi: list[str] = []
     kunyomi: list[str] = []
-    #: The set it belongs to (the first course teaching the kanji).
+    #: The course it belongs to (the first course teaching the kanji).
     set: str | None = None
+    #: Its set, a lesson of that course (``app.services.card_sets``), and the
+    #: lesson's name, also per language.
+    set_key: str | None = None
+    lesson: str | None = None
+    lesson_names: dict[str, str] = {}
     #: Still dropping from chests.
     in_pool: bool = True
     #: Copies owned per rarity; only rarities with at least one.
     owned: dict[Rarity, int] = {}
+    #: How firmly the user knows the kanji, 0 to 4 (``app.services.memory_levels``).
+    level: int = 0
+    #: Copies of one rarity that combine into one of the next for this card
+    #: (one fewer once the kanji is mastered). Null where it was not worked
+    #: out: a card as a chest or practice hands it out.
+    combine_need: int | None = None
+
+    @classmethod
+    def of_view(cls, view) -> "CardPublic":
+        """A card as the collection shows it (``card_service.CardView``)."""
+        return cls.of(view.card, view.owned).model_copy(
+            update={"level": view.level, "combine_need": view.combine_need}
+        )
 
     @classmethod
     def of(cls, card, owned: dict | None = None) -> "CardPublic":
@@ -109,6 +129,9 @@ class CardPublic(BaseModel):
             onyomi=card.onyomi,
             kunyomi=card.kunyomi,
             set=card.set,
+            set_key=card.set_key,
+            lesson=card.lesson,
+            lesson_names=card.lesson_names,
             in_pool=card.in_pool,
             owned=owned or {},
         )
@@ -163,6 +186,47 @@ class ChestListResponse(BaseModel):
     bamboo: int
 
 
+class CardSetPublic(BaseModel):
+    """One set of cards, a lesson of a course, and how far along it is
+    (``app.services.card_sets``)."""
+
+    key: str
+    course: str | None = None
+    lesson: str | None = None
+    lesson_names: dict[str, str] = {}
+    total: int
+    #: Of its cards: collected, collected at rare or rarer, kanji known for good.
+    owned: int
+    rare_up: int
+    mastered: int
+    #: Tiers (``gathered``, ``polished``, ``mastered``) that have paid, and
+    #: those reached and waiting to be claimed.
+    claimed: list[str] = []
+    ready: list[str] = []
+
+    @classmethod
+    def of(cls, progress) -> "CardSetPublic":
+        return cls(
+            key=progress.key, course=progress.course, lesson=progress.lesson,
+            lesson_names=progress.lesson_names, total=progress.total, owned=progress.owned,
+            rare_up=progress.rare_up, mastered=progress.mastered, claimed=progress.claimed,
+            ready=progress.ready(),
+        )
+
+
+class WishPublic(BaseModel):
+    """Today's wanted card (``app.services.card_wish``)."""
+
+    card: CardPublic
+    #: Right answers today on words written with it, and how many earn it.
+    progress: int
+    need: int
+    claimed: bool
+    #: Earned and not claimed yet.
+    ready: bool
+    rarity: Rarity
+
+
 class CollectionResponse(BaseModel):
     #: Every card there is to collect (the pool), then any owned card that has
     #: left it.
@@ -179,6 +243,13 @@ class CollectionResponse(BaseModel):
     practice_waiting: int = 0
     #: Right answers on a kanji's words that earn one card of it.
     practice_every: int = 10
+    #: Each lesson's set of cards, in course order.
+    sets: list[CardSetPublic] = []
+    #: Today's wanted card; null with every card collected.
+    wanted: WishPublic | None = None
+    #: Cards a karuta round takes (``app.services.karuta``): a round needs
+    #: at least so many of your own.
+    karuta_calls: int = 10
 
 
 class ClaimedCardPublic(BaseModel):
@@ -189,6 +260,8 @@ class ClaimedCardPublic(BaseModel):
     count: int
     #: The first copy of this card the user has.
     new: bool
+    #: It is the day's wanted card.
+    wanted: bool = False
 
 
 class PracticeClaimResponse(BaseModel):
@@ -205,3 +278,39 @@ class CombineResponse(BaseModel):
     card: CardPublic
     #: The rarity of the copy that was made.
     made: Rarity
+
+
+class ClaimedTierPublic(BaseModel):
+    """One tier of a set of cards, just paid."""
+
+    set: CardSetPublic
+    tier: str
+    #: Unopened chests it gave, by chest id (``chests.json``); null for a tier
+    #: that only marks the set.
+    chest: str | None = None
+    count: int = 0
+
+
+class SetClaimResponse(BaseModel):
+    #: What was paid, in course order; empty when nothing was waiting.
+    claimed: list[ClaimedTierPublic]
+
+
+class KarutaFinishRequest(BaseModel):
+    """A karuta round played to the end on the device."""
+
+    #: Made on the device for the round; a retry with the same id is paid once.
+    round_id: uuid.UUID
+    #: The cards taken, one per call (``karuta_calls`` of them).
+    taken: list[str] = Field(max_length=50)
+    utc_offset_minutes: int = Field(default=0, ge=-14 * 60, le=14 * 60)
+
+
+class KarutaFinishResponse(BaseModel):
+    bamboo: int
+    #: Cards taken whose kanji is known for good, each paying a little extra.
+    mastered: int
+    #: Among the day's paid rounds; later ones are played for fun.
+    paid: bool
+    rounds_left: int
+    balance: int

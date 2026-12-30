@@ -12,6 +12,8 @@ import {
   type ViewInstance,
 } from 'react-native';
 
+import { useTakenEdges } from '../hooks/useTakenEdges';
+import { menuPlace } from '../lib/layout';
 import { radius, spacing, useTheme } from '../theme';
 import Checkbox from './Checkbox';
 import PopupBackdrop from './PopupBackdrop';
@@ -40,9 +42,6 @@ type Props = {
   disabled?: boolean;
 };
 
-/** Below this much room under the box, the menu opens upwards instead. */
-const MENU_HEIGHT = 320;
-
 /**
  * A dropdown with a search box, for choosing one or several of a long list.
  *
@@ -68,6 +67,7 @@ export default function SearchSelect({
 }: Props) {
   const { palette } = useTheme();
   const window = useWindowDimensions();
+  const taken = useTakenEdges();
   const anchor = useRef<ViewInstance>(null);
   const [frame, setFrame] = useState<{ x: number; y: number; width: number; height: number } | null>(
     null,
@@ -105,9 +105,7 @@ export default function SearchSelect({
     onChange(selected.includes(value) ? selected.filter((item) => item !== value) : [...selected, value]);
   };
 
-  // Open downwards when there is room, upwards when the box sits low.
-  const below = frame ? window.height - (frame.y + frame.height) : 0;
-  const upwards = frame !== null && below < MENU_HEIGHT && frame.y > below;
+  const place = frame ? menuPlace(frame, window.height, taken) : null;
   const menuWidth = frame ? Math.max(frame.width, Math.min(280, window.width - 2 * spacing.lg)) : 0;
   const menuLeft = frame ? Math.max(spacing.sm, Math.min(frame.x, window.width - menuWidth - spacing.sm)) : 0;
 
@@ -118,7 +116,7 @@ export default function SearchSelect({
         ref={anchor}
         accessibilityRole="button"
         accessibilityLabel={label ?? placeholder}
-        accessibilityState={{ disabled, expanded: frame !== null }}
+        aria-expanded={frame !== null}
         disabled={disabled}
         onPress={open}
         style={({ hovered }: any) => [
@@ -177,11 +175,8 @@ export default function SearchSelect({
                   borderColor: palette.border,
                   left: menuLeft,
                   width: menuWidth,
-                  maxHeight: MENU_HEIGHT,
                 },
-                upwards
-                  ? { bottom: window.height - frame.y + 4 }
-                  : { top: frame.y + frame.height + 4 },
+                place,
               ]}
             >
               <TextInput
@@ -212,7 +207,7 @@ export default function SearchSelect({
                       <Pressable
                         key={option.value}
                         accessibilityRole={multiple ? 'checkbox' : 'radio'}
-                        accessibilityState={multiple ? { checked: picked } : { selected: picked }}
+                        aria-checked={picked}
                         onPress={() => toggle(option.value)}
                         style={({ hovered }: any) => [
                           styles.option,

@@ -115,6 +115,7 @@ status, test = call(
     {
         "title": "Live check test",
         "description": "",
+        "results_shown": "after_submit",
         "classroom_ids": [classroom["id"]],
         "questions": [
             {

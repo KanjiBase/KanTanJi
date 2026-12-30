@@ -1,15 +1,16 @@
 /**
- * The meaning of a word or kanji in the language the learner chose.
+ * The meaning of a word in the language the learner chose, or `''`.
  *
- * Library decks from KanjiBase carry every language's meaning; decks from JSON
- * files (and older cached copies) only carry `imi`, the library's primary
- * language. So: the chosen language if there is one, otherwise `imi` — the
- * same fallback as `VocabItem.meaning_in` on the server, which re-grades what
- * the device asked.
+ * A library word has only what KanjiBase has in that language: without a
+ * meaning in it, the word does not exist there and is not asked. A personal
+ * deck's word falls back to its own meaning, `imi`. The same rule as
+ * `VocabItem.meaning_in` on the server, which re-grades what the device asked;
+ * both are checked against `data/meaning-fixtures.json`.
  */
 export function meaningOf(
-  item: { imi?: string | null; meanings?: Record<string, string> | null },
+  item: { imi?: string | null; meanings?: Record<string, string> | null; library?: boolean },
   language?: string | null,
 ): string {
+  if (language && item.library) return item.meanings?.[language] ?? '';
   return (language ? item.meanings?.[language] : undefined) || item.imi || '';
 }

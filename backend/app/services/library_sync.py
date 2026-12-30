@@ -3,8 +3,8 @@
 KanjiBase (``backend/kanjibase``, mounted at ``/db`` by ``server.py``) is
 where the kanji and vocabulary are edited, reviewed and released. This
 service mirrors each of its published courses into one library deck here,
-with the course's lessons as sections, every language's meaning, and each
-word's importance level:
+with the course's lessons as sections, every language's texts (meanings,
+names, notes, examples) and coverage, and each word's importance level:
 
 1. Read ``/catalog``: which courses are published, and the current release.
 2. For each course whose release changed, fetch its app document
@@ -37,6 +37,9 @@ from sqlalchemy import text
 from app.core.config import Settings
 from app.db.session import session_scope
 from app.repositories.library_repository import CourseResult, LibraryRepository
+from app.services.assessment_error import AssessmentError
+from app.services.class_plan import PlanError
+from app.services.public_classes import PublicClasses
 
 logger = logging.getLogger(__name__)
 
@@ -48,20 +51,30 @@ class LibrarySyncError(Exception):
     """KanjiBase could not be reached, or answered with something unusable."""
 
 
+class KanjiBaseBusy(LibrarySyncError):
+    """KanjiBase takes no more proposals from this account for now."""
+
+
+class KanjiBaseRefused(LibrarySyncError):
+    """KanjiBase will not have what was sent, however often it is sent."""
+
+
 class KanjiBaseClient:
     """The two KanjiBase endpoints the library needs, at the latest release."""
 
     #: Whether it serves the latest merge rather than the latest release.
     follows_latest = False
 
-    def __init__(self, base_url: str, client: httpx.AsyncClient | None = None) -> None:
+    def __init__(self, base_url: str, client: httpx.AsyncClient | None = None, *, timeout: float = 30.0) -> None:
         self._base = base_url.rstrip("/")
         self._client = client
         self._owns_client = client is None
+        self._auth: dict[str, str] = {}
+        self._timeout = timeout
 
     async def __aenter__(self) -> KanjiBaseClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0))
+            self._client = httpx.AsyncClient(timeout=httpx.Timeout(self._timeout, connect=5.0))
         return self
 
     async def __aexit__(self, *_exc: object) -> None:
@@ -90,6 +103,59 @@ class KanjiBaseClient:
         response = await self._get(f"/catalog/collections/{collection_id}/app.json", headers)
         return None if response.status_code == 304 else response.json()
 
+    async def search_words(self, query: str, *, limit: int) -> list[dict[str, Any]]:
+        params = {"type": "vocab", "q": query, "limit": limit}
+        return (await self._get("/entities", params=params)).json()["items"]
+
+    async def words(self, entity_ids: list[str]) -> list[dict[str, Any]]:
+        """Those of these words KanjiBase has."""
+        if not entity_ids:
+            return []
+        items = (await self._get("/entities", params={"ids": entity_ids})).json()["items"]
+        return [item for item in items if item["type"] == "vocab"]
+
+    async def head(self) -> int | None:
+        """The number of the newest merge, or ``None`` while there is none."""
+        newest = (await self._get("/revisions", params={"limit": 1})).json()
+        return newest[0]["id"] if newest else None
+
+    async def export(self) -> dict[str, Any]:
+        """Everything KanjiBase has, a few megabytes."""
+        return (await self._get("/export")).json()
+
+    async def sign_in(self, username: str, password: str) -> None:
+        response = await self._post("/auth/login", {"username": username, "password": password})
+        self._auth = {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+    async def propose(self, proposal: dict[str, Any]) -> int:
+        """Send a proposal; returns its number."""
+        return (await self._post("/proposals", proposal)).json()["id"]
+
+    async def proposals_about(self, entity_id: str) -> dict[int, str]:
+        """The status of each proposal that touches this entity, by number."""
+        params = {"entity_id": entity_id, "limit": 500}
+        items = (await self._get("/proposals", self._auth, params)).json()["items"]
+        return {item["id"]: item["status"] for item in items}
+
+    async def _post(self, path: str, body: dict[str, Any]) -> httpx.Response:
+        assert self._client is not None, "use KanjiBaseClient as an async context manager"
+        try:
+            response = await self._client.post(f"{self._base}{path}", json=body, headers=self._auth)
+        except httpx.HTTPError as exc:
+            raise LibrarySyncError(f"KanjiBase is unreachable at {self._base}: {exc}") from exc
+        if response.is_success:
+            return response
+        problem = f"KanjiBase answered {response.status_code} for {path}: {response.text[:300]}"
+        if response.status_code == 429:
+            raise KanjiBaseBusy(problem)
+        if response.status_code in (400, 409, 422):
+            raise KanjiBaseRefused(problem)
+        raise LibrarySyncError(problem)
+
+    async def readings(self, surface: str) -> list[dict[str, Any]]:
+        """How KanjiBase's dictionary reads a written form, with its furigana."""
+        return (await self._get("/reference/word", params={"surface": surface})).json()["readings"]
+
 
 @dataclass
 class SyncSummary:
@@ -101,6 +167,8 @@ class SyncSummary:
     courses: list[dict[str, Any]] = field(default_factory=list)
     unchanged: list[str] = field(default_factory=list)
     archived: list[str] = field(default_factory=list)
+    #: Public classes that could not be made, and why.
+    public_classes_failed: list[str] = field(default_factory=list)
     error: str | None = None
 
 
@@ -153,6 +221,7 @@ class LibrarySync:
                 summary.skipped = "Another sync is running."
                 return
             library = LibraryRepository(session)
+            public = PublicClasses.of(session)
             published = {entry["id"]: entry for entry in catalog.get("collections", [])}
 
             for collection_id, entry in published.items():
@@ -160,10 +229,12 @@ class LibrarySync:
                 have = None if force or deck is None or deck.archived_at else deck.kb_revision_id
                 if have is not None and have == summary.revision_id:
                     summary.unchanged.append(entry.get("name", collection_id))
+                    await self._public_class(session, public, deck, summary, only_missing=True)
                     continue
                 document = await client.course(collection_id, revision_id=have)
                 if document is None:
                     summary.unchanged.append(entry.get("name", collection_id))
+                    await self._public_class(session, public, deck, summary, only_missing=True)
                     continue
                 # One savepoint per course: a malformed course is reported and
                 # skipped, and the others still sync.
@@ -176,8 +247,11 @@ class LibrarySync:
                     result = CourseResult(title=entry.get("name", collection_id), notes=[f"skipped: {exc}"])
                     logger.exception("Could not apply course %s", collection_id)
                 summary.courses.append(asdict(result))
+                if deck := await library.by_collection(collection_id):
+                    await self._public_class(session, public, deck, summary, only_missing=False)
 
             summary.archived = await library.archive_missing(set(published))
+            await public.close_gone()
 
         logger.info(
             "Library synced from KanjiBase revision %s (release %s): %d course(s) updated, %d unchanged, %d archived",
@@ -187,6 +261,22 @@ class LibrarySync:
             len(summary.unchanged),
             len(summary.archived),
         )
+
+
+    @staticmethod
+    async def _public_class(session, public: PublicClasses, deck, summary: SyncSummary, *, only_missing: bool) -> None:
+        """In a savepoint of its own: the course is synced whether or not its
+        class can be made, and the reason is reported."""
+        if deck is None or deck.archived_at is not None:
+            return
+        if only_missing and await public.has_class(deck):
+            return
+        try:
+            async with session.begin_nested():
+                await public.sync(deck)
+        except (AssessmentError, PlanError) as exc:
+            summary.public_classes_failed.append(f"{deck.title}: {exc}")
+            logger.exception("Could not make the public class of %s", deck.title)
 
 
 async def _try_lock(session) -> bool:

@@ -21,6 +21,8 @@ type Props = {
   rows: StudentRow[];
   /** Fetches one student's attempts, newest first. */
   loadAttempts: (studentId: string) => Promise<AttemptRecord[]>;
+  /** What an attempt was at, where there are several things to attempt. */
+  partName?: (partId: string | null | undefined) => string | undefined;
 };
 
 type Loaded = AttemptRecord[] | 'loading' | { error: string };
@@ -32,7 +34,7 @@ type Loaded = AttemptRecord[] | 'loading' | { error: string };
  * student opens every attempt they made, newest first — fetched then, because
  * a class's full history is rarely wanted and can be long.
  */
-export default function AttemptsPanel({ rows, loadAttempts }: Props) {
+export default function AttemptsPanel({ rows, loadAttempts, partName }: Props) {
   const { palette } = useTheme();
   const { t, language } = useI18n();
   const [open, setOpen] = useState(false);
@@ -110,6 +112,11 @@ export default function AttemptsPanel({ rows, loadAttempts }: Props) {
                             <Text style={[styles.when, { color: palette.textMuted }]}>
                               {shortWhen(attempt.submitted_at, language)}
                             </Text>
+                            {partName ? (
+                              <Text style={[styles.when, { color: palette.textMuted }]}>
+                                {partName(attempt.step_id) ?? t('homework.removedPart')}
+                              </Text>
+                            ) : null}
                             <Text style={[styles.score, { color: palette.text }]}>
                               {attempt.score} / {attempt.max_score}
                               {attempt.max_score > 0

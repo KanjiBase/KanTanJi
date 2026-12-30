@@ -438,7 +438,9 @@ The mobile backend syncs its shared library from here
 * `GET /db/api/v1/catalog` — which courses are published, and the latest release;
 * `GET /db/api/v1/catalog/collections/{collection_id}/app.json` — one course for the
   app, **from the latest release**: lessons, every kanji and word **with its id**,
-  every language's meaning, labels and each word's importance level. It carries an
+  every language's meaning, labels and each word's importance level. Names, notes and
+  examples come per language too, only in the languages that have them, and `coverage`
+  lists every language with how much of the course has a meaning in it. It carries an
   `ETag` per revision, so an unchanged course costs a 304.
 
 The ids are what matter to the app. It keys its own word rows on them, so editing a

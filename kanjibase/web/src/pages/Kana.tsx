@@ -6,7 +6,7 @@ import type { Entity, Meta, Page, VocabData } from "../api/types";
 import { useI18n } from "../i18n";
 import { emptyWord, useDebounced, WordEditor, wordHome } from "../components/editor";
 import { computeWordChanges, ProposePanel, useWordDraft, type StoredWord } from "../components/wordlist";
-import { Empty, ErrorBox, LabelChip, Loading, Ruby, useToast } from "../components/ui";
+import { Empty, ErrorBox, LabelChip, Loading, NoteList, Ruby, useToast } from "../components/ui";
 
 /** Kept for existing callers; the logic lives with the shared word list. */
 export const computeKanaChanges = computeWordChanges;
@@ -116,6 +116,12 @@ export function KanaPage() {
                                 </span>
                               )}
                             </div>
+                            {d.examples.map((ex, i) => (
+                              <div key={i} className="faint example">
+                                <Ruby text={ex.text} /> {ex.translation}
+                              </div>
+                            ))}
+                            <NoteList notes={d.notes} className="faint word-notes" />
                           </td>
                           <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                             {changed.has(row.id) && <span className="pill indigo">{row.removed ? "−" : row.isNew ? "+" : "~"}</span>}{" "}

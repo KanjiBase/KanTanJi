@@ -3,7 +3,9 @@
 Combining: ``card_combine_count`` copies of one card at one rarity become one
 copy of that card at the next rarity (``Rarity`` order). Legendary is the
 top, so it cannot be combined further. The count is a setting
-(``KANTANJI_CARD_COMBINE_COUNT``), 3 by default.
+(``KANTANJI_CARD_COMBINE_COUNT``), 3 by default. A card whose kanji is
+mastered (the top step of ``app.services.memory_levels``) takes one copy fewer,
+but never fewer than two: knowing a kanji well makes its card easier to raise.
 """
 
 from __future__ import annotations
@@ -18,7 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.db import models
 from app.models.garden import Rarity
+from app.repositories.card_repository import CardRepository
 from app.services.cards import CardDefinition, CardSource, card_sources, split_card_id
+from app.services.memory_levels import MASTERED, level_of
 
 #: Rarities from the most common up: combining moves one step along.
 RARITY_ORDER: list[Rarity] = list(Rarity)
@@ -34,6 +38,10 @@ class CardView:
 
     card: CardDefinition
     owned: dict[Rarity, int] = field(default_factory=dict)
+    #: How firmly the user knows the kanji (``memory_levels``), 0 to 4.
+    level: int = 0
+    #: Copies of one rarity that combine into one of the next, for this card.
+    combine_need: int = 3
 
     @property
     def copies(self) -> int:
@@ -77,6 +85,7 @@ class CardService:
         self._settings = settings
         self._sources = sources if sources is not None else card_sources(session)
         self._pool: list[CardDefinition] | None = None
+        self._repository = CardRepository(session)
 
     @property
     def combine_count(self) -> int:
@@ -91,16 +100,27 @@ class CardService:
             self._pool = cards
         return self._pool
 
+    def need_for(self, level: int) -> int:
+        """Copies that combine, for a card of a kanji known this well."""
+        return max(2, self.combine_count - 1) if level >= MASTERED else self.combine_count
+
+    async def levels(self, user_id: str) -> dict[str, int]:
+        """How firmly the user knows each card's face, by the face; a face
+        never practised is left out."""
+        stability = await self._repository.stability_by_character(_uuid(user_id))
+        return {face: level_of(days) for face, days in stability.items()}
+
     async def collection(self, user_id: str) -> Collection:
         """The whole pool, with what the user owns of each, and then any card
         they own that has left the pool since."""
         owned = await self._owned(_uuid(user_id))
+        levels = await self.levels(user_id)
         pool = await self.pool()
-        views = [CardView(card, owned.pop(card.id, {})) for card in pool]
+        views = [self._view(card, owned.pop(card.id, {}), levels) for card in pool]
         collected = sum(1 for view in views if view.copies)
         if owned:
             for card in await self._describe(list(owned)):
-                views.append(CardView(card, owned[card.id]))
+                views.append(self._view(card, owned[card.id], levels))
         return Collection(views, len(pool), collected, self.combine_count)
 
     async def card(self, user_id: str, card_id: str) -> CardView:
@@ -108,7 +128,11 @@ class CardService:
         if not described:
             raise CardError("That card was not found.")
         owned = await self._owned(_uuid(user_id), card_id)
-        return CardView(described[0], owned.get(card_id, {}))
+        return self._view(described[0], owned.get(card_id, {}), await self.levels(user_id))
+
+    def _view(self, card: CardDefinition, owned: dict[Rarity, int], levels: dict[str, int]) -> CardView:
+        level = levels.get(card.face, 0)
+        return CardView(card, owned, level, self.need_for(level))
 
     async def add(self, user_id: uuid.UUID, card_id: str, rarity: Rarity, count: int = 1) -> None:
         row = await self._session.get(models.UserCard, (user_id, card_id, rarity.value))
@@ -124,6 +148,7 @@ class CardService:
         if target is None:
             raise CardError(f"A {rarity.value} card is already the rarest; it cannot be combined.")
         owner = _uuid(user_id)
+        need = (await self.card(user_id, card_id)).combine_need
         # Locked, so two combines sent at once cannot spend the same copies.
         row = await self._session.scalar(
             select(models.UserCard)
@@ -134,13 +159,12 @@ class CardService:
             )
             .with_for_update()
         )
-        need = self.combine_count
         have = row.count if row else 0
         if have < need:
             raise CardError(f"Combining takes {need} {rarity.value} copies of this card; you have {have}.")
+        # A row combined down to nothing stays, keeping when the card was first
+        # had: the wanted card of the day goes by that.
         row.count -= need
-        if row.count == 0:
-            await self._session.delete(row)
         await self.add(owner, card_id, target)
         return await self.card(user_id, card_id), target
 

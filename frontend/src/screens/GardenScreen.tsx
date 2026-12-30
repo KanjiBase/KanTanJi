@@ -241,7 +241,8 @@ export default function GardenScreen() {
             <Button
               size="sm"
               label={chests > 0 ? t('streak.openChestCount', { count: chests }) : t('streak.noChest')}
-              disabled={chests <= 0 || !isOnline}
+              online
+              disabled={chests <= 0}
               onPress={() => {
                 dismissChests();
                 setChestOpen(true);
@@ -288,9 +289,6 @@ export default function GardenScreen() {
             {' · '}
             {t('streak.run', { count: streak.run })}
           </Text>
-          {chests > 0 && !isOnline ? (
-            <Text style={[styles.hintLeft, { color: palette.warning }]}>{t('streak.chestNeedsConnection')}</Text>
-          ) : null}
         </View>
       </Card>
 

@@ -10,6 +10,7 @@ import { fixFindingsUrl, MAX_EDIT } from "./FixFindings";
 import { Empty, ErrorBox, Loading, SeverityPills, useToast } from "../components/ui";
 
 const COLORS: Record<Severity, string> = { error: "var(--del)", warning: "var(--warn)", info: "var(--info)" };
+const SEVERITIES: Severity[] = ["error", "warning", "info"];
 const SHOW = 300;
 
 const isFixable = (f: Finding) => !!f.fix && f.proposal == null;
@@ -79,6 +80,14 @@ export function HealthPage() {
   const h = health.data;
   const max = Math.max(1, ...Object.values(h?.by_rule ?? {}));
   const byRule = Object.entries(h?.by_rule ?? {}).sort((a, b) => b[1] - a[1]);
+  // One rule can report at several levels (a duplicate under one kanji is an error, across kanji only a note),
+  // so the bar is split by the findings' own severity, not coloured by the rule's default.
+  const levels = new Map<string, Record<Severity, number>>();
+  for (const f of h?.findings ?? []) {
+    const c = levels.get(f.rule) ?? { error: 0, warning: 0, info: 0 };
+    c[f.severity]++;
+    levels.set(f.rule, c);
+  }
 
   return (
     <>
@@ -111,7 +120,12 @@ export function HealthPage() {
                       {r ? t(r.title) : code}
                     </span>
                     <div className="track">
-                      <div className="fill" style={{ width: `${(n / max) * 100}%`, background: COLORS[r?.severity ?? "info"] }} />
+                      <div className="fill" style={{ width: `${(n / max) * 100}%` }}>
+                        {SEVERITIES.map((s) => {
+                          const k = levels.get(code)?.[s] ?? 0;
+                          return k ? <span key={s} title={`${t(s)}: ${k}`} style={{ flexGrow: k, background: COLORS[s] }} /> : null;
+                        })}
+                      </div>
                     </div>
                   </button>
                   <span className="faint" style={{ textAlign: "right" }}>

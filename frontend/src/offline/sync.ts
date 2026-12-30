@@ -2,13 +2,22 @@ import { fetchCollection } from '../api/cards';
 import { ApiError, apiRequest } from '../api/client';
 import { fetchDeck, listDecks } from '../api/decks';
 import { fetchGarden, fetchShop, listChests } from '../api/garden';
+import { fetchSchedule } from '../api/schedule';
+import { keepStrokes } from '../api/strokes';
 import { refreshMyStats } from '../api/stats';
-import { listAssignments, listAvailableTests } from '../api/teaching';
+import { fetchCurriculum, listAssignments, listAvailableTests, listClassrooms } from '../api/teaching';
 import type { GardenState } from '../types';
-import { GARDEN_KEY, pruneDecks, pruneMyStats } from './cache';
+import { GARDEN_KEY, pruneCurricula, pruneDecks, pruneMyStats } from './cache';
 import { localStore } from './db';
-import { acknowledge, pending, type OutboxOp } from './outbox';
+import { focusedClass } from '../lib/focus';
+import { drawableKanji, drawSet } from '../lib/today';
+import { readDeal } from './deal';
+import { pullFavourites } from './favourites';
+import { acknowledge, changesData, pending, type OutboxOp } from './outbox';
+import { pullPreferences, readPreference } from './preferences';
+import { keepPractice } from './schedule';
 import * as storage from './storage';
+import { syncTurns, type SyncRequest } from './syncTurns';
 
 /**
  * Sync: hand in what the device did, then bring its copies up to date.
@@ -23,14 +32,19 @@ import * as storage from './storage';
  * **Pull** refreshes the snapshots: the deck list, every deck in it (each with
  * `If-None-Match`, so unchanged decks cost an empty 304), the garden and shop,
  * the kinds of chest and the card collection (also with `If-None-Match`), the
- * homework and test lists, and *My progress* for every period. Decks that left
- * the list are deleted, with the progress views saved for them.
+ * classes and their curricula, what the learner knows by now (the schedule) and
+ * how the kanji to draw next are written, the homework and test lists, what the
+ * account chose and starred on its other devices, and *My progress* for every period, for all study and for the class
+ * being studied for. Decks that left the list are deleted, with the progress
+ * views saved for them.
  *
  * Push always runs before pull, so the garden that comes back already includes
  * what was just handed in.
  */
 
 const BATCH = 100;
+/** How many kanji drawn before, from decks no longer being learned, can be drawn again offline. */
+const DRAW_AHEAD = 60;
 const LAST_SYNC_KEY = 'sync/lastSyncedAt';
 
 /** A queued change the server refused, with the reason it gave. */
@@ -38,6 +52,8 @@ export type SyncNotice = { opId: string; kind: string; reason: string };
 
 export type SyncReport = {
   pushed: number;
+  /** Whether anything but preferences and favourites was among them. */
+  pushedWork: boolean;
   rejected: SyncNotice[];
   pulled: boolean;
   /** Bamboo the server actually paid for synced practice. */
@@ -73,6 +89,7 @@ function wire(op: OutboxOp): Record<string, unknown> {
 async function push(report: SyncReport): Promise<void> {
   // Re-read the queue after every batch: the learner may be adding to it.
   for (let guard = 0; guard < 50; guard += 1) {
+    const store = storage.currentStore();
     const queue = (await pending()).slice(0, BATCH);
     if (queue.length === 0) return;
 
@@ -107,8 +124,12 @@ async function push(report: SyncReport): Promise<void> {
 
     // The garden in the response already reflects every applied entry, so it
     // replaces the local copy in the same step the entries leave the queue.
-    await storage.write(GARDEN_KEY, response.garden);
-    await acknowledge(queue.map((op) => op.op_id).filter((id) => answered.has(id)));
+    await storage.write(GARDEN_KEY, response.garden, null, store);
+    const settled = queue.filter((op) => answered.has(op.op_id));
+    const applied = new Set(response.results.filter((result) => result.status === 'applied').map((result) => result.op_id));
+    await keepPractice(settled.filter((op) => applied.has(op.op_id)), store);
+    await acknowledge(settled);
+    report.pushedWork ||= settled.some(changesData);
     report.pushed += answered.size;
 
     // Nothing acknowledged would loop forever on the same batch.
@@ -116,7 +137,7 @@ async function push(report: SyncReport): Promise<void> {
   }
 }
 
-async function pull(signedIn: boolean, isStudent: boolean): Promise<void> {
+async function pull(userId: string | null): Promise<void> {
   const decks = await listDecks();
   for (const deck of decks) {
     try {
@@ -129,7 +150,10 @@ async function pull(signedIn: boolean, isStudent: boolean): Promise<void> {
   const deckIds = new Set(decks.map((deck) => deck.id));
   await pruneDecks(deckIds);
 
-  if (!signedIn) return;
+  if (!userId) return;
+  // Which class's progress to save depends on both.
+  const [classrooms] = await Promise.all([listClassrooms(), pullPreferences(userId), pullFavourites(userId)]);
+  const focused = focusedClass(classrooms, await readPreference('focus', userId));
   await Promise.all([
     fetchGarden(),
     fetchShop(),
@@ -137,32 +161,37 @@ async function pull(signedIn: boolean, isStudent: boolean): Promise<void> {
     // Re-checked by ETag every time, so the collection can be looked through
     // offline without having been opened first.
     fetchCollection(),
+    fetchSchedule(),
     listAssignments(),
-    isStudent ? listAvailableTests() : Promise.resolve([]),
+    listAvailableTests(),
     // After the push above, so it already counts the practice just handed in.
-    refreshMyStats(),
+    refreshMyStats(focused?.id ?? null),
   ]);
-  await pruneMyStats(deckIds);
+  const deal = await readDeal(focused, { userId, language: null, size: DRAW_AHEAD });
+  await keepStrokes([...drawableKanji(deal), ...drawSet(deal).map((card) => card.item.id)]);
+  for (const room of classrooms) {
+    try {
+      await fetchCurriculum(room.id);
+    } catch (error) {
+      // As with a deck: a class deleted a moment ago must not stop the rest.
+      if (error instanceof ApiError && error.isNetworkError) throw error;
+    }
+  }
+  const classIds = new Set(classrooms.map((room) => room.id));
+  await pruneCurricula(classIds);
+  await pruneMyStats(deckIds, classIds);
 }
 
-let running: Promise<SyncReport> | null = null;
-
 /**
- * Run one sync. Concurrent calls share the one already in flight, and in a
- * browser the Web Locks API keeps two tabs from syncing the same account at
- * once (where it is available — it is an optimisation, not a requirement,
- * since replays are harmless).
+ * Run one sync, in turn (`syncTurns`). In a browser the Web Locks API keeps two
+ * tabs from syncing the same account at once (where it is available — it is an
+ * optimisation, not a requirement, since replays are harmless).
  */
-export function runSync(options: {
-  pull: boolean;
-  signedIn: boolean;
-  isStudent: boolean;
-}): Promise<SyncReport> {
-  if (running) return running;
-
+export const runSync = syncTurns((options: SyncRequest): Promise<SyncReport> => {
   const work = async (): Promise<SyncReport> => {
     const report: SyncReport = {
       pushed: 0,
+      pushedWork: false,
       rejected: [],
       pulled: false,
       bambooAwarded: 0,
@@ -170,9 +199,9 @@ export function runSync(options: {
       chestsGiven: {},
     };
     try {
-      if (options.signedIn) await push(report);
-      if (options.pull) {
-        await pull(options.signedIn, options.isStudent);
+      if (options.userId) await push(report);
+      if (options.pull === 'ifChanged' ? report.pushedWork : options.pull) {
+        await pull(options.userId);
         report.pulled = true;
       }
       await (await localStore()).setMeta(LAST_SYNC_KEY, Date.now());
@@ -185,14 +214,11 @@ export function runSync(options: {
 
   const locks = (globalThis as { navigator?: { locks?: LockManagerLike } }).navigator?.locks;
   const store = localStore();
-  running = (async () => {
+  return (async () => {
     const name = `kantanji-sync-${(await store).name}`;
     return locks ? locks.request(name, work) : work();
-  })().finally(() => {
-    running = null;
-  });
-  return running;
-}
+  })();
+});
 
 type LockManagerLike = {
   request<T>(name: string, callback: () => Promise<T>): Promise<T>;

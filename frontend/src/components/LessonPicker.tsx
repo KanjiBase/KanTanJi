@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n } from '../i18n';
+import { lessonNameOf } from '../lib/languages';
 import { radius, spacing, useTheme } from '../theme';
 import type { Lesson } from '../types';
 
@@ -10,6 +11,8 @@ type Props = {
   /** Keys of the chosen lessons. Empty means all of them. */
   selected: string[];
   onChange: (keys: string[]) => void;
+  /** Something else is chosen, so no lessons is not all of them. */
+  other?: boolean;
 };
 
 /** The tooltip's widest; a lesson can hold a hundred kanji. */
@@ -23,7 +26,7 @@ const TIP_WIDTH = 300;
  * long press on a touch screen. The first chip, "All lessons", is the same as
  * choosing none.
  */
-export default function LessonPicker({ lessons, selected, onChange }: Props) {
+export default function LessonPicker({ lessons, selected, onChange, other = false }: Props) {
   const { palette } = useTheme();
   const { t } = useI18n();
   const [rowWidth, setRowWidth] = useState(0);
@@ -35,11 +38,11 @@ export default function LessonPicker({ lessons, selected, onChange }: Props) {
     <View style={styles.row} onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}>
       <Pressable
         accessibilityRole="checkbox"
-        accessibilityState={{ checked: selected.length === 0 }}
+        aria-checked={selected.length === 0 && !other}
         onPress={() => onChange([])}
         style={({ hovered }: any) => [
           styles.chip,
-          chipColors(palette, selected.length === 0, hovered),
+          chipColors(palette, selected.length === 0 && !other, hovered),
         ]}
       >
         <Text style={[styles.chipText, { color: palette.text }]}>{t('practice.allLessons')}</Text>
@@ -69,7 +72,7 @@ function LessonChip({
   onPress: () => void;
 }) {
   const { palette } = useTheme();
-  const { t } = useI18n();
+  const { t, meaningLanguage } = useI18n();
   // How the tooltip was opened: a mouse leaving closes a hover tip, a finger
   // lifting closes a long-press one — and a click does not close either.
   const [tip, setTip] = useState<'hover' | 'press' | null>(null);
@@ -90,7 +93,7 @@ function LessonChip({
     >
       <Pressable
         accessibilityRole="checkbox"
-        accessibilityState={{ checked: active }}
+        aria-checked={active}
         accessibilityHint={kanji ? t('practice.lessonKanji', { kanji }) : undefined}
         onPress={onPress}
         onHoverIn={() => setTip('hover')}
@@ -100,7 +103,7 @@ function LessonChip({
         delayLongPress={350}
         style={({ hovered }: any) => [styles.chip, chipColors(palette, active, hovered)]}
       >
-        <Text style={[styles.chipText, { color: palette.text }]}>{lesson.name}</Text>
+        <Text style={[styles.chipText, { color: palette.text }]}>{lessonNameOf(lesson, meaningLanguage)}</Text>
       </Pressable>
       {tip && kanji ? (
         <View

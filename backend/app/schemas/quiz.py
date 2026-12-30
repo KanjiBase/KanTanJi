@@ -10,11 +10,14 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.exercises.base import AnswerType, GeneratedQuestion, Skill
+from app.exercises.registry import DEFAULT_MODE
 from app.models.classroom import ResultsRelease, ReviewQuestion, SubmissionSummary
+from app.models.curriculum import Step
 from app.models.deck import RubySegment
-from app.services.generators import DEFAULT_MODE, AnswerType, GeneratedQuestion
+from app.services.answer_matching import readings_shown
 from app.services.kana import DiffCell, DiffStatus
-from app.services.quiz_service import QuizSession
+from app.models.quiz import QuizSession
 
 
 class QuizModeInfo(BaseModel):
@@ -22,6 +25,10 @@ class QuizModeInfo(BaseModel):
     label: str
     description: str
     answer_type: AnswerType
+    #: What it trains.
+    skill: Skill
+    #: Switches the learner may turn on.
+    options: list[str] = []
 
 
 class QuizModesResponse(BaseModel):
@@ -84,8 +91,9 @@ class QuestionPublic(BaseModel):
                 meaning=question.prompt_meaning,
             )
         else:
-            # A reading exercise must not leak the reading it is asking for.
-            hide_reading = question.answer_type == "text"
+            # A reading exercise must not leak the reading it is asking for,
+            # whether it is typed or picked.
+            hide_reading = question.answer_type == "text" or question.prompt_kind == "written"
             prompt = QuestionPrompt(
                 vocab_id=item.id,
                 kanji=item.kanji,
@@ -131,6 +139,16 @@ class SessionProgress(BaseModel):
         )
 
 
+class SectionPublic(BaseModel):
+    """Questions of a paper that belong together, up to the next section."""
+
+    title: str = ""
+    #: Position of its first question.
+    start: int
+    #: What is read or looked at with them.
+    materials: list[Step] = []
+
+
 class QuizSessionPublic(BaseModel):
     id: str
     deck_id: str
@@ -139,6 +157,10 @@ class QuizSessionPublic(BaseModel):
     answer_type: AnswerType
     #: Set when this session is an attempt at a piece of homework.
     assignment_id: str | None = None
+    #: The part of it.
+    part_id: str | None = None
+    #: Of a paper.
+    sections: list[SectionPublic] = []
     questions: list[QuestionPublic]
     progress: SessionProgress
 
@@ -150,6 +172,10 @@ class QuizSessionPublic(BaseModel):
             deck_title=session.deck_title,
             mode=session.mode,
             assignment_id=session.assignment_id,
+            part_id=session.part_id,
+            sections=[
+                SectionPublic(title=one.title, start=one.start, materials=one.materials) for one in session.sections
+            ],
             answer_type=session.questions[0].answer_type if session.questions else "choice",
             questions=[
                 QuestionPublic.from_question(q, index) for index, q in enumerate(session.questions)
@@ -263,9 +289,6 @@ class WordReadingPublic(BaseModel):
     def all_of(cls, question: GeneratedQuestion) -> "list[WordReadingPublic] | None":
         """Every reading, the one the answer was compared with first; ``None``
         for a word with one."""
-        # answer_matching imports the generators package, as this module does.
-        from app.services.answer_matching import readings_shown
-
         if not question.readings:
             return None
         shown = readings_shown(question.readings, question.shown_answer or question.expected_text)

@@ -1,3 +1,4 @@
+import type { CopyDecision, CopyFound } from '../lib/deckCopies';
 import { DECK_LIST_KEY, deckKey } from '../offline/cache';
 import { cached } from '../offline/cached';
 import * as storage from '../offline/storage';
@@ -19,6 +20,7 @@ export async function listDecks(signal?: AbortSignal): Promise<DeckMeta[]> {
  * server cannot be reached at all, like every other read.
  */
 export async function fetchDeck(deckId: string, signal?: AbortSignal): Promise<DeckDetail> {
+  const store = storage.currentStore();
   const key = deckKey(deckId);
   const local = await storage.read<DeckDetail>(key);
   try {
@@ -29,12 +31,12 @@ export async function fetchDeck(deckId: string, signal?: AbortSignal): Promise<D
     );
     if (!answer.changed && local) return local.data;
     if (answer.changed) {
-      await storage.write(key, answer.data, answer.etag);
+      await storage.write(key, answer.data, answer.etag, store);
       return answer.data;
     }
     // A 304 for a copy we no longer have: ask again, unconditionally.
     const fresh = await apiRequest<DeckDetail>(`/decks/${encodeURIComponent(deckId)}`, { signal });
-    await storage.write(key, fresh);
+    await storage.write(key, fresh, null, store);
     return fresh;
   } catch (error) {
     if (error instanceof ApiError && error.isNetworkError && local) return local.data;
@@ -129,6 +131,8 @@ export type DocumentEntry = {
     labels?: string[];
     meanings?: Record<string, string>;
     lesson?: string;
+    /** In the editor: the KanjiBase word it is linked to. */
+    kb_entity_id?: string;
   }[];
 };
 
@@ -232,7 +236,14 @@ export type SavedDeckContent = {
  */
 export function saveDeckContent(
   deckId: string,
-  input: { title?: string; entries: DocumentEntry[]; kanjibase: KanjiChoice[]; lessons: LessonInput[] },
+  input: {
+    title?: string;
+    entries: DocumentEntry[];
+    kanjibase: KanjiChoice[];
+    lessons: LessonInput[];
+    /** The words the editor opened with: only those are deleted by being left out. */
+    openedWords: string[];
+  },
 ): Promise<SavedDeckContent> {
   return apiRequest<SavedDeckContent>(`/decks/${encodeURIComponent(deckId)}/content`, {
     method: 'PUT',
@@ -241,6 +252,7 @@ export function saveDeckContent(
       entries: input.entries,
       kanjibase: input.kanjibase,
       lessons: input.lessons,
+      opened_words: input.openedWords,
     },
   });
 }
@@ -273,6 +285,35 @@ export function readCsvDeck(text: string, signal?: AbortSignal): Promise<CsvDeck
 
 /** Deletes any deck you own — imported or custom. */
 /** What deleting one of your decks would affect: asked before the confirmation. */
+/** What becomes of the lessons of merged decks: they stay, each deck is one, or there are none. */
+export type MergeParts = 'keep' | 'decks' | 'none';
+
+/** Own imported decks into the first of them; the others are gone. */
+export function mergeDecks(deckIds: string[], title: string, parts: MergeParts): Promise<{ deck_id: string }> {
+  return apiRequest('/decks/merge', { method: 'POST', body: { deck_ids: deckIds, title, parts } });
+}
+
+/** `toDeck` null makes a new deck called `newTitle`. */
+export type WordMove = { toDeck: string | null; newTitle: string; lesson: string | null; copy: boolean };
+/** `joined`: how many the deck had already. */
+export type MovedWords = { deck_id: string; moved: number; joined: number };
+
+export function moveWords(fromDeck: string, wordIds: string[], { toDeck, newTitle, lesson, copy }: WordMove): Promise<MovedWords> {
+  return apiRequest('/decks/words/move', {
+    method: 'POST',
+    body: { from_deck: fromDeck, word_ids: wordIds, to_deck: toDeck, new_title: newTitle, lesson, copy_words: copy },
+  });
+}
+
+/** Which decks of an order have the words of an own deck, and what differs. */
+export function compareWithKanjiBase(deckId: string): Promise<CopyFound> {
+  return apiRequest<CopyFound>(`/decks/${encodeURIComponent(deckId)}/kanjibase`);
+}
+
+export function replaceByKanjiBase(deckId: string, decision: CopyDecision): Promise<{ deck_ids: string[] }> {
+  return apiRequest(`/decks/${encodeURIComponent(deckId)}/kanjibase`, { method: 'POST', body: decision });
+}
+
 export type DeckUsage = {
   /** Classes it is shared with. */
   classes: string[];

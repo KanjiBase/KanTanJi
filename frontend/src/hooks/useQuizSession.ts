@@ -7,17 +7,32 @@ import { useAuth } from '../context/AuthContext';
 import { useGarden } from '../context/GardenContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
+import type { ExerciseOptions, GradedExercise } from '../exercises/base';
+import { DEFAULT_MODE, getGraded } from '../exercises/registry';
 import { useI18n } from '../i18n';
+import { keepStrokes } from '../api/strokes';
+import { dealPlan } from '../lib/practicePlan';
+import { partsOf, pickSet, type PracticeSet } from '../lib/practiceSet';
+import type { PracticeSetup } from '../lib/preferences';
+import { DEFAULT_SIZE, withOutlines, type Picked } from '../lib/today';
+import type { FlashCard } from '../offline/cards';
+import type { Rating } from '../offline/fsrs';
 import { cachedDeckList, getOfflineDeck } from '../offline/cache';
-import { enqueue } from '../offline/outbox';
+import { shuffle, type WordChoice } from '../offline/generators';
+import { enqueue, operation } from '../offline/outbox';
 import { payoutRules, settle } from '../offline/payout';
+import { keepPractice } from '../offline/schedule';
 import {
+  buildMixedSession,
   buildOfflineSession,
   finishedOperation,
   gradeOffline,
   isOfflineSession,
   OfflineQuizError,
+  stopSession,
 } from '../offline/session';
+import { useCardHandIn, type CardsDone } from './useCardHandIn';
+import { useDeal } from './useDeal';
 import type {
   AnswerResult,
   DeckDetail,
@@ -30,11 +45,20 @@ import type {
 
 export type QuizStatus = 'loading' | 'ready' | 'error';
 
+/** One screen of a session: a question, by its place, or a flash card among them. */
+type Step = { question: number } | { card: FlashCard };
+
 const isTestMode = (session: QuizSession | null) => session?.mode === 'test';
 
 export type UseQuizSessionOptions = {
   deckId?: string;
   mode?: string;
+  /** A set the app picks instead of a deck, and for `items` which. */
+  set?: PracticeSet;
+  size?: number;
+  items?: string[];
+  /** A practice put together by hand: any exercises out of any decks, cards among them. */
+  plan?: PracticeSetup;
   questionCount?: number;
   choiceCount?: number;
   /**
@@ -44,14 +68,20 @@ export type UseQuizSessionOptions = {
   sessionId?: string;
   /** Deck homework, played on the device and filed with the teacher on sync. */
   assignmentId?: string;
+  /** The part of the homework. */
+  stepId?: string;
   /** Course decks: only these lessons (missing = all of them). */
   lessonKeys?: string[];
   /** Only words up to this importance level (missing = every word). */
   maxLevel?: number;
   /** Only words with one of these tags (missing = any word). */
   labels?: string[];
-  /** Meaning → word, written: a word with kanji counts only typed with them. */
-  requireKanji?: boolean;
+  /** Which words besides, as a step of a class chooses them. */
+  words?: WordChoice;
+  /** The exercise's switches that are on. */
+  options?: ExerciseOptions;
+  /** The language meanings are shown in (missing = the one chosen in Settings). */
+  meaningLanguage?: string;
 };
 
 /**
@@ -94,25 +124,43 @@ async function resolveDeck(deckId: string | undefined, signal: AbortSignal, onli
  */
 export function useQuizSession({
   deckId,
-  mode = 'tango_to_imi',
+  mode = DEFAULT_MODE,
+  set,
+  size = DEFAULT_SIZE,
+  items,
+  plan,
   questionCount = 10,
   choiceCount = 4,
   sessionId,
   assignmentId,
+  stepId,
   lessonKeys,
   maxLevel,
   labels,
-  requireKanji = false,
+  words,
+  options,
+  meaningLanguage: sessionLanguage,
 }: UseQuizSessionOptions) {
   const { syncBalance, rules } = useGarden();
   const { isAuthenticated } = useAuth();
   const { requestSync } = useSync();
-  const { t, meaningLanguage } = useI18n();
+  const { t, meaningLanguage: ownLanguage } = useI18n();
+  const meaningLanguage = sessionLanguage ?? ownLanguage;
   //-- A stable key for the lesson choice, so a new array with the same lessons
   //-- does not rebuild the session.
   const lessonKey = lessonKeys && lessonKeys.length > 0 ? [...lessonKeys].sort().join('|') : '';
   //-- The same for the tags. A tab cannot appear in a tag (they are trimmed).
   const labelKey = labels && labels.length > 0 ? [...labels].sort().join('\t') : '';
+  const itemKey = JSON.stringify(items ?? []);
+  const planKey = plan ? JSON.stringify(plan) : '';
+  //-- Read when the session is built: a sync must not pick the set again.
+  const readDeal = useDeal();
+  const read = useRef(readDeal);
+  read.current = readDeal;
+  const dealReady = !(set || plan) || readDeal !== null;
+  const wordKey = JSON.stringify(words ?? {});
+  //-- And for the exercise's switches: those that are on.
+  const optionKey = Object.keys(options ?? {}).filter((key) => options?.[key]).sort().join('|');
   //-- Read when a session is built, so what an answer pays cannot change
   //-- mid-quiz when a sync brings new rules.
   const payout = useRef(payoutRules(rules));
@@ -129,6 +177,12 @@ export function useQuizSession({
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<QuizSession | null>(null);
   const [index, setIndex] = useState(0);
+  const [steps, setSteps] = useState<Step[]>([]);
+  const { begin: beginCards, rate: keepCard, file: fileCards } = useCardHandIn();
+  const [cardsRated, setCardsRated] = useState(0);
+  const [cardsDone, setCardsDone] = useState<CardsDone | null>(null);
+  //-- Ended before its last question: only what was answered was asked.
+  const [stopped, setStopped] = useState(false);
   const [results, setResults] = useState<Record<string, AnswerResult>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -147,6 +201,7 @@ export function useQuizSession({
   const [resultsShown, setResultsShown] = useState(false);
 
   useEffect(() => {
+    if (!dealReady) return;
     const controller = new AbortController();
 
     setStatus('loading');
@@ -163,6 +218,17 @@ export function useQuizSession({
     setScoreOverride(null);
     setIsQueued(false);
     setResultsShown(false);
+    setCardsRated(0);
+    setCardsDone(null);
+    setStopped(false);
+    /** Every question in its order, with the cards anywhere among them. */
+    const play = (built: QuizSession, cards: FlashCard[] = []) => {
+      const places = shuffle([...built.questions.map(() => null), ...cards]);
+      let question = -1;
+      setSteps(places.map((card): Step => (card ? { card } : { question: (question += 1) })));
+      setSession(built);
+      setStatus('ready');
+    };
 
     (async () => {
       try {
@@ -170,8 +236,33 @@ export function useQuizSession({
         if (sessionId) {
           const existing = await fetchSession(sessionId, controller.signal);
           if (controller.signal.aborted) return;
-          setSession(existing);
-          setStatus('ready');
+          play(existing);
+          return;
+        }
+
+        const switches = Object.fromEntries(optionKey.split('|').filter(Boolean).map((key) => [key, true]));
+        // Guests have no wallet: nothing is paid, nothing taken.
+        const pays = isAuthenticated ? payout.current : null;
+        if (planKey) {
+          const wanted = JSON.parse(planKey) as PracticeSetup;
+          const deal = await read.current!(wanted.count);
+          if (controller.signal.aborted) return;
+          const picked = dealPlan(wanted, deal, { ...deal, language: meaningLanguage });
+          const graded = picked.filter((one): one is Picked<GradedExercise> => !one.exercise.selfGraded);
+          const cards = withOutlines(picked.filter((one): one is FlashCard => one.exercise.selfGraded), deal.schedule);
+          const drawn = cards.filter((card) => card.exercise.drawn).map((card) => card.item.id);
+          if (drawn.length) void keepStrokes(drawn).catch(() => undefined);
+          beginCards();
+          play(buildMixedSession(partsOf(graded, deal.decks), choiceCount, { payout: pays, language: meaningLanguage, options: wanted.options, mixed: true }), cards);
+          return;
+        }
+        if (set) {
+          const exercise = getGraded(mode);
+          if (!exercise) throw new OfflineQuizError('offline.unknownExercise');
+          const deal = await read.current!(size);
+          if (controller.signal.aborted) return;
+          const picked = pickSet(set, [exercise], deal, JSON.parse(itemKey) as string[]);
+          play(buildMixedSession(partsOf(picked, deal.decks), choiceCount, { payout: pays, language: meaningLanguage, options: switches }));
           return;
         }
 
@@ -179,16 +270,16 @@ export function useQuizSession({
         if (controller.signal.aborted) return;
         const built = buildOfflineSession(deck, mode, questionCount, choiceCount, {
           assignmentId: assignmentId ?? null,
-          // Guests have no wallet: nothing is paid, nothing taken.
-          payout: isAuthenticated ? payout.current : null,
+          stepId: stepId || null,
+          payout: pays,
           lessonKeys: lessonKey ? lessonKey.split('|') : null,
           maxLevel: maxLevel ?? null,
           labels: labelKey ? labelKey.split('\t') : null,
+          ...(JSON.parse(wordKey) as WordChoice),
           language: meaningLanguage,
-          requireKanji,
+          options: switches,
         });
-        setSession(built);
-        setStatus('ready');
+        play(built);
       } catch (err) {
         if (controller.signal.aborted || (err as Error)?.name === 'AbortError') return;
         // Offline errors carry an i18n key rather than a sentence, because they
@@ -205,22 +296,33 @@ export function useQuizSession({
   }, [
     deckId,
     mode,
+    set,
+    size,
+    itemKey,
+    planKey,
+    dealReady,
+    beginCards,
     questionCount,
     choiceCount,
     sessionId,
     assignmentId,
+    stepId,
     lessonKey,
     maxLevel,
     labelKey,
-    requireKanji,
+    wordKey,
+    optionKey,
     meaningLanguage,
     attempt,
     isAuthenticated,
     t,
   ]);
 
-  const questions: QuizQuestion[] = session?.questions ?? [];
-  const question: QuizQuestion | null = questions[index] ?? null;
+  const all: QuizQuestion[] = session?.questions ?? [];
+  const questions = stopped ? all.filter((item) => results[item.id]) : all;
+  const step = steps[index];
+  const question: QuizQuestion | null = step && 'question' in step ? (all[step.question] ?? null) : null;
+  const card = step && 'card' in step ? step.card : null;
   const result = question ? (results[question.id] ?? null) : null;
 
   const answered = Object.values(results);
@@ -228,7 +330,8 @@ export function useQuizSession({
   //-- Mistakes cost only what the session earned: the total never goes below 0.
   const totals = settle(answered.map((item) => item.bamboo_awarded));
   const bambooEarned = bambooOverride ?? totals.net;
-  const allAnswered = questions.length > 0 && answered.length === questions.length;
+  const cardCount = steps.filter((one) => 'card' in one).length;
+  const allAnswered = stopped || (questions.length > 0 && answered.length === questions.length && cardsRated === cardCount);
   //-- The combo: right answers in a row after the latest answer, the best of
   //-- the session, and what mistakes cost. Practice only.
   const latest = [...questions].reverse().find((item) => results[item.id])?.id;
@@ -238,12 +341,30 @@ export function useQuizSession({
   //-- A handed-in test goes straight to its marks: there is no single "last
   //-- question" to dwell on.
   const isFinished = allAnswered && (resultsShown || isTestMode(session));
-  const isLastQuestion = index === questions.length - 1;
+  // The cards are handed in when the session ends, however it does.
+  useEffect(() => {
+    if (isFinished && cardsRated > 0) void fileCards().then((done) => setCardsDone((before) => before ?? done));
+  }, [isFinished, cardsRated, fileCards]);
+  const isLastQuestion = index === steps.length - 1;
   //-- Points available. Equals the question count unless a teacher weighted them.
   const maxScore = questions.reduce((total, item) => total + (item.points ?? 1), 0);
   //-- Filed with the teacher on the last answer of a homework attempt.
   const submission =
     submissionOverride ?? answered.find((item) => item.submission !== null)?.submission ?? null;
+
+  /** Hand the graded part in, once every question of it is answered. */
+  const handIn = useCallback(async () => {
+    const finished = session && finishedOperation(session.id);
+    if (!finished) return;
+    if (isAuthenticated) {
+      await enqueue('practice.finished', finished);
+      setIsQueued(true);
+      requestSync();
+    } else {
+      // Guests have no account: only the device remembers what they know.
+      await keepPractice([operation('practice.finished', finished)]);
+    }
+  }, [session, isAuthenticated, requestSync]);
 
   const answer = useCallback(
     async (input: AnswerInput) => {
@@ -257,14 +378,7 @@ export function useQuizSession({
         const response = gradeOffline(session.id, question.id, input);
         setResults((current) => ({ ...current, [question.id]: response }));
 
-        // The last answer: queue the whole session for the server to re-grade
-        // and pay out. Guests have no account to pay into, so nothing is queued.
-        const finished = finishedOperation(session.id);
-        if (finished && isAuthenticated) {
-          await enqueue('practice.finished', finished);
-          setIsQueued(true);
-          requestSync();
-        }
+        await handIn();
       } catch (err) {
         if (err instanceof OfflineQuizError) setError(t(err.message as never));
         else setError(err instanceof ApiError ? err.message : t('common.unknownError'));
@@ -272,11 +386,28 @@ export function useQuizSession({
         setIsSubmitting(false);
       }
     },
-    [session, question, results, isSubmitting, isAuthenticated, requestSync, t],
+    [session, question, results, isSubmitting, handIn, t],
   );
 
-  const answerChoice = useCallback((optionId: string) => answer({ optionId }), [answer]);
-  const answerText = useCallback((text: string) => answer({ text }), [answer]);
+  const rateCard = (rating: Rating) => {
+    if (!card || stopped) return;
+    keepCard({ card, rating });
+    setCardsRated((count) => count + 1);
+    if (index < steps.length - 1) setIndex(index + 1);
+    else setResultsShown(true);
+  };
+
+  /** End here: what was answered and rated counts. */
+  const stop = async () => {
+    if (!session || stopped) return;
+    const complete = Object.keys(results).length === all.length;
+    if (!complete) {
+      stopSession(session.id);
+      await handIn();
+    }
+    setStopped(true);
+    setResultsShown(true);
+  };
 
   /**
    * A test is answered differently: nothing is sent until the paper is handed
@@ -357,19 +488,19 @@ export function useQuizSession({
 
   const goTo = useCallback(
     (position: number) => {
-      setIndex(Math.max(0, Math.min(position, questions.length - 1)));
+      setIndex(Math.max(0, Math.min(position, steps.length - 1)));
     },
-    [questions.length],
+    [steps.length],
   );
 
   const next = useCallback(() => {
     // Past the last question there is nowhere to go but the results.
-    if (index >= questions.length - 1) {
+    if (index >= steps.length - 1) {
       if (allAnswered) setResultsShown(true);
       return;
     }
     setIndex(index + 1);
-  }, [index, questions.length, allAnswered]);
+  }, [index, steps.length, allAnswered]);
 
   const restart = useCallback(() => setAttempt((current) => current + 1), []);
 
@@ -378,8 +509,16 @@ export function useQuizSession({
     error,
     session,
     question,
+    /** A flash card is on, instead of a question. */
+    card,
+    rateCard,
+    /** The cards of the session, once they are handed in. */
+    cardsDone,
+    stop,
+    /** Whether there is anything to end it with. */
+    canStop: answered.length + cardsRated > 0,
     questionNumber: index + 1,
-    total: questions.length,
+    total: steps.length,
     result,
     score,
     maxScore,
@@ -397,8 +536,7 @@ export function useQuizSession({
     isLocal: session !== null && isOfflineSession(session.id),
     /** The finished session is queued to be handed in at the next sync. */
     isQueued,
-    answerChoice,
-    answerText,
+    answer,
     next,
     restart,
     /** True for a teacher's test: answers are collected, then handed in. */

@@ -1,7 +1,10 @@
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 
+import { useNetwork } from '../context/NetworkContext';
+import { useI18n } from '../i18n';
 import { radius, spacing, useTheme } from '../theme';
+import OfflineIcon from './OfflineIcon';
 
 /** `danger` is soft red, for deleting: the same weight as `secondary`, not a red alarm. */
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
@@ -10,6 +13,8 @@ export type ButtonSize = 'md' | 'sm';
 
 type Props = {
   label: string;
+  /** For a label that says too little on its own, such as an arrow. */
+  accessibilityLabel?: string;
   onPress: () => void;
   variant?: ButtonVariant;
   size?: ButtonSize;
@@ -17,10 +22,17 @@ type Props = {
   loading?: boolean;
   fullWidth?: boolean;
   style?: ViewStyle;
+  /**
+   * It does nothing without the server: offline it is greyed with the offline
+   * sign, and says why only to a screen reader, instead of a line of text
+   * beside every such button.
+   */
+  online?: boolean;
 };
 
 export default function Button({
   label,
+  accessibilityLabel,
   onPress,
   variant = 'primary',
   size = 'md',
@@ -28,9 +40,13 @@ export default function Button({
   loading = false,
   fullWidth = false,
   style,
+  online = false,
 }: Props) {
   const { palette } = useTheme();
-  const isDisabled = disabled || loading;
+  const { t } = useI18n();
+  const { isOnline } = useNetwork();
+  const cut = online && !isOnline;
+  const isDisabled = disabled || loading || cut;
 
   const background: Record<ButtonVariant, string> = {
     primary: palette.primary,
@@ -48,6 +64,8 @@ export default function Button({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityHint={cut ? t('offline.needsConnection') : undefined}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       disabled={isDisabled}
       onPress={onPress}
@@ -66,6 +84,7 @@ export default function Button({
     >
       <View style={styles.content}>
         {loading ? <ActivityIndicator size="small" color={foreground[variant]} /> : null}
+        {cut ? <OfflineIcon size={size === 'sm' ? 14 : 16} color={foreground[variant]} gap={background[variant] === 'transparent' ? palette.surface : background[variant]} /> : null}
         <Text
           style={[styles.label, size === 'sm' && styles.smallLabel, { color: foreground[variant] }]}
           numberOfLines={1}

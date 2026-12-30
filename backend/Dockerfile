@@ -6,7 +6,8 @@
 FROM node:22-alpine AS web
 WORKDIR /web
 COPY kanjibase/web/package.json kanjibase/web/package-lock.json* ./
-RUN npm ci --no-audit --no-fund
+# Kept between builds; see frontend/Dockerfile.
+RUN --mount=type=cache,id=npm,target=/root/.npm npm ci --prefer-offline --no-audit --no-fund
 COPY kanjibase/web/ ./
 RUN npm run build
 
@@ -18,6 +19,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     KANTANJI_DATA_DIR=/app/data \
     KANJIBASE_DATA_DIR=/app/kanjibase-data \
     KANJIBASE_STORAGE_DIR=/app/storage \
+    KANTANJI_CLASS_FILES_DIR=/app/class-files \
     KANJIBASE_WEB_DIST_DIR=/app/web
 
 # Pango & fonts for WeasyPrint (KanjiBase PDFs); Noto CJK renders Japanese on paper.
@@ -45,7 +47,7 @@ COPY --from=web /web/dist ./web
 RUN sed -i 's/\r$//' ./entrypoint.sh \
     && chmod +x ./entrypoint.sh \
     && useradd --create-home --uid 1000 kantanji \
-    && mkdir -p /app/storage \
+    && mkdir -p /app/storage /app/class-files \
     && chown -R kantanji:kantanji /app
 USER kantanji
 

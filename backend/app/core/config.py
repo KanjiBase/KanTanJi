@@ -5,12 +5,14 @@ Every value can be overridden with an environment variable prefixed with
 Docker image is pointed at its Postgres service.
 """
 
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, PostgresDsn, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.core.client_address import TrustedProxies
 
 # .../backend/app/core/config.py -> parents[2] == .../backend
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -66,6 +68,12 @@ class Settings(BaseSettings):
     #: tagged release. Off, unreleased data is synced while nothing has been
     #: released yet (handy for a fresh development setup).
     kanjibase_require_release: bool = True
+    #: KanjiBase's account for learners' words (a contributor called "KanTanJi
+    #: learner"): they are suggested in its name. Without one, nothing is suggested.
+    kanjibase_username: str = ""
+    kanjibase_password: str = ""
+    #: More of one learner's words than this wait for the next day.
+    word_proposals_per_day: int = 20
     #: Which language's meaning fills the single ``imi`` column that older
     #: clients, the export and the Reader read. KanjiBase's primary language.
     library_primary_language: str = "cs"
@@ -98,9 +106,14 @@ class Settings(BaseSettings):
     garden_refund_ratio: float = 0.5
     #: Bamboo awarded per point scored in a practice exercise.
     bamboo_per_point: int = 10
+    #: How long a quiz or a test that was started can still be finished.
+    quiz_session_days: int = 7
     #: Right answers in a row multiply what practice pays: ``(in a row,
     #: multiplier)``. As JSON in the environment: ``[[3, 1.5], [6, 2], [10, 3]]``.
     combo_tiers: list[tuple[int, float]] = [(3, 1.5), (6, 2.0), (10, 3.0)]
+    #: A flash card pays this whatever the learner says, for so many cards a day.
+    card_bamboo: int = 5
+    cards_paid_per_day: int = 20
     #: A wrong answer in practice costs this much bamboo, ``miss_penalty_step``
     #: more for each further one in a row, up to ``miss_penalty_max``. A cap
     #: equal to the first penalty makes it flat; 0 turns penalties off.
@@ -116,6 +129,15 @@ class Settings(BaseSettings):
     garden_idle_hours: int = 48
     #: Finished practice sessions needed to bring a neglected garden back.
     garden_recovery_sessions: int = 3
+
+    # --- games (the external API, ``/api/ext``) ------------------------------
+    #: Bamboo all games together may pay a learner in a day; past it, playing
+    #: still teaches but pays nothing.
+    game_bamboo_per_day: int = 150
+    #: How long a game session can be played and finished.
+    game_session_minutes: int = 120
+    #: Requests one token (or signed-in account) may make a minute.
+    ext_requests_per_minute: int = 240
 
     # --- streak chests -----------------------------------------------------
     #: Days of practice in a row that earn a chest (and again every as many).
@@ -138,12 +160,45 @@ class Settings(BaseSettings):
     #: Right answers on words written with a kanji (practice and homework, not
     #: tests) that earn one common card of it. At least 1.
     practice_card_answers: int = 10
+    #: The odds that a card from a chest is of a kanji the user has learned
+    #: (memory step 1 or more): one they have no card of yet while there is one,
+    #: else another copy. The rest of the time it is any kanji.
+    card_learned_bias: float = 1.0
+    #: Right answers in one day on words written with the day's wanted card
+    #: that earn it (``app.services.card_wish``). At least 1.
+    wanted_card_answers: int = 5
+    #: Karuta with your own cards (``app.services.karuta``): cards taken in a
+    #: round, what a finished round pays, the extra for each card taken whose
+    #: kanji is known for good, and how many rounds a day are paid.
+    karuta_calls: int = 10
+    karuta_bamboo: int = 20
+    karuta_mastered_bonus: int = 2
+    karuta_rounds_paid_per_day: int = 5
 
     # --- text analyser ---------------------------------------------------
     max_analyze_length: int = 5000
 
+    # --- files of classes --------------------------------------------------
+    #: Private: served only through signed links, never as static files.
+    class_files_dir: Path = BACKEND_ROOT / "class-files"
+    class_file_max_bytes: int = 20 * 1024 * 1024
+    #: All files of one teacher together.
+    class_files_quota: int = 500 * 1024 * 1024
+
+    # --- decks from Anki ---------------------------------------------------
+    #: One export, media included.
+    anki_max_bytes: int = 100 * 1024 * 1024
+    #: Its collection, unpacked.
+    anki_max_unpacked_bytes: int = 200 * 1024 * 1024
+
     # --- http ------------------------------------------------------------
     cors_origins: list[str] = ["*"]
+    #: Proxies whose ``X-Forwarded-For`` is believed, as addresses or CIDR
+    #: blocks, comma-separated (``app.core.client_address``). Loopback only by
+    #: default: a private range would also trust Docker's gateway and LAN
+    #: clients that reach port 8000 directly. docker-compose.yml names its
+    #: nginx's fixed address.
+    trusted_proxies: str = "127.0.0.0/8,::1/128"
 
     @field_validator("database_url")
     @classmethod
@@ -155,6 +210,16 @@ class Settings(BaseSettings):
             )
         return value
 
+    @field_validator("trusted_proxies")
+    @classmethod
+    def parse_trusted_proxies(cls, value: str) -> str:
+        TrustedProxies(value)
+        return value
+
+    @cached_property
+    def trusted_proxy_set(self) -> TrustedProxies:
+        return TrustedProxies(self.trusted_proxies)
+
     @property
     def plants_path(self) -> Path:
         return self.data_dir / "plants.json"
@@ -163,6 +228,16 @@ class Settings(BaseSettings):
     def chests_path(self) -> Path:
         """The kinds of chest: what each drops, and what it costs."""
         return self.data_dir / "chests.json"
+
+    @property
+    def card_sets_path(self) -> Path:
+        """What finishing a set of cards pays."""
+        return self.data_dir / "card-sets.json"
+
+    @property
+    def game_catalogs_dir(self) -> Path:
+        """What each game's shop sells, one ``<app>.json`` per game."""
+        return self.data_dir / "game-catalogs"
 
     @property
     def sync_database_url(self) -> str:

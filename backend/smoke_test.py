@@ -33,18 +33,21 @@ from app.db import models
 from app.db.session import dispose_engine, session_scope
 from app.main import app
 from app.repositories.deck_repository import DeckRepository
+from app.repositories.quiz_session_repository import QuizSessionRepository
 from app.services.deck_catalog import DeckCatalog
 from app.services.deck_io import deck_to_document, parse_deck_document
 from app.services.furigana import parse_tango, reading_of, surface_of
 from app.services import answer_matching, deck_csv
-from app.services.generators import FULL_CREDIT, PARTIAL_CREDIT, GeneratorContext, credit_for
+from app.exercises.base import FULL_CREDIT, PARTIAL_CREDIT, GeneratorContext, GradeScope, credit_for
+from app.exercises.registry import get_exercise
 from app.services.garden_service import GardenService
 from app.models.deck import KanjiEntry, RubySegment, VocabItem
-from app.services.generators import similarity
-from app.services.generators.imi_to_reading import ImiToReadingGenerator
-from app.services.generators.imi_to_tango import ImiToTangoGenerator
-from app.services.generators.tango_to_imi import TangoToImiGenerator
-from app.services.generators.tango_to_reading import TangoToReadingGenerator
+from app.models.selection import WordSelection
+from app.exercises import similarity
+from app.exercises.imi_to_reading import ImiToReading
+from app.exercises.imi_to_tango import ImiToTango
+from app.exercises.tango_to_imi import TangoToImi
+from app.exercises.tango_to_reading import TangoToReading
 from app.services.kana import (
     contains_kanji,
     diff_readings,
@@ -54,8 +57,8 @@ from app.services.kana import (
     normalise_reading,
     optional_forms,
 )
-from app.services.sync_service import _eligible, _grade as sync_grade
-from app.services.stats_recorder import _segments_read
+from app.exercises.shared import segments_read
+from app.models.sync import PracticeAnswer
 from app.schemas.quiz import QuestionPublic
 from app.services.quiz_service import QuizService
 # Only to check the CSV reader against KanjiBase's reading of the same sheets.
@@ -63,6 +66,15 @@ from kanjibase.importers.sheet_rows import parse_sheets
 from kanjibase.domain.documents import reading_texts
 
 settings = get_settings()
+
+
+def sync_grade(item, mode, typed, *, pool, deck):
+    """How the sync grades one typed answer."""
+    scope = GradeScope(deck, pool, GeneratorContext())
+    grade = get_exercise(mode).grade(item, PracticeAnswer(vocab_id=item.id, text=typed), scope)
+    return grade.credit, grade.compared_with
+
+
 #: The sample course's library deck, synced from KanjiBase (see testlib.py).
 DECK = library_deck()
 
@@ -225,7 +237,7 @@ for number, case in enumerate(TAG_FIXTURES["cases"]):
         segments=[], imi="x", labels=case["word"],
     )
     deck = DomainDeck(id="tags", db_id=uuid.uuid4(), title="tags", entries=[KanjiEntry(kanji="", kana=True, vocab=[word])])
-    got = len(deck.vocab_in(labels=case["chosen"] or None)) == 1
+    got = len(deck.vocab_in(WordSelection(labels=case["chosen"]))) == 1
     assert got == case["in"], (case, got)
 print(f"{len(TAG_FIXTURES['groups'])} groups and {len(TAG_FIXTURES['cases'])} choices agree")
 
@@ -424,7 +436,7 @@ async def check_grading() -> None:
 async def _check_grading() -> None:
     async with session_scope() as session:
         catalog = DeckCatalog(session, DeckRepository(session))
-        service = QuizService(catalog, settings, rewards=None)
+        service = QuizService(catalog, settings, QuizSessionRepository(session), rewards=None)
         quiz = await service.create_session(
             DECK, mode="tango_to_reading", question_count=6, seed=42
         )
@@ -437,7 +449,7 @@ async def _check_grading() -> None:
                 typed = truth[:-1] + ("あ" if truth[-1] != "あ" else "い")
             else:
                 typed = "ぬぬぬぬぬ"
-            graded, _, _ = await service.answer(quiz.id, question.id, text=typed)
+            graded, _, _ = await service.answer(quiz, question.id, text=typed)
             scores.append(graded.score)
             print(
                 f"{question.prompt.surface:<8} expected={truth:<12} "
@@ -449,7 +461,7 @@ async def _check_grading() -> None:
 
         # The reading generator must only pick words that are actually typable.
         deck = await catalog.resolve(DECK, None)
-        pool = TangoToReadingGenerator().generate(
+        pool = TangoToReading().generate(
             deck, GeneratorContext(question_count=500, choice_count=4)
         )
         assert all(question.expected_text for question in pool)
@@ -462,7 +474,7 @@ async def _check_grading() -> None:
         for item in deck.vocab:
             meanings_of.setdefault(item.surface, []).append(item.imi)
         context = GeneratorContext(question_count=500, choice_count=4)
-        for generator in (TangoToImiGenerator(), ImiToTangoGenerator()):
+        for generator in (TangoToImi(), ImiToTango()):
             questions = generator.generate(deck, context)
             sharing = 0
             for question in questions:
@@ -491,7 +503,7 @@ async def _check_grading() -> None:
 
         # Meaning → word, written: over the whole course, the reading and the
         # kanji spelling are both right, and one character off is half.
-        written = ImiToReadingGenerator().generate(deck, context)
+        written = ImiToReading().generate(deck, context)
         assert len(written) == len(
             [item for item in deck.vocab if is_typable_word(item.reading)]
         ), len(written)
@@ -559,13 +571,13 @@ async def _check_grading() -> None:
         # Both choice exercises ask them, with those options.
         small = GeneratorContext(question_count=len(with_kana.vocab), choice_count=4, rng=random.Random(3))
         kana_choice = [
-            q for q in ImiToTangoGenerator().generate(with_kana, small) if q.prompt.surface in kana
+            q for q in ImiToTango().generate(with_kana, small) if q.prompt.surface in kana
         ]
         assert kana_choice and all(
             option.text in kana for q in kana_choice for option in q.options
         ), kana_choice
         kana_meaning = [
-            q for q in TangoToImiGenerator().generate(with_kana, small) if q.prompt.surface in kana
+            q for q in TangoToImi().generate(with_kana, small) if q.prompt.surface in kana
         ]
         assert kana_meaning and all(
             option.text in kana_meanings for q in kana_meaning for option in q.options
@@ -573,7 +585,7 @@ async def _check_grading() -> None:
 
         questions = {
             q.prompt.surface: q
-            for q in ImiToReadingGenerator().generate(with_kana, GeneratorContext(question_count=600, choice_count=4))
+            for q in ImiToReading().generate(with_kana, GeneratorContext(question_count=600, choice_count=4))
         }
         chotto, terebi = questions["ちょっと"], questions["テレビ"]
 
@@ -607,8 +619,8 @@ async def _check_grading() -> None:
         only_water = deck.model_copy(update={"entries": [KanjiEntry(kanji="水", vocab=[omizu])]})
         one = GeneratorContext(question_count=1, choice_count=4, rng=random.Random(1))
         asked = [
-            *TangoToReadingGenerator().generate(only_water, one),
-            *ImiToReadingGenerator().generate(only_water, one),
+            *TangoToReading().generate(only_water, one),
+            *ImiToReading().generate(only_water, one),
         ]
         assert len(asked) == 2, asked
         expected_credit = {"おみず": FULL_CREDIT, "みず": FULL_CREDIT, "おみ": PARTIAL_CREDIT, "すし": 0.0}
@@ -620,12 +632,12 @@ async def _check_grading() -> None:
         assert credit_for_question(written_question, "お水") == FULL_CREDIT
         assert credit_for_question(written_question, "水") == FULL_CREDIT
         for mode in ("tango_to_reading", "imi_to_reading"):
-            assert omizu.id in _eligible(only_water, mode), mode
+            assert omizu in get_exercise(mode).pool(only_water, GeneratorContext()), mode
             for typed, want in expected_credit.items():
-                got, _ = sync_grade(omizu, mode, None, typed, pool=[omizu])
+                got, _ = sync_grade(omizu, mode, typed, pool=[omizu], deck=only_water)
                 assert got == want, (mode, typed, got)
-            assert sync_grade(omizu, mode, None, "", pool=[omizu]) == (0.0, "おみず"), mode
-        assert sync_grade(omizu, "tango_to_reading", None, "みず")[1] == "みず", "the form typed is shown"
+            assert sync_grade(omizu, mode, "", pool=[omizu], deck=only_water) == (0.0, "おみず"), mode
+        assert sync_grade(omizu, "tango_to_reading", "みず", pool=[omizu], deck=only_water)[1] == "みず", "the form typed is shown"
         print("(お)水: asked in both written exercises; おみず and みず both right, here and on sync")
 
         # 十分 is two words, じゅっぷん and じゅうぶん. Word → reading shows only
@@ -647,7 +659,7 @@ async def _check_grading() -> None:
         both = [minutes, enough]
         ten = deck.model_copy(update={"entries": [KanjiEntry(kanji="十", vocab=both)]})
         two = GeneratorContext(question_count=2, choice_count=4, rng=random.Random(2))
-        read = TangoToReadingGenerator().generate(ten, two)
+        read = TangoToReading().generate(ten, two)
         assert len(read) == 2, read
         for question in read:
             readings = [item.reading for item in question.readings]
@@ -659,15 +671,15 @@ async def _check_grading() -> None:
             assert "じゅうぶん" not in public and "じゅっぷん" not in public, "no reading ships with the question"
         for item in both:
             for typed in ("じゅっぷん", "じゅうぶん"):
-                got = sync_grade(item, "tango_to_reading", None, typed, pool=both, vocab=both)
+                got = sync_grade(item, "tango_to_reading", typed, pool=both, deck=ten)
                 assert got == (FULL_CREDIT, typed), (item.reading, typed, got)
         # Meaning → word, written, shows the meaning: じゅうぶん is not "deset minut".
-        assert sync_grade(minutes, "imi_to_reading", None, "じゅうぶん", pool=both, vocab=both)[0] == 0.0
+        assert sync_grade(minutes, "imi_to_reading", "じゅうぶん", pool=both, deck=ten)[0] == 0.0
         # A mistake against the other reading is pinned with that entry's furigana:
         # じゅぶん, one off じゅうぶん, is the 十's long vowel, not the 分's.
-        assert _segments_read(minutes, "じゅうぶん", both) is enough.segments
-        assert _segments_read(minutes, "じゅっぷん", both) is minutes.segments
-        assert _segments_read(minutes, None, both) is minutes.segments
+        assert segments_read(minutes, "じゅうぶん", both) is enough.segments
+        assert segments_read(minutes, "じゅっぷん", both) is minutes.segments
+        assert segments_read(minutes, None, both) is minutes.segments
         print("十分: じゅっぷん and じゅうぶん both right in word → reading, here and on sync")
 
 

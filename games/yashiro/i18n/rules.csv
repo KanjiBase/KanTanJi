@@ -1,0 +1,8 @@
+keys,en,cs
+reason.not_prepare,"Only between waves: wait for Prepare","Jen mezi vlnami: počkej na přípravu"
+reason.no_focus,"No focus left: wait a moment","Došlo soustředění: chvíli počkej"
+reason.full_health,"The tower is not damaged","Věž není poškozená"
+reason.not_wave,"No wave is running","Teď neběží žádná vlna"
+reason.last_wave,"This is the last wave","Tohle je poslední vlna"
+reason.spawning,"Not every yokai of this wave is out yet","Ještě nevyšli všichni jókai této vlny"
+reason.no_words,"No other words to bring","Nejsou další slova, která by přišla"

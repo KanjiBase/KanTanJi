@@ -1,19 +1,29 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import AppTokens from '../components/AppTokens';
+import ConnectApp, { codeInAddress } from '../components/ConnectApp';
+import { asksToSignIn } from '../components/connectCode';
 import Banner from '../components/Banner';
 import Button from '../components/Button';
 import Card from '../components/Card';
 import Dialog from '../components/Dialog';
 import OptionRow from '../components/OptionRow';
+import OrderSettings from '../components/OrderSettings';
 import Screen from '../components/Screen';
 import TextField from '../components/TextField';
 import { ApiError } from '../api/client';
+import { strokesLicence } from '../api/strokes';
 import { useAuth } from '../context/AuthContext';
-import { useNavigation } from '../navigation/NavigationContext';
+import { useNavigation, useRoute } from '../navigation/NavigationContext';
 import { useNetwork } from '../context/NetworkContext';
+import { useScript } from '../context/ScriptContext';
 import { useSync, type SyncPolicy, type SyncProblem } from '../context/SyncContext';
+import { useMeaningLanguages } from '../hooks/useMeaningLanguages';
 import { LANGUAGES, useI18n, type Language, type MeaningPreference, type TranslationKey } from '../i18n';
+import { languageName, titleOf } from '../lib/languages';
+import type { FuriganaChoice } from '../lib/preferences';
+import { SCRIPTS, type Script } from '../lib/script';
 import { listSavedDecks, type SavedDeck } from '../offline/cache';
 import { localStore, requestPersistence, storageEstimate } from '../offline/db';
 import { totalBytes } from '../offline/storage';
@@ -75,12 +85,29 @@ type StorageInfo = {
   persisted: boolean | null;
 };
 
+/** What each way of writing Japanese is called. */
+const SCRIPT_KEYS: Record<Script, TranslationKey> = {
+  kanji: 'settings.scriptKanji',
+  learnt: 'settings.scriptLearnt',
+  kana: 'settings.scriptKana',
+};
+
 export default function SettingsScreen() {
   const { palette } = useTheme();
-  const { t, language, setLanguage, meaningPreference, setMeaningPreference } = useI18n();
+  const { t, language, setLanguage, meaningLanguage, meaningPreference, setMeaningPreference } = useI18n();
+  const { script, setScript, furigana, setFurigana } = useScript();
+  const meaningLanguages = useMeaningLanguages();
   const { mode, setMode, themeName, setThemeName } = useAppTheme();
-  const { user, setDisplayName, changePassword, deleteAccount } = useAuth();
-  const { reset } = useNavigation();
+  const { user, isAuthenticated, isRestoring, setDisplayName, changePassword, deleteAccount } = useAuth();
+  const { reset, navigate } = useNavigation();
+  const route = useRoute<'settings'>();
+  //-- A code an outside app's link brought along, to connect it.
+  const offeredCode = useMemo(() => route.params?.connect ?? codeInAddress(), [route.params?.connect]);
+  //-- Once answered or gone it is spent: signing out must not ask to sign in for it again.
+  const [spentCode, setSpentCode] = useState<string | null>(null);
+  const linkCode = offeredCode === spentCode ? null : offeredCode;
+  //-- Bumped when an app is connected: the token list mounts afresh and shows it.
+  const [tokensVersion, setTokensVersion] = useState(0);
   const { isOnline, isForcedOffline, setForcedOffline } = useNetwork();
   const sync = useSync();
 
@@ -96,6 +123,7 @@ export default function SettingsScreen() {
 
   //-- Which account dialog is open, and the fields it is editing.
   const [editing, setEditing] = useState<'name' | 'password' | 'delete' | null>(null);
+  const [licence, setLicence] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -185,6 +213,15 @@ export default function SettingsScreen() {
         <Text style={[styles.muted, { color: palette.textMuted }]}>{t('settings.subtitle')}</Text>
       </View>
 
+      {asksToSignIn(linkCode, { isAuthenticated, isRestoring }) ? (
+        <Card>
+          <View style={styles.section}>
+            <Banner>{t('connect.signInFirst')}</Banner>
+            <Button label={t('nav.signIn')} onPress={() => navigate('login', { redirectTo: 'settings' })} />
+          </View>
+        </Card>
+      ) : null}
+
       <Card>
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: palette.text }]}>
@@ -206,12 +243,41 @@ export default function SettingsScreen() {
             onSelect={setMeaningPreference}
             choices={[
               { value: 'auto', label: t('settings.meaningAuto') },
-              ...LANGUAGES.map((item) => ({ value: item.code, label: t(item.labelKey) })),
+              // The chosen one stays on offer even when no course has it (any more).
+              ...[...new Set([...meaningLanguages, ...(meaningPreference === 'auto' ? [] : [meaningPreference])])].map(
+                (code) => ({ value: code, label: languageName(code, t) }),
+              ),
             ]}
           />
           <Text style={[styles.savedMeta, { color: palette.textMuted }]}>
             {t('settings.meaningHint')}
           </Text>
+
+          <Text style={[styles.subheading, { color: palette.textMuted }]}>{t('settings.script')}</Text>
+          <OptionRow<Script>
+            selected={script}
+            onSelect={setScript}
+            choices={SCRIPTS.map((value) => ({ value, label: t(SCRIPT_KEYS[value]) }))}
+          />
+          <Text style={[styles.savedMeta, { color: palette.textMuted }]}>{t('settings.scriptHint')}</Text>
+
+          <Text style={[styles.subheading, { color: palette.textMuted }]}>{t('settings.furigana')}</Text>
+          <OptionRow<FuriganaChoice>
+            selected={furigana}
+            onSelect={setFurigana}
+            choices={[
+              { value: 'tap', label: t('settings.furiganaTap') },
+              { value: 'always', label: t('settings.furiganaAlways') },
+            ]}
+          />
+          <Text style={[styles.savedMeta, { color: palette.textMuted }]}>{t('settings.furiganaHint')}</Text>
+        </View>
+      </Card>
+
+      <Card>
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('order.title')}</Text>
+          <OrderSettings />
         </View>
       </Card>
 
@@ -280,15 +346,11 @@ export default function SettingsScreen() {
             <Button
               label={sync.status === 'syncing' ? t('sync.syncing') : t('sync.syncNow')}
               loading={sync.status === 'syncing'}
-              disabled={!isOnline || sync.status === 'syncing'}
+              online
+              disabled={sync.status === 'syncing'}
               onPress={() => void sync.syncNow()}
             />
           </View>
-          {!isOnline ? (
-            <Text style={[styles.savedMeta, { color: palette.textMuted }]}>
-              {t('sync.needsConnection')}
-            </Text>
-          ) : null}
 
           <Text style={[styles.subheading, { color: palette.textMuted }]}>
             {t('sync.policyTitle')}
@@ -353,7 +415,7 @@ export default function SettingsScreen() {
                 saved.map((deck) => (
                   <View key={deck.id} style={styles.savedRow}>
                     <View style={styles.savedText}>
-                      <Text style={[styles.savedTitle, { color: palette.text }]}>{deck.title}</Text>
+                      <Text style={[styles.savedTitle, { color: palette.text }]}>{titleOf(deck, meaningLanguage)}</Text>
                       <Text style={[styles.savedMeta, { color: palette.textMuted }]}>
                         {t('offline.savedOn', {
                           date: new Date(deck.savedAt).toLocaleDateString(
@@ -443,6 +505,20 @@ export default function SettingsScreen() {
         </View>
       </Card>
 
+      {user ? (
+        <Card>
+          <View style={styles.apps}>
+            <ConnectApp
+              initialCode={linkCode}
+              onConnected={() => setTokensVersion((v) => v + 1)}
+              onCodeSpent={() => setSpentCode(offeredCode)}
+            />
+            <View style={[styles.appsDivider, { backgroundColor: palette.border }]} />
+            <AppTokens key={tokensVersion} />
+          </View>
+        </Card>
+      ) : null}
+
       <Dialog
         visible={editing === 'name'}
         title={t('settings.changeName')}
@@ -477,6 +553,29 @@ export default function SettingsScreen() {
         />
       </Dialog>
 
+      <Card>
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: palette.text }]}>{t('settings.licences')}</Text>
+          <Text style={[styles.muted, { color: palette.textMuted }]}>{t('settings.licencesBody')}</Text>
+          <View style={styles.accountActions}>
+            <Button
+              label={t('settings.licencesOpen')}
+              variant="secondary"
+              onPress={() => void strokesLicence().catch(() => t('settings.licenceFailed')).then(setLicence)}
+            />
+          </View>
+        </View>
+      </Card>
+      <Dialog
+        wide
+        visible={licence !== null}
+        title={t('settings.licences')}
+        onClose={() => setLicence(null)}
+        footer={<Button label={t('common.close')} variant="secondary" onPress={() => setLicence(null)} />}
+      >
+        <Text selectable style={[styles.muted, { color: palette.text }]}>{licence}</Text>
+      </Dialog>
+
       <Dialog
         visible={editing === 'delete'}
         title={t('settings.deleteTitle')}
@@ -494,6 +593,7 @@ export default function SettingsScreen() {
               label={t('settings.deleteConfirm')}
               onPress={confirmDelete}
               loading={busy}
+              online
               disabled={!currentPassword}
               style={{ ...styles.dialogAction, backgroundColor: palette.danger, borderColor: palette.danger }}
             />
@@ -501,7 +601,6 @@ export default function SettingsScreen() {
         }
       >
         {error ? <Banner tone="error">{error}</Banner> : null}
-        {!isOnline ? <Banner>{t('settings.deleteNeedsConnection')}</Banner> : null}
         <TextField
           label={t('settings.deletePassword')}
           value={currentPassword}
@@ -572,6 +671,8 @@ const styles = StyleSheet.create({
   titleBlock: { gap: spacing.xs },
   pageTitle: { fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
   section: { gap: spacing.lg },
+  apps: { gap: spacing.xl },
+  appsDivider: { height: StyleSheet.hairlineWidth },
   sectionTitle: { fontSize: 20, fontWeight: '700' },
   foldHead: {
     flexDirection: 'row',

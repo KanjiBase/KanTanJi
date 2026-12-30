@@ -27,6 +27,7 @@ from datetime import date, datetime, timedelta, timezone
 from app.core.config import Settings
 from app.db import models
 from app.models.garden import (
+    CardsOutcome,
     CareStage,
     ComboTier,
     Garden,
@@ -42,7 +43,7 @@ from app.models.garden import (
 from app.repositories.garden_repository import GardenRepository
 from app.services.chest_catalogue import ChestType, cached_chests, practice_chest
 from app.services.garden_catalogue import cached_drop_rates
-from app.services.practice_payout import PayoutRules
+from app.services.practice_payout import PayoutRules, cards_payout, game_payout
 
 logger = logging.getLogger(__name__)
 
@@ -266,6 +267,18 @@ class GardenService:
         row.bamboo = max(0, row.bamboo + delta)
         return row.bamboo
 
+    async def spend(self, user_id: str, amount: int) -> int:
+        """Take ``amount`` for something bought outside the garden (a game's
+        shop), as the garden's own shop does: all of it or, when there is not
+        enough, nothing. Returns the new balance. The refusal does not name the
+        balance: a game may spend without being allowed to see it."""
+        row = await self._require_row(user_id)
+        if row.bamboo < amount:
+            raise GardenError(f"Not enough bamboo: this costs {amount}.")
+        row.bamboo -= amount
+        await self._gardens.flush()
+        return row.bamboo
+
     async def balance(self, user_id: str) -> int:
         return (await self._require_row(user_id)).bamboo
 
@@ -292,6 +305,9 @@ class GardenService:
             miss_penalty=self._settings.miss_penalty,
             miss_penalty_step=self._settings.miss_penalty_step,
             miss_penalty_max=self._settings.miss_penalty_max,
+            card_bamboo=self._settings.card_bamboo,
+            cards_paid_per_day=self._settings.cards_paid_per_day,
+            game_bamboo_per_day=self._settings.game_bamboo_per_day,
             practice_chest=self._practice_chest_rule(),
         )
 
@@ -370,6 +386,49 @@ class GardenService:
             chests_awarded=awarded,
         )
 
+    async def record_cards(self, user_id: str, *, day: date, count: int) -> CardsOutcome:
+        """Count a set of flash cards on the learner's ``day``.
+
+        The day counts for the streak, and the practice chest is given, once
+        ``streak_min_questions`` cards were looked at, in one set or in several:
+        stopping early and coming back is as good. Ratings play no part.
+        """
+        garden = await self._require_row(user_id)
+        record = await self._gardens.practice_day(garden.user_id, day)
+        before, record.cards = record.cards, record.cards + count
+        await self._gardens.flush()
+        outcome = CardsOutcome(
+            awarded=cards_payout(
+                before, count, per_card=self._settings.card_bamboo, paid_per_day=self._settings.cards_paid_per_day
+            )
+        )
+        enough = max(1, self._settings.streak_min_questions)
+        if cards_complete_day(before, count, enough):
+            outcome.streak = await self.record_streak(user_id, day=day, score=enough, max_score=enough)
+            outcome.chest = await self.award_practice_chest(user_id, score=enough, max_score=enough)
+        return outcome
+
+    async def lock(self, user_id: str) -> None:
+        """Lock the account and its garden, if it has one, until the transaction ends."""
+        await self._gardens.get(user_id)
+
+    async def pay_game(self, user_id: str, answers: list[tuple[float, bool]], *, day: date) -> tuple[int, bool]:
+        """Pay a game session on the learner's ``day`` (``game_payout``): what it
+        paid, and whether today's game bamboo cut it."""
+        owner = uuid.UUID(user_id)
+        await self._gardens.lock_owner(owner)
+        record = await self._gardens.practice_day(owner, day)
+        before = record.game_bamboo or 0
+        paid, capped = game_payout(
+            answers, self.payout_rules(), flat=self._settings.card_bamboo, before=before,
+            per_day=self._settings.game_bamboo_per_day,
+        )
+        record.game_bamboo = before + paid
+        await self._gardens.flush()
+        if paid:
+            await self.apply_bamboo(user_id, paid)
+        return paid, capped
+
     # -- the practice chest ------------------------------------------------
     def practice_chest(self) -> ChestType | None:
         """The chest every finished practice gives (``data/chests.json``), if any."""
@@ -440,7 +499,10 @@ class GardenService:
             row,
             self.care_for(row),
             [
-                StreakDay(day=day.day, perfect=day.perfect, qualifying=day.qualifying)
+                StreakDay(
+                    day=day.day, perfect=day.perfect, qualifying=day.qualifying, cards=day.cards,
+                    game_bamboo=day.game_bamboo,
+                )
                 for day in reversed(days)
             ],
         )
@@ -461,6 +523,11 @@ class GardenService:
 
     def _clamp_scale(self, scale: float) -> float:
         return _clamp(scale, self._settings.garden_min_scale, self._settings.garden_max_scale)
+
+
+def cards_complete_day(before: int, count: int, enough: int) -> bool:
+    """Whether these flash cards are the ones that make it ``enough`` for the day."""
+    return before < enough <= before + count
 
 
 def classify_practice(

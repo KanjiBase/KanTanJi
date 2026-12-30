@@ -1,0 +1,52 @@
+{
+  "app": "yashiro",
+  "items": [
+    {"id": "tower.monk", "name": {"en": "Monk", "cs": "Mnich"}, "kind": "permanent", "price": 400, "requires": [], "max_stack": 1},
+    {"id": "tower.miko", "name": {"en": "Miko", "cs": "Miko"}, "kind": "permanent", "price": 600, "requires": [], "max_stack": 1},
+
+    {"id": "branch.archer.b", "name": {"en": "Archer branch: Hamaya", "cs": "Větev lukostřelce: Hamaja"}, "kind": "permanent", "price": 250, "requires": [], "max_stack": 1},
+    {"id": "branch.onmyoji.b", "name": {"en": "Onmyōji branch: Yuki-onna's breath", "cs": "Větev onmjódži: Dech Juki-onny"}, "kind": "permanent", "price": 250, "requires": [], "max_stack": 1},
+    {"id": "branch.monk.b", "name": {"en": "Monk branch: Niō", "cs": "Větev mnicha: Nió"}, "kind": "permanent", "price": 250, "requires": ["tower.monk"], "max_stack": 1},
+    {"id": "branch.miko.b", "name": {"en": "Miko branch: Kagura suzu", "cs": "Větev miko: Kagura suzu"}, "kind": "permanent", "price": 250, "requires": ["tower.miko"], "max_stack": 1},
+
+    {"id": "talent.deep_well.1", "name": {"en": "Deep well I", "cs": "Hluboká studna I"}, "kind": "permanent", "price": 100, "requires": [], "max_stack": 1},
+    {"id": "talent.deep_well.2", "name": {"en": "Deep well II", "cs": "Hluboká studna II"}, "kind": "permanent", "price": 200, "requires": ["talent.deep_well.1"], "max_stack": 1},
+    {"id": "talent.deep_well.3", "name": {"en": "Deep well III", "cs": "Hluboká studna III"}, "kind": "permanent", "price": 300, "requires": ["talent.deep_well.2"], "max_stack": 1},
+    {"id": "talent.sacred_ground.1", "name": {"en": "Sacred ground I", "cs": "Posvátná půda I"}, "kind": "permanent", "price": 100, "requires": [], "max_stack": 1},
+    {"id": "talent.sacred_ground.2", "name": {"en": "Sacred ground II", "cs": "Posvátná půda II"}, "kind": "permanent", "price": 200, "requires": ["talent.sacred_ground.1"], "max_stack": 1},
+    {"id": "talent.sacred_ground.3", "name": {"en": "Sacred ground III", "cs": "Posvátná půda III"}, "kind": "permanent", "price": 300, "requires": ["talent.sacred_ground.2"], "max_stack": 1},
+    {"id": "talent.quick_mind.1", "name": {"en": "Quick mind I", "cs": "Bystrá mysl I"}, "kind": "permanent", "price": 100, "requires": [], "max_stack": 1},
+    {"id": "talent.quick_mind.2", "name": {"en": "Quick mind II", "cs": "Bystrá mysl II"}, "kind": "permanent", "price": 200, "requires": ["talent.quick_mind.1"], "max_stack": 1},
+    {"id": "talent.quick_mind.3", "name": {"en": "Quick mind III", "cs": "Bystrá mysl III"}, "kind": "permanent", "price": 300, "requires": ["talent.quick_mind.2"], "max_stack": 1},
+    {"id": "talent.kanji_resonance.1", "name": {"en": "Kanji resonance I", "cs": "Souznění kandži I"}, "kind": "permanent", "price": 100, "requires": [], "max_stack": 1},
+    {"id": "talent.kanji_resonance.2", "name": {"en": "Kanji resonance II", "cs": "Souznění kandži II"}, "kind": "permanent", "price": 200, "requires": ["talent.kanji_resonance.1"], "max_stack": 1},
+    {"id": "talent.kanji_resonance.3", "name": {"en": "Kanji resonance III", "cs": "Souznění kandži III"}, "kind": "permanent", "price": 300, "requires": ["talent.kanji_resonance.2"], "max_stack": 1},
+    {"id": "talent.long_dawn.1", "name": {"en": "Long dawn I", "cs": "Dlouhé svítání I"}, "kind": "permanent", "price": 100, "requires": [], "max_stack": 1},
+    {"id": "talent.long_dawn.2", "name": {"en": "Long dawn II", "cs": "Dlouhé svítání II"}, "kind": "permanent", "price": 200, "requires": ["talent.long_dawn.1"], "max_stack": 1},
+    {"id": "talent.long_dawn.3", "name": {"en": "Long dawn III", "cs": "Dlouhé svítání III"}, "kind": "permanent", "price": 300, "requires": ["talent.long_dawn.2"], "max_stack": 1},
+    {"id": "talent.shrine_keeper.1", "name": {"en": "Shrine keeper", "cs": "Strážce svatyně"}, "kind": "permanent", "price": 300, "requires": [], "max_stack": 1},
+
+    {"id": "charm.omamori.yakuyoke", "name": {"en": "Omamori: yakuyoke (ward off misfortune)", "cs": "Omamori: jakujoke (proti neštěstí)"}, "kind": "consumable", "price": 60, "requires": [], "max_stack": 9},
+    {"id": "charm.omamori.hissho", "name": {"en": "Omamori: hisshō (certain victory)", "cs": "Omamori: hiššó (jisté vítězství)"}, "kind": "consumable", "price": 50, "requires": [], "max_stack": 9},
+    {"id": "charm.omamori.gakugyo", "name": {"en": "Omamori: gakugyō (study)", "cs": "Omamori: gakugjó (studium)"}, "kind": "consumable", "price": 40, "requires": [], "max_stack": 9},
+    {"id": "charm.ofuda", "name": {"en": "Ofuda (paper talisman)", "cs": "Ofuda (papírový talisman)"}, "kind": "consumable", "price": 30, "requires": [], "max_stack": 9},
+    {"id": "charm.shimenawa", "name": {"en": "Shimenawa (sacred rope)", "cs": "Šimenawa (posvátné lano)"}, "kind": "consumable", "price": 50, "requires": [], "max_stack": 9},
+    {"id": "charm.morijio", "name": {"en": "Morijio (salt piles)", "cs": "Moridžio (hromádky soli)"}, "kind": "consumable", "price": 40, "requires": [], "max_stack": 9},
+    {"id": "charm.omiki", "name": {"en": "Omiki (offering sake)", "cs": "Omiki (obětní saké)"}, "kind": "consumable", "price": 60, "requires": [], "max_stack": 9},
+    {"id": "charm.suzu", "name": {"en": "Suzu (shrine bell)", "cs": "Suzu (chrámový zvonek)"}, "kind": "consumable", "price": 40, "requires": [], "max_stack": 9},
+    {"id": "charm.kaeshi_fuda", "name": {"en": "Kaeshi-fuda (returning talisman)", "cs": "Kaeši-fuda (talisman návratu)"}, "kind": "consumable", "price": 120, "requires": [], "max_stack": 3},
+    {"id": "charm.kitsune_men", "name": {"en": "Kitsune-men (fox mask)", "cs": "Kicune-men (liščí maska)"}, "kind": "consumable", "price": 30, "requires": [], "max_stack": 9},
+
+    {"id": "offering.saisen", "name": {"en": "Saisen (coin offering)", "cs": "Saisen (obětní mince)"}, "kind": "instant", "price": 10, "requires": [], "max_stack": 1},
+
+    {"id": "shrine.torii", "name": {"en": "Torii gate", "cs": "Brána torii"}, "kind": "permanent", "price": 150, "requires": [], "max_stack": 1},
+    {"id": "shrine.lanterns", "name": {"en": "Stone lanterns", "cs": "Kamenné lucerny"}, "kind": "permanent", "price": 200, "requires": [], "max_stack": 1},
+    {"id": "shrine.komainu", "name": {"en": "Komainu (lion-dog guardians)", "cs": "Komainu (strážní lvi-psi)"}, "kind": "permanent", "price": 300, "requires": [], "max_stack": 1},
+    {"id": "shrine.sakura", "name": {"en": "Sakura tree", "cs": "Strom sakury"}, "kind": "permanent", "price": 400, "requires": [], "max_stack": 1},
+
+    {"id": "skin.archer.autumn", "name": {"en": "Archer in autumn colours", "cs": "Lukostřelec v podzimních barvách"}, "kind": "permanent", "price": 150, "requires": [], "max_stack": 1},
+    {"id": "skin.onmyoji.night", "name": {"en": "Onmyōji of the night", "cs": "Noční onmjódži"}, "kind": "permanent", "price": 250, "requires": [], "max_stack": 1},
+    {"id": "skin.monk.mountain", "name": {"en": "Mountain monk", "cs": "Horský mnich"}, "kind": "permanent", "price": 300, "requires": ["tower.monk"], "max_stack": 1},
+    {"id": "skin.miko.sakura", "name": {"en": "Miko in sakura", "cs": "Miko v sakurách"}, "kind": "permanent", "price": 400, "requires": ["tower.miko"], "max_stack": 1}
+  ]
+}

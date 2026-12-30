@@ -8,22 +8,30 @@
  * caches of the same data would disagree about what is current.
  *
  * Every file in the bundle has a content hash in its name, so a new deploy is
- * a new precache list; Workbox downloads it in the background and the new
- * version takes over the next time the app is opened.
+ * a new precache list. Workbox downloads it in the background; skipWaiting +
+ * clientsClaim make the new worker take over open tabs at once instead of
+ * waiting for every window to close, and index.html reloads the page when the
+ * controller changes so it runs the new bundle.
  */
 module.exports = {
   globDirectory: 'dist/',
   globPatterns: ['**/*.{js,html,css,ttf,otf,woff,woff2,ico,png,svg,json}'],
+  // A game exported next to the app is not part of its shell: it is many
+  // megabytes, and it brings its own loader.
+  globIgnores: ['games/**'],
   // The bundle is about 0.9 MB; the default 2 MB cap is fine, but say so.
   maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
   swDest: 'dist/sw.js',
   // A single-page app: any navigation offline is answered with the shell,
   // except the API, which must reach the network or fail honestly, and the
   // KanjiBase data server, whose own web UI lives under /db/ on the same
-  // origin. Without that exception an installed Kantanji would answer every
-  // visit to /db/ with its own app instead.
+  // origin, and the games under /games/ (each its own page, such as the Godot
+  // build of Yashiro). Without those exceptions an installed Kantanji would
+  // answer every visit to them with its own app instead.
   navigateFallback: '/index.html',
-  navigateFallbackDenylist: [/^\/api\//, /^\/db(\/|$)/],
+  navigateFallbackDenylist: [/^\/api\//, /^\/db(\/|$)/, /^\/games(\/|$)/],
   ignoreURLParametersMatching: [/^utm_/, /^fbclid$/],
   cleanupOutdatedCaches: true,
+  skipWaiting: true,
+  clientsClaim: true,
 };

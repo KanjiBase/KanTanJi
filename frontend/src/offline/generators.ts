@@ -2,17 +2,16 @@ import { wordLesson } from '../lib/lessons';
 import { matchesTags } from '../lib/tags';
 import { meaningOf } from '../lib/meaning';
 import type { DeckDetail, QuizOption, QuizQuestion, RubySegment, VocabItem } from '../types';
-import { containsKanji, isTypableReading, isTypableWord, optionalForms } from './kana';
-import { wordReadingAnswers, wordReadings, type WordReading } from './readings';
-import { meaningsTooClose, pickDistractors, type LessonOf } from './similarity';
+import { isKanji } from './kana';
+import type { WordReading } from './readings';
+import { pickDistractors, type LessonOf } from './similarity';
 
 /**
- * Port of `backend/app/services/generators/`.
+ * What the exercises (`src/exercises/`) make their questions with.
  *
- * Mirrors `tango_to_imi.py`, `imi_to_tango.py`, `tango_to_reading.py` and
- * `imi_to_reading.py`. Keep
- * the two in step — in particular how distractors are chosen (`similarity.ts`),
- * which is also what stops one from accidentally being a second right answer.
+ * Mirrors `backend/app/exercises/base.py`. Keep the two in step — in
+ * particular how distractors are chosen (`similarity.ts`), which is also what
+ * stops one from accidentally being a second right answer.
  */
 
 /** The answer the client must not show until the question has been answered. */
@@ -57,7 +56,7 @@ function newId(): string {
   return `off-${Date.now().toString(36)}-${counter.toString(36)}`;
 }
 
-function shuffle<T>(items: T[]): T[] {
+export function shuffle<T>(items: T[]): T[] {
   const out = [...items];
   for (let i = out.length - 1; i > 0; i -= 1) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -67,11 +66,21 @@ function shuffle<T>(items: T[]): T[] {
 }
 
 /** `k` distinct items, or all of them when there are fewer. */
-function sample<T>(items: T[], k: number): T[] {
+export function sample<T>(items: T[], k: number): T[] {
   return shuffle(items).slice(0, Math.max(0, Math.min(k, items.length)));
 }
 
+/** `count` of the words, in random order; as many as there are of those wanted `first`. */
+export function pick(words: VocabItem[], count: number, first?: string[] | null): VocabItem[] {
+  if (!first?.length) return sample(words, count);
+  const wanted = new Set(first);
+  const chosen = sample(words.filter((word) => wanted.has(word.id)), count);
+  const others = words.filter((word) => !wanted.has(word.id));
+  return shuffle([...chosen, ...sample(others, count - chosen.length)]);
+}
+
 /** Which part of a deck an exercise draws from, and in which language. */
+/** Everything chosen has to hold; whatever is empty or missing limits nothing. */
 export type PoolOptions = {
   /** Course decks: only these lessons. Empty or missing = all of them. */
   lessonKeys?: string[] | null;
@@ -81,7 +90,42 @@ export type PoolOptions = {
   language?: string | null;
   /** Only words with at least one of these tags. Empty or missing = any word. */
   labels?: string[] | null;
+  /** Only the words listed under these kanji. */
+  characters?: string[] | null;
+  /**
+   * Only words that can be read by whoever has learnt the deck up to this
+   * kanji. Once the deck no longer has it, up to the last kanji chosen.
+   */
+  readableTo?: string | null;
+  /** Only these words. */
+  wordIds?: string[] | null;
+  /** Of all these words, the ones to ask before any others. */
+  first?: string[] | null;
 };
+
+/** What a step of a class chooses besides lessons and tags. */
+export type WordChoice = Pick<PoolOptions, 'characters' | 'readableTo' | 'wordIds' | 'first'>;
+
+/** The deck's kanji in the order they are taught, those without words too. */
+export function charactersOf(deck: Pick<DeckDetail, 'lessons' | 'entries'>): string[] {
+  const listed = (deck.lessons ?? []).flatMap((lesson) => lesson.kanji);
+  return [...new Set([...listed, ...deck.entries.map((entry) => entry.kanji).filter(Boolean)])];
+}
+
+/** The kanji known once `pool.readableTo` is. */
+function learnt(deck: DeckDetail, pool: PoolOptions): Set<string> {
+  const order = charactersOf(deck);
+  const at = order.indexOf(pool.readableTo!);
+  if (at >= 0) return new Set(order.slice(0, at + 1));
+  const picked = new Set(pool.characters ?? []);
+  for (const lesson of deck.lessons ?? []) {
+    if (pool.lessonKeys?.includes(lesson.key)) lesson.kanji.forEach((char) => picked.add(char));
+  }
+  const last = Math.max(...order.map((char, place) => (picked.has(char) ? place : -1)), -1);
+  return new Set(last < 0 ? order : order.slice(0, last + 1));
+}
+
+const limit = (values: string[] | null | undefined) => (values?.length ? new Set(values) : null);
 
 /**
  * The words an exercise may ask about.
@@ -91,14 +135,20 @@ export type PoolOptions = {
  * makes the whole session unacceptable.
  */
 export function deckVocab(deck: DeckDetail, pool: PoolOptions = {}): VocabItem[] {
-  const wanted = pool.lessonKeys && pool.lessonKeys.length > 0 ? new Set(pool.lessonKeys) : null;
+  const wanted = limit(pool.lessonKeys);
+  const characters = limit(pool.characters);
+  const words = limit(pool.wordIds);
+  const readable = pool.readableTo ? learnt(deck, pool) : null;
   return deck.entries
+    .filter((entry) => characters === null || characters.has(entry.kanji))
     .flatMap((entry) =>
       entry.vocab.filter((item) => {
         const lesson = wordLesson(entry, item);
         return wanted === null || (lesson != null && wanted.has(lesson));
       }),
     )
+    .filter((item) => words === null || words.has(item.id))
+    .filter((item) => readable === null || [...item.surface].every((char) => !isKanji(char) || readable.has(char)))
     .filter((item) => pool.maxLevel == null || (item.level ?? 0) <= pool.maxLevel)
     // One of the chosen tags from each group they are in (see `matchesTags`).
     .filter((item) => matchesTags(item.labels, pool.labels))
@@ -114,7 +164,7 @@ function lessonLookup(deck: DeckDetail): LessonOf {
   return (item) => lessons.get(item.id) ?? null;
 }
 
-function promptFor(item: VocabItem, hideReading: boolean): QuizQuestion['prompt'] {
+export function promptFor(item: VocabItem, hideReading: boolean): QuizQuestion['prompt'] {
   return {
     vocab_id: item.id,
     kanji: item.kanji,
@@ -126,36 +176,56 @@ function promptFor(item: VocabItem, hideReading: boolean): QuizQuestion['prompt'
   };
 }
 
+/** The prompt of a meaning → word question: only the meaning, never the word. */
+export function meaningPrompt(item: VocabItem, meaning: string): QuizQuestion['prompt'] {
+  return { vocab_id: item.id, kanji: '', surface: '', reading: '', segments: [], meaning };
+}
+
+type ChoiceInput = {
+  deck: DeckDetail;
+  /** The words asked... */
+  prompts: VocabItem[];
+  /** ...and those the wrong options are taken from. */
+  words: VocabItem[];
+  choiceCount: number;
+  meaning: (item: VocabItem) => string;
+  optionOf: (item: VocabItem) => Omit<QuizOption, 'id'>;
+  promptOf: (item: VocabItem) => QuizQuestion['prompt'];
+  /**
+   * The wrong options, when they are not other words' `optionOf`: picking a
+   * reading offers readings, never a second right one.
+   */
+  others?: (prompt: VocabItem, count: number, lessonOf: LessonOf) => Omit<QuizOption, 'id'>[];
+};
+
 /**
  * One multiple-choice question per prompt word: the right option and the
  * look-alikes `pickDistractors` finds for it. A word nothing can be told apart
  * from (a deck of near-synonyms) is skipped rather than asked with one option.
  */
-function choiceQuestions(
-  prompts: VocabItem[],
-  pool: VocabItem[],
-  choiceCount: number,
-  meaning: (item: VocabItem) => string,
-  lessonOf: LessonOf,
-  build: (item: VocabItem) => Omit<QuizOption, 'id'>,
-  promptOf: (item: VocabItem) => QuizQuestion['prompt'],
-): GeneratedOffline {
+export function choiceQuestions({
+  deck,
+  prompts,
+  words,
+  choiceCount,
+  meaning,
+  optionOf,
+  promptOf,
+  others,
+}: ChoiceInput): GeneratedOffline {
+  const lessonOf = lessonLookup(deck);
   const keys = new Map<string, AnswerKey>();
   const questions: QuizQuestion[] = [];
 
   for (const prompt of prompts) {
-    const picked = pickDistractors(
-      prompt,
-      pool,
-      Math.max(1, choiceCount - 1),
-      meaning,
-      Math.random,
-      lessonOf,
-    );
-    if (picked.length === 0) continue;
+    const count = Math.max(1, choiceCount - 1);
+    const wrong = others
+      ? others(prompt, count, lessonOf)
+      : pickDistractors(prompt, words, count, meaning, Math.random, lessonOf).map(optionOf);
+    if (wrong.length === 0) continue;
 
-    const correct: QuizOption = { id: newId(), ...build(prompt) };
-    const options = shuffle([correct, ...picked.map((item) => ({ id: newId(), ...build(item) }))]);
+    const correct: QuizOption = { id: newId(), ...optionOf(prompt) };
+    const options = shuffle([correct, ...wrong.map((option) => ({ id: newId(), ...option }))]);
 
     const id = newId();
     keys.set(id, {
@@ -178,215 +248,26 @@ function choiceQuestions(
   return { questions, keys };
 }
 
-export function tangoToImi(
-  deck: DeckDetail,
-  questionCount: number,
-  choiceCount: number,
-  poolOptions: PoolOptions = {},
+type TypedAnswer = Pick<AnswerKey, 'expectedText' | 'acceptedForms' | 'readings' | 'word' | 'kanjiOnly'>;
+
+/** One typed question per word, with the answers that are right. */
+export function typedQuestions(
+  prompts: VocabItem[],
+  build: (item: VocabItem) => { prompt: QuizQuestion['prompt']; answer: TypedAnswer },
 ): GeneratedOffline {
-  const pool = deckVocab(deck, poolOptions);
-  if (pool.length < 2) return { questions: [], keys: new Map() };
-  const meaning = (item: VocabItem) => meaningOf(item, poolOptions.language);
-
-  return choiceQuestions(
-    sample(pool, questionCount),
-    pool,
-    choiceCount,
-    meaning,
-    lessonLookup(deck),
-    (item) => ({ text: meaning(item) }),
-    (item) => promptFor(item, false),
-  );
-}
-
-/**
- * The words meaning → word asks for: every usable word. A word written in kana
- * gets kana look-alikes (`similarity.ts`), so the script gives nothing away.
- */
-export function meaningToWordPool(deck: DeckDetail, pool: PoolOptions = {}): VocabItem[] {
-  return deckVocab(deck, pool);
-}
-
-/** The prompt of a meaning → word question: only the meaning, never the word. */
-function meaningPrompt(item: VocabItem, meaning: string): QuizQuestion['prompt'] {
-  return { vocab_id: item.id, kanji: '', surface: '', reading: '', segments: [], meaning };
-}
-
-/**
- * Meaning → word: the meaning is shown, the word is picked from look-alikes.
- * Mirrors `imi_to_tango.py`. The options carry their furigana for after the
- * answer; the prompt carries nothing of the word, which is the answer.
- */
-export function imiToTango(
-  deck: DeckDetail,
-  questionCount: number,
-  choiceCount: number,
-  poolOptions: PoolOptions = {},
-): GeneratedOffline {
-  const pool = meaningToWordPool(deck, poolOptions);
-  if (pool.length < 2) return { questions: [], keys: new Map() };
-  const meaning = (item: VocabItem) => meaningOf(item, poolOptions.language);
-
-  return choiceQuestions(
-    sample(pool, questionCount),
-    pool,
-    choiceCount,
-    meaning,
-    lessonLookup(deck),
-    (item) => ({ text: item.surface, segments: item.segments }),
-    (item) => meaningPrompt(item, meaning(item)),
-  );
-}
-
-/** The words meaning → word, written, asks for: those a learner can type. */
-export function writtenWordPool(deck: DeckDetail, pool: PoolOptions = {}): VocabItem[] {
-  return deckVocab(deck, pool).filter((item) => isTypableWord(item.reading));
-}
-
-/** How a word is written: its kanji spelling, or its kana for a word without. */
-function writtenForms(item: VocabItem): string[] {
-  return optionalForms(containsKanji(item.surface) ? item.surface : item.reading);
-}
-
-/**
- * The answer shown as the model: the reading, or with `requireKanji` the word
- * as it is written. `(お)みず` gives the full form. Mirrors `written_model`.
- */
-export function writtenModel(prompt: VocabItem, requireKanji = false): string {
-  return (requireKanji ? writtenForms(prompt) : optionalForms(prompt.reading))[0];
-}
-
-/**
- * Every answer that is right besides the model (`writtenModel`): the reading
- * without an optional part (`みず` for `(お)みず`), its kanji spelling, then
- * each word of the pool meaning (nearly) the same, by reading and by spelling
- * — each both ways when it has an optional part. With `requireKanji`, only
- * kanji spellings: the word's, and each synonym's that has kanji (a synonym
- * written in kana, がくせい beside 学生, would let the reading in); a word itself
- * written without kanji is asked in kana either way. Mirrors `accepted_forms`
- * in `imi_to_reading.py`, in the same order.
- */
-export function acceptedForms(
-  prompt: VocabItem,
-  pool: VocabItem[],
-  meaning: (item: VocabItem) => string,
-  requireKanji = false,
-): string[] {
-  const kanji = requireKanji && containsKanji(prompt.surface);
-  const formsOf = (item: VocabItem): string[] =>
-    kanji
-      ? containsKanji(item.surface)
-        ? optionalForms(item.surface)
-        : []
-      : [...optionalForms(item.reading), ...(containsKanji(item.surface) ? optionalForms(item.surface) : [])];
-  const model = writtenModel(prompt, kanji);
-  const forms: string[] = formsOf(prompt);
-  const asked = meaning(prompt);
-  for (const item of pool) {
-    if (item.id === prompt.id || !meaningsTooClose(meaning(item), asked)) continue;
-    forms.push(...formsOf(item));
-  }
-  return [...new Set(forms)].filter((form) => form !== model);
-}
-
-/**
- * Meaning → word, written: the meaning is shown, the word is typed in kana —
- * or, with `requireKanji`, a word that has kanji is typed with them.
- * Mirrors `imi_to_reading.py`. The way to practise writing a word with no
- * kanji, which word → reading cannot ask (the answer would be on screen).
- */
-export function imiToReading(
-  deck: DeckDetail,
-  questionCount: number,
-  poolOptions: PoolOptions = {},
-  requireKanji = false,
-): GeneratedOffline {
-  const pool = writtenWordPool(deck, poolOptions);
   const keys = new Map<string, AnswerKey>();
-  if (pool.length === 0) return { questions: [], keys };
-  const meaning = (item: VocabItem) => meaningOf(item, poolOptions.language);
-
-  const questions = sample(pool, questionCount).map((prompt, index) => {
+  const questions = prompts.map((item, index) => {
     const id = newId();
+    const { prompt, answer } = build(item);
     keys.set(id, {
       questionId: id,
-      vocabId: prompt.id,
+      vocabId: item.id,
       answerType: 'text',
       correctOptionId: null,
-      // (お)みず: the full form; みず is among the accepted ones.
-      expectedText: writtenModel(prompt, requireKanji),
-      acceptedForms: acceptedForms(prompt, pool, meaning, requireKanji),
-      kanjiOnly: requireKanji && containsKanji(prompt.surface),
-      word: { surface: prompt.surface, reading: prompt.reading, segments: prompt.segments },
       points: 1,
+      ...answer,
     });
-    return {
-      id,
-      index,
-      answer_type: 'text' as const,
-      points: 1,
-      prompt: meaningPrompt(prompt, meaning(prompt)),
-      options: [],
-    };
+    return { id, index, answer_type: 'text' as const, points: 1, prompt, options: [] };
   });
   return { questions, keys };
-}
-
-export function tangoToReading(
-  deck: DeckDetail,
-  questionCount: number,
-  options: PoolOptions = {},
-): GeneratedOffline {
-  // Only words that have kanji to decode and whose reading is pure kana — some
-  // entries mix in katakana loanwords or punctuation, which would be unfair. A
-  // reading with an optional part, (お)みず, is right with it and without.
-  const pool = deckVocab(deck, options).filter(
-    (item) => containsKanji(item.surface) && isTypableReading(item.reading),
-  );
-  const keys = new Map<string, AnswerKey>();
-  if (pool.length === 0) return { questions: [], keys };
-  // Every entry of the deck, not only the pool: a word written the same as
-  // another (十分: じゅっぷん, じゅうぶん) is right read either way, whichever
-  // lesson teaches the other reading. Mirrors `tango_to_reading.py`.
-  const everyWord = deck.entries.flatMap((entry) => entry.vocab);
-  const meaning = (item: VocabItem) => meaningOf(item, options.language);
-
-  const questions = sample(pool, questionCount).map((prompt, index) => {
-    const id = newId();
-    const readings = wordReadings(prompt, everyWord, meaning);
-    const { model, accepted } = wordReadingAnswers(readings);
-    keys.set(id, {
-      questionId: id,
-      vocabId: prompt.id,
-      answerType: 'text',
-      correctOptionId: null,
-      expectedText: model,
-      acceptedForms: accepted,
-      readings: readings.length > 1 ? readings : undefined,
-      points: 1,
-    });
-
-    return {
-      id,
-      index,
-      answer_type: 'text' as const,
-      points: 1,
-      prompt: promptFor(prompt, true),
-      options: [],
-    };
-  });
-
-  return { questions, keys };
-}
-
-export const OFFLINE_MODES = [
-  'tango_to_imi',
-  'tango_to_reading',
-  'imi_to_tango',
-  'imi_to_reading',
-] as const;
-export type OfflineMode = (typeof OFFLINE_MODES)[number];
-
-export function isOfflineMode(mode: string): mode is OfflineMode {
-  return (OFFLINE_MODES as readonly string[]).includes(mode);
 }

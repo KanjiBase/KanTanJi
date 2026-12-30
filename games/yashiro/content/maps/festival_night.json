@@ -1,0 +1,38 @@
+{
+  "id": "festival_night",
+  "paths": [
+    [[-60, 220], [700, 220], [700, 380], [1300, 380], [1300, 540], [1860, 540]],
+    [[-60, 820], [600, 820], [600, 700], [1300, 700], [1300, 540], [1860, 540]]
+  ],
+  "spawn_paths": [0, 1],
+  "pads": [
+    {"id": "p1", "x": 380, "y": 340},
+    {"id": "p2", "x": 380, "y": 690},
+    {"id": "p3", "x": 860, "y": 250},
+    {"id": "p4", "x": 900, "y": 540},
+    {"id": "p5", "x": 1150, "y": 250},
+    {"id": "p6", "x": 800, "y": 860},
+    {"id": "p7", "x": 1460, "y": 420},
+    {"id": "p8", "x": 1480, "y": 680},
+    {"id": "p9", "x": 1700, "y": 400},
+    {"id": "p10", "x": 1150, "y": 860}
+  ],
+  "lanterns": [[700, 220], [700, 380], [600, 820], [600, 700], [1300, 540], [1000, 380], [1000, 700]],
+  "stalls": [[200, 120], [520, 520], [1000, 120], [1000, 960], [1600, 820]],
+  "fireworks": {"first": 6, "every": 14, "seconds": 4},
+  "shrine": [1860, 540],
+  "waves": 8,
+  "night": true,
+  "unlock_after": "castle_town",
+  "final_boss": "oni",
+  "wave_table": [
+    {"wave": 1, "words": 3, "spacing": 4.6, "hp_scale": 0.85, "max_bosses": 0, "boss": false, "elites": 0, "modifiers": {}},
+    {"wave": 2, "words": 4, "spacing": 4.3, "hp_scale": 1.0, "max_bosses": 0, "boss": false, "elites": 0, "modifiers": {}, "specials": {"karakasa": 1}},
+    {"wave": 3, "words": 5, "spacing": 4.1, "hp_scale": 1.3, "max_bosses": 1, "boss": false, "elites": 0, "modifiers": {}, "specials": {"karakasa": 1, "yurei": 1}},
+    {"wave": 4, "words": 6, "spacing": 3.8, "hp_scale": 1.6, "max_bosses": 1, "boss": true, "elites": 0, "modifiers": {}, "specials": {"yurei": 1}},
+    {"wave": 5, "words": 6, "spacing": 3.6, "hp_scale": 1.9, "max_bosses": 1, "boss": false, "elites": 1, "modifiers": {"swift": 0.4}, "specials": {"karakasa": 1, "rokurokubi": 1}},
+    {"wave": 6, "words": 7, "spacing": 3.4, "hp_scale": 2.35, "max_bosses": 1, "boss": false, "elites": 1, "modifiers": {"warded": 0.4}, "specials": {"yurei": 1, "rokurokubi": 1}},
+    {"wave": 7, "words": 8, "spacing": 3.2, "hp_scale": 2.65, "max_bosses": 1, "boss": false, "elites": 2, "modifiers": {"splitting": 0.4, "swift": 0.3}, "specials": {"karakasa": 2}},
+    {"wave": 8, "words": 9, "spacing": 3.2, "hp_scale": 2.95, "max_bosses": 1, "boss": true, "elites": 2, "modifiers": {"warded": 0.4, "swift": 0.3}, "specials": {"yurei": 1, "rokurokubi": 1}}
+  ]
+}

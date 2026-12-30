@@ -15,6 +15,8 @@ export type DraftWord = {
   id: string;
   /** The word's row id, for a deck opened in the editor: saving updates that row. */
   serverId?: string;
+  /** The KanjiBase word it is linked to. */
+  kbId?: string;
   tango: string;
   /** The meaning in the library's primary language. */
   imi: string;
@@ -59,14 +61,6 @@ export type DeckDraft = {
   /** KanjiBase's data for kanji added by hand, looked up when they were added. */
   found: KanjiMatch[];
 };
-
-/** The languages a meaning can be given in, the library's primary one first. */
-export const MEANING_LANGUAGES = ['cs', 'en'] as const;
-
-/** The other meaning language than the library's primary one. */
-export function secondLanguage(primary: string): string {
-  return MEANING_LANGUAGES.find((language) => language !== primary) ?? 'en';
-}
 
 let counter = 0;
 const nextId = () => `d${(counter += 1)}`;
@@ -117,6 +111,7 @@ export function deckDraftFrom(
       words: entry.vocab.map((word) => ({
         id: nextId(),
         serverId: word.id,
+        kbId: word.kb_entity_id,
         tango: word.tango,
         imi: word.meanings?.[language] || word.imi,
         meanings: others(word.meanings, language),
@@ -264,13 +259,15 @@ export function draftWords(drafts: Draft[]): string[] {
   return drafts.flatMap((draft) => draft.words.map((word) => word.tango.trim()).filter(Boolean));
 }
 
-/** Whether the deck has any meaning in a language other than the primary one. */
-export function usesSecondLanguage(drafts: Draft[]): boolean {
-  return drafts.some(
-    (draft) =>
-      Object.values(draft.meanings).some((value) => value.trim()) ||
-      draft.words.some((word) => Object.values(word.meanings).some((value) => value.trim())),
-  );
+/** The languages besides the primary one the deck has meanings in, the most used first. */
+export function otherLanguages(drafts: Draft[]): string[] {
+  const counts = new Map<string, number>();
+  for (const { meanings } of drafts.flatMap((draft) => [draft, ...draft.words])) {
+    for (const [language, value] of Object.entries(meanings)) {
+      if (value.trim()) counts.set(language, (counts.get(language) ?? 0) + 1);
+    }
+  }
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([language]) => language);
 }
 
 /** Which lesson a word is in: its own (words without kanji), else its kanji's. */

@@ -16,33 +16,41 @@ export default function TextField({ label, errorText, style, ...inputProps }: Pr
   const borderColor = errorText ? palette.danger : focused ? palette.primary : palette.border;
 
   return (
-    <View style={styles.wrapper}>
-      {label ? <Text style={[styles.label, { color: palette.textMuted }]}>{label}</Text> : null}
-      <TextInput
-        accessibilityLabel={label}
-        {...inputProps}
-        onFocus={(event) => {
-          setFocused(true);
-          inputProps.onFocus?.(event);
-        }}
-        onBlur={(event) => {
-          setFocused(false);
-          inputProps.onBlur?.(event);
-        }}
-        placeholderTextColor={palette.textMuted}
-        style={[
-          styles.input,
-          { backgroundColor: palette.surfaceAlt, borderColor, color: palette.text },
-          style,
-        ]}
-      />
-      {errorText ? <Text style={[styles.error, { color: palette.danger }]}>{errorText}</Text> : null}
+    <View>
+      <View style={styles.field}>
+        {label ? <Text style={[styles.label, { color: palette.textMuted }]}>{label}</Text> : null}
+        <TextInput
+          accessibilityLabel={label}
+          {...inputProps}
+          onFocus={(event) => {
+            setFocused(true);
+            inputProps.onFocus?.(event);
+          }}
+          onBlur={(event) => {
+            setFocused(false);
+            inputProps.onBlur?.(event);
+          }}
+          placeholderTextColor={palette.textMuted}
+          style={[
+            styles.input,
+            { backgroundColor: palette.surfaceAlt, borderColor, color: palette.text },
+            style,
+          ]}
+        />
+      </View>
+      {/* Mounted with no error too: a live region that appears along with its text is not announced. */}
+      <Text
+        accessibilityLiveRegion="polite"
+        style={[styles.error, { color: palette.danger }, errorText ? styles.errorShown : null]}
+      >
+        {errorText}
+      </Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
+  field: {
     gap: spacing.xs,
   },
   label: {
@@ -62,5 +70,8 @@ const styles = StyleSheet.create({
   },
   error: {
     fontSize: 13,
+  },
+  errorShown: {
+    marginTop: spacing.xs,
   },
 });

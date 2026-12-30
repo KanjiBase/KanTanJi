@@ -2,27 +2,32 @@
  * End-to-end check of the offline-first web app, in headless Chrome over the
  * DevTools protocol (no test framework needed — Node 22+ has WebSocket).
  *
- * 1. Sign in as the demo student and let the first sync download everything.
- * 2. Stop the frontend container — the server is now unreachable for real,
- *    not merely "offline" in DevTools.
+ * The browser reaches the stack through a small proxy of this script's own, so
+ * the server can be made to go away without touching the stack.
+ *
+ * 1. Sign in with a new account and let the first sync download everything.
+ * 2. Close the proxy — the server is now unreachable for real, not merely
+ *    "offline" in DevTools.
  * 3. Reload: the service worker must start the app, IndexedDB must feed it.
  * 4. Play a whole practice session offline; it must land in the outbox. The
  *    garden and My progress (as the last sync saved it) must open too.
- * 5. Start the container again: the app must notice by itself, sync, empty the
+ * 5. Open the proxy again: the app must notice by itself, sync, empty the
  *    outbox, and the server must pay out for the session.
  *
- *   npm run check:pwa          # needs the Docker stack and Google Chrome
+ *   npm run check:pwa                          # needs a built web app and Google Chrome
+ *   npm run check:pwa -- http://localhost:3000
  *
- * It stops and restarts the `frontend` container, so do not run it against
- * a stack someone else is using.
+ * Not the development server: that one has no service worker.
  */
-const { spawn, execSync } = require('node:child_process');
+const { spawn } = require('node:child_process');
+const http = require('node:http');
 const path = require('node:path');
 
 const CHROME = process.env.CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const BASE = 'http://localhost:3000';
+const TARGET = new URL(process.argv[2] ?? 'http://localhost:3000');
 const PORT = 9333;
-const ROOT = path.resolve(__dirname, '..', '..');
+const PROXY_PORT = 9334;
+const BASE = `http://localhost:${PROXY_PORT}`;
 // Short on purpose: a deep profile path breaks CacheStorage in headless Chrome.
 const PROFILE = path.join(require('node:os').tmpdir(), `kc-${Date.now()}`);
 
@@ -33,8 +38,31 @@ const check = (ok, label) => {
   console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${label}`);
 };
 
+let proxy;
+let browser;
+function serverUp() {
+  proxy = http.createServer((req, res) => {
+    const passed = http.request(
+      { hostname: TARGET.hostname, port: TARGET.port || 80, path: req.url, method: req.method, headers: req.headers },
+      (answer) => {
+        res.writeHead(answer.statusCode, answer.headers);
+        answer.pipe(res);
+      },
+    );
+    passed.on('error', () => res.destroy());
+    req.pipe(passed);
+  });
+  return new Promise((done, failed) => proxy.once('error', failed).listen(PROXY_PORT, 'localhost', done));
+}
+function serverDown() {
+  const closed = new Promise((done) => proxy.close(done));
+  proxy.closeAllConnections();
+  return closed;
+}
+
 async function main() {
-  const browser = spawn(CHROME, [
+  await serverUp();
+  browser = spawn(CHROME, [
     '--headless=new',
     `--remote-debugging-port=${PORT}`,
     `--user-data-dir=${PROFILE}`,
@@ -45,14 +73,15 @@ async function main() {
     'about:blank',
   ]);
   let targets;
-  for (let i = 0; i < 50; i += 1) {
+  for (let i = 0; i < 200; i += 1) {
     try {
       targets = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
       if (targets.some((t) => t.type === 'page')) break;
     } catch {}
     await sleep(200);
   }
-  const page = targets.find((t) => t.type === 'page');
+  const page = targets?.find((t) => t.type === 'page');
+  if (!page) throw new Error('Chrome did not start: ' + CHROME);
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((r) => ws.addEventListener('open', r));
   let id = 0;
@@ -125,21 +154,41 @@ async function main() {
 
   console.log('--- online: sign in, first sync ---');
   await go('#/home');
-  const userId = await evaluate(`(async () => {
-    const r = await fetch('/api/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'demo', password: 'demo1234' }) });
+  const { userId, deckCount, lessonKey } = await evaluate(`(async () => {
+    const name = 'pwa_' + Math.random().toString(36).slice(2, 10);
+    const r = await fetch('/api/v1/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: name, password: 'password123' }) });
     const b = await r.json();
+    // A deck of its own, so that it does not matter what the library holds.
+    const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + b.access_token };
+    const entries = ['一', '二'].map((kanji, lesson) => ({
+      kanji, onyomi: [], kunyomi: [], lesson: 'Lesson ' + (lesson + 1),
+      vocab: ['', '日', '月', '年', '人', '本'].map((rest, at) => ({
+        tango: kanji + rest + '<' + 'あいうえおかきくけこさし'[lesson * 6 + at] + '>', imi: 'meaning ' + (lesson * 6 + at),
+      })),
+    }));
+    const made = await fetch('/api/v1/decks/import', { method: 'POST', headers,
+      body: JSON.stringify({ slug: 'offline-check', title: 'Offline check', entries }) });
+    if (!made.ok) throw new Error('deck: ' + await made.text());
+    const { deck } = await made.json();
+    const { lessons } = await (await fetch('/api/v1/decks/' + deck.id, { headers })).json();
+    const { decks } = await (await fetch('/api/v1/decks', { headers })).json();
     localStorage.setItem('@kantanji/session', JSON.stringify({ token: b.access_token, user: b.user }));
-    return b.user.id;
+    return { userId: b.user.id, deckCount: decks.length, lessonKey: lessons[0].key };
   })()`);
   await go('#/home');
-  await sleep(6000);
+  // Until everything is on the device: how long that takes depends on the library.
+  for (let i = 0; i < 30; i += 1) {
+    await sleep(1000);
+    const { keys } = await idb(userId).catch(() => ({ keys: [] }));
+    if (keys.filter((k) => k.startsWith('decks/detail/')).length >= deckCount && keys.filter((k) => k.startsWith('stats/me/')).length >= 5) break;
+  }
   const controlled = await evaluate('Boolean(navigator.serviceWorker && navigator.serviceWorker.controller)');
   const swReady = await evaluate('navigator.serviceWorker.getRegistration().then((r) => Boolean(r && r.active))');
   check(swReady, 'the service worker is installed and active');
   const first = await idb(userId);
   check(first.keys.includes('decks/list'), `deck list cached (${first.keys.length} entries, ${Math.round(first.bytes / 1024)} KB)`);
-  check(first.keys.filter((k) => k.startsWith('decks/detail/')).length >= 2, `every deck downloaded: ${first.keys.filter((k) => k.startsWith('decks/detail/')).join(', ')}`);
+  check(first.keys.filter((k) => k.startsWith('decks/detail/')).length === deckCount, `every deck downloaded: ${first.keys.filter((k) => k.startsWith('decks/detail/')).join(', ')}`);
   check(first.keys.includes('garden/state') && first.keys.includes('homework/assignments'), 'garden and homework cached');
   const progressViews = first.keys.filter((k) => k.startsWith('stats/me/') && k.endsWith('/*'));
   check(progressViews.length === 5, `My progress saved for every period: ${progressViews.join(', ')}`);
@@ -155,26 +204,19 @@ async function main() {
   check(dbTitle === 'KanjiBase', `/db/ shows KanjiBase, not Kantanji (title: ${dbTitle})`);
 
   console.log('\n--- server down: cold start from the service worker ---');
-  execSync('docker compose stop frontend', { cwd: ROOT, stdio: 'ignore' });
+  await serverDown();
   await go('#/decks');
   await sleep(2000);
   let body = await text();
-  check(body.includes('Kantanji'), 'the app starts with the server unreachable');
+  check(body.includes('KanTanJi'), 'the app starts with the server unreachable');
   check(/Offline/.test(body), 'the offline banner is shown');
   check(body.includes('Start practice'), 'the deck page renders from the device');
 
   console.log('\n--- practice offline ---');
-  // A KanjiBase course, when there is one: pick it and only its first lesson.
-  // The tag is uppercased by CSS, so innerText reads '8 LESSONS'. A deck the
-  // user made or was given can have lessons too ('YOURS', 'SHARED WITH YOU'
-  // on its card); KanjiBase cards carry no such tag, and their lessons are
-  // the 'Lekce N' this check picks.
-  const hasCourse = await click('^(?![\\s\\S]*(YOURS|Yours|SHARED|Shared))[\\s\\S]*[0-9]+ (LESSONS|lessons)');
-  if (hasCourse) {
-    await sleep(1200);
-    check(/Which lessons\?/.test(await text()), 'a course deck offers its lessons, offline');
-    check(await click('^Lekce 1'), 'chose lesson 1');
-  }
+  check(await click('^Offline check'), 'chose the deck');
+  await sleep(1200);
+  check(/Which lessons\?/.test(await text()), 'it offers its lessons, offline');
+  check(await click('^Lesson 1'), 'chose lesson 1');
   check(await click('^Start practice$'), 'start practice');
   await sleep(1500);
   let answered = 0;
@@ -190,11 +232,11 @@ async function main() {
   body = await text();
   check(/Saved on this device/.test(body), `results say it is saved for later (${answered} answered)`);
   const queued = await idb(userId);
-  check(queued.outbox.length === 1 && queued.outbox[0] === 'practice.finished', `the session is in the outbox: [${queued.outbox}]`);
-  if (hasCourse) {
-    const lessons = JSON.stringify(queued.ops[0]?.lesson_keys);
-    check(lessons === '["1"]', `the queued session records the lesson it practised (${lessons})`);
-  }
+  // What was chosen on the page is handed in too.
+  const played = queued.ops.filter((op) => op.kind === 'practice.finished');
+  check(played.length === 1, `the session is in the outbox: [${queued.outbox}]`);
+  const lessons = JSON.stringify(played[0]?.lesson_keys);
+  check(lessons === JSON.stringify([lessonKey]), `the queued session records the lesson it practised (${lessons})`);
 
   await go('#/garden');
   body = await text();
@@ -207,7 +249,7 @@ async function main() {
   check(/1 practice session\(s\) on this device are still waiting to sync/.test(body), 'and says the queued session is not counted yet');
 
   console.log('\n--- server back: automatic recovery and sync ---');
-  execSync('docker compose start frontend', { cwd: ROOT, stdio: 'ignore' });
+  await serverUp();
   let drained = false;
   for (let i = 0; i < 25 && !drained; i += 1) {
     await sleep(2000);
@@ -217,7 +259,7 @@ async function main() {
   const bambooAfter = await evaluate(`fetch('/api/v1/garden', { headers: { Authorization: 'Bearer ' + JSON.parse(localStorage.getItem('@kantanji/session')).token } }).then((r) => r.json()).then((g) => g.bamboo)`);
   // Exactly what the device previewed — not merely "more than before": the
   // test answers blindly, so a session can come to nothing (never less).
-  const previewed = Number(queued.ops[0]?.local_bamboo ?? NaN);
+  const previewed = Number(played[0]?.local_bamboo ?? NaN);
   check(previewed >= 0, `the device queued a session total of zero or more (${previewed})`);
   check(
     bambooAfter === bambooBefore + previewed,
@@ -262,6 +304,6 @@ async function main() {
 
 main().catch((error) => {
   console.error(error);
-  try { execSync('docker compose start frontend', { cwd: ROOT, stdio: 'ignore' }); } catch {}
+  browser?.kill();
   process.exit(1);
 });

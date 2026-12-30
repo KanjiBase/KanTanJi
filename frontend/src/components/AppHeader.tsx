@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
-import { Platform, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '../context/AuthContext';
 import { useGarden } from '../context/GardenContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useSync } from '../context/SyncContext';
 import { useResponsive } from '../hooks/useResponsive';
-import { useI18n } from '../i18n';
+import { useI18n, type TranslationKey } from '../i18n';
+import { SLOW_SYNC_MS, syncBadge, type SyncBadge } from '../lib/syncBadge';
 import { useNavigation } from '../navigation/NavigationContext';
 import { radius, spacing, useAppTheme, useTheme } from '../theme';
 import BambooBadge from './Bamboo';
@@ -15,8 +17,6 @@ import Button from './Button';
 import Dialog from './Dialog';
 import OfflineIcon from './OfflineIcon';
 import SignOutIcon from './SignOutIcon';
-
-const androidStatusBarHeight = Platform.OS === 'android' ? StatusBar.currentHeight ?? 0 : 0;
 
 type Props = {
   sidebarOpen: boolean;
@@ -35,6 +35,7 @@ type Props = {
  */
 export default function AppHeader({ sidebarOpen, onToggleSidebar, offlineHidden, onShowOffline }: Props) {
   const { palette } = useTheme();
+  const insets = useSafeAreaInsets();
   const { isDark, toggleDark } = useAppTheme();
   const { t } = useI18n();
   const { isCompact } = useResponsive();
@@ -65,15 +66,10 @@ export default function AppHeader({ sidebarOpen, onToggleSidebar, offlineHidden,
     if (report !== null) signOut();
   };
 
-  //-- The sync indicator: what is waiting, or that a sync is running.
-  const syncLabel =
-    sync.status === 'syncing'
-      ? t('sync.badgeSyncing')
-      : sync.problem === 'auth'
-        ? t('sync.badgeSignIn')
-        : sync.pendingCount > 0
-          ? t('sync.badgePending', { count: sync.pendingCount })
-          : null;
+  //-- The sync indicator, only when something is wrong or slow (`lib/syncBadge.ts`).
+  const slow = useSlowSync(sync.status === 'syncing');
+  const badge = syncBadge({ ...sync, isOnline, syncingFor: slow ? SLOW_SYNC_MS : 0 });
+  const syncLabel = badge ? t(BADGES[badge], { count: sync.pendingCount }) : null;
 
   return (
     <View
@@ -82,7 +78,7 @@ export default function AppHeader({ sidebarOpen, onToggleSidebar, offlineHidden,
         {
           backgroundColor: palette.surface,
           borderBottomColor: palette.border,
-          paddingTop: spacing.md + androidStatusBarHeight,
+          paddingTop: spacing.md + insets.top,
         },
       ]}
     >
@@ -235,6 +231,25 @@ export default function AppHeader({ sidebarOpen, onToggleSidebar, offlineHidden,
       />
     </View>
   );
+}
+
+const BADGES: Record<Exclude<SyncBadge, null>, TranslationKey> = {
+  signIn: 'sync.badgeSignIn',
+  failed: 'sync.badgeFailed',
+  slow: 'sync.badgeSlow',
+  pending: 'sync.badgePending',
+};
+
+/** Whether the sync running now has run for long: then the header says it is still going. */
+function useSlowSync(syncing: boolean): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (!syncing) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_SYNC_MS);
+    return () => clearTimeout(timer);
+  }, [syncing]);
+  return slow;
 }
 
 const styles = StyleSheet.create({

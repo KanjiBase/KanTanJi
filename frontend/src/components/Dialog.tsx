@@ -1,6 +1,7 @@
 import React from 'react';
 import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { useTakenEdges } from '../hooks/useTakenEdges';
 import { radius, spacing, useTheme } from '../theme';
 import PopupBackdrop from './PopupBackdrop';
 
@@ -16,6 +17,8 @@ type Props = {
   footer?: React.ReactNode;
   /** A small button in the top-right corner, beside the title. */
   headerAction?: React.ReactNode;
+  /** For a whole form with lists side by side, not a question. */
+  wide?: boolean;
 };
 
 /**
@@ -32,17 +35,28 @@ type Props = {
  * The panel comes before the backdrop and can hold the focus, so a key pressed
  * as the dialog opens lands on the panel and does nothing. See PopupBackdrop.
  */
-export default function Dialog({ visible, title, subtitle, onClose, children, footer, headerAction }: Props) {
+export default function Dialog({ visible, title, subtitle, onClose, children, footer, headerAction, wide = false }: Props) {
   const { palette } = useTheme();
+  const taken = useTakenEdges();
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
+      <View
+        style={[
+          styles.backdrop,
+          {
+            paddingTop: spacing.lg + taken.top,
+            paddingRight: spacing.lg + taken.right,
+            paddingBottom: spacing.lg + taken.bottom,
+            paddingLeft: spacing.lg + taken.left,
+          },
+        ]}
+      >
         {/* Focusable by script only (tabIndex -1): it is where the focus
             starts, not a stop on the way through with Tab. */}
         <View
           tabIndex={-1}
-          style={[styles.panel, { backgroundColor: palette.surface, borderColor: palette.border }]}
+          style={[styles.panel, wide && styles.wide, { backgroundColor: palette.surface, borderColor: palette.border }]}
         >
           <View style={styles.headerRow}>
             <View style={styles.header}>
@@ -80,7 +94,6 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: spacing.lg,
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
   },
   panel: {
@@ -97,6 +110,7 @@ const styles = StyleSheet.create({
     // only: on a View, native React Native rejects `none` and logs an error.
     ...Platform.select({ web: { outlineStyle: 'none' } as object }),
   },
+  wide: { maxWidth: 860 },
   // Above the body, so a tooltip of the header's button can hang over it.
   headerRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, zIndex: 1 },
   header: { flex: 1, gap: spacing.xs },

@@ -14,9 +14,16 @@
  *   npm run check:sync -- http://host:3000
  */
 
-import { buildOfflineSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
+import { SLOW_SYNC_MS, syncBadge } from '../src/lib/syncBadge.ts';
+import { courseLanguages } from '../src/lib/languages.ts';
+import { canPractise, CARDS, exercisePool } from '../src/exercises/registry.ts';
+import { stateKey, withPractice, type Schedule } from '../src/lib/schedule.ts';
+import { dealPlan, MAX_SET } from '../src/lib/practicePlan.ts';
+import type { FlashCard } from '../src/lib/today.ts';
+import { cardsOperation } from '../src/offline/cards.ts';
+import { buildMixedSession, buildOfflineSession, finishedOperation, gradeOffline } from '../src/offline/session.ts';
 import { creditFor } from '../src/offline/kana.ts';
-import { payoutRules } from '../src/offline/payout.ts';
+import { cardsPayout, payoutRules } from '../src/offline/payout.ts';
 import { matchesTags, tagGroup } from '../src/lib/tags.ts';
 import type { DeckDetail, GardenRules } from '../src/types/index.ts';
 
@@ -82,7 +89,7 @@ async function main(): Promise<void> {
       console.log(`--- ${mode}${requireKanji ? ', kanji required' : ''}${label} ---`);
       // The fourth round is all right answers: a combo through every tier.
       for (let round = 0; round < 4; round += 1) {
-        const session = buildOfflineSession(playDeck, mode, 12, 4, { payout, requireKanji });
+        const session = buildOfflineSession(playDeck, mode, 12, 4, { payout, options: { require_kanji: requireKanji } });
         let shownBamboo = 0;
         let shownScore = 0;
 
@@ -183,26 +190,122 @@ async function main(): Promise<void> {
   check(withKana.entries.some((entry) => entry.kana && entry.kanji === ''), 'the kana words arrive as the kana section');
   await playRounds(withKana, ', with kana words');
 
+  // One session of both decks and every exercise: the combo runs across them.
+  console.log('--- several decks and exercises in one session ---');
+  for (const every of [1, 2, 4]) {
+    const session = buildMixedSession(
+      [deck, withKana].map((from) => ({
+        deck: from,
+        exercises: MODES.map((mode) => ({ mode, questionCount: 5 })),
+      })),
+      4,
+      { payout, options: { require_kanji: true } },
+    );
+    const words = new Map(
+      [deck, withKana].flatMap((from) => from.entries.flatMap((entry) => entry.vocab)).map((item) => [item.id, item]),
+    );
+    session.questions.forEach((question, index) => {
+      const item = words.get(question.prompt.vocab_id)!;
+      const wrong = every > 1 && index % every === 0;
+      const mode = question.mode!;
+      const shows = mode === 'imi_to_tango' ? item.surface : item.imi;
+      const text = mode === 'imi_to_reading' ? item.surface : item.reading;
+      gradeOffline(
+        session.id,
+        question.id,
+        isTyped(mode)
+          ? { text: wrong ? 'x' : text }
+          : { optionId: question.options.find((option) => (option.text === shows) !== wrong)!.id },
+      );
+    });
+    const op = finishedOperation(session.id)!;
+    const payload = Object.fromEntries(Object.entries(op).filter(([key]) => !key.startsWith('local_')));
+    const response = await json<{ results: { status: string; score: number; bamboo_awarded: number; reason: string | null }[] }>(
+      '/sync',
+      {
+        method: 'POST',
+        token,
+        body: JSON.stringify({
+          operations: [{ ...payload, op_id: uuid(), kind: 'practice.finished', created_at: new Date().toISOString() }],
+        }),
+      },
+    );
+    const outcome = response.results[0];
+    check(
+      outcome.status === 'applied' &&
+        outcome.score === op.local_score &&
+        outcome.bamboo_awarded === op.local_bamboo &&
+        new Set(session.questions.map((question) => question.mode)).size === MODES.length,
+      `${session.questions.length} questions: device ${op.local_score} pts / ${op.local_bamboo} bamboo, server ${outcome.score} / ${outcome.bamboo_awarded}${outcome.reason ? ` (${outcome.reason})` : ''}`,
+    );
+    rounds += 1;
+  }
+
+  // Flash cards: paid by how many, up to so many a day, and scheduled like here.
+  console.log('--- flash cards ---');
+  const cardExercise = CARDS[0];
+  const sync = async (fields: Record<string, unknown>) => {
+    const payload = Object.fromEntries(Object.entries(fields).filter(([key]) => !key.startsWith('local_')));
+    const { results } = await json<{ results: { status: string; bamboo_awarded: number; reason: string | null }[] }>('/sync', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ operations: [{ ...payload, op_id: uuid(), kind: 'practice.finished', created_at: new Date().toISOString() }] }),
+    });
+    return results[0];
+  };
+  const allCards = dealPlan(
+    { exercises: [cardExercise.key], decks: [{ deck_id: withKana.id, lesson: null }], count: MAX_SET },
+    { decks: [withKana], room: null, learning: { order: null, active: null } },
+    { schedule: { states: [], last_cards_at: null }, language: null, now: Date.now() },
+  ) as FlashCard[];
+  check(allCards.length > 0, `${allCards.length} cards in the deck`);
+  let ratedToday = 0;
+  for (const ratings of [['again', 'hard', 'good'], ['good'], ['again']] as const) {
+    const before = await json<Schedule>('/schedule', { token });
+    const rated = allCards.map((card, index) => ({ card, rating: ratings[index % ratings.length] }));
+    const fields = cardsOperation(rated, { language: null, startedAt: new Date().toISOString(), completedAt: new Date().toISOString() });
+    const outcome = await sync(fields);
+    const pays = cardsPayout(ratedToday, rated.length, rules);
+    ratedToday += rated.length;
+    check(outcome.status === 'applied' && outcome.bamboo_awarded === pays, `${rated.length} cards: device ${pays} bamboo, server ${outcome.bamboo_awarded}${outcome.reason ? ` (${outcome.reason})` : ''}`);
+    const mine = withPractice(before, [{ ...fields, op_id: '', kind: 'practice.finished', created_at: '' }]);
+    const theirs = new Map((await json<Schedule>('/schedule', { token })).states.map((state) => [stateKey(state.item, state.skill), state]));
+    const differs = mine.states.filter((state) => {
+      const other = theirs.get(stateKey(state.item, state.skill));
+      return !other || Math.abs(other.stability - state.stability) > 1e-3 * state.stability || Math.abs(other.difficulty - state.difficulty) > 1e-3;
+    });
+    check(differs.length === 0 && mine.states.length === theirs.size, `the schedule is the same on both sides (${theirs.size} states, ${differs.length} differ)`);
+  }
+
   // A KanjiBase course, when the server has one: a session limited to one
   // lesson and to words readable at that point, with meanings asked in
-  // English. The server must agree on the pool (a word outside it would be
-  // rejected) and on the grading in that language.
+  // another language than the primary one where the course has enough of them.
+  // The server must agree on the pool (a word outside it would be rejected)
+  // and on the grading in that language.
   const course = (await json<{ decks: { id: string; lesson_count?: number }[] }>('/decks', { token })).decks.find(
     (item) => (item.lesson_count ?? 0) > 0,
   );
   if (course) {
-    console.log('--- a KanjiBase course, one lesson, English meanings ---');
     const courseDeck = await json<DeckDetail>(`/decks/${encodeURIComponent(course.id)}`, { token });
-    const firstLesson = courseDeck.lessons?.[0]?.key;
+    const part = [...courseLanguages([courseDeck])]
+      .reverse()
+      .flatMap((language) => (courseDeck.lessons ?? []).map((lesson) => ({ language, lesson: lesson.key })))
+      .find(({ language, lesson }) =>
+        MODES.every((mode) =>
+          canPractise(mode, exercisePool(courseDeck, mode, { lessonKeys: [lesson], maxLevel: 0, language }).length),
+        ),
+      );
+    if (!part) throw new Error('no lesson of the course can be practised in any language');
+    console.log(`--- a KanjiBase course, one lesson, meanings in ${part.language} ---`);
     const courseVocab = new Map(
       courseDeck.entries.flatMap((entry) => entry.vocab).map((item) => [item.id, item]),
     );
     for (const mode of MODES) {
       const session = buildOfflineSession(courseDeck, mode, 8, 4, {
         payout,
-        lessonKeys: firstLesson ? [firstLesson] : null,
+        lessonKeys: [part.lesson],
         maxLevel: 0,
-        language: 'en',
+        language: part.language,
       });
       let shownScore = 0;
       session.questions.forEach((question, index) => {
@@ -225,7 +328,7 @@ async function main(): Promise<void> {
       const outcome = response.results[0];
       check(
         outcome.status === 'applied' && outcome.score === shownScore,
-        `${mode}, lesson ${firstLesson}: device ${shownScore}, server ${outcome.score}${outcome.reason ? ` (${outcome.reason})` : ''}`,
+        `${mode}, lesson ${part.lesson}: device ${shownScore}, server ${outcome.score}${outcome.reason ? ` (${outcome.reason})` : ''}`,
       );
       rounds += 1;
     }
@@ -355,6 +458,15 @@ async function main(): Promise<void> {
 
   // The credit rule itself, from the same table both sides use.
   check(creditFor(0) === 1 && creditFor(1) === 0.5 && creditFor(2) === 0, 'credit rule: 1 / 0.5 / 0');
+
+  // What the header says about syncing: nothing while all is well.
+  const calm = { status: 'idle', problem: null, pendingCount: 0, isOnline: true, autoAllowed: true, syncingFor: 0 } as const;
+  check(syncBadge(calm) === null && syncBadge({ ...calm, status: 'syncing', syncingFor: 2000 }) === null, 'sync badge: quiet while syncing goes well');
+  check(syncBadge({ ...calm, status: 'syncing', syncingFor: SLOW_SYNC_MS }) === 'slow', 'sync badge: a sync that takes long says so');
+  check(syncBadge({ ...calm, pendingCount: 3 }) === null && syncBadge({ ...calm, pendingCount: 3, isOnline: false }) === 'pending', 'sync badge: answers kept on the device, offline');
+  check(syncBadge({ ...calm, pendingCount: 3, autoAllowed: false }) === 'pending', 'sync badge: or waiting for Wi-Fi, where tapping it syncs now');
+  check(syncBadge({ ...calm, status: 'error', problem: 'server' }) === 'failed' && syncBadge({ ...calm, status: 'error', problem: 'network', isOnline: false }) === null, 'sync badge: a server that refuses, not a lost connection');
+  check(syncBadge({ ...calm, problem: 'auth', pendingCount: 2 }) === 'signIn', 'sync badge: signed out first');
 
   if (failures > 0) {
     console.error(`\n${failures} failure(s)`);

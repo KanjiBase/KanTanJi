@@ -1,5 +1,9 @@
 import { ApiError } from '../api/client';
+import { latestOnly } from '../lib/latest';
 import * as storage from './storage';
+
+/** By key: an answer that comes after a newer one is not kept over it. */
+const asks = new Map<string, ReturnType<typeof latestOnly>>();
 
 /**
  * Network first, local copy second.
@@ -14,9 +18,13 @@ import * as storage from './storage';
  * server and must be reported, not papered over with stale data.
  */
 export async function cached<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
+  const store = storage.currentStore();
+  let ask = asks.get(key);
+  if (!ask) asks.set(key, (ask = latestOnly()));
+  const stillCounts = ask();
   try {
     const fresh = await fetcher();
-    await storage.write(key, fresh);
+    if (stillCounts()) await storage.write(key, fresh, null, store);
     return fresh;
   } catch (error) {
     if (error instanceof ApiError && error.isNetworkError) {

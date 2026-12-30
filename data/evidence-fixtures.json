@@ -1,0 +1,22 @@
+{
+  "_comment": "How much an answer proves, from the form of the question it answered, never from who asked it. A pick among few options may be a guess. Checked on both sides: backend/tests/kantanji/test_evidence.py (app/exercises/evidence.py) and npm run check:evidence (frontend/src/exercises/shared/evidence.ts). `credit` is what grading gave (1 right, 0.5 one character off or Almost, 0 wrong); `counts` is the credit kept for the schedule and the payout; `schedules` false: kept in statistics only; `self_graded` true: paid flat and capped, like flash cards.",
+  "cases": [
+    { "name": "typed right", "form": "typed", "credit": 1, "counts": 1, "schedules": true, "self_graded": false },
+    { "name": "typed one off", "form": "typed", "credit": 0.5, "counts": 0.5, "schedules": true, "self_graded": false },
+    { "name": "typed wrong", "form": "typed", "credit": 0, "counts": 0, "schedules": true, "self_graded": false },
+    { "name": "drawn right", "form": "drawn", "credit": 1, "counts": 1, "schedules": true, "self_graded": false },
+    { "name": "four options right", "form": "choice", "options": 4, "credit": 1, "counts": 1, "schedules": true, "self_graded": false },
+    { "name": "six options right", "form": "choice", "options": 6, "credit": 1, "counts": 1, "schedules": true, "self_graded": false },
+    { "name": "four options wrong", "form": "choice", "options": 4, "credit": 0, "counts": 0, "schedules": true, "self_graded": false },
+    { "name": "three options right is at most Almost", "form": "choice", "options": 3, "credit": 1, "counts": 0.5, "schedules": true, "self_graded": false },
+    { "name": "three options wrong", "form": "choice", "options": 3, "credit": 0, "counts": 0, "schedules": true, "self_graded": false },
+    { "name": "two options right proves nothing", "form": "choice", "options": 2, "credit": 1, "counts": 1, "schedules": false, "self_graded": true },
+    { "name": "two options wrong still counts", "form": "choice", "options": 2, "credit": 0, "counts": 0, "schedules": true, "self_graded": false },
+    { "name": "rating Got it", "form": "rating", "credit": 1, "counts": 1, "schedules": true, "self_graded": true },
+    { "name": "rating Not yet", "form": "rating", "credit": 0, "counts": 0, "schedules": true, "self_graded": true }
+  ],
+  "invalid": [
+    { "name": "one option is no question", "form": "choice", "options": 1 },
+    { "name": "choice without options", "form": "choice", "options": 0 }
+  ]
+}

@@ -32,6 +32,8 @@ import {
   setLessons,
   withSavedKeys,
 } from '../src/lib/customLessons.ts';
+import { deckDraftFrom, draftsToDocument, otherLanguages } from '../src/lib/importDraft.ts';
+import { courseLanguages, coverageIn, coverageNote, lessonNameOf, titleOf } from '../src/lib/languages.ts';
 import type { DeckDetail, KanjiEntry, VocabItem } from '../src/types/index.ts';
 
 let failures = 0;
@@ -190,6 +192,58 @@ check(
   'a saved deck reopens with its lessons',
 );
 check(fromSaved(undefined) === NO_LESSONS && lessonsPayload(NO_LESSONS).length === 0, 'a deck without lessons sends none');
+
+console.log('--- meanings in three languages ---');
+const threeLanguages = deckDraftFrom(
+  [
+    {
+      kanji: '水',
+      imi: 'voda',
+      meanings: { cs: 'voda', en: 'water', hr: 'voda' },
+      vocab: [
+        { tango: '水<みず>', imi: 'voda', meanings: { cs: 'voda', en: 'water' }, labels: [] },
+        { tango: '水曜日<すいようび>', imi: 'středa', meanings: { cs: 'středa', en: 'Wednesday', hr: 'srijeda' }, labels: [] },
+      ],
+    },
+  ],
+  [],
+  [],
+  'cs',
+);
+check(
+  otherLanguages(threeLanguages.drafts).join() === 'en,hr',
+  'every language besides the primary one is found, the most used first',
+);
+const edited = threeLanguages.drafts.map((draft) => ({
+  ...draft,
+  words: draft.words.map((item) => ({ ...item, meanings: { ...item.meanings, en: 'edited' } })),
+}));
+const [section] = draftsToDocument(edited, 'cs');
+check(
+  section.meanings?.hr === 'voda' && section.vocab[1].meanings?.hr === 'srijeda' && section.vocab[1].meanings?.en === 'edited',
+  'editing one language keeps the text of the others',
+);
+
+console.log('--- names and coverage ---');
+const course = {
+  title: 'Kurz',
+  titles: { cs: 'Kurz', hr: 'Tečaj' },
+  coverage: [{ language: 'cs', percent: 100 }, { language: 'hr', percent: 62.9 }],
+};
+check(titleOf(course, 'hr') === 'Tečaj' && titleOf(course, 'en') === 'Kurz', 'a name falls back to the primary one');
+check(lessonNameOf({ name: 'Lekce 1' }, 'hr') === 'Lekce 1', "a personal deck's lesson keeps its only name");
+check(
+  coverageIn(course, 'hr') === 62 && coverageIn(course, 'en') === 0 && coverageIn({ coverage: [] }, 'hr') === null,
+  'coverage: a percentage, 0 for a language the course does not have, none for a personal deck',
+);
+check(courseLanguages([course, {}, course]).join() === 'cs,hr', "the languages on offer are the courses', each once");
+const say = (key: string, values: Record<string, string | number> = {}) => Object.keys(values).length ? `${key}:${Object.values(values).join('/')}` : key;
+check(
+  coverageNote(course, 'hr', say) === 'myDecks.coverage:language.hr/62' &&
+    coverageNote(course, 'cs', say) === null &&
+    coverageNote({}, 'hr', say) === null,
+  'a course says how much of it is missing in a language; a complete one and a personal deck say nothing',
+);
 
 if (failures) {
   console.log(`\n${failures} check(s) failed`);

@@ -12,8 +12,8 @@
 
 import { readFileSync } from 'node:fs';
 
-import { DEFAULT_RULES } from '../src/offline/garden.ts';
-import { payoutRules, sessionPayout, step, type PayoutRules } from '../src/offline/payout.ts';
+import { cardsCompleteDay, DEFAULT_RULES } from '../src/offline/garden.ts';
+import { cardsPayout, gamePayout, payoutRules, sessionPayout, step, type PayoutRules } from '../src/offline/payout.ts';
 
 let failures = 0;
 function check(ok: boolean, label: string): void {
@@ -41,7 +41,14 @@ type Case = {
 };
 const fixtures = JSON.parse(
   readFileSync(new URL('../../data/practice-payout-fixtures.json', import.meta.url), 'utf8'),
-) as { rules: RawRules; cases: Case[] };
+) as {
+  rules: RawRules;
+  cases: Case[];
+  card_rules: { card_bamboo: number; cards_paid_per_day: number; enough_for_the_day: number };
+  cards: { name: string; before: number; count: number; pays: number; completes_day: boolean }[];
+  game_rules: { flat: number; per_day: number };
+  games: { name: string; answers: [number, boolean][]; before: number; pays: number; capped: boolean }[];
+};
 
 const toRules = (raw: RawRules): PayoutRules => ({
   perPoint: raw.per_point,
@@ -70,6 +77,28 @@ for (const testCase of fixtures.cases) {
     ok,
     `${testCase.name}${ok ? '' : ` — got ${JSON.stringify({ amounts: steps.map((s) => s.amount), combos: steps.map((s) => s.combo), broken: steps.map((s) => s.comboBroken), net: whole.net, best: whole.bestCombo, lost: whole.lostToMistakes })}`}`,
   );
+}
+
+console.log('flash cards');
+const cardRules = { ...DEFAULT_RULES, ...fixtures.card_rules, streak_min_questions: fixtures.card_rules.enough_for_the_day };
+for (const { name, before, count, pays, completes_day: completes } of fixtures.cards) {
+  const paid = cardsPayout(before, count, cardRules);
+  check(paid === pays && cardsCompleteDay(before, count, cardRules) === completes, `${name}: ${paid}`);
+}
+check(
+  DEFAULT_RULES.card_bamboo === fixtures.card_rules.card_bamboo &&
+    DEFAULT_RULES.cards_paid_per_day === fixtures.card_rules.cards_paid_per_day,
+  'the device pays them like the server',
+);
+
+console.log('games');
+for (const { name, answers, before, pays, capped } of fixtures.games) {
+  const got = gamePayout(answers, toRules(fixtures.rules), {
+    flat: fixtures.game_rules.flat,
+    before,
+    perDay: fixtures.game_rules.per_day,
+  });
+  check(got.paid === pays && got.capped === capped, `${name}: ${got.paid}${got.capped ? ' (capped)' : ''}`);
 }
 
 console.log('the device\'s defaults');

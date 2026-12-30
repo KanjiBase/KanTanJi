@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import uuid
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from app.models.deck import Deck, DeckMeta, KanjiEntry, Lesson
+from app.models.deck import Deck, DeckMeta, KanjiEntry, LanguageCoverage, Lesson
 
 
 class DeckSummary(BaseModel):
@@ -32,6 +33,10 @@ class DeckSummary(BaseModel):
     #: Course decks synced from KanjiBase: lesson count and release tag.
     lesson_count: int = 0
     release: str | None = None
+    #: Courses: the name per language (``title`` is the primary language's), and
+    #: how much of the course has a meaning in each of KanjiBase's languages.
+    titles: dict[str, str] = {}
+    coverage: list[LanguageCoverage] = []
 
     @classmethod
     def from_meta(cls, meta: DeckMeta) -> "DeckSummary":
@@ -50,6 +55,9 @@ class DeckDetailResponse(DeckSummary):
     entries: list[KanjiEntry]
     #: The course's lessons, in order. Empty for decks that have none.
     lessons: list[Lesson] = []
+    #: The languages of the courses its words come from, the primary one first.
+    #: Empty when it has none.
+    languages: list[str] = []
 
     @classmethod
     def from_deck(cls, deck: Deck) -> "DeckDetailResponse":
@@ -60,6 +68,7 @@ class DeckDetailResponse(DeckSummary):
             **DeckSummary.from_meta(deck.meta).model_dump(),
             entries=deck.entries,
             lessons=deck.lessons,
+            languages=deck.languages,
         )
 
 
@@ -334,6 +343,9 @@ class SaveDeckContentRequest(BaseModel):
     #: The deck's lessons in order. Entries refer to them by key; a lesson
     #: left out is deleted, and its kanji and words are then in none.
     lessons: list[LessonInput] = Field(default=[], max_length=200)
+    #: The ids of the words the editor opened with. Only those can be deleted by
+    #: being left out; one added meanwhile, from a phone say, stays.
+    opened_words: list[str] | None = None
 
 
 class SaveDeckContentResponse(BaseModel):
@@ -344,6 +356,37 @@ class SaveDeckContentResponse(BaseModel):
     removed: int
     #: Kanji whose readings, meaning or lesson changed.
     kanji: int = 0
+
+
+class MergeDecksRequest(BaseModel):
+    """Your own imported decks, into the first of them."""
+
+    deck_ids: list[uuid.UUID] = Field(min_length=2, max_length=50)
+    title: str = Field(min_length=1, max_length=128)
+    #: Their lessons stay, each deck becomes one, or there are none.
+    parts: Literal["keep", "decks", "none"] = "keep"
+
+
+class MergeDecksResponse(BaseModel):
+    deck_id: uuid.UUID
+
+
+class MoveWordsRequest(BaseModel):
+    from_deck: uuid.UUID
+    word_ids: list[uuid.UUID] = Field(min_length=1, max_length=10_000)
+    #: Another own imported deck; without one, a new deck called ``new_title``.
+    to_deck: uuid.UUID | None = None
+    new_title: str = Field(default="", max_length=128)
+    #: A lesson of that deck, by key, for what is new to it.
+    lesson: str | None = Field(default=None, max_length=64)
+    copy_words: bool = False
+
+
+class MoveWordsResponse(BaseModel):
+    deck_id: uuid.UUID
+    moved: int
+    #: Words that deck had already: kept once.
+    joined: int
 
 
 class ImportDeckResponse(BaseModel):

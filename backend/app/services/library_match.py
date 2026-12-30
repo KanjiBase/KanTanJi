@@ -12,7 +12,7 @@ beside KanjiBase's, and the learner decides what to take:
 
 Taking the readings or the meaning stores *nothing* on the deck, so it shows
 the shared kanji row's data and follows later library syncs. Taken words are
-copied into the deck, carrying their KanjiBase id, both languages' meanings and
+copied into the deck, carrying their KanjiBase id, every language's meanings and
 labels. Keeping the file's data is the default for anything not chosen.
 
 The match is computed from the database both for the preview and again when
@@ -125,7 +125,9 @@ async def match_library(
                     tango_raw=word.tango_raw,
                     surface=word.surface,
                     reading=word.reading,
-                    imi=(word.meanings or {}).get(language) or word.imi,
+                    # A copy lives in a personal deck, where a word needs a
+                    # meaning: any language's, if the primary has none.
+                    imi=(word.meanings or {}).get(language) or word.imi or next(iter((word.meanings or {}).values()), ""),
                     meanings=dict(word.meanings or {}),
                     labels=list(word.labels or []),
                     segments=list(word.segments or []),

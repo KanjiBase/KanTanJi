@@ -101,12 +101,21 @@ def _mount_web(app: FastAPI, settings: Settings) -> None:
     if not index.exists():
         return
 
+    # Vite puts content hashes in every file under assets/, so those may be cached
+    # forever. Everything else (index.html above all) must be revalidated on each
+    # load: without an explicit header browsers cache it heuristically off
+    # Last-Modified and keep pointing at bundles a new deploy has removed.
+    assets = (dist / "assets").resolve()
+    immutable = {"Cache-Control": "public, max-age=31536000, immutable"}
+    revalidate = {"Cache-Control": "no-cache"}
+
     @app.get("/{path:path}", include_in_schema=False)
     async def spa(path: str) -> FileResponse:
         candidate = (dist / path).resolve()
         if path and candidate.is_file() and dist.resolve() in candidate.parents:
-            return FileResponse(candidate)
-        return FileResponse(index)
+            headers = immutable if assets in candidate.parents else revalidate
+            return FileResponse(candidate, headers=headers)
+        return FileResponse(index, headers=revalidate)
 
 
 app = create_app()

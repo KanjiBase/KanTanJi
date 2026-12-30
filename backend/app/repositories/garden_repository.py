@@ -5,8 +5,9 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime, timezone
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.util import identity_key
 from sqlalchemy.orm import selectinload
 
 from app.db import models
@@ -63,13 +64,27 @@ class GardenRepository:
 
     # -- gardens ---------------------------------------------------------
     async def get(self, user_id: str) -> models.Garden | None:
+        """The garden, locked until the transaction ends and read afresh: its
+        balance is then changed by one request at a time. The account's row is
+        locked first, as everything else that locks it does (the schedule, the
+        daily counters), so two requests never wait on each other in a circle."""
         try:
             parsed = uuid.UUID(user_id)
         except (ValueError, AttributeError, TypeError):
             return None
+        # Loaded already in this transaction, and locked then: the copy here
+        # may hold changes not yet written, which reading afresh would lose.
+        loaded = self._session.identity_map.get(identity_key(models.Garden, parsed))
+        # Expired: a savepoint it was changed in was rolled back, and the lock
+        # taken inside it with it; read it again, under a new lock.
+        if loaded is not None and not inspect(loaded).expired_attributes:
+            return loaded
+        await self.lock_owner(parsed)
         stmt = (
             select(models.Garden)
             .where(models.Garden.user_id == parsed)
+            .with_for_update(of=models.Garden)
+            .execution_options(populate_existing=True)
             .options(
                 selectinload(models.Garden.items),
                 selectinload(models.Garden.inventory),
@@ -220,7 +235,7 @@ class GardenRepository:
     async def practice_day(self, user_id: uuid.UUID, day: date) -> models.PracticeDay:
         row = await self._session.get(models.PracticeDay, (user_id, day))
         if row is None:
-            row = models.PracticeDay(user_id=user_id, day=day, perfect=0, qualifying=0)
+            row = models.PracticeDay(user_id=user_id, day=day, perfect=0, qualifying=0, cards=0, karuta=0)
             self._session.add(row)
         return row
 
@@ -236,6 +251,11 @@ class GardenRepository:
         if limit is not None:
             stmt = stmt.limit(limit)
         return list(await self._session.scalars(stmt))
+
+    async def lock_owner(self, user_id: uuid.UUID) -> None:
+        """Holds the account's row until the transaction ends: its daily
+        counters are then read and raised by one request at a time."""
+        await self._session.execute(select(models.User.id).where(models.User.id == user_id).with_for_update())
 
     async def flush(self) -> None:
         await self._session.flush()

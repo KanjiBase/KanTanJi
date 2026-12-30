@@ -13,6 +13,9 @@
 
 import { readFileSync } from 'node:fs';
 
+import { allowedLanguages, defaultLanguages, homeworkLanguage, homeworkWords } from '../src/lib/homeworkLanguage.ts';
+import { aboutWord } from '../src/lib/wordAbout.ts';
+import { buildOfflineSession, gradeOffline } from '../src/offline/session.ts';
 import { countTags, matchesTags, shortTagName, sortTags, tagGroup, tagName } from '../src/lib/tags.ts';
 import { deckVocab } from '../src/offline/generators.ts';
 import type { DeckDetail, VocabItem } from '../src/types/index.ts';
@@ -104,6 +107,80 @@ const all = counts([]);
 const l2 = counts(['L2']);
 check(all.godan === 2 && all['genki:L01'] === 1 && all.meishi === 1, 'every lesson: godan 2, Genki L1 1, noun 1');
 check(l2.godan === 1 && l2['genki:L02'] === 2 && l2['genki:L01'] === undefined, 'lesson 2 only: godan 1, Genki L2 2, no Genki L1');
+
+console.log('homework in another language');
+const courseWord = (id: string, meanings: Record<string, string>): VocabItem => ({
+  ...word(id, [], 'L1'),
+  imi: meanings.cs ?? '',
+  meanings,
+  library: true,
+});
+const course: DeckDetail = {
+  ...deckOf(
+    [
+      courseWord('a', { cs: 'jedna', hr: 'jedan' }),
+      courseWord('b', { cs: 'dva', hr: 'dva' }),
+      courseWord('c', { cs: 'tři' }),
+      courseWord('d', { hr: 'četiri' }),
+    ],
+    ['L1'],
+  ),
+  languages: ['cs', 'hr', 'en'],
+};
+const homework = { mode: 'tango_to_imi', meaning_languages: ['cs', 'hr'] };
+const inCroatian = homeworkWords(course, homework, 'hr');
+check(inCroatian.missing === 1 && inCroatian.total === 4 && inCroatian.canStart, 'Croatian misses 1 of the 4 words of the allowed languages');
+const czechOnly = { mode: 'tango_to_imi', meaning_languages: ['cs'] };
+check(homeworkWords(course, czechOnly, 'cs').missing === 0, 'the only allowed language misses none');
+check(!homeworkWords(course, homework, 'en').canStart, 'a language without words cannot be started');
+check(
+  allowedLanguages(czechOnly, course).join() === 'cs' &&
+    allowedLanguages({ meaning_languages: null }, course).join() === 'cs,hr,en' &&
+    allowedLanguages({ meaning_languages: null }, null).length === 0,
+  "a student chooses among the teacher's languages; homework from before the choice, among the deck's",
+);
+check(
+  homeworkLanguage(['cs', 'hr'], 'hr') === 'hr' && homeworkLanguage(['cs', 'hr'], 'en') === 'cs' && homeworkLanguage([], 'en') === null,
+  "starts in the student's own language if allowed, else in the first allowed",
+);
+
+const deckLanguages = ['cs', 'en', 'hr'];
+check(
+  defaultLanguages([{ meaning_language: 'hr' }], deckLanguages).join() === 'hr' &&
+    defaultLanguages([{ meaning_language: 'hr' }, { meaning_language: null }], deckLanguages).join() === 'cs,hr' &&
+    defaultLanguages([{ meaning_language: 'de' }], deckLanguages).join() === 'cs' &&
+    defaultLanguages([], deckLanguages).join() === 'cs' &&
+    defaultLanguages([{ meaning_language: 'hr' }], []).length === 0,
+  "new homework follows its classes' languages, else the course's",
+);
+
+console.log('notes and examples');
+const noted: VocabItem = {
+  ...courseWord('水', { cs: 'voda', hr: 'voda' }),
+  reading: 'みず',
+  notes: {
+    cs: [
+      { label: 'dál', text: 'méně důležité', significance: 1 },
+      { label: '', text: 'první', significance: 0 },
+    ],
+    hr: [],
+  },
+  examples: [
+    { text: '水を飲む', segments: [{ text: '水', ruby: 'みず' }, { text: 'を飲む', ruby: null }], translations: { cs: 'pít vodu' } },
+    { text: '水', segments: [{ text: '水', ruby: 'みず' }], translations: { en: 'water' } },
+  ],
+};
+const about = aboutWord(noted, 'cs');
+check(
+  about?.notes.map((note) => note.text).join('|') === 'první|méně důležité',
+  'notes in order of importance',
+);
+check(about?.examples.map((item) => item.translation).join() === 'pít vodu', 'an example without a translation is not shown');
+check(aboutWord(noted, 'hr') === null, 'nothing is borrowed from another language');
+const played = buildOfflineSession(deckOf([noted], ['L1']), 'tango_to_reading', 1, 4, { language: 'cs' });
+check(!JSON.stringify(played).includes('pít vodu'), 'an unanswered question does not carry them');
+const answer = gradeOffline(played.id, played.questions[0].id, { text: 'みず' });
+check(answer.is_correct && answer.about?.examples.length === 1, 'the answer does');
 
 if (failures) {
   console.log(`\n${failures} check(s) failed`);

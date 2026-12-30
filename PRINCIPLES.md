@@ -37,8 +37,13 @@ order, we cannot tell a word the learner can read from one they can't.
   defined, or the vocabulary will be sorted wrong. (KanTanJi solves this with
   placeholder `setto-` sets.)
 
-**Today:** `partial` — KanTanJi orders data by sets. The app has decks but no per-user "known kanji"
-progress yet.
+**Today:** `partial` — KanTanJi orders data by sets. A learner chooses an order once, with the kanji they
+start from: those before it count as known. New words come only from the decks of it they are learning, and
+the next one is offered when those are known. In a class it is the class's order, at its current unit, for as
+long as the class is entered; the learner's own order comes back when they leave it, and what they know
+carries over, as items are the same in every course. Every course also has a guided class anyone can join,
+which goes at the learner's own pace from the unit they choose to start at. The reader and the word filters do
+not use it yet.
 
 ## 2. Show only what the learner can read `core`
 
@@ -62,7 +67,9 @@ Anki tags):
 - Unknown kanji inside an otherwise readable word or sentence get furigana. Don't drop the whole item.
 
 **Today:** `partial` — KanTanJi computes the tiers and splits Anki packs into base + advanced. The
-app's reader greys out kanji not in the library, but doesn't know the learner's progress yet.
+learner can choose how words are written: always in kanji (the default), in the kanji they know (up
+to where they study, and any met in practice) with kana for the rest, or in kana only. Where a kanji
+is itself what is asked, it is shown as written. Filtering words by the tiers is not tied to it yet.
 
 ## 3. Furigana is a tool for self-testing, not something to lean on `core`
 
@@ -116,10 +123,12 @@ What's too much for one learner or one course is right for another.
 **Why:** Easier steps first build confidence and memory; recall without hints is the real test.
 
 **In practice:** stroke order is traced with an outline first, then drawn without one (Anki
-writing cards). Word → meaning (multiple choice) comes before word → reading (typed). New exercises
-should state which step they cover.
+writing cards, *Draw kanji*). Word → meaning (multiple choice) comes before word → reading (typed). Every
+exercise declares the skill it trains (`meaning`, `reading`, `recall`, `writing`), and every answer
+is stored with it.
 
-**Today:** `partial` — exists per exercise, not yet as a deliberate progression.
+**Today:** `partial` — flash cards ask for a word only once its meaning holds for a week, and *Draw kanji*
+puts the outline away once writing does. The other exercises are still picked freely.
 
 ## 7. Complete information in the learner's language `candidate`
 
@@ -129,7 +138,9 @@ should state which step they cover.
 **Why:** KanTanJi was started to give Czech learners full kanji information in Czech.
 
 **In practice:** UI strings are typed so missing translations fail the build. Content (meanings,
-notes, radical names) is localised per language, not machine-translated on the fly.
+notes, radical names) is localised per language, not machine-translated on the fly. A course word
+without a meaning in the chosen language is left out rather than shown in another one, and the course
+says how complete it is.
 
 **Today:** `holds` for UI (EN/CS) and radicals; content is mostly Czech.
 
@@ -140,9 +151,33 @@ notes, radical names) is localised per language, not machine-translated on the f
 **Why:** Consistency matters more than any single result; punishing mistakes discourages practice.
 
 **In practice:** the garden reacts to finished sessions regardless of score; recovery is gradual.
-Retakes can only improve standing (best attempt counts).
+Retakes can only improve standing (best attempt counts). Flash cards pay the same for every rating, so
+an honest *Not yet* costs nothing.
 
-**Today:** `holds` (garden, homework, tests).
+**Today:** `holds` (garden, homework, tests, flash cards, card sets, the wanted card, karuta: a round
+pays for being finished, wrong cards cost nothing).
+
+## 9. The schedule is never a debt `core`
+
+**Rule:** Spaced repetition decides what is most useful now. It never tells the learner, or their
+teacher, that they are behind.
+
+**Why:** A pile of overdue cards is what makes people give up spaced repetition. After a break the
+learner needs an easy way back, not a bill.
+
+**In practice:**
+- A set ends. It is small unless the learner chooses another size, and as big after two months away
+  as after a day.
+- No count of waiting cards anywhere: page, badge, notification, teacher's view or API. No "due" or
+  "overdue" in the texts.
+- The chart of what is known counts what is known, never what waits, and time off takes nothing off
+  it. A teacher does not see it.
+- What is best remembered comes first, so the first set back goes well. New cards wait until there is
+  room.
+- *Not yet* brings a card back another day, not again in the same set.
+- Stopping at any card keeps what was done. More is offered, never asked for.
+
+**Today:** `holds` (Today, the other small sets, drawing, the chart of what is known).
 
 ---
 
@@ -150,7 +185,6 @@ Retakes can only improve standing (best attempt counts).
 
 <!-- Things that might become principles. Add a line, discuss, then promote or delete. -->
 
-- Placement: how does a learner who starts mid-way (e.g. already knows 200 kanji) declare it?
-  Pick a starting set, a quick test, or mark kanji as known manually?
-- Can a learner follow more than one order at once (e.g. class order + personal order)?
+- Can a learner follow more than one order at once (e.g. class order + personal order)? For now one at a
+  time: an entered class's order replaces the learner's own until they leave it.
 - Should example sentences follow principle 2 strictly (only known kanji) or always use furigana?

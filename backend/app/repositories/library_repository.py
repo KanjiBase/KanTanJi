@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import models
 from app.db.models import DeckKind
+from app.repositories.kanji_rows import ensure_kanji_rows
 from app.services.furigana import parse_tango, reading_of, surface_of
 
 #: Fixed forever: changing it would give every library word a new id.
@@ -52,10 +53,6 @@ class CourseResult:
     kanji: int = 0
     lessons: int = 0
     notes: list[str] = field(default_factory=list)
-
-
-def _meaning(meanings: dict[str, str], primary: str) -> str:
-    return meanings.get(primary) or next((value for value in meanings.values() if value), "")
 
 
 class LibraryRepository:
@@ -99,6 +96,8 @@ class LibraryRepository:
             await self._session.flush()
             result.created = True
         deck.title = collection["name"]
+        deck.titles = dict(collection.get("names", {}))
+        deck.coverage = list(document.get("coverage", []))
         deck.kb_release = document.get("release")
         deck.kb_revision_id = document.get("revision_id")
         deck.archived_at = None
@@ -132,6 +131,7 @@ class LibraryRepository:
                 self._session.add(row)
                 existing[key] = row
             row.name = lesson.get("name") or key
+            row.names = dict(lesson.get("names", {}))
             row.position = position
         await self._session.flush()
         gone = [row.id for key, row in existing.items() if key not in wanted]
@@ -142,25 +142,16 @@ class LibraryRepository:
         return {key: row.id for key, row in existing.items() if key in wanted}
 
     async def _sync_kanji(self, kanji: list[dict[str, Any]]) -> dict[str, models.Kanji]:
-        chars = [entry["char"] for entry in kanji]
-        rows = {
-            row.character: row
-            for row in await self._session.scalars(
-                select(models.Kanji).where(models.Kanji.character.in_(chars))
-            )
-        }
+        rows = await ensure_kanji_rows(self._session, (entry["char"] for entry in kanji))
         for entry in kanji:
-            row = rows.get(entry["char"])
-            if row is None:
-                row = models.Kanji(character=entry["char"])
-                self._session.add(row)
-                rows[entry["char"]] = row
+            row = rows[entry["char"]]
             # Kanji are shared by every deck, so the newest course to sync
             # sets their readings — they come from the same KanjiBase entry.
             row.kunyomi = list(entry.get("kunyomi", []))
             row.onyomi = list(entry.get("onyomi", []))
             row.meanings = dict(entry.get("meaning", {}))
             row.tags = list(entry.get("tags", []))
+            row.notes = dict(entry.get("notes", {}))
         await self._session.flush()
         return rows
 
@@ -242,12 +233,14 @@ class LibraryRepository:
                     "surface": surface_of(segments),
                     "reading": reading_of(segments),
                     "segments": [segment.model_dump() for segment in segments],
-                    "imi": _meaning(meanings, primary_language),
+                    "imi": meanings.get(primary_language, ""),
                     "meanings": meanings,
                     # One list of tags in the app: KanjiBase's grammar labels,
                     # then its source and free tags (genki:L03, jlpt:N5, …).
                     "labels": list(dict.fromkeys([*word.get("labels", []), *word.get("tags", [])])),
                     "level": int(word.get("level", 0)),
+                    "notes": dict(word.get("notes", {})),
+                    "examples": list(word.get("examples", [])),
                     "kb_entity_id": word["id"],
                 }
                 row = existing.get(row_id)

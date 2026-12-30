@@ -4,6 +4,7 @@ import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-na
 import { API_ORIGIN } from '../config/env';
 
 import { useAuth } from '../context/AuthContext';
+import { useFocus } from '../context/FocusContext';
 import { useNetwork } from '../context/NetworkContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { LANGUAGES, useI18n, type Language, type TranslationKey } from '../i18n';
@@ -48,6 +49,7 @@ export default function AppSidebar({ open, onClose }: Props) {
   const { route, navigate } = useNavigation();
   const { user } = useAuth();
   const { isOnline } = useNetwork();
+  const { focused } = useFocus();
 
   if (!open) return null;
 
@@ -121,6 +123,11 @@ export default function AppSidebar({ open, onClose }: Props) {
                     >
                       {t(labelKey)}
                     </Text>
+                    {name === 'classes' && focused ? (
+                      <Text style={[styles.entered, { color: palette.textMuted }]} numberOfLines={1}>
+                        {focused.name}
+                      </Text>
+                    ) : null}
                   </Pressable>
                 );
               })}
@@ -224,6 +231,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,
   },
+  entered: { fontSize: 13, marginTop: 2 },
   itemLabel: {
     fontSize: 15,
     fontWeight: '600',

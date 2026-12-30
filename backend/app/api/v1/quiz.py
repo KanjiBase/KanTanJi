@@ -13,6 +13,8 @@ from app.api.deps import (
     SessionDep,
     StatsRecorderDep,
 )
+from app.models.quiz import QuizSession
+from app.models.user import User
 from app.schemas.quiz import (
     AnswerRequest,
     AnswerWord,
@@ -29,7 +31,7 @@ from app.schemas.quiz import (
     WordReadingPublic,
 )
 from app.services.assessment_service import AssessmentError
-from app.services.generators import available_generators
+from app.exercises.registry import available_exercises
 from app.services.quiz_service import QuizError
 from app.services.test_review import review_of, stored
 
@@ -38,21 +40,38 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/quiz", tags=["quiz"])
 
 
+async def _own_session(
+    quiz: QuizServiceDep, session_id: str, user: User | None, *, to_answer: bool = False
+) -> QuizSession:
+    """A session, for the one who started it: anybody else could read the
+    answers without it counting as an attempt. A guest's is anybody's."""
+    session = await quiz.get_session(session_id, to_answer=to_answer)
+    if session.owner_id is not None and (user is None or user.id != session.owner_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That quiz session was not found.")
+    return session
+
+
 @router.get("/modes", response_model=QuizModesResponse)
 async def list_modes() -> QuizModesResponse:
     return QuizModesResponse(
         modes=[
             QuizModeInfo(
-                key=g.key, label=g.label, description=g.description, answer_type=g.answer_type
+                key=exercise.key,
+                label=exercise.label,
+                description=exercise.description,
+                answer_type=exercise.answer_type,
+                skill=exercise.skill,
+                options=list(exercise.options),
             )
-            for g in available_generators()
+            for exercise in available_exercises()
+            if not exercise.self_graded
         ]
     )
 
 
 @router.post("/sessions", response_model=QuizSessionPublic, status_code=status.HTTP_201_CREATED)
 async def create_session(
-    payload: CreateSessionRequest, quiz: QuizServiceDep, user: OptionalUserDep
+    payload: CreateSessionRequest, quiz: QuizServiceDep, db: SessionDep, user: OptionalUserDep
 ) -> QuizSessionPublic:
     try:
         session = await quiz.create_session(
@@ -64,13 +83,14 @@ async def create_session(
         )
     except QuizError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    await db.commit()
     return QuizSessionPublic.from_session(session)
 
 
 @router.get("/sessions/{session_id}", response_model=QuizSessionPublic)
-async def get_session(session_id: str, quiz: QuizServiceDep) -> QuizSessionPublic:
+async def get_session(session_id: str, quiz: QuizServiceDep, user: OptionalUserDep) -> QuizSessionPublic:
     try:
-        session = quiz.get_session(session_id)
+        session = await _own_session(quiz, session_id, user)
     except QuizError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     return QuizSessionPublic.from_session(session)
@@ -87,13 +107,13 @@ async def answer_question(
     user: OptionalUserDep,
 ) -> AnswerResponse:
     try:
+        session = await _own_session(quiz, session_id, user, to_answer=True)
         question, awarded, balance = await quiz.answer(
-            session_id,
+            session,
             payload.question_id,
             option_id=payload.option_id,
             text=payload.text,
         )
-        session = quiz.get_session(session_id)
     except QuizError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
@@ -101,9 +121,11 @@ async def answer_question(
     submission = None
     if session.assignment_id and session.is_finished and user is not None:
         try:
-            assignment = await assessments.assignment_for_attempt(session.assignment_id, user)
+            assignment, part = await assessments.assignment_for_attempt(
+                session.assignment_id, user, session.part_id
+            )
             submission = await assessments.record_attempt(
-                assignment, user, score=session.score, max_score=session.max_score
+                assignment, part, user, score=session.score, max_score=session.max_score
             )
         except AssessmentError as exc:
             # The quiz itself still stands; only the filing failed.
@@ -165,20 +187,24 @@ async def submit_test(
     """
     # A test's limit on attempts, and no handing in once the answers are out.
     release = None
+    try:
+        session = await _own_session(quiz, session_id, user, to_answer=True)
+    except QuizError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     if user is not None:
         try:
-            sitting = quiz.get_session(session_id)
             release = await assessments.hand_in_release(
-                student=user, test_id=sitting.test_id, assignment_id=sitting.assignment_id
+                student=user,
+                test_id=session.test_id,
+                assignment_id=session.assignment_id,
+                part_id=session.part_id,
             )
-        except QuizError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
         except AssessmentError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
     try:
-        session, awarded, balance = await quiz.submit_all(
-            session_id,
+        awarded, balance = await quiz.submit_all(
+            session,
             [(item.question_id, item.option_id, item.text) for item in payload.answers],
         )
     except QuizError as exc:
@@ -191,9 +217,11 @@ async def submit_test(
     submission = None
     if session.assignment_id and user is not None:
         try:
-            assignment = await assessments.assignment_for_attempt(session.assignment_id, user)
+            assignment, part = await assessments.assignment_for_attempt(
+                session.assignment_id, user, session.part_id
+            )
             submission = await assessments.record_attempt(
-                assignment, user, score=session.score, max_score=session.max_score, review=kept
+                assignment, part, user, score=session.score, max_score=session.max_score, review=kept
             )
         except AssessmentError as exc:
             logger.warning("Could not record attempt at %s: %s", session.assignment_id, exc)

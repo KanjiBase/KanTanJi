@@ -50,6 +50,12 @@ export function localStore(): Promise<LocalStore> {
   return current?.store ?? activate(null);
 }
 
+/** This account's store, or null when somebody else's is the open one by now. */
+export function storeOf(userId: string | null): Promise<LocalStore> | null {
+  if (!current && userId === null) return activate(null);
+  return current?.name === storeName(userId) ? current.store : null;
+}
+
 /** Deletes the open store entirely — how signing out leaves nothing behind. */
 export async function destroyActive(): Promise<void> {
   const closing = current;

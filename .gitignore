@@ -20,6 +20,8 @@ frontend/ios/
 # secrets
 *.env*
 !*.env.example
+# Image build settings, not secrets; the scripts cannot run without them.
+!scripts/images.env.*
 
 # agent tooling
 *.claude*
@@ -27,6 +29,7 @@ frontend/ios/
 
 # kanjibase
 kanjibase/storage/
+backend/class-files/
 kanjibase/web/dist/
 
 # other
@@ -37,3 +40,4 @@ kb-backup-*.tgz
 .coverage
 .coverage.*
 htmlcov/
+frontend/test-results/

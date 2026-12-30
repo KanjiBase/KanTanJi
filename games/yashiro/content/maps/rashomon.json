@@ -1,0 +1,38 @@
+{
+  "id": "rashomon",
+  "paths": [
+    [[-60, 540], [300, 540], [300, 150], [860, 150], [860, 840], [1360, 840], [1360, 300], [1860, 300]],
+    [[-60, 540], [860, 500], [1360, 420], [1860, 300]]
+  ],
+  "spawn_paths": [0],
+  "flying_path": 1,
+  "walls": [[[580, 40], [580, 620]], [[1110, 260], [1110, 960]]],
+  "pads": [
+    {"id": "p1", "x": 150, "y": 380},
+    {"id": "p2", "x": 500, "y": 330},
+    {"id": "p3", "x": 680, "y": 330},
+    {"id": "p4", "x": 700, "y": 620},
+    {"id": "p5", "x": 1000, "y": 320},
+    {"id": "p6", "x": 1110, "y": 560},
+    {"id": "p7", "x": 1550, "y": 520},
+    {"id": "p8", "x": 1600, "y": 120},
+    {"id": "p9", "x": 1200, "y": 180},
+    {"id": "p10", "x": 1110, "y": 740}
+  ],
+  "shrine": [1860, 300],
+  "waves": 8,
+  "night": true,
+  "unlock_after": "snow_temple",
+  "final_boss": "oni",
+  "final_boss_layers": 3,
+  "wave_table": [
+    {"wave": 1, "words": 3, "spacing": 4.6, "hp_scale": 0.85, "max_bosses": 0, "boss": false, "elites": 0, "modifiers": {}},
+    {"wave": 2, "words": 4, "spacing": 4.3, "hp_scale": 1.0, "max_bosses": 0, "boss": false, "elites": 0, "modifiers": {}, "specials": {"yurei": 1}},
+    {"wave": 3, "words": 5, "spacing": 4.1, "hp_scale": 1.5, "max_bosses": 1, "boss": false, "elites": 0, "modifiers": {}, "specials": {"karakasa": 1, "rokurokubi": 1}},
+    {"wave": 4, "words": 6, "spacing": 3.8, "hp_scale": 1.85, "max_bosses": 1, "boss": true, "boss_kind": "jorogumo", "elites": 0, "modifiers": {}, "specials": {"yurei": 1}},
+    {"wave": 5, "words": 6, "spacing": 3.6, "hp_scale": 2.15, "max_bosses": 1, "boss": false, "elites": 1, "modifiers": {"swift": 0.3}, "specials": {"nurikabe": 1, "karakasa": 1}},
+    {"wave": 6, "words": 7, "spacing": 3.4, "hp_scale": 2.45, "max_bosses": 1, "boss": true, "boss_kind": "jorogumo", "elites": 1, "modifiers": {"warded": 0.4}, "specials": {"rokurokubi": 1, "yurei": 1}},
+    {"wave": 7, "words": 8, "spacing": 3.2, "hp_scale": 2.75, "max_bosses": 1, "boss": false, "elites": 2, "modifiers": {"splitting": 0.4, "swift": 0.3}, "specials": {"nurikabe": 1, "karakasa": 1}},
+    {"wave": 8, "words": 9, "spacing": 3.2, "hp_scale": 3.05, "max_bosses": 1, "boss": true, "elites": 2, "modifiers": {"warded": 0.4, "swift": 0.3}, "specials": {"yurei": 1, "rokurokubi": 1}}
+  ]
+}

@@ -102,6 +102,10 @@ class StreakDay(BaseModel):
     perfect: int = 0
     #: Finished at the half-right mark or better, perfect ones included.
     qualifying: int = 0
+    #: Flash cards rated.
+    cards: int = 0
+    #: Bamboo games paid. Counted by the UTC day, which this row is then for.
+    game_bamboo: int = 0
 
 
 class StreakOutcome(BaseModel):
@@ -114,6 +118,15 @@ class StreakOutcome(BaseModel):
     became_complete: bool = False
     #: Chests this practice earned, by completing a run of seven days.
     chests_awarded: int = 0
+
+
+class CardsOutcome(BaseModel):
+    """What one set of flash cards brought."""
+
+    awarded: int
+    streak: StreakOutcome | None = None
+    #: The id of the practice chest, when this set earned it.
+    chest: str | None = None
 
 
 class Garden(BaseModel):
@@ -168,6 +181,11 @@ class GardenRules(BaseModel):
     miss_penalty: int = 0
     miss_penalty_step: int = 0
     miss_penalty_max: int = 0
+    #: A flash card pays this whatever its rating, for so many cards a day.
+    card_bamboo: int = 0
+    cards_paid_per_day: int = 0
+    #: All games together pay at most this a UTC day (``GardenService.pay_game``).
+    game_bamboo_per_day: int = 150
     #: The chest each finished practice gives, so the device can say so
     #: before the practice has synced. ``None`` when no chest is given.
     practice_chest: PracticeChest | None = None

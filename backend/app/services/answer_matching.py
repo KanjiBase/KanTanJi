@@ -28,8 +28,9 @@ from typing import Callable, Iterable, Literal
 
 import regex
 
+from app.exercises.base import FULL_CREDIT, credit_for
 from app.models.deck import VocabItem
-from app.services.generators.base import FULL_CREDIT, credit_for
+from app.models.quiz_answer import AcceptedAnswer, WordReading
 from app.services.kana import (
     DiffCell,
     diff_readings,
@@ -55,12 +56,6 @@ MatchedBy = Literal["model", "kana", "accepted", "pattern"]
 
 class PatternError(ValueError):
     """A teacher's pattern that cannot be used, with a reason to show them."""
-
-
-@dataclass(frozen=True)
-class AcceptedAnswer:
-    text: str
-    is_pattern: bool = False
 
 
 @dataclass
@@ -212,24 +207,6 @@ def grade_reading(typed: str, reading: str) -> TypedGrade:
 
 
 # -- a word written the same as another -----------------------------------------
-@dataclass(frozen=True)
-class WordReading:
-    """One way a written word is read, and what it means read that way.
-
-    十分 is two words: じゅっぷん, "ten minutes", and じゅうぶん, "enough". The
-    word → reading exercise shows only 十分, so either reading is right.
-    """
-
-    #: As the deck has it, optional part and all: ``(お)みず``.
-    reading: str
-    meaning: str
-
-    @property
-    def forms(self) -> list[str]:
-        """The ways it is typed: ``(お)みず`` both with the お and without."""
-        return optional_forms(self.reading)
-
-
 def word_readings(
     prompt: VocabItem,
     vocab: Iterable[VocabItem],

@@ -5,6 +5,7 @@
     python -m app.cli export <deck> [-o f]   write a deck back out as JSON
     python -m app.cli decks                  list what is in the database
     python -m app.cli seed-stats             made-up practice for the statistics (development)
+    python -m app.cli seed-learners          learners at each point of a guided class (development)
     python -m app.cli seed-word-labels       labels for the sample course in KanjiBase (development)
     python -m app.cli seed-word-tags         tags for KanjiBase, borrowed from kantanji.eu (development)
 """
@@ -25,12 +26,15 @@ from app.db import models
 from app.db.seed import seed_all
 from app.db.seed_labels import SeedError, seed_word_labels
 from app.db.seed_tags import DEFAULT_SOURCE, seed_word_tags
+from app.db.seed_learners import seed_learners
 from app.db.seed_stats import seed_stats
 from app.db.session import dispose_engine, session_scope
 from app.repositories.deck_repository import DeckRepository
+from app.repositories.schedule_repository import ScheduleRepository
 from app.repositories.user_repository import UserRepository
 from app.services.deck_catalog import DeckCatalog, DeckCatalogError
 from app.services.library_sync import LibrarySync
+from app.services.schedule_service import ScheduleService
 from app.services.deck_io import deck_to_json
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -143,6 +147,13 @@ async def _sync_library(args: argparse.Namespace) -> int:
     return 0
 
 
+async def _rebuild_schedule(args: argparse.Namespace) -> int:
+    async with session_scope() as session:
+        learners = await ScheduleService(ScheduleRepository(session)).rebuild_all()
+    print(f"Worked out the schedule of {learners} learners from their answers.")
+    return 0
+
+
 async def _set_role(args: argparse.Namespace) -> int:
     async with session_scope() as session:
         users = UserRepository(session)
@@ -164,6 +175,19 @@ async def _list_users(args: argparse.Namespace) -> int:
     return 0
 
 
+async def _seed_learners(args: argparse.Namespace) -> int:
+    try:
+        async with session_scope() as session:
+            result = await seed_learners(session, get_settings())
+    except RuntimeError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(f"In {result['classroom']!r}: {', '.join(result['learners'])}")
+    if result["skipped"]:
+        print(f"Not made, as the library has one course: {', '.join(result['skipped'])}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="app.cli", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -177,6 +201,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="six weeks of made-up practice for a demo class, to show the statistics (development only)",
     )
     demo.set_defaults(handler=_seed_stats)
+
+    learners = sub.add_parser(
+        "seed-learners",
+        help="demo learners at each point of a guided class, the demo student's password (development only)",
+    )
+    learners.set_defaults(handler=_seed_learners)
 
     labels = sub.add_parser(
         "seed-word-labels",
@@ -194,6 +224,9 @@ def build_parser() -> argparse.ArgumentParser:
     syncer = sub.add_parser("sync-library", help="update the library from KanjiBase (its latest merge, or release: KANTANJI_KANJIBASE_FOLLOW)")
     syncer.add_argument("--force", action="store_true", help="re-apply courses whose release is unchanged")
     syncer.set_defaults(handler=_sync_library)
+
+    schedule = sub.add_parser("rebuild-schedule", help="work out what every learner knows from their answers again")
+    schedule.set_defaults(handler=_rebuild_schedule)
 
     exporter = sub.add_parser("export", help="write a deck out as JSON")
     exporter.add_argument("deck", help="deck id or slug")

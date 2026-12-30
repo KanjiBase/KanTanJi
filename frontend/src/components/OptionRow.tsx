@@ -35,7 +35,7 @@ export default function OptionRow<T extends string>({
           <Pressable
             key={choice.value}
             accessibilityRole="radio"
-            accessibilityState={{ selected: active }}
+            aria-checked={active}
             onPress={() => onSelect(choice.value)}
             style={({ hovered }: any) => [
               styles.pill,
@@ -71,6 +71,8 @@ export default function OptionRow<T extends string>({
 
 const styles = StyleSheet.create({
   row: {
+    // Inside another wrapping row it wraps too, instead of running over the edge.
+    maxWidth: '100%',
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.sm,

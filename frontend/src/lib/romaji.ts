@@ -6,9 +6,10 @@
  * have an IME) passes through untouched.
  *
  * Standard Hepburn is what works: `konnichiwa` → こんにちわ, `onna` → おんな,
- * `shinbun` → しんぶん. Because conversion happens in place as you type, the
- * IME habit of doubling n purely to force ん (`sennsei`) cannot be detected —
- * use an apostrophe instead when ん comes before a vowel: `kin'en` → きんえん.
+ * `shinbun` → しんぶん. The IME habit of doubling n to force ん works too
+ * (`sennsei` → せんせい, `kinn` → きん): an n after ん that does not start
+ * a syllable is the second half of it. Before a vowel, "nn" is ん and な/に/…
+ * (`konnichiwa`), so there ん needs an apostrophe: `kin'en` → きんえん.
  *
  * A syllable typed in capitals becomes katakana: `TEREBI` → テレビ,
  * `KO-HI-` → コーヒー. Grading tells the two scripts apart, so this is how a
@@ -117,6 +118,13 @@ export function romajiToKana(input: string, { final = false }: RomajiOptions = {
     }
 
     if (char === 'n') {
+      // The second n of an ん typed as "nn" (sennsei, kinn): the ん is written
+      // already, so it is dropped once it cannot start な/にゃ/… any more.
+      const afterN = /[んン]$/.test(output);
+      if (afterN && (next === undefined ? final : !VOWELS.includes(next) && next !== 'y' && next !== "'")) {
+        index += 1;
+        continue;
+      }
       if (next === undefined) {
         // Could still become な/に/…, so only commit once the input is done.
         if (final) write('ん', index, 1);
@@ -131,7 +139,7 @@ export function romajiToKana(input: string, { final = false }: RomajiOptions = {
         continue;
       }
       // Before a consonant "n" is ん; before a vowel or y it starts な/にゃ/….
-      // Note "nn" consumes a single n, so konnichiwa -> こんにちわ.
+      // "nn" makes ん of the first n only, so konnichiwa -> こんにちわ.
       if (!VOWELS.includes(next) && next !== 'y') {
         write('ん', index, 1);
         index += 1;

@@ -16,10 +16,14 @@ from sqlalchemy import String, cast, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.config import get_settings
 from app.db import models
 from app.db.models import DeckKind
-from app.models.deck import Deck, DeckMeta, KanjiEntry, Lesson, RubySegment, VocabItem
-from app.services.deck_io import ParsedDeck, ParsedLesson
+from app.models.deck import Deck, DeckMeta, Example, KanjiEntry, Lesson, RubySegment, VocabItem
+from app.repositories.kanji_rows import ensure_kanji_rows
+from app.services.deck_io import ParsedDeck, ParsedLesson, ParsedVocab
+from app.services.furigana import parse_tango
+from app.services.kana import is_kanji, to_hiragana
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +33,14 @@ def _as_uuid(value: str) -> uuid.UUID | None:
         return uuid.UUID(value)
     except (ValueError, AttributeError, TypeError):
         return None
+
+
+def _languages(decks: list[models.Deck]) -> list[str]:
+    """Every language these courses have coverage in: the primary one, which the
+    courses are written in, then the others in KanjiBase's order."""
+    primary = get_settings().library_primary_language
+    found = dict.fromkeys(item["language"] for deck in decks for item in deck.coverage or [])
+    return sorted(found, key=lambda language: language != primary)
 
 
 def public_id(deck: models.Deck) -> str:
@@ -47,6 +59,9 @@ class DeckRepository:
             models.Deck.id == as_uuid if as_uuid else models.Deck.slug == identifier
         )
         return await self._session.scalar(stmt)
+
+    async def by_id(self, deck_id: uuid.UUID) -> models.Deck:
+        return await self._session.get_one(models.Deck, deck_id)
 
     async def get_by_slug(self, slug: str) -> models.Deck | None:
         return await self._session.scalar(select(models.Deck).where(models.Deck.slug == slug))
@@ -73,6 +88,15 @@ class DeckRepository:
             )
         stmt = select(models.Deck).where(condition).order_by(models.Deck.created_at)
         return list(await self._session.scalars(stmt))
+
+    async def unknown_lessons(self, deck: models.Deck, keys: list[str]) -> list[str]:
+        """Those of ``keys`` that are not lessons of the deck."""
+        known = set(
+            await self._session.scalars(
+                select(models.DeckLesson.key).where(models.DeckLesson.deck_id == deck.id)
+            )
+        )
+        return [key for key in keys if key not in known]
 
     async def is_shared_with(self, deck: models.Deck, user_id: uuid.UUID) -> bool:
         """True when a class the user belongs to (or teaches) has this deck."""
@@ -112,7 +136,7 @@ class DeckRepository:
         rows = await self._section_rows(select(models.DeckKanji).where(models.DeckKanji.deck_id == deck.id))
         deck_public = public_id(deck)
         entries = [
-            self._to_entry(row, row.vocab, deck_public)
+            self._to_entry(row, row.vocab, deck_public, library=deck.kind is DeckKind.library)
             for row in sorted(rows, key=_entry_order)
             if row.vocab
         ]
@@ -130,7 +154,7 @@ class DeckRepository:
             .order_by(models.DeckLesson.position)
         )
         lessons = [
-            Lesson(key=row.key, name=row.name, kanji=by_lesson.get(row.key, []))
+            Lesson(key=row.key, name=row.name, names=dict(row.names or {}), kanji=by_lesson.get(row.key, []))
             for row in lesson_rows
         ]
         return Deck(
@@ -140,6 +164,9 @@ class DeckRepository:
             entries=entries,
             lessons=lessons,
             release=deck.kb_release,
+            titles=dict(deck.titles or {}),
+            coverage=list(deck.coverage or []),
+            languages=_languages([deck]),
             is_custom=deck.kind is not DeckKind.library,
             kind=deck.kind.value,
         )
@@ -149,6 +176,7 @@ class DeckRepository:
         readable = [source for source in sources if await self._source_readable(deck, source)]
         order = {source.id: index for index, source in enumerate(readable)}
         publics = {source.id: public_id(source) for source in readable}
+        library = {source.id for source in readable if source.kind is DeckKind.library}
 
         selected_entries = select(models.deck_selected_entries.c.deck_kanji_id).where(
             models.deck_selected_entries.c.deck_id == deck.id
@@ -198,7 +226,7 @@ class DeckRepository:
                 fresh.append(item)
             if not fresh:
                 continue
-            entry = self._to_entry(row, fresh, publics[row.deck_id])
+            entry = self._to_entry(row, fresh, publics[row.deck_id], library=row.deck_id in library)
             existing = merged.get(entry.kanji)
             if existing is None:
                 merged[entry.kanji] = entry
@@ -218,6 +246,7 @@ class DeckRepository:
             kind=deck.kind.value,
             source_deck_ids=source_ids,
             source_deck_id=source_ids[0] if source_ids else None,
+            languages=_languages(readable),
         )
 
     async def _apply_custom_lessons(self, deck: models.Deck, entries: list[KanjiEntry]) -> list[Lesson]:
@@ -289,7 +318,7 @@ class DeckRepository:
         return await self.is_shared_with(source, deck.owner_id)
 
     def _to_entry(
-        self, row: models.DeckKanji, items: list[models.VocabItem], deck_public: str
+        self, row: models.DeckKanji, items: list[models.VocabItem], deck_public: str, *, library: bool
     ) -> KanjiEntry:
         kanji = row.kanji
         character = kanji.character if kanji is not None else ""
@@ -302,12 +331,13 @@ class DeckRepository:
             meanings=dict(_own(row.meanings, kanji.meanings if kanji else None) or {}),
             # KanjiBase's, from the shared row: a deck never keeps its own.
             tags=list(kanji.tags or []) if kanji is not None else [],
+            notes=dict(kanji.notes or {}) if kanji is not None else {},
             lesson=row.lesson.key if row.lesson is not None else None,
-            vocab=[self._to_domain_vocab(item, character, deck_public) for item in items],
+            vocab=[self._to_domain_vocab(item, character, deck_public, library=library) for item in items],
         )
 
     @staticmethod
-    def _to_domain_vocab(item: models.VocabItem, kanji: str, deck_id: str) -> VocabItem:
+    def _to_domain_vocab(item: models.VocabItem, kanji: str, deck_id: str, *, library: bool) -> VocabItem:
         return VocabItem(
             id=str(item.id),
             deck_id=deck_id,
@@ -319,9 +349,13 @@ class DeckRepository:
             imi=item.imi,
             meanings=dict(item.meanings or {}),
             labels=list(item.labels or []),
+            library=library,
             kb_entity_id=item.kb_entity_id,
             lesson=item.lesson.key if item.lesson is not None else None,
             level=item.level or 0,
+            notes=dict(item.notes or {}),
+            examples=[_example(example) for example in item.examples or []],
+            furigana_auto=item.furigana_auto,
         )
 
     # -- sources ---------------------------------------------------------
@@ -334,6 +368,10 @@ class DeckRepository:
             .order_by(models.deck_sources.c.position)
         )
         return list(await self._session.scalars(stmt))
+
+    async def languages_of(self, deck: models.Deck) -> list[str]:
+        """The languages of the course, or of the courses a custom deck is built from."""
+        return _languages([deck] if deck.kind in models.CONTENT_KINDS else await self.sources_of(deck))
 
     async def set_sources(self, deck: models.Deck, sources: list[models.Deck]) -> None:
         """Make these the deck's sources, in this order.
@@ -438,6 +476,8 @@ class DeckRepository:
                     source_deck_id=source_ids[0] if source_ids else None,
                     lesson_count=lesson_counts.get(deck.id, 0),
                     release=deck.kb_release,
+                    titles=dict(deck.titles or {}),
+                    coverage=list(deck.coverage or []),
                 )
             )
         return metas
@@ -506,19 +546,8 @@ class DeckRepository:
         shared readings, so one person's import changed the library for
         everyone.)
         """
-        existing = {
-            row.character: row
-            for row in await self._session.scalars(
-                select(models.Kanji).where(models.Kanji.character.in_(characters))
-            )
-        }
-        for character in characters:
-            if character not in existing:
-                row = models.Kanji(character=character, kunyomi=[], onyomi=[], meanings={})
-                self._session.add(row)
-                existing[character] = row
-        await self._session.flush()
-        return {character: row.id for character, row in existing.items()}
+        rows = await ensure_kanji_rows(self._session, characters)
+        return {character: row.id for character, row in rows.items()}
 
     async def write_deck_content(
         self, parsed: ParsedDeck, *, owner_id: uuid.UUID, primary_language: str = "cs"
@@ -583,6 +612,8 @@ class DeckRepository:
                         kb_entity_id=item.kb_entity_id,
                         meanings=dict(item.meanings),
                         labels=list(item.labels),
+                        notes=dict(item.notes),
+                        furigana_auto=item.furigana_auto,
                         lesson=lessons.get(item.lesson) if entry.kana and item.lesson else None,
                     )
                 )
@@ -658,8 +689,97 @@ class DeckRepository:
             )
         )
 
+    async def create_personal(self, deck_id: uuid.UUID, title: str, owner_id: uuid.UUID) -> models.Deck:
+        deck = models.Deck(id=deck_id, slug=None, title=title, kind=DeckKind.personal, owner_id=owner_id)
+        self._session.add(deck)
+        await self._session.flush()
+        return deck
+
+    async def own_words(self, owner_id: uuid.UUID) -> dict[tuple[str, str], str]:
+        """The words in the user's imported decks, by how they are written and
+        read (in hiragana), with the id answers about them name."""
+        word = models.VocabItem
+        rows = await self._session.execute(
+            select(word.surface, word.reading, word.kb_entity_id, word.id)
+            .join(models.DeckKanji, word.deck_kanji_id == models.DeckKanji.id)
+            .join(models.Deck, models.DeckKanji.deck_id == models.Deck.id)
+            .where(models.Deck.owner_id == owner_id, models.Deck.kind == DeckKind.personal)
+            .order_by(models.Deck.created_at.desc(), word.id)
+        )
+        return {(surface, to_hiragana(reading)): entity_id or str(row_id) for surface, reading, entity_id, row_id in rows}
+
+    async def has_word(self, deck: models.Deck, surface: str, reading: str) -> bool:
+        stmt = (
+            select(models.VocabItem.id)
+            .join(models.DeckKanji, models.VocabItem.deck_kanji_id == models.DeckKanji.id)
+            .where(
+                models.DeckKanji.deck_id == deck.id,
+                models.VocabItem.surface == surface,
+                models.VocabItem.reading == reading,
+            )
+            .limit(1)
+        )
+        return await self._session.scalar(stmt) is not None
+
+    async def append_word(self, deck: models.Deck, word: ParsedVocab) -> uuid.UUID:
+        """Add a word at the end of the section of one of its kanji.
+
+        The first of them the deck already has a section for, else its first
+        kanji in a new section; without any, the kana section. The id is made
+        here and never by a device: it names the word in everybody's answers,
+        so one chosen to equal another word's name could take those over.
+        """
+        word_id = uuid.uuid4()
+        characters = list(dict.fromkeys(char for char in word.surface if is_kanji(char)))
+        sections = {
+            character: section
+            for section, character in await self._session.execute(
+                select(models.DeckKanji, models.Kanji.character)
+                .outerjoin(models.Kanji, models.Kanji.id == models.DeckKanji.kanji_id)
+                .where(models.DeckKanji.deck_id == deck.id)
+            )
+        }
+        home = next((char for char in characters if char in sections), next(iter(characters), None))
+        section = sections.get(home)
+        if section is None:
+            section = models.DeckKanji(
+                deck_id=deck.id,
+                kanji_id=None if home is None else (await self.ensure_kanji([home]))[home],
+                position=max((one.position for one in sections.values()), default=-1) + 1,
+                vocab=[],
+            )
+            self._session.add(section)
+            await self._session.flush()
+        last = await self._session.scalar(
+            select(func.max(models.VocabItem.position)).where(models.VocabItem.deck_kanji_id == section.id)
+        )
+        self._session.add(
+            models.VocabItem(
+                id=word_id,
+                deck_kanji_id=section.id,
+                position=0 if last is None else last + 1,
+                tango_raw=word.tango_raw,
+                surface=word.surface,
+                reading=word.reading,
+                imi=word.imi,
+                segments=word.segments,
+                kb_entity_id=word.kb_entity_id,
+                meanings=dict(word.meanings),
+                labels=list(word.labels),
+                notes=dict(word.notes),
+                furigana_auto=word.furigana_auto,
+            )
+        )
+        await self._session.flush()
+        return word_id
+
     async def update_deck_content(
-        self, deck: models.Deck, parsed: ParsedDeck, *, primary_language: str = "cs"
+        self,
+        deck: models.Deck,
+        parsed: ParsedDeck,
+        *,
+        primary_language: str = "cs",
+        removable: set[str] | None = None,
     ) -> dict[str, int]:
         """Bring a personal deck in line with an edited document, in place.
 
@@ -671,7 +791,8 @@ class DeckRepository:
         (and drop out of custom decks by cascade).
 
         The rules for the deck's own readings and meaning are those of
-        ``write_deck_content``. Lessons are matched by key like words by id
+        ``write_deck_content``. With ``removable``, only those words (by id) are
+        deleted for being left out. Lessons are matched by key like words by id
         (``_write_lessons``). A word's meanings per language are the document's.
         """
         sections = {
@@ -780,6 +901,11 @@ class DeckRepository:
                 )
                 counts["updated"] += int(before != after)
 
+        if removable is not None:
+            for row in words.values():
+                if row.id not in kept_words and str(row.id) not in removable:
+                    kept_words.add(row.id)
+                    kept_sections.add(row.deck_kanji_id)
         gone_words = [word_id for word_id in words if word_id not in kept_words]
         if gone_words:
             await self._session.execute(delete(models.VocabItem).where(models.VocabItem.id.in_(gone_words)))
@@ -975,7 +1101,11 @@ class DeckRepository:
         homework = list(
             await self._session.scalars(
                 select(models.Assignment.title)
-                .where(models.Assignment.deck_id == deck.id)
+                .where(
+                    models.Assignment.id.in_(
+                        select(models.Step.homework_id).where(models.Step.deck_id == deck.id)
+                    )
+                )
                 .order_by(models.Assignment.title)
             )
         )
@@ -993,6 +1123,10 @@ class DeckRepository:
         )
 
     async def delete(self, deck: models.Deck) -> None:
+        """With the exercises on it in units; those in homework stay, for what was handed in."""
+        await self._session.execute(
+            delete(models.Step).where(models.Step.deck_id == deck.id, models.Step.unit_id.is_not(None))
+        )
         await self._session.delete(deck)
         await self._session.flush()
 
@@ -1097,7 +1231,7 @@ class DeckRepository:
             .order_by(models.DeckKanji.position, models.VocabItem.position)
         )
         return [
-            self._to_domain_vocab(item, character, slug or str(deck_id))
+            self._to_domain_vocab(item, character, slug or str(deck_id), library=True)
             for item, character, slug, deck_id in await self._session.execute(stmt)
         ]
 
@@ -1156,6 +1290,11 @@ class EditorEntry:
     #: The kanji's lesson key; ``None`` outside lessons (and for the kana
     #: section, whose words name their own).
     lesson: str | None = None
+
+
+def _example(stored: dict) -> Example:
+    text = stored["text"]
+    return Example(text=text, segments=parse_tango(text), translations=stored.get("translations", {}))
 
 
 def _as_uuid(value: str | None) -> uuid.UUID | None:

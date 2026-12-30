@@ -152,28 +152,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [persist],
   );
 
+  /** End the session at once, and only then wait for its data to be deleted. */
+  const leave = useCallback(async () => {
+    setIsGuest(false);
+    const deleted = destroyActive();
+    await persist(null);
+    await deleted;
+  }, [persist]);
+
   const deleteAccount = useCallback(
     async (password: string) => {
       // The server goes first: if it refuses (wrong password), nothing here
       // changes. Once it has deleted the account there is nothing left to sync
       // to, so the device's copy goes the same way as on sign-out.
       await authApi.deleteAccount(password);
-      setIsGuest(false);
-      await destroyActive();
-      await persist(null);
+      await leave();
     },
-    [persist],
+    [leave],
   );
 
   const logout = useCallback(async () => {
-    setIsGuest(false);
     // Everything on the device belongs to the account that put it there — a
     // shared device must not leave one learner's decks, garden or unsynced
     // practice behind for the next. The sign-out dialog warns first when the
     // queue is not empty.
-    await destroyActive();
-    await persist(null);
-  }, [persist]);
+    await leave();
+  }, [leave]);
 
   const value = useMemo<AuthValue>(
     () => ({

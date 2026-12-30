@@ -1,0 +1,385 @@
+{
+ "_comment": "What each review does to an item's schedule: FSRS-6 with its default parameters, 90 % retention, no learning steps, no fuzz. The numbers were made with py-fsrs 6.3.4 (MIT, open-spaced-repetition) and are what both sides are held to: backend/tests/kantanji/test_schedule.py (app/services/fsrs.py) and npm run check:schedule (offline/fsrs.ts). `after_days` is the time since the review before; `retrievability` is what it was at that moment.",
+ "cases": [
+  {
+   "name": "first: not yet",
+   "reviews": [
+    {
+     "rating": "again",
+     "after_days": 0,
+     "retrievability": null,
+     "stability": 0.212,
+     "difficulty": 6.4133,
+     "interval": 1
+    }
+   ]
+  },
+  {
+   "name": "first: almost",
+   "reviews": [
+    {
+     "rating": "hard",
+     "after_days": 0,
+     "retrievability": null,
+     "stability": 1.2931,
+     "difficulty": 5.112170705601056,
+     "interval": 1
+    }
+   ]
+  },
+  {
+   "name": "first: got it",
+   "reviews": [
+    {
+     "rating": "good",
+     "after_days": 0,
+     "retrievability": null,
+     "stability": 2.3065,
+     "difficulty": 2.118103970459016,
+     "interval": 2
+    }
+   ]
+  },
+  {
+   "name": "known better each time",
+   "reviews": [
+    {
+     "rating": "good",
+     "after_days": 0,
+     "retrievability": null,
+     "stability": 2.3065,
+     "difficulty": 2.118103970459016,
+     "interval": 2
+    },
+    {
+     "rating": "good",
+     "after_days": 2,
+     "retrievability": 0.9094932559773545,
+     "stability": 10.964332335820698,
+     "difficulty": 2.111214235785395,
+     "interval": 11
+    },
+    {
+     "rating": "good",
+     "after_days": 11,
+     "retrievability": 0.8997767176252718,
+     "stability": 46.28021728755693,
+     "difficulty": 2.1043313908464483,
+     "interval": 46
+    },
+    {
+     "rating": "good",
+     "after_days": 46,
+     "retrievability": 0.9004166937961716,
+     "stability": 162.86220163874916,
+     "difficulty": 2.0974554287524403,
+     "interval": 163
+    },
+    {
+     "rating": "good",
+     "after_days": 163,
+     "retrievability": 0.8999418855553695,
+     "stability": 497.4471936002745,
+     "difficulty": 2.0905863426205262,
+     "interval": 497
+    }
+   ]
+  },
+  {
+   "name": "again on the same day",
+   "reviews": [
+    {
+     "rating": "good",
+     "after_days": 0,
+     "retrievability": null,
+     "stability": 2.3065,
+     "difficulty": 2.118103970459016,
+     "interval": 2
+    },
+    {
+     "rating": "good",
+     "after_days": 0.2,
+     "retrievability": 1.0,
+     "stability": 2.3065,
+     "difficulty": 2.111214235785395,
+     "interval": 2
+    },
+    {
+     "rating": "again",
+     "after_days": 0.5,
+     "retrievability": 1.0,
+     "stability": 0.7750839828558984,
+     "difficulty": 7.392238132342694,
+     "interval": 1
+    },
+    {
+     "rating": "good",
+     "after_days": 0.9,
+     "retrievability": 1.0,
+     "stability": 0.8281648000472626,
+     "difficulty": 7.38007426350719,
+     "interval": 1
+    }
+   ]
+  },
+  {
+   "name": "just under a day is the same day",
+   "reviews": [
+    {
+     "rating": "again",
+     "after_days": 0,
+     "retrievability": null,
+     "stability": 0.212,
+     "difficulty": 6.4133,
+     "interval": 1
+    },
+    {
+     "rating": "good",
+     "after_days": 0.99,
+     "retrievability": 1.0,
+     "stability": 0.24668918777567272,
+     "difficulty": 6.402115069296838,
+     "interval": 1
+    }
+   ]
+  },
+  {
+   "name": "forgotten, then learnt again",
+   "reviews": [
+    {
+     "rating": "good",
+     "after_days": 0,
+     "retrievability": null,
+     "stability": 2.3065,
+     "difficulty": 2.118103970459016,
+     "interval": 2
+    },
+    {
+     "rating": "good",
+     "after_days": 3,
+     "retrievability": 0.8809479557659419,
+     "stability": 13.826903694354568,
+     "difficulty": 2.111214235785395,
+     "interval": 14
+    },
+    {
+     "rating": "good",
+     "after_days": 12,
+     "retrievability": 0.9094368950341348,
+     "stability": 52.39435121112784,
+     "difficulty": 2.1043313908464483,
+     "interval": 52
+    },
+    {
+     "rating": "again",
+     "after_days": 40,
+     "retrievability": 0.9174520597460465,
+     "stability": 2.996774233249927,
+     "difficulty": 7.389975788014609,
+     "interval": 3
+    },
+    {
+     "rating": "good",
+     "after_days": 1,
+     "retrievability": 0.9572966646563658,
+     "stability": 5.0226682385745285,
+     "difficulty": 7.377814181523433,
+     "interval": 5
+    },
+    {
+     "rating": "good",
+     "after_days": 5,
+     "retrievability": 0.9003104624494928,
+     "stability": 12.489278920430383,
+     "difficulty": 7.365664736638748,
+     "interval": 12
+    }
+   ]
+  },
+  {
+   "name": "almost, over and over",
+   "reviews": [
+    {
+     "rating": "hard",
+     "after_days": 0,
+     "retrievability": null,
+     "stability": 1.2931,
+     "difficulty": 5.112170705601056,
+     "interval": 1
+    },
+    {
+     "rating": "hard",
+     "after_days": 1,
+     "retrievability": 0.9166697187203525,
+     "stability": 3.2494117658571677,
+     "difficulty": 6.7404595108297,
+     "interval": 3
+    },
+    {
+     "rating": "hard",
+     "after_days": 2,
+     "retrievability": 0.9297850712910951,
+     "stability": 5.806148601183973,
+     "difficulty": 7.821393497998797,
+     "interval": 6
+    },
+    {
+     "rating": "hard",
+     "after_days": 4,
+     "retrievability": 0.9235098311859358,
+     "stability": 9.186156649132727,
+     "difficulty": 8.538967850205447,
+     "interval": 9
+    },
+    {
+     "rating": "hard",
+     "after_days": 8,
+     "retrievability": 0.9092140825256998,
+     "stability": 13.76505405700492,
+     "difficulty": 9.015327144165033,
+     "interval": 14
+    }
+   ]
+  },
+  {
+   "name": "never known",
+   "reviews": [
+    {
+     "rating": "again",
+     "after_days": 0,
+     "retrievability": null,
+     "stability": 0.212,
+     "difficulty": 6.4133,
+     "interval": 1
+    },
+    {
+     "rating": "again",
+     "after_days": 1,
+     "retrievability": 0.7661957302284143,
+     "stability": 0.10088578982099844,
+     "difficulty": 8.806304468856837,
+     "interval": 1
+    },
+    {
+     "rating": "again",
+     "after_days": 1,
+     "retrievability": 0.6936817601938027,
+     "stability": 0.05503453011833104,
+     "difficulty": 9.592868765339693,
+     "interval": 1
+    },
+    {
+     "rating": "again",
+     "after_days": 1,
+     "retrievability": 0.6360298619300166,
+     "stability": 0.033369187408475304,
+     "difficulty": 9.85140710095639,
+     "interval": 1
+    },
+    {
+     "rating": "again",
+     "after_days": 1,
+     "retrievability": 0.5907280913280574,
+     "stability": 0.021934476251248988,
+     "difficulty": 9.936386893812918,
+     "interval": 1
+    },
+    {
+     "rating": "again",
+     "after_days": 1,
+     "retrievability": 0.554688607615003,
+     "stability": 0.015355708866801014,
+     "difficulty": 9.964319173862265,
+     "interval": 1
+    }
+   ]
+  },
+  {
+   "name": "remembered long after it faded",
+   "reviews": [
+    {
+     "rating": "good",
+     "after_days": 0,
+     "retrievability": null,
+     "stability": 2.3065,
+     "difficulty": 2.118103970459016,
+     "interval": 2
+    },
+    {
+     "rating": "good",
+     "after_days": 3,
+     "retrievability": 0.8809479557659419,
+     "stability": 13.826903694354568,
+     "difficulty": 2.111214235785395,
+     "interval": 14
+    },
+    {
+     "rating": "good",
+     "after_days": 400,
+     "retrievability": 0.5938417969413446,
+     "stability": 210.75647371514572,
+     "difficulty": 2.1043313908464483,
+     "interval": 211
+    }
+   ]
+  },
+  {
+   "name": "forgotten long after it faded",
+   "reviews": [
+    {
+     "rating": "good",
+     "after_days": 0,
+     "retrievability": null,
+     "stability": 2.3065,
+     "difficulty": 2.118103970459016,
+     "interval": 2
+    },
+    {
+     "rating": "good",
+     "after_days": 3,
+     "retrievability": 0.8809479557659419,
+     "stability": 13.826903694354568,
+     "difficulty": 2.111214235785395,
+     "interval": 14
+    },
+    {
+     "rating": "again",
+     "after_days": 400,
+     "retrievability": 0.5938417969413446,
+     "stability": 2.8554920126072703,
+     "difficulty": 7.392238132342694,
+     "interval": 3
+    }
+   ]
+  },
+  {
+   "name": "fractions of a day do not count",
+   "reviews": [
+    {
+     "rating": "good",
+     "after_days": 0,
+     "retrievability": null,
+     "stability": 2.3065,
+     "difficulty": 2.118103970459016,
+     "interval": 2
+    },
+    {
+     "rating": "good",
+     "after_days": 3.9,
+     "retrievability": 0.8809479557659419,
+     "stability": 13.826903694354568,
+     "difficulty": 2.111214235785395,
+     "interval": 14
+    },
+    {
+     "rating": "hard",
+     "after_days": 10.5,
+     "retrievability": 0.9206840825728769,
+     "stability": 34.049056896875726,
+     "difficulty": 4.748284761594571,
+     "interval": 34
+    }
+   ]
+  }
+ ]
+}

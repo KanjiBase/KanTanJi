@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import json
 import logging
+import uuid
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from app.api.conditional import conditional
-from app.api.deps import CurrentUserDep, DeckCatalogDep, OptionalUserDep, SessionDep, SettingsDep
+from app.api.deps import CurrentUserDep, DeckCatalogDep, DeckWordsDep, KanjiBaseCopiesDep, OptionalUserDep, SessionDep, SettingsDep
+from app.api.kanjibase_errors import kanjibase_unreachable
+from app.models.kanjibase_copy import CopyDecision, CopyFound, CopyReplaced
 from app.schemas.deck import (
     CreateCustomDeckRequest,
     CsvDeckRequest,
@@ -30,6 +33,10 @@ from app.schemas.deck import (
     LibraryKanjiPublic,
     LibraryLookupRequest,
     LibraryLookupResponse,
+    MergeDecksRequest,
+    MergeDecksResponse,
+    MoveWordsRequest,
+    MoveWordsResponse,
     SaveDeckContentRequest,
     SaveDeckContentResponse,
     SourcePick,
@@ -46,6 +53,7 @@ from app.services.deck_io import (
     parsed_to_document,
 )
 from app.services.library_match import KanjiChoiceInput
+from app.services.library_sync import LibrarySyncError
 
 logger = logging.getLogger(__name__)
 
@@ -296,11 +304,36 @@ async def save_deck_content(
                 for choice in payload.kanjibase
             ],
             lessons=[lesson.model_dump() for lesson in payload.lessons],
+            opened_words=payload.opened_words,
         )
     except DeckCatalogError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     await session.commit()
     return SaveDeckContentResponse(deck=DeckSummary.from_meta(deck.meta), **counts)
+
+
+@router.post("/merge", response_model=MergeDecksResponse)
+async def merge_decks(payload: MergeDecksRequest, words: DeckWordsDep, user: CurrentUserDep) -> MergeDecksResponse:
+    """Put your own imported decks together. Words both have are kept once, with
+    what is known about either; the decks merged into the first one are gone."""
+    try:
+        deck_id = await words.merge(user.id, payload.deck_ids, payload.title, payload.parts)
+    except DeckCatalogError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return MergeDecksResponse(deck_id=deck_id)
+
+
+@router.post("/words/move", response_model=MoveWordsResponse)
+async def move_words(payload: MoveWordsRequest, words: DeckWordsDep, user: CurrentUserDep) -> MoveWordsResponse:
+    """Move or copy words between your own imported decks. Moved ones keep their ids."""
+    try:
+        result = await words.move(
+            user.id, payload.from_deck, payload.word_ids, target_id=payload.to_deck, new_title=payload.new_title,
+            lesson_key=payload.lesson, copy=payload.copy_words,
+        )
+    except DeckCatalogError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return MoveWordsResponse(deck_id=result.deck_id, moved=result.moved, joined=result.joined)
 
 
 @router.post("/import/csv", response_model=CsvDeckResponse)
@@ -424,6 +457,28 @@ async def get_deck(
         raise _not_found(deck_id)
     # Per user (ownership flags are in the body), and always revalidated.
     return conditional(DeckDetailResponse.from_deck(deck), request, response)
+
+
+@router.get("/{deck_id}/kanjibase", response_model=CopyFound)
+async def compare_with_kanjibase(deck_id: uuid.UUID, copies: KanjiBaseCopiesDep, user: CurrentUserDep) -> CopyFound:
+    """Which decks of an order have the words of one of your imported decks, and what differs."""
+    try:
+        return await copies.compare(user.id, deck_id)
+    except DeckCatalogError as exc:
+        raise _not_found(str(deck_id)) from exc
+
+
+@router.post("/{deck_id}/kanjibase", response_model=CopyReplaced)
+async def replace_by_kanjibase(
+    deck_id: uuid.UUID, payload: CopyDecision, copies: KanjiBaseCopiesDep, user: CurrentUserDep
+) -> CopyReplaced:
+    """Give your deck up for KanjiBase's, its other words going where you say. What you know stays."""
+    try:
+        return CopyReplaced(deck_ids=await copies.replace(user.id, deck_id, payload))
+    except DeckCatalogError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except LibrarySyncError as exc:
+        raise kanjibase_unreachable(exc) from exc
 
 
 @router.get("/{deck_id}/usage", response_model=DeckUsageResponse)

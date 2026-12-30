@@ -17,6 +17,7 @@ import {
   type PendingSummary,
   type StreakView,
 } from '../offline/garden';
+import { storeOf } from '../offline/db';
 import { enqueue, newId, pending, type OutboxOp } from '../offline/outbox';
 import * as storage from '../offline/storage';
 import type { GardenRules, GardenState, Ground, Plant } from '../types';
@@ -75,7 +76,7 @@ type GardenValue = {
 
 const NO_PENDING: PendingSummary = { earned: 0, practices: 0, gardenChanges: 0, chests: 0 };
 const NO_CHESTS: Record<string, number> = {};
-const NO_STREAK: StreakView = { run: 0, todayComplete: false, todayPerfect: 0, todayQualifying: 0, filled: 0 };
+const NO_STREAK: StreakView = { run: 0, todayComplete: false, todayPerfect: 0, todayQualifying: 0, todayCards: 0, filled: 0 };
 /** The care clock is re-read this often, so a garden left open still wilts. */
 const TICK = 60_000;
 
@@ -100,7 +101,8 @@ const REFUSAL_KEYS = {
  * and `SyncContext` tells the learner why.
  */
 export function GardenProvider({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
+  const userId = user?.id ?? null;
   const { version, requestSync } = useSync();
   const { isOnline } = useNetwork();
   const { t } = useI18n();
@@ -297,14 +299,17 @@ export function GardenProvider({ children }: { children: React.ReactNode }) {
   const chooseGround = useCallback((ground: Ground) => change('garden.ground', { ground }), [change]);
 
   const syncBalance = useCallback((bamboo: number) => {
+    // A test handed in by somebody who has signed out since is not this one's.
+    const store = userId ? storeOf(userId) : null;
+    if (!store) return;
     // The server's balance is a base value: queued changes still replay on top.
     setBase((current) => {
       if (!current) return current;
       const next = { ...current, bamboo };
-      void storage.write(GARDEN_KEY, next);
+      void storage.write(GARDEN_KEY, next, null, store);
       return next;
     });
-  }, []);
+  }, [userId]);
 
   const plantById = useCallback(
     (plantId: string) => plants.find((item) => item.id === plantId),

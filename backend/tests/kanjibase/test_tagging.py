@@ -284,3 +284,15 @@ def test_respelled_genki_words_keep_tags_of_kana_list_entries():
     # the list has 描く itself: its kana かく (another word) does not count
     assert index.for_word("描<か>く") == {"genki:L15", "jlpt:N3"}
     assert index.stale("vocab", {"tango": "幾<いく>ら", "tags": ["jlpt:N5"]}) == []
+
+
+def test_a_run_of_kanji_is_split_by_their_own_readings_where_only_one_way_fits(reference):
+    from kanjibase.external.alignment import split_by_kanji
+
+    # Not as a whole word in the dictionary: rendaku and a small っ are allowed.
+    assert split_by_kanji("伽噺", "とぎばなし", reference) == ["とぎ", "ばなし"]
+    assert split_by_kanji("学校", "がっこう", reference) == ["がっ", "こう"]
+    # Read as a whole (jukujikun), or no way at all: left to the run.
+    assert split_by_kanji("一日", "ついたち", reference) is None
+    assert split_by_kanji("大人", "おとな", reference) is None
+    assert align_markup("お伽噺", "おとぎばなし", reference) == ("お伽<とぎ>噺<ばなし>", False)

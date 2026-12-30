@@ -80,10 +80,15 @@ def _without_optional(segments: list[RubySegment]) -> list[list[RubySegment]] | 
 
 def spellings(item: VocabItem) -> list[tuple[str, str, list[RubySegment]]]:
     """Every way one vocabulary row can appear in running text."""
+    return spellings_of(item.segments) or [(item.surface, item.reading, item.segments)]
+
+
+def spellings_of(segments: list[RubySegment]) -> list[tuple[str, str, list[RubySegment]]]:
+    """Each spelling a word's furigana lists: its surface, reading and segments."""
     results: list[tuple[str, str, list[RubySegment]]] = []
     seen: set[str] = set()
 
-    for form in _split_forms(item.segments):
+    for form in _split_forms(segments):
         variants = _without_optional(form) or [form]
         for variant in variants:
             surface = surface_of(variant)
@@ -92,7 +97,7 @@ def spellings(item: VocabItem) -> list[tuple[str, str, list[RubySegment]]]:
             seen.add(surface)
             results.append((surface, reading_of(variant), variant))
 
-    return results or [(item.surface, item.reading, item.segments)]
+    return results
 
 
 @dataclass

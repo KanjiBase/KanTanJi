@@ -1193,7 +1193,7 @@
     },
     "/api/v1/catalog/collections/{collection_id}/app.json": {
       "get": {
-        "description": "A whole course for the KanTanJi app's library, from the latest release.\n\nThe integration point the mobile backend syncs from (see\n``app/services/library_sync.py`` there). Carries stable ids, every\nlanguage's meaning, lessons and word importance levels, and an ETag per\nrevision so an unchanged course costs a 304. Like ``/catalog``, it serves\nthe latest release, or the latest data while nothing has been released yet\n(``release`` is then ``null``, and the app may choose to wait).",
+        "description": "A whole course for the KanTanJi app's library, from the latest release.\n\nThe integration point the mobile backend syncs from (see\n``app/services/library_sync.py`` there). Carries stable ids, every\nlanguage's texts and coverage, lessons and word importance levels, and an ETag per\nrevision so an unchanged course costs a 304. Like ``/catalog``, it serves\nthe latest release, or the latest data while nothing has been released yet\n(``release`` is then ``null``, and the app may choose to wait).",
         "operationId": "app_library_api_v1_catalog_collections__collection_id__app_json_get",
         "parameters": [
           {
