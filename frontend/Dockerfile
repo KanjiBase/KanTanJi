@@ -4,7 +4,9 @@ FROM node:22-alpine AS source
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci
+# Kept between builds: a changed lockfile downloads only new packages, and a build that
+# timed out on a slow network goes on from what it already had.
+RUN --mount=type=cache,id=npm,target=/root/.npm npm ci --prefer-offline
 
 COPY . .
 

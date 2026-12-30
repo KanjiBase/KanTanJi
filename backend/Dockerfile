@@ -6,7 +6,8 @@
 FROM node:22-alpine AS web
 WORKDIR /web
 COPY kanjibase/web/package.json kanjibase/web/package-lock.json* ./
-RUN npm ci --no-audit --no-fund
+# Kept between builds; see frontend/Dockerfile.
+RUN --mount=type=cache,id=npm,target=/root/.npm npm ci --prefer-offline --no-audit --no-fund
 COPY kanjibase/web/ ./
 RUN npm run build
 
