@@ -9,21 +9,66 @@
 #
 # From PowerShell or cmd: scripts\phone.cmd, with the same options.
 # With more phones connected, name one: ANDROID_SERIAL=<serial> scripts/phone.sh
+#
+# The server needs .env.phone and docker-compose.phone.yml in the repo folder. Settings come
+# from the environment, else from KEY=value lines in .env.phone:
+#   PHONE_API_URL     where the phone reaches the server; built into the app (required)
+#   PHONE_WORK        build folder: a short path with no spaces or letters like ř, which the
+#                     Android tools fail on (default C:\kantanji-phone)
+#   PHONE_JAVA_HOME   a JDK 21, see README "Building a real Android app" (default JAVA_HOME)
+#   ANDROID_HOME      the Android SDK (default Android Studio's); adb from it, else from PATH
+#   GRADLE_USER_HOME  Gradle's cache (default PHONE_WORK\gradle)
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# A short ASCII path: the Android tools fail on longer ones and on letters like ř.
-WORK=/c/Android/kantanji
-SOURCE=$WORK/server
-BACKUPS=$WORK/backups
-LOG=$WORK/gradle.log
-APK=$WORK/frontend/android/app/build/outputs/apk/release/app-release.apk
-ADB=/c/Android/Sdk/platform-tools/adb.exe
 PACKAGE=com.kantanji.app
 DB=kantanji-phone-db-1
 
 step() { printf '\n==> %s\n' "$*"; }
 die() { printf '\nStopped: %s\n' "$*" >&2; exit 1; }
+
+on_windows() { [[ $OSTYPE == msys* || $OSTYPE == cygwin* ]]; }
+unix_path() { if on_windows; then cygpath -u "$1"; else printf '%s' "$1"; fi; }
+native_path() { if on_windows; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
+
+setting() {
+  local name=$1 value=${!1-}
+  if [[ -z $value && -f $REPO/.env.phone ]]; then
+    value="$(sed -n "s/^$name=//p" "$REPO/.env.phone" | tail -n 1 | tr -d '\r')"
+    value="${value#[\"\']}" value="${value%[\"\']}"
+  fi
+  printf '%s' "${value:-$2}"
+}
+
+read_settings() {
+  local default_work=$HOME/kantanji-phone default_sdk=$HOME/Android/Sdk
+  if on_windows; then
+    default_work="${SYSTEMDRIVE:-C:}\\kantanji-phone"
+    default_sdk="${LOCALAPPDATA:-}\\Android\\Sdk"
+  fi
+  API_URL="$(setting PHONE_API_URL '')"
+  WORK="$(unix_path "$(setting PHONE_WORK "$default_work")")"
+  JDK="$(setting PHONE_JAVA_HOME "${JAVA_HOME:-}")"
+  SDK="$(setting ANDROID_HOME "$default_sdk")"
+  GRADLE_HOME="$(setting GRADLE_USER_HOME "$(native_path "$WORK/gradle")")"
+
+  [[ $WORK =~ ^[A-Za-z0-9/._-]+$ ]] || die "PHONE_WORK ($WORK) has spaces or letters the Android tools fail on."
+  SOURCE=$WORK/server
+  BACKUPS=$WORK/backups
+  LOG=$WORK/gradle.log
+  APK=$WORK/frontend/android/app/build/outputs/apk/release/app-release.apk
+
+  ADB="$(unix_path "$SDK")/platform-tools/adb"
+  if on_windows; then ADB+=.exe; fi
+  if [[ ! -x $ADB ]]; then ADB="$(command -v adb)" || die "adb was found neither in ANDROID_HOME ($SDK) nor on PATH."; fi
+}
+
+# What the app build needs; checked before anything is changed.
+build_ready() {
+  [[ $API_URL ]] || die "PHONE_API_URL is not set: the address the phone reaches the server at."
+  [[ $JDK && -d $(unix_path "$JDK") ]] || die "no JDK: set PHONE_JAVA_HOME or JAVA_HOME to a JDK 21."
+  [[ -d $(unix_path "$SDK") ]] || die "no Android SDK at $SDK: set ANDROID_HOME."
+}
 
 # Two runs would build in the same folder and break each other.
 only_one_run() {
@@ -32,7 +77,7 @@ only_one_run() {
   if ! mkdir "$lock" 2>/dev/null; then
     other="$(cat "$lock/pid" 2>/dev/null || true)"
     if [[ -z $other ]] || kill -0 "$other" 2>/dev/null; then
-      die "another run is building already. If none is, delete $(cygpath -w "$lock")."
+      die "another run is building already. If none is, delete $(native_path "$lock")."
     fi
   fi
   echo $$ >"$lock/pid"
@@ -80,6 +125,24 @@ knows_database() {
   done
 }
 
+# Called after `||`, where set -e does not stop at a failed step; hence the &&.
+build_apk() (
+  mkdir -p "$WORK/tmp"
+  # The user's own TEMP may have letters the Android tools fail on.
+  export TMP="$(native_path "$WORK/tmp")" TEMP="$(native_path "$WORK/tmp")"
+  export JAVA_HOME="$JDK" ANDROID_HOME="$SDK" GRADLE_USER_HOME="$GRADLE_HOME"
+  export PATH="$(unix_path "$JDK")/bin:$PATH"
+  export EXPO_PUBLIC_API_URL="$API_URL" CI=1 EXPO_NO_TELEMETRY=1
+  local gradle=(./gradlew)
+  if on_windows; then gradle=(cmd.exe //c gradlew.bat); fi
+  cd "$WORK/frontend" &&
+    npm install --no-audit --no-fund &&
+    npx expo prebuild -p android --no-install &&
+    cd android &&
+    "${gradle[@]}" assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --max-workers=3 \
+      -Pkotlin.compiler.execution.strategy=in-process --console=plain
+)
+
 build_app() {
   local dir
   for dir in src modules plugins scripts e2e public assets; do rm -rf "$WORK/frontend/$dir"; done
@@ -90,7 +153,7 @@ build_app() {
   echo "$VERSION" >"$WORK/COMMIT"
   # Otherwise a build that made nothing would install the previous app.
   rm -f "$APK"
-  MSYS_NO_PATHCONV=1 cmd.exe /c 'C:\Android\bin\android-env.cmd C:\Android\kantanji\build2.cmd' >"$LOG" 2>&1 </dev/null ||
+  build_apk >"$LOG" 2>&1 </dev/null ||
     { tail -n 30 "$LOG" >&2; die "the app was not built; the whole log is $LOG. Phone and server are as they were."; }
   [[ -f $APK ]] || die "the build made no APK; see $LOG."
   cp "$APK" "$BACKUPS/app-$VERSION.apk"
@@ -120,7 +183,7 @@ update_server() {
 
 install_app() {
   phone_ready
-  "$ADB" install -r "$(cygpath -w "$APK")" ||
+  "$ADB" install -r "$(native_path "$APK")" ||
     die "the phone refused the app. Do not uninstall the old one: practice not synced yet would be lost."
   "$ADB" shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
   sleep 10
@@ -140,6 +203,8 @@ main() {
     esac
   done
 
+  read_settings
+  build_ready
   only_one_run
   if [[ ! $build_only ]]; then phone_ready; fi
   step "Taking the source"

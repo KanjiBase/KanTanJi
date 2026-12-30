@@ -1715,7 +1715,7 @@ KanTanJi/
 │   └── bamboo.png
 ├── kanjibase/                        # the KanjiBase data server's web UI and reference data
 │   └── data/samples/elementary-1-80.json   # sample course, in KanjiBase's format
-├── scripts/                          # build-images / push-images (.sh and .cmd)
+├── scripts/                          # build-images / push-images / phone (.sh and .cmd)
 ├── backend/
 │   ├── alembic/                      # migrations
 │   ├── common/                       # shared with KanjiBase: settings, database, password hashing, JWTs
